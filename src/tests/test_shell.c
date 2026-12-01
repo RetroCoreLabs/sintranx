@@ -252,13 +252,13 @@ static void test_shell_session(void)
         CHECK(sx_console_put_key(c, (uint8_t)*k) == 0);
     }
     sx_console_close(c); /* the shell reads the keys typed, then ends */
-    CHECK(sx_shell_run(c) == 0);
+    CHECK(sx_shell_run(c, NULL, NULL) == 0);
     CHECK(strcmp(grid_row(c, 0), "@li-fi") == 0);
     CHECK(strcmp(grid_row(c, 1), "LIST-FILES: not in sintranx yet") == 0);
     CHECK(strcmp(grid_row(c, 2), "@L") == 0);
     CHECK(strcmp(grid_row(c, 3), "AMBIGUOUS") == 0);
     CHECK(strcmp(grid_row(c, 4), "@FOO,1") == 0);
-    CHECK(strcmp(grid_row(c, 5), "FOO: no such command; running programs is not in sintranx yet") ==
+    CHECK(strcmp(grid_row(c, 5), "FOO: no such command or program") ==
           0);
     CHECK(strcmp(grid_row(c, 6), "@") == 0); /* empty line: just a new prompt */
     CHECK(strcmp(grid_row(c, 7), "@") == 0);
@@ -276,7 +276,7 @@ static void test_shell_history_and_edit(void)
         CHECK(sx_console_put_key(c, (uint16_t)keys[i]) == 0);
     }
     sx_console_close(c);
-    CHECK(sx_shell_run(c) == 0);
+    CHECK(sx_shell_run(c, NULL, NULL) == 0);
     CHECK(strcmp(grid_row(c, 2), "@de-fi") == 0); /* the edited line, drawn over cleanly */
     CHECK(strcmp(grid_row(c, 3), "DELETE-FILE: not in sintranx yet") == 0);
     sx_console_destroy(c);

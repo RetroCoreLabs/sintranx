@@ -75,9 +75,15 @@ add_custom_command(OUTPUT ${SX_COMMANDS_C}
     COMMENT "Command names from commands.txt")
 
 # The sintranx shell: line editing, command lookup, the command loop.
+# Running programs: the program lookup, the terminal sessions, nd100x's run library with its
+# MON calls queued to the kernel thread (run/run.h).
+add_library(sxrun STATIC run/run.c)
+target_include_directories(sxrun PUBLIC run)
+target_link_libraries(sxrun PUBLIC sxconsole sxkernel PRIVATE nd100_run mon house_warnings)
+
 add_library(sxshell STATIC shell/line_editor.c shell/command_lookup.c shell/shell.c ${SX_COMMANDS_C})
 target_include_directories(sxshell PUBLIC shell)
-target_link_libraries(sxshell PUBLIC sxconsole PRIVATE house_warnings)
+target_link_libraries(sxshell PUBLIC sxconsole sxrun PRIVATE house_warnings)
 
 # The desktop's window manager: where windows are, front-to-back order, hit testing. No SDL.
 add_library(sxsystem STATIC system/tasks.c)

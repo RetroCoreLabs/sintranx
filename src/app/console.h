@@ -94,6 +94,37 @@ int sx_console_read_key(SxConsole *c);
 int sx_console_poll_key(SxConsole *c);
 
 /**
+ * @brief Take only byte keys (0..255) from now on, or every key again.
+ *
+ * While a program runs it reads the terminal as SINTRAN III gives it, a byte at a time; the
+ * cursor and editing keys (SX_KEY_ codes) belong to the shell's line editor and are not
+ * kept while this is on. How a TDV terminal sends those keys to a program as bytes comes with
+ * the TDV terminal (nd-lang docs/plan-modern-sintran.md section 7).
+ *
+ * @param c  The console; NULL does nothing.
+ * @param on true: bytes only; false: every key.
+ */
+void sx_console_set_bytes_only(SxConsole *c, bool on);
+
+/**
+ * @brief Look at the keys waiting without taking them.
+ * @param c   The console.
+ * @param out Receives up to max keys, oldest first; may be NULL when max is 0.
+ * @param max Room in out.
+ * @return How many keys are waiting (can be more than max); 0 when c is NULL.
+ */
+size_t sx_console_peek_keys(SxConsole *c, uint16_t *out, size_t max);
+
+/**
+ * @brief Wait until more than `seen` keys are waiting, without taking any.
+ * @param c    The console.
+ * @param seen How many waiting keys the caller has already looked at (0: wait for any key).
+ * @return 1 when more keys are waiting; 0 when the console is closed and no more can come,
+ *         or c is NULL.
+ */
+int sx_console_wait_keys(SxConsole *c, size_t seen);
+
+/**
  * @brief The window is closing: wake a waiting reader (it gets -1) and refuse new keys.
  * @param c The console; NULL does nothing.
  */

@@ -20,12 +20,19 @@
 #define SX_SHELL_H
 
 #include "console.h"
+#include "run.h"
 
 /**
  * @brief Run the command line on a console until its input ends (the window closes).
- * @param con The console: keys in, text out.
+ *
+ * A name that is no command is looked for as a program in the runner's root (sx_program_find)
+ * and run in the terminal's session, the rest of the line as its command text (MON 12B).
+ *
+ * @param con     The console: keys in, text out.
+ * @param runner  Runs programs; NULL: programs cannot be run (the unit tests).
+ * @param session The terminal's SINTRAN session; NULL when runner is NULL.
  * @return 0 when the input ended; -1 when con is NULL.
  */
-int sx_shell_run(SxConsole *con);
+int sx_shell_run(SxConsole *con, SxRunner *runner, SxSession *session);
 
 #endif

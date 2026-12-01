@@ -1,0 +1,124 @@
+/*
+ * run.h - running a program from the sintranx shell: find its file, give its terminal to
+ * ndmonlib, run it on nd100x (:PROG, :BPUN) or nd500x (:DOM), its MON calls on the kernel
+ * thread.
+ *
+ * SPDX-License-Identifier: GPL-2.0-only
+ * Copyright (C) 2026 RetroCore Labs
+ *
+ * This program is free software; you can redistribute it and/or modify it under the terms of
+ * the GNU General Public License version 2 as published by the Free Software Foundation.
+ * See the LICENSE file in the repository root.
+ *
+ * Owner decisions, 2026-12-01 (src/docs/os-design.md): one shell picks the machine by file
+ * type; one SINTRAN core, touched only by the kernel thread; a running program reads and
+ * writes its terminal through ndmonlib's SINTRAN III terminal driver, not the shell's editor.
+ *
+ * The emulators' side is their run-one-program libraries (nd100x and nd500x
+ * docs/RUN-PROGRAM-LIBRARY.md): nd100_run for the ND-100, nd500_run for the ND-500.
+ *
+ * Threads: a program runs on the thread of the terminal that started it. Each of its MON
+ * calls is queued to the kernel thread and the terminal thread waits for it (kernel.h).
+ * nd100x has one CPU per process, so one ND-100 program runs at a time; a second terminal
+ * waits until the first program ends. A MON call that waits for a key holds the kernel thread
+ * (src/docs/BUGS.md S6), so for now only one program of either kind runs at a time.
+ */
+#ifndef SX_RUN_H
+#define SX_RUN_H
+
+#include <stdbool.h>
+#include <stddef.h>
+
+#include "console.h"
+#include "kernel.h"
+
+typedef enum
+{
+    SX_PROG_NONE = 0, /* no such program file */
+    SX_PROG_ND100,    /* :PROG or :BPUN (or a file named exactly, not :DOM): nd100x */
+    SX_PROG_ND500     /* :DOM: nd500x */
+} SxProgKind;
+
+/**
+ * @brief Find the program file a typed name means, in one folder.
+ *
+ * The rule of the nd100x shell's RUN-PROGRAM (nd100x src/frontend/nd100x/nd100x_shell.c,
+ * resolve_program_file), with :DOM added: names are compared without regard to case; a file
+ * named exactly as typed wins, then NAME.BPUN, then NAME.PROG, then NAME.DOM. A side file
+ * (NAME.TYPE.xat, the file rights of ndmonlib) is never a program.
+ *
+ * @param dir  The folder.
+ * @param name The typed name.
+ * @param out  Receives the host path of the file.
+ * @param size Room in out.
+ * @return The kind of program, or SX_PROG_NONE when no file matches or an argument is bad.
+ */
+SxProgKind sx_program_find(const char *dir, const char *name, char *out, size_t size);
+
+/* Opaque: only run.c sees the fields. */
+typedef struct SxRunner SxRunner;
+typedef struct SxSession SxSession;
+
+/**
+ * @brief Set up the machines programs run on: the ND-100 as `nd100x --shell` has it
+ *        (nd100_run_machine_defaults / nd100_run_machine_start).
+ * @param k    The kernel thread; the SINTRAN core must be started on it (core.h).
+ * @param root The SINTRAN root folder programs are looked for in.
+ * @param why  Receives why it failed.
+ * @param whyn Room in why.
+ * @return The runner, or NULL (why says why).
+ */
+SxRunner *sx_runner_create(SxKernel *k, const char *root, char *why, size_t whyn);
+
+/**
+ * @brief Take the machines down. No program may be running.
+ * @param r The runner; NULL does nothing.
+ */
+void sx_runner_destroy(SxRunner *r);
+
+/**
+ * @brief The folder programs are looked for in.
+ * @param r The runner.
+ * @return The folder; "." when r is NULL.
+ */
+const char *sx_runner_root(const SxRunner *r);
+
+/**
+ * @brief A terminal's SINTRAN session: ndmonlib's MonSession, made on the kernel thread, with
+ *        the terminal window as its console.
+ * @param r   The runner.
+ * @param con The terminal's console; it must outlive the session.
+ * @return The session, or NULL.
+ */
+SxSession *sx_session_create(SxRunner *r, SxConsole *con);
+
+/**
+ * @brief Free a session. No program may be running in it.
+ * @param r The runner.
+ * @param s The session; NULL does nothing.
+ */
+void sx_session_destroy(SxRunner *r, SxSession *s);
+
+/**
+ * @brief Stop the program running in a session (from another thread, e.g. its window
+ *        closing). The run ends at its next instruction slice.
+ * @param s The session; NULL does nothing.
+ */
+void sx_session_abort(SxSession *s);
+
+/**
+ * @brief Run a program in a session, on the calling thread, until it ends.
+ * @param r    The runner.
+ * @param s    The session.
+ * @param kind What sx_program_find said.
+ * @param path The program file.
+ * @param args The rest of the command line (MON 12B gives it to the program); may be "".
+ * @param msg  Receives what to tell the user when the run did not end normally: the stop
+ *             notice of a MON call, a load failure; "" after a normal end.
+ * @param msgn Room in msg.
+ * @return 0 when the program ended by itself; -1 otherwise (msg says why).
+ */
+int sx_run_program(SxRunner *r, SxSession *s, SxProgKind kind, const char *path,
+                   const char *args, char *msg, size_t msgn);
+
+#endif

@@ -125,7 +125,53 @@ static void command_word(const char *line, char *word, size_t size)
     word[n] = '\0';
 }
 
-static void run_line(SxConsole *con, const char *line)
+/* The text after the command word: blanks and one comma skipped. */
+static const char *args_after_word(const char *line)
+{
+    while (*line == ' ' || *line == '@')
+    {
+        line++;
+    }
+    while (*line != '\0' && *line != ' ' && *line != ',')
+    {
+        line++;
+    }
+    while (*line == ' ')
+    {
+        line++;
+    }
+    if (*line == ',')
+    {
+        line++;
+    }
+    return line;
+}
+
+/* Run the program the word names, if there is one. Returns false when there is none. */
+static bool run_program(SxConsole *con, SxRunner *runner, SxSession *session, const char *word,
+                        const char *line)
+{
+    if (runner == NULL || session == NULL)
+    {
+        return false;
+    }
+    char path[1024];
+    const SxProgKind kind = sx_program_find(sx_runner_root(runner), word, path, sizeof path);
+    if (kind == SX_PROG_NONE)
+    {
+        return false;
+    }
+    static _Thread_local char msg[8192];
+    if (sx_run_program(runner, session, kind, path, args_after_word(line), msg, sizeof msg) != 0)
+    {
+        put_text(con, "\r\n");
+        put_text(con, msg);
+        put_text(con, "\r\n");
+    }
+    return true;
+}
+
+static void run_line(SxConsole *con, SxRunner *runner, SxSession *session, const char *line)
 {
     char word[SX_EDIT_MAX + 1];
     char msg[SX_EDIT_MAX + 128];
@@ -139,10 +185,13 @@ static void run_line(SxConsole *con, const char *line)
     {
         put_text(con, "AMBIGUOUS\r\n"); /* the SINTRAN III Users Guide's answer */
     }
+    else if (idx == SX_LOOKUP_NONE && run_program(con, runner, session, word, line))
+    {
+        /* the program ran */
+    }
     else if (idx == SX_LOOKUP_NONE)
     {
-        (void)snprintf(msg, sizeof msg,
-                       "%s: no such command; running programs is not in sintranx yet\r\n", word);
+        (void)snprintf(msg, sizeof msg, "%s: no such command or program\r\n", word);
         put_text(con, msg);
     }
     else
@@ -152,7 +201,7 @@ static void run_line(SxConsole *con, const char *line)
     }
 }
 
-int sx_shell_run(SxConsole *con)
+int sx_shell_run(SxConsole *con, SxRunner *runner, SxSession *session)
 {
     if (con == NULL)
     {
@@ -182,6 +231,6 @@ int sx_shell_run(SxConsole *con)
             redraw(con, &ed, &drawn);
         }
         put_text(con, "\r\n");
-        run_line(con, ed.text);
+        run_line(con, runner, session, ed.text);
     }
 }

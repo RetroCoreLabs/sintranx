@@ -44,18 +44,24 @@ typedef struct
     SDL_Thread *shell;
     int number;  /* TERM <number> in the title */
     int task_id; /* its entry in the task list; -1 when it has none */
+    SxSession *session; /* its SINTRAN session (run.h); NULL when programs cannot run */
 } Terminal;
 
 /* Everything that runs, for the task manager (system/tasks.h). Made before any terminal and
  * freed after the last one. */
 static SxTasks *s_tasks;
 
+/* Runs programs (run.h). Made after the SINTRAN core started, before any terminal; NULL when
+ * the core or the machine did not start (the shell then says a program cannot be run). */
+static SxRunner *s_runner;
+
 /* The user of a local terminal until logins exist (plan-modern-sintran.md section 8). */
 #define LOCAL_USER "local"
 
 static int SDLCALL shell_thread(void *arg)
 {
-    return sx_shell_run((SxConsole *)arg);
+    Terminal *t = arg;
+    return sx_shell_run(t->con, s_runner, t->session);
 }
 
 /* Turn one SDL key event into the byte a terminal sends, or an SX_KEY_ code for a cursor or
@@ -121,7 +127,8 @@ static Terminal *terminal_open(SxWm *wm, int number)
         SDL_free(t);
         return NULL;
     }
-    t->shell = SDL_CreateThread(shell_thread, "shell", t->con);
+    t->session = sx_session_create(s_runner, t->con); /* NULL when s_runner is NULL */
+    t->shell = SDL_CreateThread(shell_thread, "shell", t);
     if (t->shell == NULL)
     {
         SDL_Log("shell thread: %s", SDL_GetError());
@@ -138,11 +145,13 @@ static void terminal_free(Terminal *t)
     {
         return;
     }
-    sx_console_close(t->con); /* the shell's key read returns -1 and the shell ends */
+    sx_session_abort(t->session); /* a program running there ends at its next slice */
+    sx_console_close(t->con);     /* the shell's (or the program's) key read returns -1 */
     if (t->shell != NULL)
     {
         SDL_WaitThread(t->shell, NULL);
     }
+    sx_session_destroy(s_runner, t->session);
     sx_console_destroy(t->con);
     (void)sx_tasks_remove(s_tasks, t->task_id); /* -1 when it had no entry: nothing to do */
     SDL_free(t);
@@ -471,6 +480,17 @@ int main(int argc, char *argv[])
         core_up ? sx_tasks_add(s_tasks, SX_TASK_SYSTEM, "SINTRAN core", "",
                                (root != NULL) ? root : "root: current folder")
                 : -1;
+    /* The ND-100 machine programs run on, set up as `nd100x --shell` has it. */
+    char why[512] = "";
+    s_runner = core_up ? sx_runner_create(kernel, root, why, sizeof why) : NULL;
+    if (core_up && s_runner == NULL)
+    {
+        SDL_Log("the ND-100 machine did not start: %s", why);
+    }
+    const int nd100_task =
+        (s_runner != NULL) ? sx_tasks_add(s_tasks, SX_TASK_SYSTEM, "ND-100 machine", "",
+                                          "nd100x, one program at a time")
+                           : -1;
     static SxWm wm;
     sx_wm_init(&wm, DESK_W, DESK_H);
     sx_wm_set_menu(&wm, MENU_ITEMS, sizeof MENU_ITEMS / sizeof MENU_ITEMS[0]);
@@ -506,6 +526,9 @@ int main(int argc, char *argv[])
     {
         close_window(&wm, wm.windows[wm.count - 1].id);
     }
+    sx_runner_destroy(s_runner);
+    s_runner = NULL;
+    (void)sx_tasks_remove(s_tasks, nd100_task);
     if (core_up)
     {
         (void)sx_core_stop(kernel);

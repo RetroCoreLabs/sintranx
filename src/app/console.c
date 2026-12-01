@@ -28,6 +28,7 @@ struct SxConsole
     size_t head;
     size_t count;
     bool closed;
+    bool bytes_only; /* sx_console_set_bytes_only */
 };
 
 SxConsole *sx_console_create(void)
@@ -139,12 +140,17 @@ int sx_console_put_key(SxConsole *c, uint16_t key)
     }
     int result = -1;
     SDL_LockMutex(c->lock);
+    if (c->bytes_only && key > 0xFFu)
+    {
+        SDL_UnlockMutex(c->lock);
+        return 0; /* not kept: a running program reads bytes only */
+    }
     if (!c->closed && c->count < SX_CONSOLE_KEYS)
     {
         c->keys[(c->head + c->count) % SX_CONSOLE_KEYS] = key;
         c->count++;
         result = 0;
-        SDL_SignalCondition(c->key_ready);
+        SDL_BroadcastCondition(c->key_ready); /* a reader and a waiter may both wait */
     }
     SDL_UnlockMutex(c->lock);
     return result;
@@ -193,6 +199,64 @@ int sx_console_poll_key(SxConsole *c)
     }
     SDL_UnlockMutex(c->lock);
     return key;
+}
+
+void sx_console_set_bytes_only(SxConsole *c, bool on)
+{
+    if (c == NULL)
+    {
+        return;
+    }
+    SDL_LockMutex(c->lock);
+    c->bytes_only = on;
+    if (on)
+    {
+        /* Drop the editing keys already waiting; the bytes keep their order. */
+        size_t kept = 0;
+        for (size_t i = 0; i < c->count; i++)
+        {
+            const uint16_t k = c->keys[(c->head + i) % SX_CONSOLE_KEYS];
+            if (k <= 0xFFu)
+            {
+                c->keys[(c->head + kept) % SX_CONSOLE_KEYS] = k;
+                kept++;
+            }
+        }
+        c->count = kept;
+    }
+    SDL_UnlockMutex(c->lock);
+}
+
+size_t sx_console_peek_keys(SxConsole *c, uint16_t *out, size_t max)
+{
+    if (c == NULL || (out == NULL && max > 0))
+    {
+        return 0;
+    }
+    SDL_LockMutex(c->lock);
+    const size_t n = c->count;
+    for (size_t i = 0; i < n && i < max; i++)
+    {
+        out[i] = c->keys[(c->head + i) % SX_CONSOLE_KEYS];
+    }
+    SDL_UnlockMutex(c->lock);
+    return n;
+}
+
+int sx_console_wait_keys(SxConsole *c, size_t seen)
+{
+    if (c == NULL)
+    {
+        return 0;
+    }
+    SDL_LockMutex(c->lock);
+    while (c->count <= seen && !c->closed)
+    {
+        SDL_WaitCondition(c->key_ready, c->lock);
+    }
+    const int more = (c->count > seen) ? 1 : 0;
+    SDL_UnlockMutex(c->lock);
+    return more;
 }
 
 void sx_console_close(SxConsole *c)
