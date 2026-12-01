@@ -36,6 +36,19 @@ it the window. What cannot be reached from another program is the load-and-run s
 4. **A way to stop it from outside** (ESCAPE from the window, closing the window), so the call
    returns instead of running on.
 
+## One ndmonlib, one SINTRAN core
+
+Both emulators must make their MON calls into ONE ndmonlib and ONE SINTRAN core (`MonSystem`)
+that sintranx starts once and keeps running across all consoles, users and both machines; the
+file system is part of that core (owner decision, 2026-12-01; `os-design.md`). So:
+
+5. **The ndmonlib to use is given from outside.** When sintranx builds nd100x and nd500x, both
+   link the one ndmonlib sintranx provides, not each its own submodule copy (today nd100x
+   carries `f77cdbd` and nd500x `c8052ad`).
+6. **The run call takes the core it runs in** (the `MonSystem`, and the session the program
+   belongs to); it never makes a SINTRAN state of its own and never resets the shared one when a
+   program starts or ends.
+
 ## What stays in sintranx
 
 - The command line: reading and checking commands (LIST-FILES, DELETE-FILE, running programs

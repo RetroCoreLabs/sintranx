@@ -15,6 +15,26 @@ type: :PROG and :BPUN run on the ND-100 emulator (nd100x), :DOM on the ND-500 em
 (owner decision, 2026-12-01; the request to the emulators is
 [emulator-run-program-request.md](emulator-run-program-request.md)).
 
+## One SINTRAN core for everything
+
+There is ONE emulated SINTRAN III inside sintranx (owner decision, 2026-12-01). It is
+started once and stays running across every console, every user and both machines:
+
+- **one ndmonlib**, linked once. The ND-100 programs (nd100x) and the ND-500 programs
+  (nd500x) both make their MON calls into that same copy;
+- **one SINTRAN core** (ndmonlib's `MonSystem`): the user list, the program table, the
+  terminals, the clock, the reservations. A program on the ND-500 and a program on the
+  ND-100 see the same users, the same reservations and the same clock;
+- **one file system** inside that core: every directory, open file and reservation,
+  whichever machine or console the request comes from;
+- each console is a session (`MonSession`) and each running program a program record
+  (`MonProgram`) in that core, whether it runs on nd100x or nd500x.
+
+Consequence for the build: today nd100x and nd500x each carry their own ndmonlib submodule,
+at different commits (nd100x `f77cdbd`, nd500x `c8052ad`, at the commits sintranx points at).
+Inside sintranx there may be only one; see
+[emulator-run-program-request.md](emulator-run-program-request.md).
+
 ## Two kinds of code, two kinds of protection
 
 | Code | Runs on | What protects the rest of the system from it |
