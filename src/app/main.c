@@ -8,11 +8,13 @@
  * the GNU General Public License version 2 as published by the Free Software Foundation.
  * See the LICENSE file in the repository root.
  *
- * The SDL thread (this one) reads keys into the console and draws its grid. The text uses
+ * The SDL thread (this one) reads keys into the console and draws its grid. The sintranx
+ * shell for the window runs on a thread of its own and talks to the console only. The text uses
  * SDL's own 8x8 debug font (SDL_RenderDebugText), drawn at twice its size; a TDV font comes
  * with the TDV terminal (plan section 7).
  */
 #include "console.h"
+#include "shell.h"
 
 #include <SDL3/SDL.h>
 #include <SDL3/SDL_main.h>
@@ -43,6 +45,11 @@ static int key_byte(const SDL_KeyboardEvent *k)
         return (int)(k->key - SDLK_A) + 1;
     }
     return -1;
+}
+
+static int SDLCALL shell_thread(void *arg)
+{
+    return sx_shell_run((SxConsole *)arg);
 }
 
 static void draw(SDL_Renderer *r, SxConsole *c, bool cursor_on)
@@ -97,6 +104,14 @@ int main(int argc, char *argv[])
         SDL_Quit();
         return 1;
     }
+    SDL_Thread *shell = SDL_CreateThread(shell_thread, "shell", con);
+    if (shell == NULL)
+    {
+        SDL_Log("shell thread: %s", SDL_GetError());
+        sx_console_destroy(con);
+        SDL_Quit();
+        return 1;
+    }
     SDL_StartTextInput(win);
 
     bool running = true;
@@ -135,7 +150,8 @@ int main(int argc, char *argv[])
         draw(ren, con, (SDL_GetTicks() / 500) % 2 == 0);
     }
 
-    sx_console_close(con);
+    sx_console_close(con); /* the shell's key read returns -1 and the shell ends */
+    SDL_WaitThread(shell, NULL);
     sx_console_destroy(con);
     SDL_DestroyRenderer(ren);
     SDL_DestroyWindow(win);

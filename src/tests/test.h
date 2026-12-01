@@ -33,6 +33,8 @@ extern int g_test_failures;
 
 /* Each test file exports one list ending in {NULL, NULL}. */
 extern const TestCase console_tests[];
+extern const TestCase shell_tests[];
 #define CONSOLE_TESTS console_tests
+#define SHELL_TESTS   shell_tests
 
 #endif

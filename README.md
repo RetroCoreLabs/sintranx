@@ -31,7 +31,7 @@ Planned for the first phase; see [Status](#status) for what works today.
 
 Version 0.1.0 (the CMake project version; no tagged release yet).
 
-- One console window (80 by 24 characters) opens under WSLg and takes keys; its text grid and key buffer have 9 unit tests, all passing (2026-12-01).
+- One console window (80 by 24 characters) under WSLg with the first piece of the sintranx shell: an `@` prompt, CONTROL A and CONTROL Q line editing, and command names found with SINTRAN III's abbreviation rule. No command does its work yet; each answers with its full name. 18 unit tests, all passing in the normal and the sanitizer build (2026-12-01). What is not yet measured against real SINTRAN III is listed in [src/docs/BUGS.md](src/docs/BUGS.md).
 - The window does not run SINTRAN commands yet. sintranx gets its own shell, which runs :PROG and :BPUN files on nd100x and :DOM files on nd500x, picked by file type; that waits for a "run one program" library call in both emulators ([src/docs/emulator-run-program-request.md](src/docs/emulator-run-program-request.md)).
 
 ## Prerequisites

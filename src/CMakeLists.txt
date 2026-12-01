@@ -51,10 +51,23 @@ add_library(sxconsole STATIC app/console.c)
 target_include_directories(sxconsole PUBLIC app)
 target_link_libraries(sxconsole PUBLIC SDL3::SDL3-static PRIVATE house_warnings)
 
+# The command names: made from the data file src/shell/commands.txt at build time.
+set(SX_COMMANDS_C ${CMAKE_CURRENT_BINARY_DIR}/commands_table.c)
+add_custom_command(OUTPUT ${SX_COMMANDS_C}
+    COMMAND ${CMAKE_COMMAND} -DIN=${CMAKE_CURRENT_SOURCE_DIR}/shell/commands.txt
+            -DOUT=${SX_COMMANDS_C} -P ${CMAKE_CURRENT_SOURCE_DIR}/shell/gen_commands_table.cmake
+    DEPENDS shell/commands.txt shell/gen_commands_table.cmake
+    COMMENT "Command names from commands.txt")
+
+# The sintranx shell: line editing, command lookup, the command loop.
+add_library(sxshell STATIC shell/line_input.c shell/command_lookup.c shell/shell.c ${SX_COMMANDS_C})
+target_include_directories(sxshell PUBLIC shell)
+target_link_libraries(sxshell PUBLIC sxconsole PRIVATE house_warnings)
+
 add_executable(sintranx app/main.c)
-target_link_libraries(sintranx PRIVATE sxconsole SDL3::SDL3-static house_warnings)
+target_link_libraries(sintranx PRIVATE sxshell sxconsole SDL3::SDL3-static house_warnings)
 
 enable_testing()
-add_executable(sintranx_unit_tests tests/test_main.c tests/test_console.c)
-target_link_libraries(sintranx_unit_tests PRIVATE sxconsole house_warnings)
+add_executable(sintranx_unit_tests tests/test_main.c tests/test_console.c tests/test_shell.c)
+target_link_libraries(sintranx_unit_tests PRIVATE sxshell sxconsole house_warnings)
 add_test(NAME unit COMMAND sintranx_unit_tests)
