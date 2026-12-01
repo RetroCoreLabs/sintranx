@@ -47,8 +47,9 @@ static int SDLCALL shell_thread(void *arg)
     return sx_shell_run((SxConsole *)arg);
 }
 
-/* Turn one SDL key event into the byte a terminal sends. Returns -1 for keys that send
- * nothing here (printable keys come as SDL_EVENT_TEXT_INPUT instead). */
+/* Turn one SDL key event into the byte a terminal sends, or an SX_KEY_ code for a cursor or
+ * editing key. Returns -1 for keys that send nothing here (printable keys come as
+ * SDL_EVENT_TEXT_INPUT instead). */
 static int key_byte(const SDL_KeyboardEvent *k)
 {
     switch (k->key)
@@ -62,6 +63,20 @@ static int key_byte(const SDL_KeyboardEvent *k)
         return 033;
     case SDLK_TAB:
         return 011;
+    case SDLK_UP:
+        return (int)SX_KEY_UP;
+    case SDLK_DOWN:
+        return (int)SX_KEY_DOWN;
+    case SDLK_LEFT:
+        return (int)SX_KEY_LEFT;
+    case SDLK_RIGHT:
+        return (int)SX_KEY_RIGHT;
+    case SDLK_HOME:
+        return (int)SX_KEY_HOME;
+    case SDLK_END:
+        return (int)SX_KEY_END;
+    case SDLK_DELETE:
+        return (int)SX_KEY_DELETE;
     default:
         break;
     }
@@ -249,7 +264,7 @@ static void close_window(SxWm *wm, int id)
     terminal_free(t);
 }
 
-static void send_key(SxWm *wm, uint8_t key)
+static void send_key(SxWm *wm, uint16_t key)
 {
     SxWindow *win = sx_wm_focused(wm);
     if (win != NULL && win->kind == SX_CONTENT_TERMINAL)
@@ -302,7 +317,7 @@ static bool handle_event(const SDL_Event *ev, SxWm *wm, int *next_number)
         int b = key_byte(&ev->key);
         if (b >= 0)
         {
-            send_key(wm, (uint8_t)b);
+            send_key(wm, (uint16_t)b);
         }
         break;
     }
@@ -312,7 +327,7 @@ static bool handle_event(const SDL_Event *ev, SxWm *wm, int *next_number)
         {
             if ((unsigned char)*p < 0200)
             {
-                send_key(wm, (uint8_t)*p);
+                send_key(wm, (uint16_t)(unsigned char)*p);
             }
         }
         break;

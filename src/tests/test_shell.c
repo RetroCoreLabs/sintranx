@@ -8,12 +8,13 @@
  * the GNU General Public License version 2 as published by the Free Software Foundation.
  * See the LICENSE file in the repository root.
  */
+#include <stdio.h>
 #include <string.h>
 
 #include "command_lookup.h"
 #include "commands_table.h"
 #include "console.h"
-#include "line_input.h"
+#include "line_editor.h"
 #include "shell.h"
 #include "test.h"
 
@@ -61,75 +62,167 @@ static void test_lookup_real_table(void)
     CHECK(g_sx_command_count == 184u);
 }
 
-typedef struct
+/* Type a string of keys into the editor; returns the last result. */
+static SxEditResult type_keys(SxEditor *ed, const int *keys, size_t n)
 {
-    char out[64];
-    size_t len;
-} EchoBuf;
-
-static void echo_into(void *ctx, const char *bytes, size_t len)
-{
-    EchoBuf *b = (EchoBuf *)ctx;
-    for (size_t i = 0; i < len && b->len + 1 < sizeof b->out; i++)
+    SxEditResult r = SX_EDIT_MORE;
+    for (size_t i = 0; i < n; i++)
     {
-        b->out[b->len] = bytes[i];
-        b->len++;
+        r = sx_editor_key(ed, keys[i]);
     }
-    b->out[b->len] = '\0';
+    return r;
 }
 
-static SxLineState type_text(SxLine *line, const char *keys, EchoBuf *echo)
+static SxEditResult type_text(SxEditor *ed, const char *s)
 {
-    SxLineState st = SX_LINE_MORE;
-    for (const char *k = keys; *k != '\0'; k++)
+    SxEditResult r = SX_EDIT_MORE;
+    for (; *s != '\0'; s++)
     {
-        st = sx_line_key(line, (uint8_t)*k, echo_into, echo);
+        r = sx_editor_key(ed, (unsigned char)*s);
     }
-    return st;
+    return r;
 }
 
-static void test_line_ctrl_a(void)
+static SxEditor g_ed; /* large: kept off the stack */
+
+static void test_editor_cursor_keys(void)
 {
-    SxLine line;
-    EchoBuf echo = {{0}, 0};
-    sx_line_clear(&line);
-    CHECK(type_text(&line, "ABX\001C", &echo) == SX_LINE_MORE);
-    CHECK(strcmp(line.text, "ABC") == 0);
-    CHECK(strcmp(echo.out, "ABX\001C") == 0); /* ctrl-A echoed as 001 (50B measurement) */
+    sx_editor_init(&g_ed, NULL, NULL);
+    sx_editor_begin(&g_ed);
+    (void)type_text(&g_ed, "LIST");
+    const int left2[] = {(int)SX_KEY_LEFT, (int)SX_KEY_LEFT};
+    (void)type_keys(&g_ed, left2, 2);
+    (void)type_text(&g_ed, "-");
+    CHECK(strcmp(g_ed.text, "LI-ST") == 0 && g_ed.pos == 3);
+    const int home_del[] = {(int)SX_KEY_HOME, (int)SX_KEY_DELETE};
+    (void)type_keys(&g_ed, home_del, 2);
+    CHECK(strcmp(g_ed.text, "I-ST") == 0 && g_ed.pos == 0);
+    const int end_bs[] = {(int)SX_KEY_END, 0x08, 0x7F};
+    (void)type_keys(&g_ed, end_bs, 3);
+    CHECK(strcmp(g_ed.text, "I-") == 0 && g_ed.pos == 2);
+    const int edges[] = {(int)SX_KEY_RIGHT, (int)SX_KEY_HOME, (int)SX_KEY_LEFT, 0x08};
+    (void)type_keys(&g_ed, edges, 4);
+    CHECK(strcmp(g_ed.text, "I-") == 0 && g_ed.pos == 0); /* nothing past either end */
+    CHECK(type_text(&g_ed, "\r") == SX_EDIT_DONE);
 }
 
-static void test_line_ctrl_a_empty_and_ctrl_q(void)
+static void test_editor_line_limit(void)
 {
-    SxLine line;
-    EchoBuf echo = {{0}, 0};
-    sx_line_clear(&line);
-    (void)type_text(&line, "\001", &echo);
-    CHECK(line.len == 0 && echo.len == 0); /* nothing to take back, nothing echoed */
-    (void)type_text(&line, "LIST\021DEL", &echo);
-    CHECK(strcmp(line.text, "DEL") == 0);
-    CHECK(type_text(&line, "\r", &echo) == SX_LINE_DONE);
-}
-
-static void test_line_parity_and_control(void)
-{
-    SxLine line;
-    EchoBuf echo = {{0}, 0};
-    sx_line_clear(&line);
-    const char keys[] = {(char)0301, 0x02, 0x7F, 'B', '\0'}; /* A with parity, ^B, DEL, B */
-    (void)type_text(&line, keys, &echo);
-    CHECK(strcmp(line.text, "AB") == 0);
-}
-
-static void test_line_full(void)
-{
-    SxLine line;
-    sx_line_clear(&line);
-    for (int i = 0; i < SX_LINE_MAX + 5; i++)
+    sx_editor_init(&g_ed, NULL, NULL);
+    sx_editor_begin(&g_ed);
+    for (int i = 0; i < SX_EDIT_MAX + 10; i++)
     {
-        (void)sx_line_key(&line, 'x', NULL, NULL);
+        (void)sx_editor_key(&g_ed, 'x');
     }
-    CHECK(line.len == SX_LINE_MAX);
-    CHECK(line.text[SX_LINE_MAX] == '\0');
+    CHECK(g_ed.len == SX_EDIT_MAX && g_ed.text[SX_EDIT_MAX] == '\0');
+    (void)sx_editor_key(&g_ed, 0x02); /* other control bytes are not taken */
+    CHECK(g_ed.len == SX_EDIT_MAX);
+}
+
+static void test_editor_history(void)
+{
+    sx_editor_init(&g_ed, NULL, NULL);
+    sx_editor_begin(&g_ed);
+    (void)type_text(&g_ed, "ONE\r");
+    sx_editor_begin(&g_ed);
+    (void)type_text(&g_ed, "TWO\r");
+    sx_editor_begin(&g_ed);
+    (void)type_text(&g_ed, "TWO\r"); /* the same as the newest: not kept twice */
+    sx_editor_begin(&g_ed);
+    (void)type_text(&g_ed, "\r"); /* empty: not kept */
+    CHECK(g_ed.history_count == 2);
+    sx_editor_begin(&g_ed);
+    (void)type_text(&g_ed, "dra");
+    const int up[] = {(int)SX_KEY_UP};
+    const int down[] = {(int)SX_KEY_DOWN};
+    (void)type_keys(&g_ed, up, 1);
+    CHECK(strcmp(g_ed.text, "TWO") == 0 && g_ed.pos == 3);
+    (void)type_keys(&g_ed, up, 1);
+    CHECK(strcmp(g_ed.text, "ONE") == 0);
+    (void)type_keys(&g_ed, up, 1); /* nothing older */
+    CHECK(strcmp(g_ed.text, "ONE") == 0);
+    (void)type_keys(&g_ed, down, 1);
+    (void)type_keys(&g_ed, down, 1);
+    CHECK(strcmp(g_ed.text, "dra") == 0); /* the line being typed comes back */
+    (void)type_keys(&g_ed, down, 1);
+    CHECK(strcmp(g_ed.text, "dra") == 0);
+}
+
+static void test_editor_history_drops_oldest(void)
+{
+    sx_editor_init(&g_ed, NULL, NULL);
+    char line[16];
+    for (int i = 0; i < SX_HISTORY_MAX + 5; i++)
+    {
+        sx_editor_begin(&g_ed);
+        (void)snprintf(line, sizeof line, "L%d\r", i);
+        (void)type_text(&g_ed, line);
+    }
+    CHECK(g_ed.history_count == SX_HISTORY_MAX);
+    CHECK(strcmp(g_ed.history[0], "L5") == 0);
+}
+
+static const char *const COMP_NAMES[] = {"LIST-FILES", "LIST-FRIENDS", "LOGOUT", "DELETE-FILE"};
+
+static size_t comp_fake(void *ctx, const char *word, bool first, const char **out, size_t max)
+{
+    int *calls = (int *)ctx;
+    (*calls)++;
+    if (!first)
+    {
+        return 0;
+    }
+    size_t n = 0;
+    for (size_t i = 0; i < 4; i++)
+    {
+        if (sx_command_matches(word, COMP_NAMES[i]) != 0 && n < max)
+        {
+            out[n] = COMP_NAMES[i];
+            n++;
+        }
+    }
+    return n;
+}
+
+static void test_editor_tab_one_candidate(void)
+{
+    int calls = 0;
+    sx_editor_init(&g_ed, comp_fake, &calls);
+    sx_editor_begin(&g_ed);
+    (void)type_text(&g_ed, "de\t");
+    CHECK(strcmp(g_ed.text, "DELETE-FILE ") == 0 && g_ed.pos == 12);
+    sx_editor_begin(&g_ed);
+    (void)type_text(&g_ed, "lo\t"); /* an abbreviation: LO matches LOGOUT only */
+    CHECK(strcmp(g_ed.text, "LOGOUT ") == 0);
+    sx_editor_begin(&g_ed);
+    (void)type_text(&g_ed, "li-fi\t"); /* LI-FI: LIST-FILES only (FRIENDS does not start FI) */
+    CHECK(strcmp(g_ed.text, "LIST-FILES ") == 0);
+    sx_editor_begin(&g_ed);
+    (void)type_text(&g_ed, "li-f\t"); /* LI-F: both; not a plain prefix, so nothing changes */
+    CHECK(strcmp(g_ed.text, "li-f") == 0);
+    CHECK(calls == 4);
+}
+
+static void test_editor_tab_extends_then_lists(void)
+{
+    int calls = 0;
+    sx_editor_init(&g_ed, comp_fake, &calls);
+    sx_editor_begin(&g_ed);
+    CHECK(type_text(&g_ed, "list\t") == SX_EDIT_MORE);
+    CHECK(strcmp(g_ed.text, "LIST-F") == 0); /* both candidates start with LIST-F */
+    CHECK(type_text(&g_ed, "\t") == SX_EDIT_LIST); /* second TAB in a row: list them */
+    CHECK(g_ed.cand_count == 2);
+    (void)type_text(&g_ed, "R\t");
+    CHECK(strcmp(g_ed.text, "LIST-FRIENDS ") == 0);
+}
+
+static void test_editor_tab_later_word(void)
+{
+    int calls = 0;
+    sx_editor_init(&g_ed, comp_fake, &calls);
+    sx_editor_begin(&g_ed);
+    (void)type_text(&g_ed, "LIST-FILES de\t"); /* not the first word: no commands */
+    CHECK(strcmp(g_ed.text, "LIST-FILES de") == 0);
 }
 
 /* Row `row` of the console grid without trailing blanks. */
@@ -172,15 +265,36 @@ static void test_shell_session(void)
     sx_console_destroy(c);
 }
 
+static void test_shell_history_and_edit(void)
+{
+    SxConsole *c = sx_console_create();
+    /* li-fi RETURN, arrow up (li-fi again), Home, Delete, Delete, 'de' -> de-fi RETURN */
+    const int keys[] = {'l', 'i', '-', 'f', 'i', '\r', (int)SX_KEY_UP, (int)SX_KEY_HOME,
+                        (int)SX_KEY_DELETE, (int)SX_KEY_DELETE, 'd', 'e', '\r'};
+    for (size_t i = 0; i < sizeof keys / sizeof keys[0]; i++)
+    {
+        CHECK(sx_console_put_key(c, (uint16_t)keys[i]) == 0);
+    }
+    sx_console_close(c);
+    CHECK(sx_shell_run(c) == 0);
+    CHECK(strcmp(grid_row(c, 2), "@de-fi") == 0); /* the edited line, drawn over cleanly */
+    CHECK(strcmp(grid_row(c, 3), "DELETE-FILE: not in sintranx yet") == 0);
+    sx_console_destroy(c);
+}
+
 const TestCase shell_tests[] = {
     {"lookup_guide_examples", test_lookup_guide_examples},
     {"lookup_case_and_misses", test_lookup_case_and_misses},
     {"lookup_full_name_wins", test_lookup_full_name_wins},
     {"lookup_real_table", test_lookup_real_table},
-    {"line_ctrl_a", test_line_ctrl_a},
-    {"line_ctrl_a_empty_and_ctrl_q", test_line_ctrl_a_empty_and_ctrl_q},
-    {"line_parity_and_control", test_line_parity_and_control},
-    {"line_full", test_line_full},
+    {"editor_cursor_keys", test_editor_cursor_keys},
+    {"editor_line_limit", test_editor_line_limit},
+    {"editor_history", test_editor_history},
+    {"editor_history_drops_oldest", test_editor_history_drops_oldest},
+    {"editor_tab_one_candidate", test_editor_tab_one_candidate},
+    {"editor_tab_extends_then_lists", test_editor_tab_extends_then_lists},
+    {"editor_tab_later_word", test_editor_tab_later_word},
+    {"shell_history_and_edit", test_shell_history_and_edit},
     {"shell_session", test_shell_session},
     {NULL, NULL},
 };

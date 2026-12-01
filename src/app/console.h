@@ -28,6 +28,18 @@
 #define SX_CONSOLE_ROWS 25 /* a TDV terminal: 80 x 25 */
 #define SX_CONSOLE_KEYS 1024 /* keys typed ahead and not read yet */
 
+/* Keys that are not a byte: the cursor and editing keys. Codes 0..255 are the byte a key
+ * sends; these are above that. The shell uses them for its line editing. A running program
+ * never sees them as such: how a TDV terminal sends them to a program comes with the TDV
+ * terminal (nd-lang docs/plan-modern-sintran.md section 7). */
+#define SX_KEY_UP     0x100u
+#define SX_KEY_DOWN   0x101u
+#define SX_KEY_LEFT   0x102u
+#define SX_KEY_RIGHT  0x103u
+#define SX_KEY_HOME   0x104u
+#define SX_KEY_END    0x105u
+#define SX_KEY_DELETE 0x106u
+
 /* Opaque: only console.c sees the fields. */
 typedef struct SxConsole SxConsole;
 
@@ -60,24 +72,24 @@ int sx_console_write(SxConsole *c, const char *text, size_t len);
 /**
  * @brief A key typed in the window: add it to the keys waiting to be read.
  * @param c   The console.
- * @param key The byte the key sends.
+ * @param key The byte the key sends (0..255), or one of the SX_KEY_ codes.
  * @return 0 when kept; -1 when c is NULL, the console is closed, or the buffer is full
  *         (the key is lost).
  */
-int sx_console_put_key(SxConsole *c, uint8_t key);
+int sx_console_put_key(SxConsole *c, uint16_t key);
 
 /**
  * @brief Take the oldest key waiting; wait until there is one.
  * @param c The console.
- * @return The key (0..255); -1 once sx_console_close was called and every key typed before
- *         it has been read, or when c is NULL.
+ * @return The key (0..255 or an SX_KEY_ code); -1 once sx_console_close was called and
+ *         every key typed before it has been read, or when c is NULL.
  */
 int sx_console_read_key(SxConsole *c);
 
 /**
  * @brief Take the oldest key waiting, without waiting.
  * @param c The console.
- * @return The key (0..255), or -1 when no key is waiting or c is NULL.
+ * @return The key (0..255 or an SX_KEY_ code), or -1 when no key is waiting or c is NULL.
  */
 int sx_console_poll_key(SxConsole *c);
 

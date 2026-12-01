@@ -8,11 +8,13 @@
  * the GNU General Public License version 2 as published by the Free Software Foundation.
  * See the LICENSE file in the repository root.
  *
- * What it does today: prints the @ prompt, reads a line with SINTRAN III's line editing
- * (line_input.h), finds the command with SINTRAN III's abbreviation rule (command_lookup.h)
- * and says what it found. No command does its work yet; each one answers with its full name
- * and "not in sintranx yet". Running programs (:PROG, :BPUN on nd100x, :DOM on nd500x) waits
- * for the emulators' run-one-program call (src/docs/emulator-run-program-request.md).
+ * What it does today: prints the @ prompt, reads a line with the modern line editor
+ * (line_editor.h: history, cursor keys, TAB completion), finds the command with SINTRAN III's
+ * abbreviation rule (command_lookup.h) and says what it found. No command does its work yet;
+ * each one answers with its full name and "not in sintranx yet". Running programs (:PROG,
+ * :BPUN on nd100x, :DOM on nd500x) waits for the emulators' run-one-program call
+ * (src/docs/emulator-run-program-request.md). A running program reads and writes its terminal
+ * through ndmonlib's SINTRAN III terminal driver, not through the shell's line editor.
  */
 #ifndef SX_SHELL_H
 #define SX_SHELL_H

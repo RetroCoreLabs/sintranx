@@ -60,7 +60,7 @@ add_custom_command(OUTPUT ${SX_COMMANDS_C}
     COMMENT "Command names from commands.txt")
 
 # The sintranx shell: line editing, command lookup, the command loop.
-add_library(sxshell STATIC shell/line_input.c shell/command_lookup.c shell/shell.c ${SX_COMMANDS_C})
+add_library(sxshell STATIC shell/line_editor.c shell/command_lookup.c shell/shell.c ${SX_COMMANDS_C})
 target_include_directories(sxshell PUBLIC shell)
 target_link_libraries(sxshell PUBLIC sxconsole PRIVATE house_warnings)
 

@@ -14,20 +14,6 @@ answer is AMBIGUOUS.
 Settled by: running `HELP,,,` on lane 2 as SYSTEM and as a normal user, saving the output in
 `docs/measurements/`, and replacing `commands.txt` with it.
 
-## S2 - Echo and line ends on the command line are not measured
-
-- CONTROL A is echoed as the byte 001. That is measured for a file name read by MON 50B
-  (ndmonlib `mon_50B_OpenFile.c`), not for the command line. The window draws nothing for 001,
-  so the deleted character stays on the screen. The SINTRAN III Users Guide's OCR text shows an
-  arrow as the response.
-- CONTROL Q echoes nothing here. The Users Guide's OCR text shows a left arrow.
-- After RETURN the shell writes CR LF before its answer.
-- The layout of the `AMBIGUOUS` answer (its own line, nothing before it).
-- Other control keys (backspace included) are ignored.
-
-Settled by: typing each key at the `@` prompt on lane 2 with a byte trace of the terminal
-line, then copying what SINTRAN III sends.
-
 ## S3 - A full command name that also starts another command
 
 `sx_command_lookup` takes an exact full name even when it is also the start of a longer name;

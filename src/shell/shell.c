@@ -8,9 +8,13 @@
  * the GNU General Public License version 2 as published by the Free Software Foundation.
  * See the LICENSE file in the repository root.
  *
+ * The line is edited by line_editor.c and drawn here after every key: CR, the prompt, the
+ * line, blanks over what is left of a longer line drawn before, then BS back to the cursor.
+ * BS moves the console cursor left without erasing (console.h).
+ *
  * Texts that are sintranx's own, not SINTRAN III's, and are to be replaced by what lane 2
- * prints (src/docs/BUGS.md S2, S4): the line end written after RETURN, the answer for a
- * command not built yet, and the answer for a name that is no command.
+ * prints (src/docs/BUGS.md S4): the answer for a command not built yet, and the answer for a
+ * name that is no command.
  */
 #include "shell.h"
 
@@ -19,20 +23,93 @@
 
 #include "command_lookup.h"
 #include "commands_table.h"
-#include "line_input.h"
+#include "line_editor.h"
 
-static void echo_to_console(void *ctx, const char *bytes, size_t len)
-{
-    (void)sx_console_write((SxConsole *)ctx, bytes, len);
-}
+#define PROMPT "@"
+#define COLS   80
 
 static void put_text(SxConsole *con, const char *text)
 {
     (void)sx_console_write(con, text, strlen(text));
 }
 
+static void put_n(SxConsole *con, char ch, size_t n)
+{
+    char buf[COLS];
+    while (n > 0)
+    {
+        size_t k = (n < sizeof buf) ? n : sizeof buf;
+        memset(buf, ch, k);
+        (void)sx_console_write(con, buf, k);
+        n -= k;
+    }
+}
+
+/* Draw the line; drawn_len is how long the line drawn last time was, and is updated. */
+static void redraw(SxConsole *con, const SxEditor *ed, size_t *drawn_len)
+{
+    put_text(con, "\r" PROMPT);
+    (void)sx_console_write(con, ed->text, ed->len);
+    size_t blanks = (*drawn_len > ed->len) ? *drawn_len - ed->len : 0;
+    put_n(con, ' ', blanks);
+    put_n(con, '\b', blanks + (ed->len - ed->pos));
+    *drawn_len = ed->len;
+}
+
+/* The candidates of a double TAB, in columns. */
+static void show_candidates(SxConsole *con, const SxEditor *ed)
+{
+    size_t width = 0;
+    for (size_t i = 0; i < ed->cand_count; i++)
+    {
+        size_t n = strlen(ed->cands[i]);
+        width = (n > width) ? n : width;
+    }
+    width += 2;
+    size_t per_row = (width < COLS) ? (COLS - 1) / width : 1;
+    put_text(con, "\r\n");
+    for (size_t i = 0; i < ed->cand_count; i++)
+    {
+        put_text(con, ed->cands[i]);
+        bool row_end = ((i + 1) % per_row == 0) || (i + 1 == ed->cand_count);
+        if (row_end)
+        {
+            put_text(con, "\r\n");
+        }
+        else
+        {
+            put_n(con, ' ', width - strlen(ed->cands[i]));
+        }
+    }
+}
+
+/* Completion source: the command names the word abbreviates. Programs in the directory join
+ * them once the file system is in the core (src/docs/PLAN.md). */
+static size_t complete_commands(void *ctx, const char *word, bool first, const char **out,
+                                size_t max)
+{
+    (void)ctx;
+    if (!first)
+    {
+        return 0; /* file names: not until the file system exists */
+    }
+    size_t n = 0;
+    for (size_t i = 0; i < g_sx_command_count; i++)
+    {
+        if (word[0] == '\0' || sx_command_matches(word, g_sx_command_names[i]) != 0)
+        {
+            if (n < max)
+            {
+                out[n] = g_sx_command_names[i];
+            }
+            n++;
+        }
+    }
+    return n;
+}
+
 /* Copy the command word of line into word: leading '@' and blanks are skipped, the word ends
- * at a blank or a comma (the parameter separators of the Users Guide). */
+ * at a blank or a comma (the parameter separators of the SINTRAN III Users Guide). */
 static void command_word(const char *line, char *word, size_t size)
 {
     while (*line == ' ' || *line == '@')
@@ -50,8 +127,8 @@ static void command_word(const char *line, char *word, size_t size)
 
 static void run_line(SxConsole *con, const char *line)
 {
-    char word[SX_LINE_MAX + 1];
-    char msg[SX_LINE_MAX + 128];
+    char word[SX_EDIT_MAX + 1];
+    char msg[SX_EDIT_MAX + 128];
     command_word(line, word, sizeof word);
     if (word[0] == '\0')
     {
@@ -60,7 +137,7 @@ static void run_line(SxConsole *con, const char *line)
     int idx = sx_command_lookup(word, g_sx_command_names, g_sx_command_count);
     if (idx == SX_LOOKUP_AMBIGUOUS)
     {
-        put_text(con, "AMBIGUOUS\r\n"); /* the Users Guide's text; layout not measured (S2) */
+        put_text(con, "AMBIGUOUS\r\n"); /* the SINTRAN III Users Guide's answer */
     }
     else if (idx == SX_LOOKUP_NONE)
     {
@@ -81,22 +158,30 @@ int sx_shell_run(SxConsole *con)
     {
         return -1;
     }
-    SxLine line;
+    static _Thread_local SxEditor ed; /* large (the history): not on the thread's stack */
+    sx_editor_init(&ed, complete_commands, NULL);
     for (;;)
     {
-        put_text(con, "@");
-        sx_line_clear(&line);
-        SxLineState state = SX_LINE_MORE;
-        while (state == SX_LINE_MORE)
+        sx_editor_begin(&ed);
+        size_t drawn = 0;
+        redraw(con, &ed, &drawn);
+        SxEditResult res = SX_EDIT_MORE;
+        while (res != SX_EDIT_DONE)
         {
             int key = sx_console_read_key(con);
             if (key < 0)
             {
                 return 0; /* the window closed */
             }
-            state = sx_line_key(&line, (uint8_t)key, echo_to_console, con);
+            res = sx_editor_key(&ed, key);
+            if (res == SX_EDIT_LIST)
+            {
+                show_candidates(con, &ed);
+                drawn = 0;
+            }
+            redraw(con, &ed, &drawn);
         }
-        put_text(con, "\r\n"); /* not measured (S2) */
-        run_line(con, line.text);
+        put_text(con, "\r\n");
+        run_line(con, ed.text);
     }
 }

@@ -24,7 +24,7 @@ struct SxConsole
     int row;
     bool changed;
 
-    uint8_t keys[SX_CONSOLE_KEYS]; /* ring: keys[head] is the oldest key not read */
+    uint16_t keys[SX_CONSOLE_KEYS]; /* ring: keys[head] is the oldest key not read */
     size_t head;
     size_t count;
     bool closed;
@@ -131,7 +131,7 @@ int sx_console_write(SxConsole *c, const char *text, size_t len)
     return 0;
 }
 
-int sx_console_put_key(SxConsole *c, uint8_t key)
+int sx_console_put_key(SxConsole *c, uint16_t key)
 {
     if (c == NULL)
     {
