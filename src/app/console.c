@@ -271,6 +271,18 @@ void sx_console_close(SxConsole *c)
     SDL_UnlockMutex(c->lock);
 }
 
+int sx_console_column(SxConsole *c)
+{
+    if (c == NULL)
+    {
+        return -1;
+    }
+    SDL_LockMutex(c->lock);
+    const int col = c->col;
+    SDL_UnlockMutex(c->lock);
+    return col;
+}
+
 bool sx_console_snapshot(SxConsole *c, char out[SX_CONSOLE_ROWS][SX_CONSOLE_COLS],
                          int *cur_col, int *cur_row)
 {

@@ -1,0 +1,228 @@
+/*
+ * test_run.c - unit tests for running programs (run/run.h): the program file lookup, and a
+ * real ND-100 program run on nd100x with its MON calls on the kernel thread.
+ *
+ * SPDX-License-Identifier: GPL-2.0-only
+ * Copyright (C) 2026 RetroCore Labs
+ *
+ * This program is free software; you can redistribute it and/or modify it under the terms of
+ * the GNU General Public License version 2 as published by the Free Software Foundation.
+ * See the LICENSE file in the repository root.
+ *
+ * The program is a :BPUN the test writes itself, in the layout nd100x's own loader test builds
+ * (nd100x tests/test_load_bpun.c make_bpun): preamble with the start address, '!', address,
+ * count, the words, checksum, action 0 (start by itself). Instruction codes from nd100x
+ * src/cpu/cpu_disasm.c: SAA 170400B+n, SAT 171000B+n, MON 153000B+n. MON 2B OUTBT writes the
+ * byte in A to device T (1 = the terminal) and skips the next word on success
+ * (ndmonlib src/handlers/mon_2B_OutByte.c); MON 0B ends the program.
+ */
+#include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <unistd.h>
+
+#include <SDL3/SDL.h>
+
+#include "console.h"
+#include "core.h"
+#include "kernel.h"
+#include "run.h"
+#include "shell.h"
+#include "test.h"
+
+/* The program: prints "OK" on the terminal, then leaves. Loaded and started at 1000B. */
+static const uint16_t PROGRAM[] = {
+    0171001,             /* SAT 1      device 1: the terminal */
+    0170400 | 'O',       /* SAA 'O' */
+    0153002,             /* MON 2      OUTBT; skips the next word on success */
+    0170400,             /* SAA 0      (error path, skipped) */
+    0170400 | 'K',       /* SAA 'K' */
+    0153002,             /* MON 2 */
+    0170400,             /* SAA 0      (error path, skipped) */
+    0153000,             /* MON 0      leave */
+};
+
+static void put_be16(FILE *f, uint16_t v)
+{
+    (void)fputc((v >> 8u) & 0xFFu, f);
+    (void)fputc(v & 0xFFu, f);
+}
+
+/* Write the program as a :BPUN that starts by itself at 1000B. Returns 0 on success. */
+static int write_bpun(const char *path)
+{
+    FILE *f = fopen(path, "wb");
+    if (f == NULL)
+    {
+        return -1;
+    }
+    static const char pre[] = "\r\n001000/000000\r\n000000\r\n000001";
+    (void)fwrite(pre, 1, sizeof pre - 1, f);
+    (void)fputc('!', f);
+    const uint16_t n = (uint16_t)(sizeof PROGRAM / sizeof PROGRAM[0]);
+    put_be16(f, 01000);
+    put_be16(f, n);
+    uint16_t sum = 0;
+    for (uint16_t i = 0; i < n; i++)
+    {
+        put_be16(f, PROGRAM[i]);
+        sum = (uint16_t)(sum + PROGRAM[i]);
+    }
+    put_be16(f, sum);
+    put_be16(f, 0); /* action 0: start by itself */
+    return (fclose(f) == 0) ? 0 : -1;
+}
+
+static int touch(const char *dir, const char *name)
+{
+    char path[512];
+    (void)snprintf(path, sizeof path, "%s/%s", dir, name);
+    FILE *f = fopen(path, "wb");
+    return (f != NULL && fclose(f) == 0) ? 0 : -1;
+}
+
+static void remove_in(const char *dir, const char *name)
+{
+    char path[512];
+    (void)snprintf(path, sizeof path, "%s/%s", dir, name);
+    (void)remove(path);
+}
+
+/* The lookup: exact name, then .BPUN, .PROG, .DOM, any case; .xat side files never. */
+static void test_program_find(void)
+{
+    char dir[] = "/tmp/sxfindXXXXXX";
+    CHECK(mkdtemp(dir) != NULL);
+    CHECK(touch(dir, "edit.prog") == 0);
+    CHECK(touch(dir, "EDIT.BPUN") == 0);
+    CHECK(touch(dir, "link.dom") == 0);
+    CHECK(touch(dir, "only.prog.xat") == 0);
+    char out[600];
+    CHECK(sx_program_find(dir, "edit", out, sizeof out) == SX_PROG_ND100);
+    CHECK(strstr(out, "/EDIT.BPUN") != NULL); /* .BPUN before .PROG */
+    CHECK(sx_program_find(dir, "LINK", out, sizeof out) == SX_PROG_ND500);
+    CHECK(sx_program_find(dir, "only", out, sizeof out) == SX_PROG_NONE);
+    CHECK(sx_program_find(dir, "none", out, sizeof out) == SX_PROG_NONE);
+    CHECK(sx_program_find(dir, "../x", out, sizeof out) == SX_PROG_NONE);
+    CHECK(sx_program_find(dir, "edit", out, 4) == SX_PROG_NONE); /* does not fit */
+    CHECK(sx_program_find(NULL, "edit", out, sizeof out) == SX_PROG_NONE);
+    remove_in(dir, "edit.prog");
+    remove_in(dir, "EDIT.BPUN");
+    remove_in(dir, "link.dom");
+    remove_in(dir, "only.prog.xat");
+    (void)rmdir(dir);
+}
+
+static char *screen_text(SxConsole *c, char *buf, size_t size)
+{
+    char grid[SX_CONSOLE_ROWS][SX_CONSOLE_COLS];
+    int col;
+    int row;
+    (void)sx_console_snapshot(c, grid, &col, &row);
+    size_t n = 0;
+    for (int r = 0; r < SX_CONSOLE_ROWS && n + SX_CONSOLE_COLS + 2 < size; r++)
+    {
+        memcpy(buf + n, grid[r], SX_CONSOLE_COLS);
+        n += SX_CONSOLE_COLS;
+        buf[n++] = '\n';
+    }
+    buf[n] = '\0';
+    return buf;
+}
+
+typedef struct
+{
+    SxConsole *con;
+    SxRunner *runner;
+    SxSession *session;
+} ShellArgs;
+
+static int SDLCALL shell_thread(void *arg)
+{
+    ShellArgs *a = arg;
+    return sx_shell_run(a->con, a->runner, a->session);
+}
+
+/* A real run: nd100x loads the :BPUN, MON 2B writes to the window, MON 0B ends it. Then the
+ * same program again, typed by name at the shell. */
+static void test_run_nd100_program(void)
+{
+    char dir[] = "/tmp/sxrunXXXXXX";
+    CHECK(mkdtemp(dir) != NULL);
+    char path[600];
+    (void)snprintf(path, sizeof path, "%s/OKPROG.BPUN", dir);
+    CHECK(write_bpun(path) == 0);
+
+    SxKernel *k = sx_kernel_start();
+    CHECK(k != NULL);
+    CHECK(sx_core_start(k, dir) == 0);
+    char why[512] = "";
+    SxRunner *r = sx_runner_create(k, dir, why, sizeof why);
+    if (r == NULL)
+    {
+        printf("runner: %s\n", why);
+    }
+    CHECK(r != NULL);
+    SxConsole *c = sx_console_create();
+    SxSession *s = sx_session_create(r, c);
+    CHECK(s != NULL);
+
+    char msg[1024] = "";
+    char text[SX_CONSOLE_ROWS * (SX_CONSOLE_COLS + 1) + 1];
+    const int rc = sx_run_program(r, s, SX_PROG_ND100, path, "", msg, sizeof msg);
+    if (rc != 0)
+    {
+        printf("run: %s\n", msg);
+    }
+    CHECK(rc == 0);
+    CHECK(strncmp(screen_text(c, text, sizeof text), "OK", 2) == 0);
+
+    /* From the shell: the name typed in lower case finds OKPROG.BPUN. */
+    SxConsole *c2 = sx_console_create();
+    SxSession *s2 = sx_session_create(r, c2);
+    ShellArgs args = {c2, r, s2};
+    SDL_Thread *t = SDL_CreateThread(shell_thread, "shell", &args);
+    CHECK(t != NULL);
+    static const char typed[] = "okprog\r";
+    for (size_t i = 0; i + 1 < sizeof typed; i++)
+    {
+        CHECK(sx_console_put_key(c2, (uint16_t)typed[i]) == 0);
+    }
+    /* Wait (on the screen, not a sleep) for the prompt after the program: "@" on row 2. */
+    bool done = false;
+    for (int tries = 0; tries < 500 && !done; tries++)
+    {
+        (void)screen_text(c2, text, sizeof text);
+        done = (text[2 * (SX_CONSOLE_COLS + 1)] == '@');
+        if (!done)
+        {
+            SDL_Delay(10); /* poll the screen with a deadline (5 s): the console has no change signal */
+        }
+    }
+    CHECK(done);
+    if (!done)
+    {
+        printf("screen:\n%.*s\n", 4 * (SX_CONSOLE_COLS + 1), text);
+    }
+    CHECK(strncmp(text, "@okprog", 7) == 0);
+    CHECK(strncmp(text + SX_CONSOLE_COLS + 1, "OK", 2) == 0);
+    sx_console_close(c2);
+    SDL_WaitThread(t, NULL);
+
+    sx_session_destroy(r, s2);
+    sx_console_destroy(c2);
+    sx_session_destroy(r, s);
+    sx_console_destroy(c);
+    sx_runner_destroy(r);
+    CHECK(sx_core_stop(k) == 0);
+    sx_kernel_stop(k);
+    (void)remove(path);
+    (void)rmdir(dir);
+}
+
+const TestCase run_tests[] = {
+    {"program_find", test_program_find},
+    {"run_nd100_program", test_run_nd100_program},
+    {NULL, NULL},
+};

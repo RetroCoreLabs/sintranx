@@ -107,12 +107,12 @@ target_link_libraries(sintranx PRIVATE sxcore sxkernel sxsystem sxdesktop sxshel
                       SDL3::SDL3-static ${SX_PLATFORM_LIBS} house_warnings)
 
 enable_testing()
-add_executable(sintranx_unit_tests tests/test_main.c tests/test_console.c tests/test_shell.c tests/test_wm.c tests/test_tasks.c tests/test_kernel.c tests/test_core.c)
-target_link_libraries(sintranx_unit_tests PRIVATE mon sxcore sxkernel sxsystem sxdesktop sxshell sxconsole house_warnings)
+add_executable(sintranx_unit_tests tests/test_main.c tests/test_console.c tests/test_shell.c tests/test_wm.c tests/test_tasks.c tests/test_kernel.c tests/test_core.c tests/test_run.c)
+target_link_libraries(sintranx_unit_tests PRIVATE mon sxcore sxkernel sxsystem sxdesktop sxshell sxrun sxconsole house_warnings)
 
 # One ctest entry per suite (the runner's --suite), as nd100x registers one per test program,
 # so a failure names its suite. Label "unit".
-set(SX_SUITES console shell wm tasks kernel core)
+set(SX_SUITES console shell wm tasks kernel core run)
 foreach(suite IN LISTS SX_SUITES)
     add_test(NAME unit_${suite} COMMAND sintranx_unit_tests --suite ${suite})
     set_tests_properties(unit_${suite} PROPERTIES LABELS unit)

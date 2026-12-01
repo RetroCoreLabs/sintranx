@@ -211,6 +211,13 @@ int sx_shell_run(SxConsole *con, SxRunner *runner, SxSession *session)
     sx_editor_init(&ed, complete_commands, NULL);
     for (;;)
     {
+        /* A program can end in the middle of a line (its last output had no CR LF). The prompt
+         * then starts on a new line, so the redraw's CR does not write over that output. What
+         * SINTRAN III itself does here is not measured. */
+        if (sx_console_column(con) > 0)
+        {
+            put_text(con, "\r\n");
+        }
         sx_editor_begin(&ed);
         size_t drawn = 0;
         redraw(con, &ed, &drawn);

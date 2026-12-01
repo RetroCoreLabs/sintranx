@@ -131,6 +131,13 @@ int sx_console_wait_keys(SxConsole *c, size_t seen);
 void sx_console_close(SxConsole *c);
 
 /**
+ * @brief The cursor column, without touching the "changed" flag the window's drawing reads.
+ * @param c The console.
+ * @return 0 .. SX_CONSOLE_COLS (SX_CONSOLE_COLS after a full line); -1 when c is NULL.
+ */
+int sx_console_column(SxConsole *c);
+
+/**
  * @brief Copy the grid and the cursor for drawing.
  * @param c       The console.
  * @param out     Receives the grid, row by row, blanks where nothing is written.
