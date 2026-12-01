@@ -1,17 +1,17 @@
 # sintranx plan
 
-Next: the task manager window.
+Next: the kernel thread started by the app, then running programs once nd-lang delivers
+the run-one-program libraries.
 
 Outstanding work only; finished items are deleted. The overall plan and its background are in
 nd-lang `docs/plan-modern-sintran.md`.
 
 ## Desktop
 
-- **Task manager** window: lists everything that runs, in groups:
-  - user apps: each terminal and the program running in it, per user;
-  - RT programs;
-  - system parts that no user started: the kernel thread (MON calls), the file system,
-    COSMOS, XMSG and the other services.
+- **Task manager**: shows the task list (start menu, "Task manager"). Each new part adds
+  itself to `system/tasks.h` when it starts: the kernel thread, the file system, COSMOS, XMSG,
+  RT programs. The program a terminal runs replaces "shell" in its row. A list longer than
+  25 rows needs scrolling.
 - **Remote users**: users who log in over SSH or telnet appear in the task manager with their
   sessions and programs, like the local windows.
 - Ideas, to be refined as the system grows (owner, 2026-12-01).

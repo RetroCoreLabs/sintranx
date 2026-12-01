@@ -25,6 +25,7 @@
 
 #include "console.h"
 #include "shell.h"
+#include "tasks.h"
 #include "wm.h"
 
 #define FONT_PX        8    /* SDL's debug font: 8 x 8 pixels at scale 1 */
@@ -39,8 +40,16 @@ typedef struct
 {
     SxConsole *con;
     SDL_Thread *shell;
-    int number; /* TERM <number> in the title */
+    int number;  /* TERM <number> in the title */
+    int task_id; /* its entry in the task list; -1 when it has none */
 } Terminal;
+
+/* Everything that runs, for the task manager (system/tasks.h). Made before any terminal and
+ * freed after the last one. */
+static SxTasks *s_tasks;
+
+/* The user of a local terminal until logins exist (plan-modern-sintran.md section 8). */
+#define LOCAL_USER "local"
 
 static int SDLCALL shell_thread(void *arg)
 {
@@ -115,6 +124,8 @@ static Terminal *terminal_open(SxWm *wm, int number)
     {
         SDL_Log("shell thread: %s", SDL_GetError());
     }
+    t->task_id = sx_tasks_add(s_tasks, SX_TASK_USER, title, LOCAL_USER,
+                              (t->shell != NULL) ? "shell" : "shell did not start");
     return t;
 }
 
@@ -131,6 +142,7 @@ static void terminal_free(Terminal *t)
         SDL_WaitThread(t->shell, NULL);
     }
     sx_console_destroy(t->con);
+    (void)sx_tasks_remove(s_tasks, t->task_id); /* -1 when it had no entry: nothing to do */
     SDL_free(t);
 }
 
@@ -174,6 +186,26 @@ static void draw_terminal(SDL_Renderer *r, SxRect area, float scale, Terminal *t
     SDL_SetRenderScale(r, 1.0f, 1.0f);
 }
 
+/* The task manager: the task list as 80 x 25 text, grey on dark blue. */
+static void draw_tasks(SDL_Renderer *r, SxRect area, float scale)
+{
+    static char grid[SX_CONSOLE_ROWS][SX_CONSOLE_COLS];
+    (void)sx_tasks_format(s_tasks, &grid[0][0], SX_CONSOLE_ROWS, SX_CONSOLE_COLS);
+    fill(r, area, 10, 20, 40);
+    SDL_SetRenderScale(r, scale, scale);
+    SDL_SetRenderDrawColor(r, 210, 210, 210, 255);
+    const float ox = (float)area.x / scale;
+    const float oy = (float)area.y / scale;
+    char line[SX_CONSOLE_COLS + 1];
+    for (int row = 0; row < SX_CONSOLE_ROWS; row++)
+    {
+        SDL_memcpy(line, grid[row], SX_CONSOLE_COLS);
+        line[SX_CONSOLE_COLS] = '\0';
+        SDL_RenderDebugText(r, ox, oy + (float)(row * 8), line);
+    }
+    SDL_SetRenderScale(r, 1.0f, 1.0f);
+}
+
 static void draw_window(SDL_Renderer *r, const SxWindow *win, bool front, bool blink)
 {
     fill(r, win->frame, 90, 90, 90); /* border */
@@ -197,7 +229,11 @@ static void draw_window(SDL_Renderer *r, const SxWindow *win, bool front, bool b
     box = sx_wm_box_rect(win, SX_HIT_CLOSE);
     fill(r, box, 170, 40, 40);
     text(r, box.x + 3, box.y + 3, "x");
-    if (win->kind == SX_CONTENT_TERMINAL)
+    if (win->kind == SX_CONTENT_TASKS)
+    {
+        draw_tasks(r, sx_wm_content_rect(win), win->scale);
+    }
+    else if (win->kind == SX_CONTENT_TERMINAL)
     {
         SxRect inner = {win->frame.x + SX_WM_BORDER, win->frame.y + SX_WM_BORDER + SX_WM_TITLE_H,
                         win->frame.w - (2 * SX_WM_BORDER),
@@ -285,9 +321,25 @@ static void send_key(SxWm *wm, uint16_t key)
 /* The start menu, top to bottom. Only consoles for now (src/docs/PLAN.md). */
 enum
 {
-    MENU_CONSOLE = 0
+    MENU_CONSOLE = 0,
+    MENU_TASKS
 };
-static const char *const MENU_ITEMS[] = {"Console"};
+static const char *const MENU_ITEMS[] = {"Console", "Task manager"};
+
+/* Open the task manager, or bring the open one to the front: there is only one. */
+static void tasks_open(SxWm *wm)
+{
+    for (size_t i = 0; i < wm->count; i++)
+    {
+        if (wm->windows[i].kind == SX_CONTENT_TASKS)
+        {
+            (void)sx_wm_raise(wm, wm->windows[i].id);
+            return;
+        }
+    }
+    (void)sx_wm_open(wm, "Task manager", SX_CONTENT_TASKS, NULL, TERM_BASE_W, TERM_BASE_H,
+                     TERM_DEF_SCALE);
+}
 
 static void mouse_down(SxWm *wm, int x, int y, int clicks, int *next_number)
 {
@@ -298,6 +350,10 @@ static void mouse_down(SxWm *wm, int x, int y, int clicks, int *next_number)
         {
             (*next_number)++;
         }
+    }
+    else if (hit.kind == SX_HIT_MENU_ITEM && hit.item == MENU_TASKS)
+    {
+        tasks_open(wm);
     }
     else if (hit.kind == SX_HIT_CLOSE)
     {
@@ -371,6 +427,16 @@ int main(int argc, char *argv[])
         SDL_Quit();
         return 1;
     }
+    s_tasks = sx_tasks_create();
+    if (s_tasks == NULL)
+    {
+        SDL_Log("task list: %s", SDL_GetError());
+        SDL_DestroyRenderer(ren);
+        SDL_DestroyWindow(win);
+        SDL_Quit();
+        return 1;
+    }
+    const int ui_task = sx_tasks_add(s_tasks, SX_TASK_SYSTEM, "Desktop", "", "UI thread");
     static SxWm wm;
     sx_wm_init(&wm, DESK_W, DESK_H);
     sx_wm_set_menu(&wm, MENU_ITEMS, sizeof MENU_ITEMS / sizeof MENU_ITEMS[0]);
@@ -402,6 +468,8 @@ int main(int argc, char *argv[])
     {
         close_window(&wm, wm.windows[wm.count - 1].id);
     }
+    (void)sx_tasks_remove(s_tasks, ui_task);
+    sx_tasks_destroy(s_tasks);
     SDL_DestroyRenderer(ren);
     SDL_DestroyWindow(win);
     SDL_Quit();

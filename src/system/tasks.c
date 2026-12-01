@@ -1,0 +1,204 @@
+/*
+ * tasks.c - the list of everything that runs in sintranx (see tasks.h).
+ *
+ * SPDX-License-Identifier: GPL-2.0-only
+ * Copyright (C) 2026 RetroCore Labs
+ *
+ * This program is free software; you can redistribute it and/or modify it under the terms of
+ * the GNU General Public License version 2 as published by the Free Software Foundation.
+ * See the LICENSE file in the repository root.
+ */
+#include "tasks.h"
+
+#include <stdio.h>
+#include <string.h>
+
+#include <SDL3/SDL.h>
+
+typedef struct
+{
+    int id; /* 0 = free slot */
+    SxTaskGroup group;
+    char name[SX_TASK_NAME_MAX + 1];
+    char owner[SX_TASK_OWNER_MAX + 1];
+    char what[SX_TASK_WHAT_MAX + 1];
+} TaskEntry;
+
+struct SxTasks
+{
+    SDL_Mutex *lock;
+    TaskEntry entries[SX_TASKS_MAX]; /* in the order added; removal closes the gap */
+    size_t count;
+    int next_id;
+};
+
+static const char *const GROUP_TITLES[SX_TASK_GROUPS] = {
+    "User programs", "RT programs", "System parts (no user started them)"};
+
+SxTasks *sx_tasks_create(void)
+{
+    SxTasks *t = SDL_calloc(1, sizeof *t);
+    if (t == NULL)
+    {
+        return NULL;
+    }
+    t->lock = SDL_CreateMutex();
+    if (t->lock == NULL)
+    {
+        SDL_free(t);
+        return NULL;
+    }
+    t->next_id = 1;
+    return t;
+}
+
+void sx_tasks_destroy(SxTasks *t)
+{
+    if (t == NULL)
+    {
+        return;
+    }
+    SDL_DestroyMutex(t->lock);
+    SDL_free(t);
+}
+
+int sx_tasks_add(SxTasks *t, SxTaskGroup group, const char *name, const char *owner,
+                 const char *what)
+{
+    if (t == NULL || name == NULL || owner == NULL || what == NULL || (int)group < 0 ||
+        group >= SX_TASK_GROUPS)
+    {
+        return -1;
+    }
+    SDL_LockMutex(t->lock);
+    int id = -1;
+    if (t->count < SX_TASKS_MAX)
+    {
+        TaskEntry *e = &t->entries[t->count];
+        e->id = t->next_id;
+        e->group = group;
+        (void)snprintf(e->name, sizeof e->name, "%s", name);
+        (void)snprintf(e->owner, sizeof e->owner, "%s", owner);
+        (void)snprintf(e->what, sizeof e->what, "%s", what);
+        t->count++;
+        t->next_id++;
+        id = e->id;
+    }
+    SDL_UnlockMutex(t->lock);
+    return id;
+}
+
+/* Index of entry id, or -1. Caller holds the lock. */
+static int find(const SxTasks *t, int id)
+{
+    for (size_t i = 0; i < t->count; i++)
+    {
+        if (t->entries[i].id == id)
+        {
+            return (int)i;
+        }
+    }
+    return -1;
+}
+
+int sx_tasks_set_what(SxTasks *t, int id, const char *what)
+{
+    if (t == NULL || what == NULL)
+    {
+        return -1;
+    }
+    SDL_LockMutex(t->lock);
+    int i = find(t, id);
+    if (i >= 0)
+    {
+        (void)snprintf(t->entries[i].what, sizeof t->entries[i].what, "%s", what);
+    }
+    SDL_UnlockMutex(t->lock);
+    return (i >= 0) ? 0 : -1;
+}
+
+int sx_tasks_remove(SxTasks *t, int id)
+{
+    if (t == NULL)
+    {
+        return -1;
+    }
+    SDL_LockMutex(t->lock);
+    int i = find(t, id);
+    if (i >= 0)
+    {
+        memmove(&t->entries[i], &t->entries[i + 1],
+                (t->count - (size_t)i - 1) * sizeof t->entries[0]);
+        t->count--;
+    }
+    SDL_UnlockMutex(t->lock);
+    return (i >= 0) ? 0 : -1;
+}
+
+size_t sx_tasks_count(SxTasks *t, SxTaskGroup group)
+{
+    if (t == NULL || (int)group < 0 || group >= SX_TASK_GROUPS)
+    {
+        return 0;
+    }
+    SDL_LockMutex(t->lock);
+    size_t n = 0;
+    for (size_t i = 0; i < t->count; i++)
+    {
+        n += (t->entries[i].group == group) ? 1u : 0u;
+    }
+    SDL_UnlockMutex(t->lock);
+    return n;
+}
+
+/* Put text in row r of out, blank-filled; returns r + 1, or r when out is full. */
+static size_t put_row(char *out, size_t rows, size_t cols, size_t r, const char *text)
+{
+    if (r >= rows)
+    {
+        return r;
+    }
+    char *row = &out[r * cols];
+    memset(row, ' ', cols);
+    size_t n = strlen(text);
+    memcpy(row, text, (n < cols) ? n : cols);
+    return r + 1;
+}
+
+int sx_tasks_format(SxTasks *t, char *out, size_t rows, size_t cols)
+{
+    if (t == NULL || out == NULL || rows == 0 || cols == 0)
+    {
+        return -1;
+    }
+    memset(out, ' ', rows * cols);
+    char line[160];
+    size_t r = 0;
+    SDL_LockMutex(t->lock);
+    for (int g = 0; g < (int)SX_TASK_GROUPS; g++)
+    {
+        if (g > 0)
+        {
+            r = put_row(out, rows, cols, r, "");
+        }
+        r = put_row(out, rows, cols, r, GROUP_TITLES[g]);
+        bool any = false;
+        for (size_t i = 0; i < t->count; i++)
+        {
+            const TaskEntry *e = &t->entries[i];
+            if ((int)e->group != g)
+            {
+                continue;
+            }
+            any = true;
+            (void)snprintf(line, sizeof line, "  %-20s %-12s %s", e->name, e->owner, e->what);
+            r = put_row(out, rows, cols, r, line);
+        }
+        if (!any)
+        {
+            r = put_row(out, rows, cols, r, "  (none)");
+        }
+    }
+    SDL_UnlockMutex(t->lock);
+    return (int)r;
+}

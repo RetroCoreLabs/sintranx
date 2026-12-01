@@ -35,8 +35,10 @@ extern int g_test_failures;
 extern const TestCase console_tests[];
 extern const TestCase shell_tests[];
 extern const TestCase wm_tests[];
+extern const TestCase tasks_tests[];
 #define CONSOLE_TESTS console_tests
 #define SHELL_TESTS   shell_tests
 #define WM_TESTS      wm_tests
+#define TASKS_TESTS   tasks_tests
 
 #endif

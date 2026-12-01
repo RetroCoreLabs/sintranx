@@ -1,0 +1,93 @@
+/*
+ * test_tasks.c - unit tests for the task list (system/tasks.h).
+ *
+ * SPDX-License-Identifier: GPL-2.0-only
+ * Copyright (C) 2026 RetroCore Labs
+ *
+ * This program is free software; you can redistribute it and/or modify it under the terms of
+ * the GNU General Public License version 2 as published by the Free Software Foundation.
+ * See the LICENSE file in the repository root.
+ */
+#include <string.h>
+
+#include "tasks.h"
+#include "test.h"
+
+#define ROWS 25
+#define COLS 80
+
+static char g_grid[ROWS][COLS];
+static char g_row[COLS + 1];
+
+/* Row r of the formatted list without trailing blanks. */
+static const char *row(int r)
+{
+    memcpy(g_row, g_grid[r], COLS);
+    int n = COLS;
+    while (n > 0 && g_row[n - 1] == ' ')
+    {
+        n--;
+    }
+    g_row[n] = '\0';
+    return g_row;
+}
+
+static void test_tasks_empty(void)
+{
+    SxTasks *t = sx_tasks_create();
+    CHECK(sx_tasks_format(t, &g_grid[0][0], ROWS, COLS) == 8);
+    CHECK(strcmp(row(0), "User programs") == 0);
+    CHECK(strcmp(row(1), "  (none)") == 0);
+    CHECK(strcmp(row(2), "") == 0);
+    CHECK(strcmp(row(3), "RT programs") == 0);
+    CHECK(strcmp(row(6), "System parts (no user started them)") == 0);
+    CHECK(strcmp(row(7), "  (none)") == 0);
+    sx_tasks_destroy(t);
+}
+
+static void test_tasks_add_change_remove(void)
+{
+    SxTasks *t = sx_tasks_create();
+    int a = sx_tasks_add(t, SX_TASK_USER, "TERM 1", "local", "shell");
+    int b = sx_tasks_add(t, SX_TASK_SYSTEM, "Desktop", "", "UI thread");
+    int c = sx_tasks_add(t, SX_TASK_USER, "TERM 2", "local", "shell");
+    CHECK(a > 0 && b > a && c > b);
+    CHECK(sx_tasks_count(t, SX_TASK_USER) == 2 && sx_tasks_count(t, SX_TASK_RT) == 0);
+    CHECK(sx_tasks_set_what(t, c, "LIST-FILES") == 0);
+    (void)sx_tasks_format(t, &g_grid[0][0], ROWS, COLS);
+    CHECK(strcmp(row(1), "  TERM 1               local        shell") == 0);
+    CHECK(strcmp(row(2), "  TERM 2               local        LIST-FILES") == 0);
+    CHECK(strcmp(row(8), "  Desktop                           UI thread") == 0);
+    CHECK(sx_tasks_remove(t, a) == 0);
+    CHECK(sx_tasks_remove(t, a) == -1);
+    CHECK(sx_tasks_set_what(t, a, "x") == -1);
+    (void)sx_tasks_format(t, &g_grid[0][0], ROWS, COLS);
+    CHECK(strncmp(row(1), "  TERM 2", 8) == 0);
+    int d = sx_tasks_add(t, SX_TASK_RT, "RT", "", "");
+    CHECK(d > c); /* ids are never reused */
+    sx_tasks_destroy(t);
+}
+
+static void test_tasks_limits(void)
+{
+    SxTasks *t = sx_tasks_create();
+    CHECK(sx_tasks_add(t, SX_TASK_GROUPS, "x", "", "") == -1);
+    CHECK(sx_tasks_add(t, SX_TASK_USER, NULL, "", "") == -1);
+    CHECK(sx_tasks_add(NULL, SX_TASK_USER, "x", "", "") == -1);
+    for (int i = 0; i < SX_TASKS_MAX; i++)
+    {
+        CHECK(sx_tasks_add(t, SX_TASK_USER, "x", "", "") > 0);
+    }
+    CHECK(sx_tasks_add(t, SX_TASK_USER, "x", "", "") == -1); /* full */
+    /* More rows than fit: the list stops at the last row. */
+    CHECK(sx_tasks_format(t, &g_grid[0][0], ROWS, COLS) == ROWS);
+    CHECK(sx_tasks_format(t, NULL, ROWS, COLS) == -1);
+    sx_tasks_destroy(t);
+}
+
+const TestCase tasks_tests[] = {
+    {"tasks_empty", test_tasks_empty},
+    {"tasks_add_change_remove", test_tasks_add_change_remove},
+    {"tasks_limits", test_tasks_limits},
+    {NULL, NULL},
+};
