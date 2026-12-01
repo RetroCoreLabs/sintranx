@@ -188,15 +188,18 @@ static void test_run_nd100_program(void)
     {
         CHECK(sx_console_put_key(c2, (uint16_t)typed[i]) == 0);
     }
-    /* Wait (on the screen, not a sleep) for the prompt after the program: "@" on row 2. */
+    /* Wait for the prompt after the program, "@" on row 2: read the screen, and when it is
+     * not there yet wait for the next change (5 s at most per change). */
     bool done = false;
-    for (int tries = 0; tries < 500 && !done; tries++)
+    for (;;)
     {
+        char grid[SX_CONSOLE_ROWS][SX_CONSOLE_COLS];
+        const uint64_t gen = sx_console_read_grid(c2, grid, NULL, NULL);
         (void)screen_text(c2, text, sizeof text);
-        done = (text[2 * (SX_CONSOLE_COLS + 1)] == '@');
-        if (!done)
+        done = (grid[2][0] == '@');
+        if (done || sx_console_wait_change(c2, gen, 5000) != 0)
         {
-            SDL_Delay(10); /* poll the screen with a deadline (5 s): the console has no change signal */
+            break;
         }
     }
     CHECK(done);

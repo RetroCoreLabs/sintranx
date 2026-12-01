@@ -18,11 +18,13 @@ struct SxConsole
 {
     SDL_Mutex *lock;
     SDL_Condition *key_ready;
+    SDL_Condition *grid_changed; /* broadcast on every change of the grid, and at close */
 
     char grid[SX_CONSOLE_ROWS][SX_CONSOLE_COLS];
     int col;
     int row;
-    bool changed;
+    bool changed;         /* for the window's drawing: cleared by sx_console_snapshot */
+    uint64_t generation;  /* for readers outside the window: counts every grid change */
 
     uint16_t keys[SX_CONSOLE_KEYS]; /* ring: keys[head] is the oldest key not read */
     size_t head;
@@ -40,7 +42,8 @@ SxConsole *sx_console_create(void)
     }
     c->lock = SDL_CreateMutex();
     c->key_ready = SDL_CreateCondition();
-    if (c->lock == NULL || c->key_ready == NULL)
+    c->grid_changed = SDL_CreateCondition();
+    if (c->lock == NULL || c->key_ready == NULL || c->grid_changed == NULL)
     {
         sx_console_destroy(c);
         return NULL;
@@ -59,6 +62,10 @@ void sx_console_destroy(SxConsole *c)
     if (c->key_ready != NULL)
     {
         SDL_DestroyCondition(c->key_ready);
+    }
+    if (c->grid_changed != NULL)
+    {
+        SDL_DestroyCondition(c->grid_changed);
     }
     if (c->lock != NULL)
     {
@@ -128,6 +135,8 @@ int sx_console_write(SxConsole *c, const char *text, size_t len)
         }
     }
     c->changed = true;
+    c->generation++;
+    SDL_BroadcastCondition(c->grid_changed);
     SDL_UnlockMutex(c->lock);
     return 0;
 }
@@ -268,7 +277,57 @@ void sx_console_close(SxConsole *c)
     SDL_LockMutex(c->lock);
     c->closed = true;
     SDL_BroadcastCondition(c->key_ready);
+    SDL_BroadcastCondition(c->grid_changed);
     SDL_UnlockMutex(c->lock);
+}
+
+uint64_t sx_console_read_grid(SxConsole *c, char out[SX_CONSOLE_ROWS][SX_CONSOLE_COLS],
+                              int *cur_col, int *cur_row)
+{
+    if (c == NULL || out == NULL)
+    {
+        return 0;
+    }
+    SDL_LockMutex(c->lock);
+    memcpy(out, c->grid, sizeof c->grid);
+    if (cur_col != NULL)
+    {
+        *cur_col = c->col;
+    }
+    if (cur_row != NULL)
+    {
+        *cur_row = c->row;
+    }
+    const uint64_t gen = c->generation;
+    SDL_UnlockMutex(c->lock);
+    return gen;
+}
+
+int sx_console_wait_change(SxConsole *c, uint64_t seen, uint32_t timeout_ms)
+{
+    if (c == NULL)
+    {
+        return -1;
+    }
+    const uint64_t deadline = SDL_GetTicks() + timeout_ms;
+    SDL_LockMutex(c->lock);
+    int rc = 0;
+    while (c->generation == seen && !c->closed)
+    {
+        const uint64_t now = SDL_GetTicks();
+        if (now >= deadline)
+        {
+            rc = 1;
+            break;
+        }
+        (void)SDL_WaitConditionTimeout(c->grid_changed, c->lock, (Sint32)(deadline - now));
+    }
+    if (rc == 0 && c->generation == seen)
+    {
+        rc = -1; /* closed with no change */
+    }
+    SDL_UnlockMutex(c->lock);
+    return rc;
 }
 
 int sx_console_column(SxConsole *c)

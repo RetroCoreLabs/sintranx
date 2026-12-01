@@ -161,7 +161,56 @@ static void test_console_close_wakes_reader(void)
     sx_console_destroy(c);
 }
 
+/* A reader outside the window: its copy leaves the window's "changed" flag alone, and the
+ * change count moves with every write. */
+static void test_console_read_grid_keeps_changed(void)
+{
+    SxConsole *c = sx_console_create();
+    char grid[SX_CONSOLE_ROWS][SX_CONSOLE_COLS];
+    int col = -1;
+    int row = -1;
+    const uint64_t g0 = sx_console_read_grid(c, grid, &col, &row);
+    CHECK(sx_console_write(c, "AB", 2) == 0);
+    const uint64_t g1 = sx_console_read_grid(c, grid, &col, &row);
+    CHECK(g1 != g0);
+    CHECK(grid[0][0] == 'A' && grid[0][1] == 'B' && col == 2 && row == 0);
+    CHECK(sx_console_snapshot(c, grid, &col, &row)); /* the window still sees the change */
+    CHECK(sx_console_read_grid(c, grid, NULL, NULL) == g1); /* drawing does not count */
+    CHECK(sx_console_read_grid(NULL, grid, NULL, NULL) == 0);
+    sx_console_destroy(c);
+}
+
+static int SDLCALL writer(void *arg)
+{
+    SxConsole *c = arg;
+    return sx_console_write(c, "X", 1);
+}
+
+/* The wait returns at once for a change already made, on a write from another thread, after
+ * the time when nothing changes, and with -1 when the window closes. */
+static void test_console_wait_change(void)
+{
+    SxConsole *c = sx_console_create();
+    char grid[SX_CONSOLE_ROWS][SX_CONSOLE_COLS];
+    const uint64_t g0 = sx_console_read_grid(c, grid, NULL, NULL);
+    CHECK(sx_console_write(c, "a", 1) == 0);
+    CHECK(sx_console_wait_change(c, g0, 0) == 0); /* already changed */
+    const uint64_t g1 = sx_console_read_grid(c, grid, NULL, NULL);
+    CHECK(sx_console_wait_change(c, g1, 20) == 1); /* nothing changes: time runs out */
+    SDL_Thread *t = SDL_CreateThread(writer, "writer", c);
+    CHECK(t != NULL);
+    CHECK(sx_console_wait_change(c, g1, 10000) == 0);
+    SDL_WaitThread(t, NULL);
+    const uint64_t g2 = sx_console_read_grid(c, grid, NULL, NULL);
+    sx_console_close(c);
+    CHECK(sx_console_wait_change(c, g2, 10000) == -1);
+    CHECK(sx_console_wait_change(NULL, 0, 0) == -1);
+    sx_console_destroy(c);
+}
+
 const TestCase console_tests[] = {
+    {"console_read_grid_keeps_changed", test_console_read_grid_keeps_changed},
+    {"console_wait_change", test_console_wait_change},
     {"console_cr_lf", test_console_cr_lf},
     {"console_lf_keeps_column", test_console_lf_keeps_column},
     {"console_parity_and_control", test_console_parity_and_control},

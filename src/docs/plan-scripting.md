@@ -1,6 +1,6 @@
 # Scripting sintranx from outside
 
-Next: decide the port, then build the console pieces (items 2 and 3 under "Missing").
+Next: decide the port, then the MCP thread and the terminal list (items 1 and 3 below).
 
 Owner request (2026-12-01): sintranx must be scriptable from outside, perhaps as nd100x is from
 Python. Analysis of nd100x and RetroTerm below; nothing built yet.
@@ -54,17 +54,15 @@ state; calls run one at a time; UI changes go through the UI thread.
 
 ## Missing pieces in sintranx
 
+The console already gives a read that leaves the window's drawing alone and a wait for the
+next change (`sx_console_read_grid`, `sx_console_wait_change`).
+
 1. Opening and closing a terminal from the MCP thread: the window manager belongs to the UI
    thread, so the MCP thread asks the UI thread (`SDL_RunOnMainThread` or a user event) and
    waits for the answer.
-2. The console's "changed" flag serves one reader: `sx_console_snapshot` clears it, so an MCP
-   read would make the window miss a redraw. Add a change counter and a read that does not
-   clear the flag.
-3. Waiting for screen text: a condition the console signals on every change, and
-   `sx_console_wait_change(console, counter, deadline)`; waitfor loops read, match, wait.
-4. How a program ended, per session (normal end, MON stop and its text, aborted), for `run`.
-5. A stable id per terminal and a terminal list the MCP thread can read safely.
-6. `quit`: a flag the UI loop checks.
+2. How a program ended, per session (normal end, MON stop and its text, aborted), for `run`.
+3. A stable id per terminal and a terminal list the MCP thread can read safely.
+4. `quit`: a flag the UI loop checks.
 
 ## Tests it gives
 

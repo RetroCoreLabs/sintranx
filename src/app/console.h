@@ -131,6 +131,30 @@ int sx_console_wait_keys(SxConsole *c, size_t seen);
 void sx_console_close(SxConsole *c);
 
 /**
+ * @brief Copy the grid for a reader outside the window (a script, a test), without touching
+ *        the "changed" flag the window's drawing reads.
+ * @param c       The console.
+ * @param out     Receives the grid, row by row.
+ * @param cur_col Receives the cursor column (SX_CONSOLE_COLS after a full line); NULL: not
+ *                wanted.
+ * @param cur_row Receives the cursor row; NULL: not wanted.
+ * @return The change count of the copy: pass it to sx_console_wait_change. 0 when c or out
+ *         is NULL (nothing copied).
+ */
+uint64_t sx_console_read_grid(SxConsole *c, char out[SX_CONSOLE_ROWS][SX_CONSOLE_COLS],
+                              int *cur_col, int *cur_row);
+
+/**
+ * @brief Wait until the grid changes after the copy that returned seen.
+ * @param c          The console.
+ * @param seen       What sx_console_read_grid returned.
+ * @param timeout_ms How long to wait at most.
+ * @return 0 when it changed (also when it already had); 1 when the time ran out; -1 when the
+ *         window closed with no change, or c is NULL.
+ */
+int sx_console_wait_change(SxConsole *c, uint64_t seen, uint32_t timeout_ms);
+
+/**
  * @brief The cursor column, without touching the "changed" flag the window's drawing reads.
  * @param c The console.
  * @return 0 .. SX_CONSOLE_COLS (SX_CONSOLE_COLS after a full line); -1 when c is NULL.
