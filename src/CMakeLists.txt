@@ -53,6 +53,13 @@ add_subdirectory(external/SDL EXCLUDE_FROM_ALL)
 # (src/docs/os-design.md). Its tests and tools are skipped when it is a subdirectory.
 add_subdirectory(external/ndmonlib EXCLUDE_FROM_ALL)
 
+# nd100x: the ND-100 CPU and machine with its run-one-program libraries nd100_mon and
+# nd100_run, and inside it nd500x with nd500_mon and nd500_run (docs/RUN-PROGRAM-LIBRARY.md
+# in both). As a subproject nd100x builds libraries only (ND100X_LIBRARIES_ONLY) and uses the
+# mon target above, so the program holds one ndmonlib. Its debugger is not wanted here.
+set(DEBUGGER_ENABLED OFF CACHE BOOL "" FORCE)
+add_subdirectory(external/nd100x EXCLUDE_FROM_ALL)
+
 # The text grid of a console window. It uses only SDL's mutex and condition, never video, so
 # the unit tests run without a display.
 add_library(sxconsole STATIC app/console.c)

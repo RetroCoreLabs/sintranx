@@ -36,3 +36,17 @@ stack is `main` -> `draw` -> `SDL_RenderPresent` -> SDL's `GL_RunCommandQueue` -
 driver (no symbols). No sintranx or ndmonlib frame is on it. The unit tests, which CI runs
 under the sanitizers, open no window and report no leak. Open: whether SDL or the driver
 should free it; to be checked on a machine with another OpenGL driver.
+
+## S6 - A terminal read that waits for a key would hold the kernel thread
+
+Found 2026-12-01 while wiring the run libraries (not built yet). ndmonlib answers a terminal
+read inside the monitor call: when no key is waiting it calls the console's `wait_for_input` /
+`wait_for_new_input` (`mon_console_wait_for_input`, ndmonlib `src/support/mon_file_table.c`)
+and blocks until one comes. sintranx runs every monitor call on its one kernel thread
+(`kernel.h`), so one program waiting for a key would stop every other user's and program's
+calls. SINTRAN III does not do this: a program waiting for terminal input is set aside and
+the monitor serves the others. The fix belongs in the design of the kernel thread and
+ndmonlib together (a call that must wait gives the kernel thread back and is resumed when its
+key comes); it is not to be papered over by running waits on the caller's thread. Until it is
+fixed, only one program at a time may run (nd100x has one CPU per process in any case).
+

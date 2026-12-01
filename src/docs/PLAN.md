@@ -30,10 +30,16 @@ Full SINTRAN III machines inside sintranx, a VM manager, virtual cables for XMSG
 virtual switches for ethernet: `plan-virtual-machines.md`. Not early; the early work keeps room
 for it (a VM console window kind, a start menu item, a task manager group).
 
+## Kernel
+
+- **A MON call that waits** (a terminal read with no key typed) must give the kernel thread
+  back and be resumed when its key comes, as SINTRAN III sets a waiting program aside
+  (BUGS.md S6). Needed before two programs can run at once.
+
 ## Waiting on the nd-lang session
 
 - nd500x inside nd100x is still built without its MON libraries (ND500X_WITH_NDMON=OFF);
   nd-lang to switch it on when the parent has a `mon` target.
-- nd100x cannot be a CMake subproject yet (measured 2026-12-01 at a977655): it makes
-  `cjson_objects` a second time, and it uses CMAKE_SOURCE_DIR as its own root (mkptypes is
-  looked for under sintranx/src/tools). Asked of nd-lang; running :PROG/:BPUN waits on it.
+- One library call in nd100x (and nd500x) that sets up the machine exactly as `--shell` does,
+  so sintranx does not copy front-end code (asked 2026-12-01). Running :PROG/:BPUN/:DOM waits
+  on it.
