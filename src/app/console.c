@@ -1,0 +1,194 @@
+/*
+ * console.c - see console.h.
+ */
+#include "console.h"
+
+#include <SDL3/SDL.h>
+#include <stdlib.h>
+#include <string.h>
+
+struct SxConsole
+{
+    SDL_Mutex *lock;
+    SDL_Condition *key_ready;
+
+    char grid[SX_CONSOLE_ROWS][SX_CONSOLE_COLS];
+    int col;
+    int row;
+    bool changed;
+
+    uint8_t keys[SX_CONSOLE_KEYS]; /* ring: keys[head] is the oldest key not read */
+    size_t head;
+    size_t count;
+    bool closed;
+};
+
+SxConsole *sx_console_create(void)
+{
+    SxConsole *c = calloc(1, sizeof *c);
+    if (c == NULL)
+    {
+        return NULL;
+    }
+    c->lock = SDL_CreateMutex();
+    c->key_ready = SDL_CreateCondition();
+    if (c->lock == NULL || c->key_ready == NULL)
+    {
+        sx_console_destroy(c);
+        return NULL;
+    }
+    memset(c->grid, ' ', sizeof c->grid);
+    c->changed = true;
+    return c;
+}
+
+void sx_console_destroy(SxConsole *c)
+{
+    if (c == NULL)
+    {
+        return;
+    }
+    if (c->key_ready != NULL)
+    {
+        SDL_DestroyCondition(c->key_ready);
+    }
+    if (c->lock != NULL)
+    {
+        SDL_DestroyMutex(c->lock);
+    }
+    free(c);
+}
+
+/* Move every row up one and blank the bottom row. Called with the lock held. */
+static void scroll_up(SxConsole *c)
+{
+    memmove(c->grid[0], c->grid[1], (size_t)(SX_CONSOLE_ROWS - 1) * SX_CONSOLE_COLS);
+    memset(c->grid[SX_CONSOLE_ROWS - 1], ' ', SX_CONSOLE_COLS);
+}
+
+/* Called with the lock held. */
+static void new_line(SxConsole *c)
+{
+    if (c->row == SX_CONSOLE_ROWS - 1)
+    {
+        scroll_up(c);
+    }
+    else
+    {
+        c->row++;
+    }
+}
+
+void sx_console_write(SxConsole *c, const char *text, size_t len)
+{
+    SDL_LockMutex(c->lock);
+    for (size_t i = 0; i < len; i++)
+    {
+        uint8_t ch = (uint8_t)text[i] & 0177u;
+        switch (ch)
+        {
+        case 015:
+            c->col = 0;
+            break;
+        case 012:
+            new_line(c);
+            break;
+        case 010:
+            if (c->col > 0)
+            {
+                c->col--;
+            }
+            break;
+        default:
+            if (ch < 040 || ch == 0177)
+            {
+                break; /* BEL and the other control bytes draw nothing */
+            }
+            if (c->col == SX_CONSOLE_COLS)
+            {
+                /* The line is full: the next character goes on a new line. */
+                c->col = 0;
+                new_line(c);
+            }
+            c->grid[c->row][c->col] = (char)ch;
+            c->col++;
+            break;
+        }
+    }
+    c->changed = true;
+    SDL_UnlockMutex(c->lock);
+}
+
+bool sx_console_put_key(SxConsole *c, uint8_t key)
+{
+    bool kept = false;
+    SDL_LockMutex(c->lock);
+    if (!c->closed && c->count < SX_CONSOLE_KEYS)
+    {
+        c->keys[(c->head + c->count) % SX_CONSOLE_KEYS] = key;
+        c->count++;
+        kept = true;
+        SDL_SignalCondition(c->key_ready);
+    }
+    SDL_UnlockMutex(c->lock);
+    return kept;
+}
+
+/* Take the oldest key. Called with the lock held and count > 0. */
+static int take_key(SxConsole *c)
+{
+    int key = c->keys[c->head];
+    c->head = (c->head + 1) % SX_CONSOLE_KEYS;
+    c->count--;
+    return key;
+}
+
+int sx_console_read_key(SxConsole *c)
+{
+    int key = -1;
+    SDL_LockMutex(c->lock);
+    while (c->count == 0 && !c->closed)
+    {
+        SDL_WaitCondition(c->key_ready, c->lock);
+    }
+    if (c->count > 0)
+    {
+        key = take_key(c);
+    }
+    SDL_UnlockMutex(c->lock);
+    return key;
+}
+
+int sx_console_poll_key(SxConsole *c)
+{
+    int key = -1;
+    SDL_LockMutex(c->lock);
+    if (c->count > 0)
+    {
+        key = take_key(c);
+    }
+    SDL_UnlockMutex(c->lock);
+    return key;
+}
+
+void sx_console_close(SxConsole *c)
+{
+    SDL_LockMutex(c->lock);
+    c->closed = true;
+    SDL_BroadcastCondition(c->key_ready);
+    SDL_UnlockMutex(c->lock);
+}
+
+bool sx_console_snapshot(SxConsole *c, char out[SX_CONSOLE_ROWS][SX_CONSOLE_COLS], int *cur_col,
+                         int *cur_row)
+{
+    SDL_LockMutex(c->lock);
+    memcpy(out, c->grid, sizeof c->grid);
+    /* A full line leaves the cursor past the last column; it is drawn on the last column. */
+    *cur_col = c->col < SX_CONSOLE_COLS ? c->col : SX_CONSOLE_COLS - 1;
+    *cur_row = c->row;
+    bool changed = c->changed;
+    c->changed = false;
+    SDL_UnlockMutex(c->lock);
+    return changed;
+}

@@ -1,0 +1,90 @@
+# sintranx
+
+[![build](https://github.com/RetroCoreLabs/sintranx/actions/workflows/build.yml/badge.svg)](https://github.com/RetroCoreLabs/sintranx/actions/workflows/build.yml)
+[![release](https://img.shields.io/github/v/release/RetroCoreLabs/sintranx)](https://github.com/RetroCoreLabs/sintranx/releases)
+[![licence](https://img.shields.io/github/license/RetroCoreLabs/sintranx)](LICENSE)
+[![downloads](https://img.shields.io/github/downloads/RetroCoreLabs/sintranx/total)](https://github.com/RetroCoreLabs/sintranx/releases)
+
+**sintranx is a program that behaves like a whole SINTRAN III computer, with several users and programs at once, so old Norsk Data programs run on a modern PC without emulating the hardware around them.**
+
+[What it does](#what-you-can-use-it-for) · [Quick start](#quick-start) · [Building](#building-from-source) · [About SINTRAN III](#about-sintran-iii)
+
+<!-- A 5-15 second recording of the console window running a command. Under 10 MB.
+![The sintranx console window listing the files of a SINTRAN directory and running a program.](src/docs/images/readme/demo.gif)
+-->
+
+## Why it exists
+
+The nd100x and nd500x emulators can already run a single ND program in "shell mode": they emulate the CPU, and they answer the program's calls to the operating system (the MON calls) themselves instead of booting a real SINTRAN III. That gives one user and one program per emulator.
+
+sintranx takes that one step further. It is built like an operating system whose system calls are SINTRAN III's MON calls: several users log in at the same time, each runs their own programs, and users, programs and files are protected from each other the way SINTRAN III protects them. How that protection works is described in [src/docs/os-design.md](src/docs/os-design.md).
+
+## What you can use it for
+
+Planned for the first phase; see [Status](#status) for what works today.
+
+- **Run ND-100 programs** (:PROG and :BPUN files) from a SINTRAN command line in a desktop window.
+- **Use the SINTRAN file commands** (LIST-FILES, DELETE-FILE) on a host folder mapped as a SINTRAN directory.
+- **Later:** ND-500 domains, several windows and users at once, logins over TCP, RT programs as services.
+
+## Status
+
+Version 0.1.0 (the CMake project version; no tagged release yet).
+
+- One console window (80 by 24 characters) opens under WSLg and takes keys; its text grid and key buffer have 9 unit tests, all passing (2026-12-01).
+- The window does not run SINTRAN commands yet: that waits for the nd100x shell to become a library ([src/docs/nd100x-shell-library-request.md](src/docs/nd100x-shell-library-request.md)).
+
+## Prerequisites
+
+| # | Requirement | Needed for | How to check |
+|---|---|---|---|
+| P1 | Linux or WSL with a C compiler (gcc) | building | `gcc --version` |
+| P2 | CMake 3.16 or newer, and Ninja or make | building | `cmake --version` |
+| P3 | X11 or Wayland development headers (the list SDL3 needs on Linux) | the window | SDL3's configure step names what is missing |
+
+SDL3 itself is a git submodule and is built with the program; it does not have to be installed.
+
+## Quick start
+
+```bash
+git clone --recurse-submodules https://github.com/RetroCoreLabs/sintranx.git
+cd sintranx
+cmake -S src -B build -G Ninja
+cmake --build build
+build/sintranx
+```
+
+## Building from source
+
+Everything except the GitHub files lives under `src/`, so CMake is pointed at `src`:
+
+```bash
+cmake -S src -B build -G Ninja -DCMAKE_BUILD_TYPE=Debug
+cmake --build build -j8
+build/sintranx_unit_tests            # all unit tests
+build/sintranx_unit_tests console    # only tests whose name contains "console"
+```
+
+## Current limitations
+
+- **No SINTRAN commands yet** - see Status.
+- **Linux and WSL only so far.** Windows, macOS and a browser (WASM) build are planned; none has been tried.
+- **Plain text console.** The Tandberg TDV 2200 terminal, its function keys and a drawn keyboard come later.
+
+## About SINTRAN III
+
+SINTRAN III was the operating system of Norsk Data's computers, from the NORD-10 in the 1970s through the ND-100 and the ND-500/ND-5000 family into the 1990s. It was a multi-user, real-time system used in Norwegian industry, research, hospitals and universities. Programs asked it for services through MON calls, numbered system calls that sintranx answers the same way. The Norsk Data manuals are collected at [ndwiki](https://www.ndwiki.org/).
+
+## Documentation
+
+- [src/docs/os-design.md](src/docs/os-design.md) - sintranx as an operating system: how programs, users and files are kept apart.
+- [src/docs/nd100x-shell-library-request.md](src/docs/nd100x-shell-library-request.md) - the nd100x change the console window waits for.
+
+## Contributing
+
+See [.github/CONTRIBUTING.md](.github/CONTRIBUTING.md). Security problems go through
+[.github/SECURITY.md](.github/SECURITY.md), never a public issue.
+
+## Licence
+
+GNU General Public License version 2, the same as nd100x, which sintranx is built on. See [LICENSE](LICENSE).

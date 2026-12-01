@@ -1,0 +1,6 @@
+[submodule "src/external/nd100x"]
+	path = src/external/nd100x
+	url = https://github.com/RetroCoreLabs/nd100x.git
+[submodule "src/external/SDL"]
+	path = src/external/SDL
+	url = https://github.com/libsdl-org/SDL.git

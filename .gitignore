@@ -1,0 +1,11 @@
+# Build output (cmake -S src -B build)
+/build/
+/build-*/
+
+# Editors
+.vscode/
+*.swp
+
+# Local Claude Code notes are not part of the repository
+CLAUDE.md
+.claude/

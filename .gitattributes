@@ -1,0 +1,14 @@
+# Every text file is LF on every platform, whatever the local core.autocrlf says.
+* text=auto eol=lf
+
+*.c text eol=lf
+*.h text eol=lf
+
+# Disk images and program files are compared byte for byte; never convert them.
+*.IMG binary
+*.img binary
+*.PROG binary
+*.BPUN binary
+*.DOM binary
+*.png binary
+*.gif binary
