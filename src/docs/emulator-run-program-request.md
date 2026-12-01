@@ -55,6 +55,38 @@ submodule to the pushed commit.
    belongs to); it never makes a SINTRAN state of its own and never resets the shared one when a
    program starts or ends.
 
+## The CPU gets a MON handler from whoever creates it (owner proposal, 2026-12-01)
+
+So that there is one ndmonlib in memory, neither CPU library calls ndmonlib itself. The
+program that creates the CPU hands it a MON handler, and sintranx's handler sends every call
+into the one shared core.
+
+What is there today (read in `~/repos/nd100x` and `~/repos/nd500x`, 2026-12-01):
+
+- **nd100x already works this way, almost.** `cpu_set_mon_handler(CpuMonHandler)`
+  (`src/cpu/cpu_types.h`), where the handler is `void (*)(uint16_t mon_number)`. The CPU knows
+  nothing of ndmonlib; the front end (`src/frontend/nd100x/nd100x_ndmon.c`) calls
+  `mon_nd100_dispatch`. What is missing: a context pointer. There is one global handler and it
+  is not told which program or session made the call.
+- **nd500x does not.** The `nd500_cpu` library compiles `nd500_mon_sintran.c` in (CMake
+  `MON_SEAM_SOURCE`, or a stub file when built without ndmonlib), and that file calls
+  `mon_dispatch` directly. So the ND-500 CPU library links ndmonlib itself. It also holds
+  host-side extras that are not MON emulation (a `carve_bout` trace that walks the frame chain
+  at WFILE 120B).
+
+Asked:
+
+7. **Both CPUs take a MON handler with a context pointer**, set when the CPU is created:
+   `handler(void *context, <cpu>, mon_number)`. The context is whatever the creator passes:
+   in sintranx, the program record (`MonProgram`) in the shared core. Neither CPU library links
+   ndmonlib.
+8. **The ND-100 and ND-500 glue** (turning the CPU's registers into ndmonlib's call context,
+   `nd100x_ndmon.c` and `nd500_mon_sintran.c`) becomes a small library of its own, usable by
+   nd100x, nd500x and sintranx alike.
+
+One ndmonlib in memory then follows from the build: ndmonlib is one CMake target, linked once,
+and both handlers call into it.
+
 ## What stays in sintranx
 
 - The command line: reading and checking commands (LIST-FILES, DELETE-FILE, running programs
