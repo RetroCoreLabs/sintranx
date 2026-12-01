@@ -59,6 +59,19 @@ build/sintranx
 
 Everything except the GitHub files lives under `src/`, so CMake is pointed at `src`:
 
+The `Makefile` in the repository root is the front door; every target runs CMake. `make help`
+lists them all:
+
+```bash
+make                    # debug build in build/
+make test               # every ctest entry: unit suites, a real run, valgrind
+make sanitize           # build-san/ with the address and undefined-behaviour sanitizers
+make check              # everything CI checks
+make run ROOT=<folder>  # start sintranx with that SINTRAN root folder
+```
+
+The same builds without make:
+
 ```bash
 src/build.sh            # debug build in build/
 src/build.sh test       # build, then every ctest entry: unit suites, a real run, valgrind

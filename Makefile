@@ -1,0 +1,91 @@
+# Makefile - the front door to the sintranx build. Every target runs CMake (the sources and
+# CMakeLists.txt are under src/). Like nd100x's Makefile: one target per kind of build or check,
+# and `make help` lists them.
+#
+# SPDX-License-Identifier: GPL-2.0-only
+# Copyright (C) 2026 RetroCore Labs
+
+CMAKE      ?= cmake
+CTEST      ?= ctest
+GENERATOR  ?= Ninja
+JOBS       ?= $(shell nproc 2>/dev/null || echo 4)
+SRC        := src
+
+BUILD_DIR          := build
+BUILD_DIR_RELEASE  := build-release
+BUILD_DIR_SANITIZE := build-san
+
+# SINTRAN root folder for `make run` (the folder sintranx looks for programs and files in).
+ROOT ?= .
+
+# ctest runs with standard input from /dev/null: a program that waits on standard input must
+# never hang a test run.
+CTEST_FLAGS := --output-on-failure
+
+.PHONY: all debug release sanitize test test-unit test-run valgrind check run run-sanitize \
+        submodules docs-check format clean help
+
+all: debug
+
+## Builds ------------------------------------------------------------------------------------
+
+debug: ## Debug build in build/ (the default)
+	$(CMAKE) -S $(SRC) -B $(BUILD_DIR) -G $(GENERATOR) -DCMAKE_BUILD_TYPE=Debug
+	$(CMAKE) --build $(BUILD_DIR) -j$(JOBS)
+
+release: ## Release build in build-release/
+	$(CMAKE) -S $(SRC) -B $(BUILD_DIR_RELEASE) -G $(GENERATOR) -DCMAKE_BUILD_TYPE=Release
+	$(CMAKE) --build $(BUILD_DIR_RELEASE) -j$(JOBS)
+
+sanitize: ## Build in build-san/ with the address and undefined-behaviour sanitizers
+	$(CMAKE) -S $(SRC) -B $(BUILD_DIR_SANITIZE) -G $(GENERATOR) -DCMAKE_BUILD_TYPE=Debug \
+		-DSX_SANITIZE=ON
+	$(CMAKE) --build $(BUILD_DIR_SANITIZE) -j$(JOBS)
+
+## Tests and memory checks -------------------------------------------------------------------
+
+test: debug ## Every ctest entry: unit suites, the real run, valgrind (label memcheck)
+	$(CTEST) --test-dir $(BUILD_DIR) $(CTEST_FLAGS) </dev/null
+
+test-unit: debug ## Only the unit suites (label unit)
+	$(CTEST) --test-dir $(BUILD_DIR) $(CTEST_FLAGS) -L unit </dev/null
+
+test-run: debug ## Only the real run of the program, no display needed (label run)
+	$(CTEST) --test-dir $(BUILD_DIR) $(CTEST_FLAGS) -L run </dev/null
+
+valgrind: debug ## Unit tests and the real run under valgrind memcheck (label memcheck)
+	@command -v valgrind >/dev/null || { echo "valgrind is not installed"; exit 2; }
+	$(CTEST) --test-dir $(BUILD_DIR) $(CTEST_FLAGS) -L memcheck </dev/null
+
+check: test sanitize docs-check ## Everything CI checks: test, then the sanitizer build's tests
+	$(CTEST) --test-dir $(BUILD_DIR_SANITIZE) $(CTEST_FLAGS) </dev/null
+
+## Running -----------------------------------------------------------------------------------
+
+run: debug ## Start sintranx (ROOT=<folder> sets the SINTRAN root, default .)
+	$(BUILD_DIR)/sintranx --root $(ROOT)
+
+run-sanitize: sanitize ## Start the sanitizer build of sintranx
+	$(BUILD_DIR_SANITIZE)/sintranx --root $(ROOT)
+
+## Other -------------------------------------------------------------------------------------
+
+submodules: ## Fetch every submodule (SDL, nd100x, ndmonlib and theirs)
+	git submodule update --init --recursive
+
+docs-check: ## The documentation checker (house standard)
+	python3 $(SRC)/tools/check-docs.py .
+
+format: ## clang-format every sintranx source file (not the submodules)
+	find $(SRC)/app $(SRC)/core $(SRC)/desktop $(SRC)/kernel $(SRC)/run $(SRC)/shell \
+		$(SRC)/system $(SRC)/tests -name '*.[ch]' -exec clang-format -i {} +
+
+clean: ## Remove the build folders this Makefile makes
+	rm -rf $(BUILD_DIR) $(BUILD_DIR_RELEASE) $(BUILD_DIR_SANITIZE)
+
+help: ## This list
+	@echo "sintranx - make targets (every one runs CMake; sources are under src/):"
+	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | \
+		awk 'BEGIN {FS = ":.*## "} {printf "  %-14s %s\n", $$1, $$2}'
+	@echo ""
+	@echo "Variables: ROOT=<folder> (make run), JOBS=<n>, GENERATOR=<cmake generator>"
