@@ -17,12 +17,15 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y ninja-build libx11-dev libxext-dev libxrandr-dev \
             libxcursor-dev libxi-dev libxkbcommon-dev libwayland-dev libegl1-mesa-dev \
-            libgl1-mesa-dev libdecor-0-dev
+            libgl1-mesa-dev libdecor-0-dev valgrind
       - name: Configure
         run: cmake -S src -B build -G Ninja -DCMAKE_BUILD_TYPE=Debug -DHOUSE_WERROR=ON
       - name: Build
         run: cmake --build build -j4
-      - name: Unit tests
+      # Every ctest entry: the unit suites, a real 2-second run of the app with SDL's dummy
+      # video driver, and both again under valgrind memcheck (label memcheck): any memory
+      # error, or memory definitely or indirectly lost, fails the run.
+      - name: Unit tests, real run, valgrind
         run: ctest --test-dir build --output-on-failure </dev/null
       - name: Docs checker
         run: python3 src/tools/check-docs.py .
@@ -33,5 +36,5 @@ jobs:
         run: cmake -S src -B build-san -G Ninja -DCMAKE_BUILD_TYPE=Debug -DHOUSE_WERROR=ON -DSX_SANITIZE=ON
       - name: Build with sanitizers
         run: cmake --build build-san -j4
-      - name: Unit tests with sanitizers
+      - name: Unit tests and real run with sanitizers
         run: ctest --test-dir build-san --output-on-failure </dev/null

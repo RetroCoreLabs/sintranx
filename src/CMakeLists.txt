@@ -13,6 +13,9 @@ set(CMAKE_EXPORT_COMPILE_COMMANDS ON) # clang-tidy reads it
 option(HOUSE_WERROR "Treat warnings as errors (set in CI only)" OFF)
 option(SX_SANITIZE "Build with the address and undefined-behaviour sanitizers" OFF)
 
+# Which host this is, its own dependencies, and whether valgrind is there (cmake/platform.cmake).
+include(${CMAKE_CURRENT_SOURCE_DIR}/cmake/platform.cmake)
+
 # Tier A warnings: must stay clean in sintranx's own code. Not applied to the submodules.
 add_library(house_warnings INTERFACE)
 target_compile_options(house_warnings INTERFACE
@@ -87,9 +90,42 @@ target_include_directories(sxdesktop PUBLIC desktop)
 target_link_libraries(sxdesktop PRIVATE house_warnings)
 
 add_executable(sintranx app/main.c)
-target_link_libraries(sintranx PRIVATE sxcore sxkernel sxsystem sxdesktop sxshell sxconsole SDL3::SDL3-static house_warnings)
+target_link_libraries(sintranx PRIVATE sxcore sxkernel sxsystem sxdesktop sxshell sxconsole
+                      SDL3::SDL3-static ${SX_PLATFORM_LIBS} house_warnings)
 
 enable_testing()
 add_executable(sintranx_unit_tests tests/test_main.c tests/test_console.c tests/test_shell.c tests/test_wm.c tests/test_tasks.c tests/test_kernel.c tests/test_core.c)
 target_link_libraries(sintranx_unit_tests PRIVATE mon sxcore sxkernel sxsystem sxdesktop sxshell sxconsole house_warnings)
-add_test(NAME unit COMMAND sintranx_unit_tests)
+
+# One ctest entry per suite (the runner's --suite), as nd100x registers one per test program,
+# so a failure names its suite. Label "unit".
+set(SX_SUITES console shell wm tasks kernel core)
+foreach(suite IN LISTS SX_SUITES)
+    add_test(NAME unit_${suite} COMMAND sintranx_unit_tests --suite ${suite})
+    set_tests_properties(unit_${suite} PROPERTIES LABELS unit)
+endforeach()
+
+# A real run of the program: start it with SDL's dummy video driver (no display needed), with
+# a SINTRAN root, and let it end by itself after 2 seconds. Label "run". In a sanitizer build
+# this is the run the sanitizers check; with valgrind below it is checked again under memcheck.
+set(SX_RUN_ROOT ${CMAKE_CURRENT_BINARY_DIR}/run-root)
+file(MAKE_DIRECTORY ${SX_RUN_ROOT})
+set(SX_RUN_ENV SDL_VIDEO_DRIVER=dummy SDL_RENDER_DRIVER=software)
+add_test(NAME run_app COMMAND sintranx --root ${SX_RUN_ROOT} --exit-after 2000)
+set_tests_properties(run_app PROPERTIES LABELS run ENVIRONMENT "${SX_RUN_ENV}" TIMEOUT 60)
+
+# valgrind memcheck over the unit tests and the real run (not in a sanitizer build; see
+# cmake/platform.cmake). Any memory error, and any leak that is definitely or indirectly
+# lost, fails the test. Label "memcheck".
+if(SX_VALGRIND)
+    set(SX_MEMCHECK ${SX_VALGRIND} --tool=memcheck --error-exitcode=99 --leak-check=full
+        --errors-for-leak-kinds=definite,indirect --show-leak-kinds=definite,indirect
+        --track-origins=yes)
+    add_test(NAME memcheck_unit COMMAND ${SX_MEMCHECK} $<TARGET_FILE:sintranx_unit_tests>)
+    set_tests_properties(memcheck_unit PROPERTIES LABELS memcheck TIMEOUT 900)
+    add_test(NAME memcheck_run_app
+             COMMAND ${SX_MEMCHECK} $<TARGET_FILE:sintranx> --root ${SX_RUN_ROOT}
+                     --exit-after 2000)
+    set_tests_properties(memcheck_run_app PROPERTIES LABELS memcheck
+                         ENVIRONMENT "${SX_RUN_ENV}" TIMEOUT 300)
+endif()

@@ -450,11 +450,16 @@ int main(int argc, char *argv[])
     /* The one SINTRAN core, on the kernel thread. --root DIR names the host folder that
      * holds the SINTRAN files; without it, ndmonlib's default (the current folder). */
     const char *root = NULL;
+    Uint64 exit_after_ms = 0; /* --exit-after MS: end by itself (the ctest run checks) */
     for (int i = 1; i + 1 < argc; i++)
     {
         if (SDL_strcmp(argv[i], "--root") == 0)
         {
             root = argv[i + 1];
+        }
+        else if (SDL_strcmp(argv[i], "--exit-after") == 0)
+        {
+            exit_after_ms = SDL_strtoull(argv[i + 1], NULL, 10);
         }
     }
     const bool core_up = (kernel != NULL) && (sx_core_start(kernel, root) == 0);
@@ -491,6 +496,10 @@ int main(int argc, char *argv[])
             } while (SDL_PollEvent(&ev));
         }
         draw(ren, &wm, (SDL_GetTicks() / 500) % 2 == 0);
+        if (exit_after_ms != 0 && SDL_GetTicks() >= exit_after_ms)
+        {
+            running = false;
+        }
     }
 
     while (wm.count > 0)

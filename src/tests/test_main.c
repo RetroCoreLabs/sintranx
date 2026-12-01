@@ -1,6 +1,5 @@
 /*
- * test_main.c - the unit test runner. `sintranx_unit_tests <filter>` runs only the tests
- * whose name contains <filter>. Exit 0 when every test run passed.
+ * test_main.c - the unit test runner.
  *
  * SPDX-License-Identifier: GPL-2.0-only
  * Copyright (C) 2026 RetroCore Labs
@@ -8,40 +7,85 @@
  * This program is free software; you can redistribute it and/or modify it under the terms of
  * the GNU General Public License version 2 as published by the Free Software Foundation.
  * See the LICENSE file in the repository root.
+ *
+ * Usage: sintranx_unit_tests [--suite NAME] [FILTER]
+ * Runs every test, or one suite's tests, or the tests whose name contains FILTER. Exit 0 when
+ * at least one test ran and none failed. ctest runs each suite as its own entry
+ * (CMakeLists.txt SX_SUITES), as nd100x registers one ctest entry per test program. An unknown
+ * suite name is an error, so a renamed suite fails instead of passing with nothing run.
  */
 #include "test.h"
 
+#include <stdbool.h>
 #include <stdio.h>
 #include <string.h>
 
 int g_test_failures;
 
-static const TestCase *const SUITES[] = {CONSOLE_TESTS, SHELL_TESTS, WM_TESTS,
-                                            TASKS_TESTS, KERNEL_TESTS, CORE_TESTS};
+typedef struct
+{
+    const char *name; /* the --suite name; CMakeLists.txt SX_SUITES lists the same names */
+    const TestCase *tests;
+} Suite;
+
+static const Suite SUITES[] = {
+    {"console", CONSOLE_TESTS}, {"shell", SHELL_TESTS},   {"wm", WM_TESTS},
+    {"tasks", TASKS_TESTS},     {"kernel", KERNEL_TESTS}, {"core", CORE_TESTS},
+};
+
+/* Run the tests of one suite that match filter (NULL: all); adds to run and failed. */
+static void run_suite(const Suite *s, const char *filter, int *run, int *failed)
+{
+    for (const TestCase *t = s->tests; t->name != NULL; t++)
+    {
+        if (filter != NULL && strstr(t->name, filter) == NULL)
+        {
+            continue;
+        }
+        const int before = g_test_failures;
+        t->fn();
+        (*run)++;
+        if (g_test_failures != before)
+        {
+            (*failed)++;
+            printf("FAIL %s\n", t->name);
+        }
+    }
+}
 
 int main(int argc, char **argv)
 {
-    const char *filter = argc > 1 ? argv[1] : NULL;
+    const char *suite = NULL;
+    const char *filter = NULL;
+    for (int i = 1; i < argc; i++)
+    {
+        if (strcmp(argv[i], "--suite") == 0 && i + 1 < argc)
+        {
+            i++;
+            suite = argv[i];
+        }
+        else
+        {
+            filter = argv[i];
+        }
+    }
+    bool suite_found = (suite == NULL);
     int run = 0;
     int failed = 0;
     for (size_t s = 0; s < sizeof SUITES / sizeof SUITES[0]; s++)
     {
-        for (const TestCase *t = SUITES[s]; t->name != NULL; t++)
+        if (suite != NULL && strcmp(suite, SUITES[s].name) != 0)
         {
-            if (filter != NULL && strstr(t->name, filter) == NULL)
-            {
-                continue;
-            }
-            int before = g_test_failures;
-            t->fn();
-            run++;
-            if (g_test_failures != before)
-            {
-                failed++;
-                printf("FAIL %s\n", t->name);
-            }
+            continue;
         }
+        suite_found = true;
+        run_suite(&SUITES[s], filter, &run, &failed);
+    }
+    if (!suite_found)
+    {
+        printf("no suite named %s\n", suite);
+        return 1;
     }
     printf("%d tests, %d failed\n", run, failed);
-    return failed == 0 && run > 0 ? 0 : 1;
+    return (failed == 0 && run > 0) ? 0 : 1;
 }

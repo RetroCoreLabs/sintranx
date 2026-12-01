@@ -31,7 +31,7 @@ Planned for the first phase; see [Status](#status) for what works today.
 
 Version 0.1.0 (the CMake project version; no tagged release yet).
 
-- A desktop under WSLg: 80 x 25 terminal windows inside one main window, which can be moved, overlap, be minimised to the taskbar, maximised (the font grows, a double click on the title bar sets the default size) and closed, and a taskbar at the bottom with a "New terminal" button and one button per window. Each terminal runs its own sintranx shell on its own thread: an `@` prompt, a modern command line (history with arrow up and down, backspace, Delete, arrow left and right, Home and End, TAB completion of command names), and command names found with SINTRAN III's abbreviation rule. No command does its work yet; each answers with its full name. 37 unit tests, all passing in the normal and the sanitizer build (2026-12-01). What is not yet measured against real SINTRAN III is listed in [src/docs/BUGS.md](src/docs/BUGS.md).
+- A desktop under WSLg: 80 x 25 terminal windows inside one main window, which can be moved, overlap, be minimised to the taskbar, maximised (the font grows, a double click on the title bar sets the default size) and closed, and a taskbar at the bottom with a Start button (its menu opens a console or the task manager) and one button per window. The task manager lists what runs: the terminals, the kernel thread that all MON calls are queued to, and the SINTRAN core (ndmonlib) with its root folder. Each terminal runs its own sintranx shell on its own thread: an `@` prompt, a modern command line (history with arrow up and down, backspace, Delete, arrow left and right, Home and End, TAB completion of command names), and command names found with SINTRAN III's abbreviation rule. No command does its work yet; each answers with its full name. 44 unit tests in 6 suites, a 2-second real run of the program, and both again under valgrind: all passing, and the unit tests and the real run also pass under the address and undefined-behaviour sanitizers (2026-12-01). What is not yet measured against real SINTRAN III is listed in [src/docs/BUGS.md](src/docs/BUGS.md).
 - The window does not run SINTRAN commands yet. sintranx gets its own shell, which runs :PROG and :BPUN files on nd100x and :DOM files on nd500x, picked by file type; that waits for a "run one program" library call in both emulators ([src/docs/emulator-run-program-request.md](src/docs/emulator-run-program-request.md)).
 
 ## Prerequisites
@@ -41,6 +41,7 @@ Version 0.1.0 (the CMake project version; no tagged release yet).
 | P1 | Linux or WSL with a C compiler (gcc) | building | `gcc --version` |
 | P2 | CMake 3.16 or newer, and Ninja or make | building | `cmake --version` |
 | P3 | X11 or Wayland development headers (the list SDL3 needs on Linux) | the window | SDL3's configure step names what is missing |
+| P4 | valgrind | the memory checks (`src/build.sh valgrind`) | `valgrind --version` |
 
 SDL3 itself is a git submodule and is built with the program; it does not have to be installed.
 
@@ -59,11 +60,20 @@ build/sintranx
 Everything except the GitHub files lives under `src/`, so CMake is pointed at `src`:
 
 ```bash
-cmake -S src -B build -G Ninja -DCMAKE_BUILD_TYPE=Debug
-cmake --build build -j8
-build/sintranx_unit_tests            # all unit tests
-build/sintranx_unit_tests console    # only tests whose name contains "console"
+src/build.sh            # debug build in build/
+src/build.sh test       # build, then every ctest entry: unit suites, a real run, valgrind
+src/build.sh sanitize   # build-san/ with the address and undefined-behaviour sanitizers, tests
+src/build.sh all        # test, then sanitize: what CI runs
+build/sintranx --root <folder>                     # the SINTRAN root folder
+build/sintranx_unit_tests --suite kernel           # one suite
+build/sintranx_unit_tests editor                   # tests whose name contains "editor"
 ```
+
+The ctest entries have labels: `unit` (one entry per suite), `run` (the program started with
+SDL's dummy video driver, no display needed, ending by itself after 2 seconds) and `memcheck`
+(the unit tests and that run under valgrind; any memory error, or memory definitely or
+indirectly lost, fails). Run one label with `ctest --test-dir build -L memcheck </dev/null`.
+The host is chosen in `src/cmake/platform.cmake`; only Linux is built so far.
 
 ## Current limitations
 
