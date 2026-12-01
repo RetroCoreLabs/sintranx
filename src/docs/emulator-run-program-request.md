@@ -1,46 +1,59 @@
-# What sintranx needs from nd100x: the shell as a library
+# What sintranx needs from nd100x and nd500x: "run one program" as a library call
 
-Owner decision, 2026-12-01: the nd-lang session makes this change in nd100x. sintranx waits
-for it before the console window runs SINTRAN commands.
+Owner decisions, 2026-12-01:
 
-## Why
+- the nd-lang session makes these changes in nd100x and nd500x;
+- sintranx has ONE console interface and its OWN shell. The sintranx shell reads the commands,
+  and when a command runs a program it picks the machine from the file type: :PROG and :BPUN
+  run on nd100x (ND-100), :DOM runs on nd500x (ND-500). nd500x is brought in early, next to
+  nd100x.
 
-The console window must run the same SINTRAN command line as `nd100x --shell`, not a second
-copy of it (nd-lang `docs/plan-modern-sintran.md`, section 6 step 3). Today that code cannot be
-used from another program:
+So what is asked is not the nd100x or nd500x shell. It is one call in each emulator that runs
+one program on a console sintranx hands it.
 
-- it is compiled into the `nd100x` executable only (`src/frontend/nd100x/CMakeLists.txt`,
-  `add_executable(nd100x ...)`); the static libraries nd100x builds (`cpu`, `machine`,
-  `devices`, `ndlib`, `debugger`) do not hold it;
-- `nd100x_shell.c` reads its command lines with `fgets`/readline on standard input and writes
-  with `printf`/`fprintf` (43 lines, counted at nd100x 859a1b5, the commit sintranx's submodule points at);
-- the shell, the program starter and the run loop that takes over after `RUN-PROGRAM`
-  (`SHELL_RESULT_RUN`) are tied to `nd100x.c`'s `main`.
+## What is there today (counted at the commits sintranx's submodules point at)
 
-What a running program prints and reads already goes through ndmonlib's `ConsoleIO`
-(`mon_file_table_set_console`), so that side needs no change.
+| | nd100x 859a1b5 | nd500x 6469a3c (nd100x's `external/nd500x`) |
+|---|---|---|
+| Libraries | `cpu`, `machine`, `devices`, `ndlib` (has `load_prog.c`), `debugger` | `nd500_cpu`, `nd500_machine`, `nd500_ndlib` (has `ndlib_dom_loader.c`), `nd500_ndbus`, `nd500_disasm`, `nd500_debugger` |
+| Loading and running one program in shell mode | in the `nd100x` executable only: `src/frontend/nd100x/nd100x_shell.c` (`run_program_file`, `SHELL_RESULT_RUN`) and the run loop in `nd100x.c` | in the `nd500x` executable only: `src/frontend/nd500x/nd500x_shell.c` and `nd500x.c` |
+| Terminal I/O of the running program | ndmonlib `ConsoleIO` (`mon_file_table_set_console`) | ndmonlib `ConsoleIO` |
 
-## What is asked
+The program's own terminal I/O already goes through ndmonlib's `ConsoleIO`, so sintranx can give
+it the window. What cannot be reached from another program is the load-and-run step.
 
-1. **A library target** (for example `nd100x_shell`) holding the shell, its MON glue and the
-   run loop that runs a program after `RUN-PROGRAM`, so the `nd100x` executable and sintranx
-   both link it.
-2. **A terminal interface for the shell's own text**: write text, read one line (with the
-   echo and erase SINTRAN gives), and "no more input". The default is the host terminal, so
-   `nd100x --shell` behaves exactly as today.
-3. **One call that runs a shell session to its end** on a given terminal and a given
-   `ConsoleIO`: commands, programs started by them, back to the prompt, until EXIT or end of
-   input. sintranx calls it on its own worker thread.
-4. nd100x's own tests stay green, and `nd100x --shell` output is byte-equal before and after
-   for the existing shell tests (`tests/test_shell.c` at 859a1b5; the local nd100x checkout at 321b336 also has `tests/test_ndmon_shell.c`).
+## What is asked, for each emulator
+
+1. **One library call that runs one program to its end:** given the program file (:PROG or :BPUN
+   for nd100x, :DOM for nd500x), its arguments, the SINTRAN root, and a `ConsoleIO`. It loads
+   the program, runs it, answers its MON calls through ndmonlib, and returns when the program
+   ends (with how it ended: normal exit, a stop by name for a MON call not handled, a fault).
+2. **No host terminal use inside that call:** no `printf`/`fgets` on standard input or output;
+   everything the program reads and writes goes through the `ConsoleIO` given.
+3. **The emulator's own shell uses the same call**, so `nd100x --shell` and `nd500x --shell`
+   keep behaving exactly as today. Their existing tests stay green and their shell output is
+   byte-equal before and after.
+4. **A way to stop it from outside** (ESCAPE from the window, closing the window), so the call
+   returns instead of running on.
+
+## What stays in sintranx
+
+- The command line: reading and checking commands (LIST-FILES, DELETE-FILE, running programs
+  by name), as data (one YAML file per command, nd-lang `docs/plan-modern-sintran.md` section 9).
+- Choosing the emulator by file type.
+- The console window and, later, the TCP terminals.
+
+MON calls stay in ndmonlib, as before: sintranx holds no MON code.
+
+## One build question for the nd-lang session
+
+nd100x already carries nd500x as `external/nd500x` and builds both into one program. sintranx
+should use that same copy rather than a second nd500x submodule of its own, because two copies
+of the shared submodules (libdap, cJSON) clash in one CMake build (nd100x `CMakeLists.txt`
+explains the libdap case). Unverified until the libraries above exist: whether nd100x's
+CMake exposes nd500x's targets to a project that includes nd100x with `add_subdirectory`.
 
 ## Not asked now
 
-Several shells in one process at the same time. That needs the per-session state of nd-lang
-`docs/plan-sintran-state.md` (steps 1 and 2) and is phase 1 step 8, later.
-
-## How sintranx uses it
-
-The window's key buffer and text grid (`src/app/console.c`) become the shell's terminal and
-the program's `ConsoleIO`. The shell session runs on a worker thread; the SDL thread only
-draws and takes keys.
+Several programs at once in one process. That needs the per-program and per-user state of
+nd-lang `docs/plan-sintran-state.md` (steps 1 and 2) and is phase 1 step 8, later.

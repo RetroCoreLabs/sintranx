@@ -23,16 +23,16 @@ sintranx takes that one step further. It is built like an operating system whose
 
 Planned for the first phase; see [Status](#status) for what works today.
 
-- **Run ND-100 programs** (:PROG and :BPUN files) from a SINTRAN command line in a desktop window.
+- **Run ND-100 and ND-500 programs** from one SINTRAN command line in a desktop window: :PROG and :BPUN files run on the ND-100 emulator (nd100x), :DOM files on the ND-500 emulator (nd500x), chosen by file type.
 - **Use the SINTRAN file commands** (LIST-FILES, DELETE-FILE) on a host folder mapped as a SINTRAN directory.
-- **Later:** ND-500 domains, several windows and users at once, logins over TCP, RT programs as services.
+- **Later:** several windows and users at once, logins over TCP, RT programs as services.
 
 ## Status
 
 Version 0.1.0 (the CMake project version; no tagged release yet).
 
 - One console window (80 by 24 characters) opens under WSLg and takes keys; its text grid and key buffer have 9 unit tests, all passing (2026-12-01).
-- The window does not run SINTRAN commands yet: that waits for the nd100x shell to become a library ([src/docs/nd100x-shell-library-request.md](src/docs/nd100x-shell-library-request.md)).
+- The window does not run SINTRAN commands yet. sintranx gets its own shell, which runs :PROG and :BPUN files on nd100x and :DOM files on nd500x, picked by file type; that waits for a "run one program" library call in both emulators ([src/docs/emulator-run-program-request.md](src/docs/emulator-run-program-request.md)).
 
 ## Prerequisites
 
@@ -78,7 +78,7 @@ SINTRAN III was the operating system of Norsk Data's computers, from the NORD-10
 ## Documentation
 
 - [src/docs/os-design.md](src/docs/os-design.md) - sintranx as an operating system: how programs, users and files are kept apart.
-- [src/docs/nd100x-shell-library-request.md](src/docs/nd100x-shell-library-request.md) - the nd100x change the console window waits for.
+- [src/docs/emulator-run-program-request.md](src/docs/emulator-run-program-request.md) - the change in nd100x and nd500x the shell waits for.
 
 ## Contributing
 

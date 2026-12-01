@@ -6,6 +6,15 @@ system objects are protected from each other the way SINTRAN III protects them.
 
 This page says how that protection works, what it rests on, and where the gaps are.
 
+## One shell, two machines
+
+Every user gets the same console interface and the same sintranx shell. The shell reads the
+SINTRAN commands. When a command runs a program, the shell picks the machine from the file
+type: :PROG and :BPUN run on the ND-100 emulator (nd100x), :DOM on the ND-500 emulator
+(nd500x). Both emulators are libraries inside sintranx; neither one's own shell is used
+(owner decision, 2026-12-01; the request to the emulators is
+[emulator-run-program-request.md](emulator-run-program-request.md)).
+
 ## Two kinds of code, two kinds of protection
 
 | Code | Runs on | What protects the rest of the system from it |
