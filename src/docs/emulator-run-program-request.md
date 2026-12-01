@@ -43,8 +43,14 @@ that sintranx starts once and keeps running across all consoles, users and both 
 file system is part of that core (owner decision, 2026-12-01; `os-design.md`). So:
 
 5. **The ndmonlib to use is given from outside.** When sintranx builds nd100x and nd500x, both
-   link the one ndmonlib sintranx provides, not each its own submodule copy (today nd100x
-   carries `f77cdbd` and nd500x `c8052ad`).
+   link the one ndmonlib sintranx provides (its submodule `src/external/ndmonlib`), not each
+   its own submodule copy (today nd100x carries `f77cdbd` and nd500x `c8052ad`, both 210
+   commits behind ndmonlib `main` at `097c039`).
+
+How ndmonlib changes travel (owner rule, 2026-12-01): ndmonlib code is changed, committed and
+pushed ONLY in the ndmonlib repository itself (RetroCoreLabs/ndmonlib). Never inside a
+submodule copy. Every repository that carries it (nd100x, nd500x, sintranx) then moves its
+submodule to the pushed commit.
 6. **The run call takes the core it runs in** (the `MonSystem`, and the session the program
    belongs to); it never makes a SINTRAN state of its own and never resets the shared one when a
    program starts or ends.

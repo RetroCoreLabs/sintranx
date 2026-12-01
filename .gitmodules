@@ -4,3 +4,6 @@
 [submodule "src/external/SDL"]
 	path = src/external/SDL
 	url = https://github.com/libsdl-org/SDL.git
+[submodule "src/external/ndmonlib"]
+	path = src/external/ndmonlib
+	url = https://github.com/RetroCoreLabs/ndmonlib.git
