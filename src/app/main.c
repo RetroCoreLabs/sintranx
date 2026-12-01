@@ -25,6 +25,7 @@
 
 #include "console.h"
 #include "shell.h"
+#include "core.h"
 #include "kernel.h"
 #include "tasks.h"
 #include "wm.h"
@@ -412,8 +413,6 @@ static bool handle_event(const SDL_Event *ev, SxWm *wm, int *next_number)
 
 int main(int argc, char *argv[])
 {
-    (void)argc;
-    (void)argv;
     if (!SDL_Init(SDL_INIT_VIDEO))
     {
         SDL_Log("SDL_Init failed: %s", SDL_GetError());
@@ -448,6 +447,25 @@ int main(int argc, char *argv[])
     const int kernel_task =
         (kernel != NULL) ? sx_tasks_add(s_tasks, SX_TASK_SYSTEM, "Kernel", "", "MON call queue")
                          : -1;
+    /* The one SINTRAN core, on the kernel thread. --root DIR names the host folder that
+     * holds the SINTRAN files; without it, ndmonlib's default (the current folder). */
+    const char *root = NULL;
+    for (int i = 1; i + 1 < argc; i++)
+    {
+        if (SDL_strcmp(argv[i], "--root") == 0)
+        {
+            root = argv[i + 1];
+        }
+    }
+    const bool core_up = (kernel != NULL) && (sx_core_start(kernel, root) == 0);
+    if (kernel != NULL && !core_up)
+    {
+        SDL_Log("the SINTRAN core did not start");
+    }
+    const int core_task =
+        core_up ? sx_tasks_add(s_tasks, SX_TASK_SYSTEM, "SINTRAN core", "",
+                               (root != NULL) ? root : "root: current folder")
+                : -1;
     static SxWm wm;
     sx_wm_init(&wm, DESK_W, DESK_H);
     sx_wm_set_menu(&wm, MENU_ITEMS, sizeof MENU_ITEMS / sizeof MENU_ITEMS[0]);
@@ -479,6 +497,11 @@ int main(int argc, char *argv[])
     {
         close_window(&wm, wm.windows[wm.count - 1].id);
     }
+    if (core_up)
+    {
+        (void)sx_core_stop(kernel);
+    }
+    (void)sx_tasks_remove(s_tasks, core_task);
     sx_kernel_stop(kernel);
     (void)sx_tasks_remove(s_tasks, kernel_task);
     (void)sx_tasks_remove(s_tasks, ui_task);

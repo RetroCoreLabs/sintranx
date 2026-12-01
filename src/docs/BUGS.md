@@ -27,3 +27,12 @@ running programs is not in sintranx yet`" for a name that is no command. Real SI
 would run a program of that name (`@RECOVER` rules, Reference Manual), or answer with its own
 error text. Settled by: building the commands and the program runs; the no-such-file text is
 measured on lane 2.
+
+## S5 - The sanitizer build of the app reports 112 bytes leaked inside the OpenGL driver
+
+Measured 2026-12-01 in WSL (WSLg): `sintranx` built with `SX_SANITIZE=ON`, run for 3 seconds.
+LeakSanitizer reports two 56-byte blocks. With `ASAN_OPTIONS=fast_unwind_on_malloc=0` the
+stack is `main` -> `draw` -> `SDL_RenderPresent` -> SDL's `GL_RunCommandQueue` -> the OpenGL
+driver (no symbols). No sintranx or ndmonlib frame is on it. The unit tests, which CI runs
+under the sanitizers, open no window and report no leak. Open: whether SDL or the driver
+should free it; to be checked on a machine with another OpenGL driver.

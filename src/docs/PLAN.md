@@ -1,7 +1,8 @@
 # sintranx plan
 
-Next: build ndmonlib into sintranx and start the one SINTRAN core (MonSystem) on the kernel
-thread; then running programs once nd-lang delivers the run-one-program libraries.
+Next: run programs from the shell with the run-one-program libraries nd-lang pushed
+(nd500x 855882a, nd100x a977655): move the nd100x submodule, build nd500_run and nd100_run
+against sintranx's ndmonlib, queue their MON calls to the kernel thread.
 
 Outstanding work only; finished items are deleted. The overall plan and its background are in
 nd-lang `docs/plan-modern-sintran.md`.
@@ -31,4 +32,5 @@ for it (a VM console window kind, a start menu item, a task manager group).
 
 ## Waiting on the nd-lang session
 
-- The run-one-program call in nd100x and nd500x (`emulator-run-program-request.md`).
+- nd500x inside nd100x is still built without its MON libraries (ND500X_WITH_NDMON=OFF);
+  nd-lang to switch it on when the parent has a `mon` target.

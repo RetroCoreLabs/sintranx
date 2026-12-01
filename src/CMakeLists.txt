@@ -45,6 +45,11 @@ set(SDL_EXAMPLES OFF CACHE BOOL "" FORCE)
 set(SDL_X11_XTEST OFF CACHE BOOL "" FORCE)
 add_subdirectory(external/SDL EXCLUDE_FROM_ALL)
 
+# ndmonlib: the SINTRAN III monitor calls and the state they keep (src/external/ndmonlib,
+# changed only in its own repository). One copy in the program: the one SINTRAN core
+# (src/docs/os-design.md). Its tests and tools are skipped when it is a subdirectory.
+add_subdirectory(external/ndmonlib EXCLUDE_FROM_ALL)
+
 # The text grid of a console window. It uses only SDL's mutex and condition, never video, so
 # the unit tests run without a display.
 add_library(sxconsole STATIC app/console.c)
@@ -73,14 +78,18 @@ add_library(sxkernel STATIC kernel/kernel.c)
 target_include_directories(sxkernel PUBLIC kernel)
 target_link_libraries(sxkernel PUBLIC SDL3::SDL3-static PRIVATE house_warnings)
 
+add_library(sxcore STATIC core/core.c)
+target_include_directories(sxcore PUBLIC core)
+target_link_libraries(sxcore PUBLIC sxkernel PRIVATE mon house_warnings)
+
 add_library(sxdesktop STATIC desktop/wm.c)
 target_include_directories(sxdesktop PUBLIC desktop)
 target_link_libraries(sxdesktop PRIVATE house_warnings)
 
 add_executable(sintranx app/main.c)
-target_link_libraries(sintranx PRIVATE sxkernel sxsystem sxdesktop sxshell sxconsole SDL3::SDL3-static house_warnings)
+target_link_libraries(sintranx PRIVATE sxcore sxkernel sxsystem sxdesktop sxshell sxconsole SDL3::SDL3-static house_warnings)
 
 enable_testing()
-add_executable(sintranx_unit_tests tests/test_main.c tests/test_console.c tests/test_shell.c tests/test_wm.c tests/test_tasks.c tests/test_kernel.c)
-target_link_libraries(sintranx_unit_tests PRIVATE sxkernel sxsystem sxdesktop sxshell sxconsole house_warnings)
+add_executable(sintranx_unit_tests tests/test_main.c tests/test_console.c tests/test_shell.c tests/test_wm.c tests/test_tasks.c tests/test_kernel.c tests/test_core.c)
+target_link_libraries(sintranx_unit_tests PRIVATE mon sxcore sxkernel sxsystem sxdesktop sxshell sxconsole house_warnings)
 add_test(NAME unit COMMAND sintranx_unit_tests)
