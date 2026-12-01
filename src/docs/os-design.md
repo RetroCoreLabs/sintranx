@@ -30,6 +30,16 @@ started once and stays running across every console, every user and both machine
 - each console is a session (`MonSession`) and each running program a program record
   (`MonProgram`) in that core, whether it runs on nd100x or nd500x.
 
+**MON calls go through one kernel thread** (owner decision, 2026-12-01). Every thread that
+runs guest code (a user's program, an RT program, either machine) does not run a MON call
+itself. Its CPU's MON handler puts the call in one queue and the program's thread waits. One
+kernel thread takes the calls from the queue one at a time, runs them in ndmonlib against the
+shared core, writes the answer back into that program's registers and wakes its thread. So
+the core is only ever touched by the kernel thread; no MON handler needs a lock of its own.
+A call that waits inside SINTRAN (a terminal read with no key typed, a reservation held by
+another program) must not hold the kernel thread: it is parked and the next call in the queue
+runs. How that parking works is open, to be measured on how SINTRAN III does it.
+
 Consequence for the build: today nd100x and nd500x each carry their own ndmonlib submodule,
 at different commits (nd100x `f77cdbd`, nd500x `c8052ad`, at the commits sintranx points at).
 Inside sintranx there may be only one; see

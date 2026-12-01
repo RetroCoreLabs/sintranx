@@ -84,6 +84,9 @@ Asked:
    `handler(void *context, <cpu>, mon_number)`. The context is whatever the creator passes:
    in sintranx, the program record (`MonProgram`) in the shared core. Neither CPU library links
    ndmonlib.
+   In sintranx the handler does not run the call: it queues it for the one kernel thread and
+   waits for the answer (`os-design.md`). So the handler must be allowed to block, and the
+   CPU's registers must not be read or changed by anyone else while it waits.
 8. **The ND-100 and ND-500 glue** (turning the CPU's registers into ndmonlib's call context,
    `nd100x_ndmon.c` and `nd500_mon_sintran.c`) becomes a small library of its own, usable by
    nd100x, nd500x and sintranx alike.
