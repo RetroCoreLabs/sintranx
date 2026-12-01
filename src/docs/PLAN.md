@@ -34,3 +34,6 @@ for it (a VM console window kind, a start menu item, a task manager group).
 
 - nd500x inside nd100x is still built without its MON libraries (ND500X_WITH_NDMON=OFF);
   nd-lang to switch it on when the parent has a `mon` target.
+- nd100x cannot be a CMake subproject yet (measured 2026-12-01 at a977655): it makes
+  `cjson_objects` a second time, and it uses CMAKE_SOURCE_DIR as its own root (mkptypes is
+  looked for under sintranx/src/tools). Asked of nd-lang; running :PROG/:BPUN waits on it.
