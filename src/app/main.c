@@ -213,7 +213,16 @@ static void draw_taskbar(SDL_Renderer *r, SxWm *wm)
     fill(r, sx_wm_taskbar_rect(wm), 40, 40, 48);
     SxRect nb = sx_wm_new_button_rect(wm);
     fill(r, nb, 60, 110, 60);
-    text(r, nb.x + 8, nb.y + ((nb.h - 8) / 2), "New terminal");
+    text(r, nb.x + 8, nb.y + ((nb.h - 8) / 2), "Start");
+    if (wm->menu_open)
+    {
+        SxRect m = sx_wm_menu_rect(wm);
+        fill(r, m, 55, 55, 65);
+        for (size_t i = 0; i < wm->menu_count; i++)
+        {
+            text(r, m.x + 10, m.y + ((int)i * SX_WM_MENU_ITEM_H) + 8, wm->menu_items[i]);
+        }
+    }
     const SxWindow *front = sx_wm_focused(wm);
     for (size_t n = 0; n < wm->count; n++)
     {
@@ -273,10 +282,17 @@ static void send_key(SxWm *wm, uint16_t key)
     }
 }
 
+/* The start menu, top to bottom. Only consoles for now (src/docs/PLAN.md). */
+enum
+{
+    MENU_CONSOLE = 0
+};
+static const char *const MENU_ITEMS[] = {"Console"};
+
 static void mouse_down(SxWm *wm, int x, int y, int clicks, int *next_number)
 {
     SxHit hit = sx_wm_mouse_down(wm, x, y, clicks);
-    if (hit.kind == SX_HIT_NEW_TERMINAL)
+    if (hit.kind == SX_HIT_MENU_ITEM && hit.item == MENU_CONSOLE)
     {
         if (terminal_open(wm, *next_number) != NULL)
         {
@@ -357,6 +373,7 @@ int main(int argc, char *argv[])
     }
     static SxWm wm;
     sx_wm_init(&wm, DESK_W, DESK_H);
+    sx_wm_set_menu(&wm, MENU_ITEMS, sizeof MENU_ITEMS / sizeof MENU_ITEMS[0]);
     int next_number = 1;
     if (terminal_open(&wm, next_number) != NULL)
     {

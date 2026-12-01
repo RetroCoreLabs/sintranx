@@ -339,6 +339,34 @@ SxRect sx_wm_taskbar_rect(const SxWm *wm)
     return r;
 }
 
+void sx_wm_set_menu(SxWm *wm, const char *const *items, size_t count)
+{
+    if (wm == NULL || (items == NULL && count > 0))
+    {
+        return;
+    }
+    wm->menu_count = (count < SX_WM_MENU_MAX) ? count : SX_WM_MENU_MAX;
+    for (size_t i = 0; i < wm->menu_count; i++)
+    {
+        wm->menu_items[i] = items[i];
+    }
+}
+
+SxRect sx_wm_menu_rect(const SxWm *wm)
+{
+    SxRect r = {0, 0, 0, 0};
+    if (wm == NULL)
+    {
+        return r;
+    }
+    SxRect bar = sx_wm_taskbar_rect(wm);
+    r.w = SX_WM_MENU_W;
+    r.h = (int)wm->menu_count * SX_WM_MENU_ITEM_H;
+    r.x = bar.x + 4;
+    r.y = bar.y - r.h;
+    return r;
+}
+
 SxRect sx_wm_new_button_rect(const SxWm *wm)
 {
     SxRect bar = sx_wm_taskbar_rect(wm);
@@ -395,10 +423,10 @@ SxRect sx_wm_task_button_rect(const SxWm *wm, size_t n)
 
 static SxHit hit_taskbar(const SxWm *wm, int x, int y)
 {
-    SxHit hit = {SX_HIT_TASKBAR, -1};
+    SxHit hit = {SX_HIT_TASKBAR, -1, -1};
     if (rect_has(sx_wm_new_button_rect(wm), x, y))
     {
-        hit.kind = SX_HIT_NEW_TERMINAL;
+        hit.kind = SX_HIT_START;
         return hit;
     }
     for (size_t n = 0; n < wm->count; n++)
@@ -416,9 +444,16 @@ static SxHit hit_taskbar(const SxWm *wm, int x, int y)
 
 SxHit sx_wm_hit(const SxWm *wm, int x, int y)
 {
-    SxHit hit = {SX_HIT_DESKTOP, -1};
+    SxHit hit = {SX_HIT_DESKTOP, -1, -1};
     if (wm == NULL)
     {
+        return hit;
+    }
+    SxRect menu = sx_wm_menu_rect(wm);
+    if (wm->menu_open && rect_has(menu, x, y))
+    {
+        hit.kind = SX_HIT_MENU_ITEM;
+        hit.item = (y - menu.y) / SX_WM_MENU_ITEM_H;
         return hit;
     }
     if (rect_has(sx_wm_taskbar_rect(wm), x, y))
@@ -452,7 +487,13 @@ SxHit sx_wm_hit(const SxWm *wm, int x, int y)
 SxHit sx_wm_mouse_down(SxWm *wm, int x, int y, int clicks)
 {
     SxHit hit = sx_wm_hit(wm, x, y);
-    if (wm == NULL || hit.window_id < 0)
+    if (wm == NULL)
+    {
+        return hit;
+    }
+    /* The Start button opens or closes the menu; every other click closes it. */
+    wm->menu_open = (hit.kind == SX_HIT_START) ? !wm->menu_open : false;
+    if (hit.window_id < 0)
     {
         return hit;
     }

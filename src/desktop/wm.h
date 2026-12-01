@@ -12,7 +12,8 @@
  *
  * The desktop is the host window. Inside it: windows that can be anywhere and overlap, each
  * with a title bar holding minimise, maximise and close boxes, and a taskbar along the bottom
- * with a "New terminal" button and one button per window. A window's contents are of a kind: a
+ * with a Start button and one button per window. The Start button opens the start menu above
+ * it; its items are given by the caller (today only "Console"). A window's contents are of a kind: a
  * terminal today, a drawing surface later (nd-lang docs/plan-modern-sintran.md section 11).
  * The window manager keeps an opaque pointer to the contents and does not look inside.
  *
@@ -38,7 +39,10 @@
 #define SX_WM_TITLE_H     20  /* title bar height, pixels */
 #define SX_WM_BORDER      2   /* border around the contents, pixels */
 #define SX_WM_TASKBAR_H   32  /* taskbar height, pixels */
-#define SX_WM_NEW_BTN_W   120 /* width of the "New terminal" button */
+#define SX_WM_NEW_BTN_W   80  /* width of the Start button */
+#define SX_WM_MENU_MAX    16  /* items in the start menu */
+#define SX_WM_MENU_W      200 /* start menu width, pixels */
+#define SX_WM_MENU_ITEM_H 24  /* height of one start menu item, pixels */
 #define SX_WM_TASK_BTN_W  140 /* width of one window's taskbar button */
 #define SX_WM_BOX         14  /* minimise, maximise and close boxes, pixels square */
 
@@ -81,7 +85,8 @@ typedef enum
     SX_HIT_MAXIMIZE,     /* a window's maximise box */
     SX_HIT_CLOSE,        /* a window's close box */
     SX_HIT_CONTENT,      /* a window's contents (or its border) */
-    SX_HIT_NEW_TERMINAL, /* the taskbar's "New terminal" button */
+    SX_HIT_START,        /* the taskbar's Start button */
+    SX_HIT_MENU_ITEM,    /* an item of the open start menu: SxHit.item */
     SX_HIT_TASK_BUTTON,  /* a window's taskbar button */
     SX_HIT_TASKBAR       /* the taskbar where there is no button */
 } SxHitKind;
@@ -90,6 +95,7 @@ typedef struct
 {
     SxHitKind kind;
     int window_id; /* for the window and task button kinds; -1 otherwise */
+    int item;      /* for SX_HIT_MENU_ITEM: the item's index; -1 otherwise */
 } SxHit;
 
 typedef struct
@@ -102,6 +108,9 @@ typedef struct
     int drag_id; /* window being dragged, -1 when none */
     int drag_dx; /* mouse position inside the frame when the drag began */
     int drag_dy;
+    const char *menu_items[SX_WM_MENU_MAX]; /* start menu texts, kept by the caller */
+    size_t menu_count;
+    bool menu_open;
 } SxWm;
 
 /**
@@ -228,7 +237,22 @@ SxRect sx_wm_box_rect(const SxWindow *win, SxHitKind kind);
 SxRect sx_wm_taskbar_rect(const SxWm *wm);
 
 /**
- * @brief The "New terminal" button at the left of the taskbar.
+ * @brief Set the start menu's items, top to bottom.
+ * @param wm    The window manager.
+ * @param items The texts; they must stay valid while the window manager is used.
+ * @param count How many (at most SX_WM_MENU_MAX are kept).
+ */
+void sx_wm_set_menu(SxWm *wm, const char *const *items, size_t count);
+
+/**
+ * @brief The start menu: above the Start button, one row per item.
+ * @param wm The window manager.
+ * @return The menu rectangle (whether open or not).
+ */
+SxRect sx_wm_menu_rect(const SxWm *wm);
+
+/**
+ * @brief The Start button at the left of the taskbar.
  * @param wm The window manager.
  * @return The button rectangle.
  */
@@ -256,7 +280,8 @@ SxWindow *sx_wm_task_window(SxWm *wm, size_t n);
  * Acts on what belongs to the window manager: raises the window hit; minimise and maximise
  * boxes do their work; a taskbar button brings its window back in front; a double click on a
  * title bar sets the default size; a single click on the title bar of a window that is not
- * maximised starts a drag. The close box and "New terminal" are for the caller to act on.
+ * maximised starts a drag; the Start button opens or closes the start menu, and any other
+ * click closes it. The close box and a start menu item are for the caller to act on.
  *
  * @param wm     The window manager.
  * @param x      Desktop x.

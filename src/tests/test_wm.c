@@ -105,7 +105,7 @@ static void test_wm_taskbar(void)
     int b = open_one("B");
     SxRect nb = sx_wm_new_button_rect(&g_wm);
     SxHit h = sx_wm_hit(&g_wm, nb.x + 1, nb.y + 1);
-    CHECK(h.kind == SX_HIT_NEW_TERMINAL);
+    CHECK(h.kind == SX_HIT_START);
     (void)sx_wm_raise(&g_wm, a); /* front-to-back order changes, button order does not */
     SxRect b0 = sx_wm_task_button_rect(&g_wm, 0);
     SxRect b1 = sx_wm_task_button_rect(&g_wm, 1);
@@ -241,7 +241,31 @@ static void test_wm_default_size_stays_above_taskbar(void)
     CHECK(w->frame.y + w->frame.h <= 1000 - SX_WM_TASKBAR_H);
 }
 
+static void test_wm_start_menu(void)
+{
+    static const char *const items[] = {"Console", "Other"};
+    sx_wm_init(&g_wm, 1600, 1000);
+    sx_wm_set_menu(&g_wm, items, 2);
+    SxRect m = sx_wm_menu_rect(&g_wm);
+    CHECK(m.h == 2 * SX_WM_MENU_ITEM_H && m.y + m.h == 1000 - SX_WM_TASKBAR_H);
+    /* Closed: the place of the menu is desktop. */
+    CHECK(sx_wm_hit(&g_wm, m.x + 5, m.y + 5).kind == SX_HIT_DESKTOP);
+    SxRect sb = sx_wm_new_button_rect(&g_wm);
+    CHECK(sx_wm_mouse_down(&g_wm, sb.x + 1, sb.y + 1, 1).kind == SX_HIT_START);
+    CHECK(g_wm.menu_open);
+    SxHit h = sx_wm_mouse_down(&g_wm, m.x + 5, m.y + SX_WM_MENU_ITEM_H + 5, 1);
+    CHECK(h.kind == SX_HIT_MENU_ITEM && h.item == 1);
+    CHECK(!g_wm.menu_open); /* choosing an item closes it */
+    (void)sx_wm_mouse_down(&g_wm, sb.x + 1, sb.y + 1, 1);
+    (void)sx_wm_mouse_down(&g_wm, sb.x + 1, sb.y + 1, 1);
+    CHECK(!g_wm.menu_open); /* Start again closes it */
+    (void)sx_wm_mouse_down(&g_wm, sb.x + 1, sb.y + 1, 1);
+    (void)sx_wm_mouse_down(&g_wm, 800, 400, 1);
+    CHECK(!g_wm.menu_open); /* a click elsewhere closes it */
+}
+
 const TestCase wm_tests[] = {
+    {"wm_start_menu", test_wm_start_menu},
     {"wm_minimize_and_back_from_taskbar", test_wm_minimize_and_back_from_taskbar},
     {"wm_all_minimized_no_focus", test_wm_all_minimized_no_focus},
     {"wm_maximize_fits_font_and_restores", test_wm_maximize_fits_font_and_restores},
