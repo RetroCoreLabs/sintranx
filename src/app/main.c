@@ -1,5 +1,5 @@
 /*
- * main.c - the sintranx program: one console window.
+ * main.c - the sintranx program: a desktop with windows inside it and a taskbar.
  *
  * SPDX-License-Identifier: GPL-2.0-only
  * Copyright (C) 2026 RetroCore Labs
@@ -8,18 +8,42 @@
  * the GNU General Public License version 2 as published by the Free Software Foundation.
  * See the LICENSE file in the repository root.
  *
- * The SDL thread (this one) reads keys into the console and draws its grid. The sintranx
- * shell for the window runs on a thread of its own and talks to the console only. The text uses
- * SDL's own 8x8 debug font (SDL_RenderDebugText), drawn at twice its size; a TDV font comes
- * with the TDV terminal (plan section 7).
+ * The host window is the desktop. The window manager (src/desktop/wm.h) keeps where each
+ * window is and what a click hits; this file draws it and sends keys to the front window.
+ * Each terminal window has its own console and runs its own sintranx shell on a thread of its
+ * own; the shell talks to its console only. Text uses SDL's own 8x8 debug font
+ * (SDL_RenderDebugText): twice its size in terminals, its own size in title bars and the
+ * taskbar. A TDV font comes with the TDV terminal (plan section 7).
+ *
+ * Threads: this thread (SDL, UI) owns the window manager and the terminal list. A shell
+ * thread touches only its own console (console.h guards it with a mutex).
  */
-#include "console.h"
-#include "shell.h"
-
 #include <SDL3/SDL.h>
 #include <SDL3/SDL_main.h>
+#include <stdio.h>
 
-#define CELL 16 /* pixels per character cell: the 8x8 font drawn at scale 2 */
+#include "console.h"
+#include "shell.h"
+#include "wm.h"
+
+#define CELL   16 /* pixels per terminal character cell: the 8x8 font at scale 2 */
+#define TERM_W (SX_CONSOLE_COLS * CELL)
+#define TERM_H (SX_CONSOLE_ROWS * CELL)
+#define DESK_W 1600
+#define DESK_H 1000
+
+/* One terminal window's contents. */
+typedef struct
+{
+    SxConsole *con;
+    SDL_Thread *shell;
+    int number; /* TERM <number> in the title */
+} Terminal;
+
+static int SDLCALL shell_thread(void *arg)
+{
+    return sx_shell_run((SxConsole *)arg);
+}
 
 /* Turn one SDL key event into the byte a terminal sends. Returns -1 for keys that send
  * nothing here (printable keys come as SDL_EVENT_TEXT_INPUT instead). */
@@ -40,43 +64,243 @@ static int key_byte(const SDL_KeyboardEvent *k)
         break;
     }
     /* Ctrl + letter sends the control byte (Ctrl-A 001 .. Ctrl-Z 032). */
-    if ((k->mod & SDL_KMOD_CTRL) != 0 && k->key >= SDLK_A && k->key <= SDLK_Z)
+    if (((k->mod & SDL_KMOD_CTRL) != 0) && (k->key >= SDLK_A) && (k->key <= SDLK_Z))
     {
         return (int)(k->key - SDLK_A) + 1;
     }
     return -1;
 }
 
-static int SDLCALL shell_thread(void *arg)
+static Terminal *terminal_open(SxWm *wm, int number)
 {
-    return sx_shell_run((SxConsole *)arg);
+    Terminal *t = SDL_calloc(1, sizeof *t);
+    if (t == NULL)
+    {
+        return NULL;
+    }
+    t->number = number;
+    t->con = sx_console_create();
+    if (t->con == NULL)
+    {
+        SDL_free(t);
+        return NULL;
+    }
+    char title[SX_WM_TITLE_MAX + 1];
+    (void)snprintf(title, sizeof title, "TERM %d", number);
+    if (sx_wm_open(wm, title, SX_CONTENT_TERMINAL, t, TERM_W, TERM_H) < 0)
+    {
+        sx_console_destroy(t->con);
+        SDL_free(t);
+        return NULL;
+    }
+    t->shell = SDL_CreateThread(shell_thread, "shell", t->con);
+    if (t->shell == NULL)
+    {
+        SDL_Log("shell thread: %s", SDL_GetError());
+    }
+    return t;
 }
 
-static void draw(SDL_Renderer *r, SxConsole *c, bool cursor_on)
+/* Stop the terminal's shell and free it. The window must already be off the desktop. */
+static void terminal_free(Terminal *t)
+{
+    if (t == NULL)
+    {
+        return;
+    }
+    sx_console_close(t->con); /* the shell's key read returns -1 and the shell ends */
+    if (t->shell != NULL)
+    {
+        SDL_WaitThread(t->shell, NULL);
+    }
+    sx_console_destroy(t->con);
+    SDL_free(t);
+}
+
+static void fill(SDL_Renderer *r, SxRect rc, Uint8 red, Uint8 green, Uint8 blue)
+{
+    SDL_FRect f = {(float)rc.x, (float)rc.y, (float)rc.w, (float)rc.h};
+    SDL_SetRenderDrawColor(r, red, green, blue, 255);
+    SDL_RenderFillRect(r, &f);
+}
+
+static void text(SDL_Renderer *r, int x, int y, const char *s)
+{
+    SDL_SetRenderDrawColor(r, 255, 255, 255, 255);
+    SDL_RenderDebugText(r, (float)x, (float)y, s);
+}
+
+static void draw_terminal(SDL_Renderer *r, SxRect area, Terminal *t, bool cursor_on)
 {
     static char grid[SX_CONSOLE_ROWS][SX_CONSOLE_COLS];
     int cur_col = 0;
     int cur_row = 0;
-    (void)sx_console_snapshot(c, grid, &cur_col, &cur_row);
-
-    SDL_SetRenderDrawColor(r, 0, 0, 0, 255);
-    SDL_RenderClear(r);
+    (void)sx_console_snapshot(t->con, grid, &cur_col, &cur_row);
+    fill(r, area, 0, 0, 0);
     SDL_SetRenderScale(r, 2.0f, 2.0f);
     SDL_SetRenderDrawColor(r, 0, 230, 0, 255);
+    const float ox = (float)area.x / 2.0f;
+    const float oy = (float)area.y / 2.0f;
     char line[SX_CONSOLE_COLS + 1];
     for (int row = 0; row < SX_CONSOLE_ROWS; row++)
     {
         SDL_memcpy(line, grid[row], SX_CONSOLE_COLS);
         line[SX_CONSOLE_COLS] = '\0';
-        SDL_RenderDebugText(r, 0.0f, (float)(row * 8), line);
+        SDL_RenderDebugText(r, ox, oy + (float)(row * 8), line);
     }
     if (cursor_on)
     {
-        SDL_FRect box = {(float)(cur_col * 8), (float)(cur_row * 8 + 7), 8.0f, 1.0f};
+        SDL_FRect box = {ox + (float)(cur_col * 8), oy + (float)((cur_row * 8) + 7), 8.0f, 1.0f};
         SDL_RenderFillRect(r, &box);
     }
     SDL_SetRenderScale(r, 1.0f, 1.0f);
+}
+
+static void draw_window(SDL_Renderer *r, const SxWindow *win, bool front, bool blink)
+{
+    fill(r, win->frame, 90, 90, 90); /* border */
+    SxRect title = {win->frame.x + SX_WM_BORDER, win->frame.y + SX_WM_BORDER,
+                    win->frame.w - (2 * SX_WM_BORDER), SX_WM_TITLE_H};
+    if (front)
+    {
+        fill(r, title, 30, 70, 150);
+    }
+    else
+    {
+        fill(r, title, 70, 70, 80);
+    }
+    text(r, title.x + 6, title.y + ((SX_WM_TITLE_H - 8) / 2), win->title);
+    SxRect close = sx_wm_close_rect(win);
+    fill(r, close, 170, 40, 40);
+    text(r, close.x + 3, close.y + 3, "x");
+    if (win->kind == SX_CONTENT_TERMINAL)
+    {
+        draw_terminal(r, sx_wm_content_rect(win), (Terminal *)win->content, front && blink);
+    }
+}
+
+static void draw_taskbar(SDL_Renderer *r, SxWm *wm)
+{
+    fill(r, sx_wm_taskbar_rect(wm), 40, 40, 48);
+    SxRect nb = sx_wm_new_button_rect(wm);
+    fill(r, nb, 60, 110, 60);
+    text(r, nb.x + 8, nb.y + ((nb.h - 8) / 2), "New terminal");
+    const SxWindow *front = sx_wm_focused(wm);
+    for (size_t n = 0; n < wm->count; n++)
+    {
+        SxWindow *w = sx_wm_task_window(wm, n);
+        SxRect b = sx_wm_task_button_rect(wm, n);
+        if (w == front)
+        {
+            fill(r, b, 30, 70, 150);
+        }
+        else
+        {
+            fill(r, b, 70, 70, 80);
+        }
+        text(r, b.x + 8, b.y + ((b.h - 8) / 2), w->title);
+    }
+}
+
+static void draw(SDL_Renderer *r, SxWm *wm, bool blink)
+{
+    SDL_SetRenderDrawColor(r, 20, 60, 90, 255); /* desktop */
+    SDL_RenderClear(r);
+    for (size_t i = 0; i < wm->count; i++)
+    {
+        draw_window(r, &wm->windows[i], i + 1 == wm->count, blink);
+    }
+    draw_taskbar(r, wm);
     SDL_RenderPresent(r);
+}
+
+/* Close a window and stop what runs in it. */
+static void close_window(SxWm *wm, int id)
+{
+    SxWindow *win = sx_wm_find(wm, id);
+    if (win == NULL)
+    {
+        return;
+    }
+    Terminal *t = (win->kind == SX_CONTENT_TERMINAL) ? (Terminal *)win->content : NULL;
+    (void)sx_wm_close(wm, id);
+    terminal_free(t);
+}
+
+static void send_key(SxWm *wm, uint8_t key)
+{
+    SxWindow *win = sx_wm_focused(wm);
+    if (win != NULL && win->kind == SX_CONTENT_TERMINAL)
+    {
+        (void)sx_console_put_key(((Terminal *)win->content)->con, key);
+    }
+}
+
+static void mouse_down(SxWm *wm, int x, int y, int *next_number)
+{
+    SxHit hit = sx_wm_mouse_down(wm, x, y);
+    if (hit.kind == SX_HIT_NEW_TERMINAL)
+    {
+        if (terminal_open(wm, *next_number) != NULL)
+        {
+            (*next_number)++;
+        }
+    }
+    else if (hit.kind == SX_HIT_CLOSE)
+    {
+        close_window(wm, hit.window_id);
+    }
+    else if (hit.kind == SX_HIT_TASK_BUTTON)
+    {
+        (void)sx_wm_raise(wm, hit.window_id);
+    }
+}
+
+/* One SDL event. Returns false when the program should end. */
+static bool handle_event(const SDL_Event *ev, SxWm *wm, int *next_number)
+{
+    switch (ev->type)
+    {
+    case SDL_EVENT_QUIT:
+        return false;
+    case SDL_EVENT_WINDOW_RESIZED:
+        sx_wm_resize_desktop(wm, ev->window.data1, ev->window.data2);
+        break;
+    case SDL_EVENT_MOUSE_BUTTON_DOWN:
+        if (ev->button.button == SDL_BUTTON_LEFT)
+        {
+            mouse_down(wm, (int)ev->button.x, (int)ev->button.y, next_number);
+        }
+        break;
+    case SDL_EVENT_MOUSE_MOTION:
+        (void)sx_wm_mouse_move(wm, (int)ev->motion.x, (int)ev->motion.y);
+        break;
+    case SDL_EVENT_MOUSE_BUTTON_UP:
+        sx_wm_mouse_up(wm);
+        break;
+    case SDL_EVENT_KEY_DOWN:
+    {
+        int b = key_byte(&ev->key);
+        if (b >= 0)
+        {
+            send_key(wm, (uint8_t)b);
+        }
+        break;
+    }
+    case SDL_EVENT_TEXT_INPUT:
+        /* 7-bit terminal: only ASCII characters go through. */
+        for (const char *p = ev->text.text; *p != '\0'; p++)
+        {
+            if ((unsigned char)*p < 0200)
+            {
+                send_key(wm, (uint8_t)*p);
+            }
+        }
+        break;
+    default:
+        break;
+    }
+    return true;
 }
 
 int main(int argc, char *argv[])
@@ -90,27 +314,19 @@ int main(int argc, char *argv[])
     }
     SDL_Window *win = NULL;
     SDL_Renderer *ren = NULL;
-    if (!SDL_CreateWindowAndRenderer("sintranx", SX_CONSOLE_COLS * CELL, SX_CONSOLE_ROWS * CELL, 0,
-                                     &win, &ren))
+    if (!SDL_CreateWindowAndRenderer("sintranx", DESK_W, DESK_H, SDL_WINDOW_RESIZABLE, &win,
+                                     &ren))
     {
         SDL_Log("window: %s", SDL_GetError());
         SDL_Quit();
         return 1;
     }
-    SxConsole *con = sx_console_create();
-    if (con == NULL)
+    static SxWm wm;
+    sx_wm_init(&wm, DESK_W, DESK_H);
+    int next_number = 1;
+    if (terminal_open(&wm, next_number) != NULL)
     {
-        SDL_Log("console: out of memory");
-        SDL_Quit();
-        return 1;
-    }
-    SDL_Thread *shell = SDL_CreateThread(shell_thread, "shell", con);
-    if (shell == NULL)
-    {
-        SDL_Log("shell thread: %s", SDL_GetError());
-        sx_console_destroy(con);
-        SDL_Quit();
-        return 1;
+        next_number++;
     }
     SDL_StartTextInput(win);
 
@@ -118,41 +334,23 @@ int main(int argc, char *argv[])
     while (running)
     {
         SDL_Event ev;
-        if (SDL_WaitEventTimeout(&ev, 250))
+        if (SDL_WaitEventTimeout(&ev, 100))
         {
             do
             {
-                if (ev.type == SDL_EVENT_QUIT)
+                if (!handle_event(&ev, &wm, &next_number))
                 {
                     running = false;
                 }
-                else if (ev.type == SDL_EVENT_KEY_DOWN)
-                {
-                    int b = key_byte(&ev.key);
-                    if (b >= 0)
-                    {
-                        (void)sx_console_put_key(con, (uint8_t)b);
-                    }
-                }
-                else if (ev.type == SDL_EVENT_TEXT_INPUT)
-                {
-                    /* 7-bit terminal: only ASCII characters go through. */
-                    for (const char *p = ev.text.text; *p != '\0'; p++)
-                    {
-                        if ((unsigned char)*p < 0200)
-                        {
-                            (void)sx_console_put_key(con, (uint8_t)*p);
-                        }
-                    }
-                }
             } while (SDL_PollEvent(&ev));
         }
-        draw(ren, con, (SDL_GetTicks() / 500) % 2 == 0);
+        draw(ren, &wm, (SDL_GetTicks() / 500) % 2 == 0);
     }
 
-    sx_console_close(con); /* the shell's key read returns -1 and the shell ends */
-    SDL_WaitThread(shell, NULL);
-    sx_console_destroy(con);
+    while (wm.count > 0)
+    {
+        close_window(&wm, wm.windows[wm.count - 1].id);
+    }
     SDL_DestroyRenderer(ren);
     SDL_DestroyWindow(win);
     SDL_Quit();

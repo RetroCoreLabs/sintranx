@@ -16,7 +16,7 @@
 
 int g_test_failures;
 
-static const TestCase *const SUITES[] = {CONSOLE_TESTS, SHELL_TESTS};
+static const TestCase *const SUITES[] = {CONSOLE_TESTS, SHELL_TESTS, WM_TESTS};
 
 int main(int argc, char **argv)
 {

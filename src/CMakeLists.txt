@@ -64,10 +64,15 @@ add_library(sxshell STATIC shell/line_input.c shell/command_lookup.c shell/shell
 target_include_directories(sxshell PUBLIC shell)
 target_link_libraries(sxshell PUBLIC sxconsole PRIVATE house_warnings)
 
+# The desktop's window manager: where windows are, front-to-back order, hit testing. No SDL.
+add_library(sxdesktop STATIC desktop/wm.c)
+target_include_directories(sxdesktop PUBLIC desktop)
+target_link_libraries(sxdesktop PRIVATE house_warnings)
+
 add_executable(sintranx app/main.c)
-target_link_libraries(sintranx PRIVATE sxshell sxconsole SDL3::SDL3-static house_warnings)
+target_link_libraries(sintranx PRIVATE sxdesktop sxshell sxconsole SDL3::SDL3-static house_warnings)
 
 enable_testing()
-add_executable(sintranx_unit_tests tests/test_main.c tests/test_console.c tests/test_shell.c)
-target_link_libraries(sintranx_unit_tests PRIVATE sxshell sxconsole house_warnings)
+add_executable(sintranx_unit_tests tests/test_main.c tests/test_console.c tests/test_shell.c tests/test_wm.c)
+target_link_libraries(sintranx_unit_tests PRIVATE sxdesktop sxshell sxconsole house_warnings)
 add_test(NAME unit COMMAND sintranx_unit_tests)
