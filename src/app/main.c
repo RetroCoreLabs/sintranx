@@ -1,6 +1,13 @@
 /*
  * main.c - the sintranx program: one console window.
  *
+ * SPDX-License-Identifier: GPL-2.0-only
+ * Copyright (C) 2026 RetroCore Labs
+ *
+ * This program is free software; you can redistribute it and/or modify it under the terms of
+ * the GNU General Public License version 2 as published by the Free Software Foundation.
+ * See the LICENSE file in the repository root.
+ *
  * The SDL thread (this one) reads keys into the console and draws its grid. The text uses
  * SDL's own 8x8 debug font (SDL_RenderDebugText), drawn at twice its size; a TDV font comes
  * with the TDV terminal (plan section 7).

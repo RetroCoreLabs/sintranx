@@ -1,5 +1,12 @@
 /*
  * test.h - a small unit test frame: CHECK records a failure with file and line and goes on.
+ *
+ * SPDX-License-Identifier: GPL-2.0-only
+ * Copyright (C) 2026 RetroCore Labs
+ *
+ * This program is free software; you can redistribute it and/or modify it under the terms of
+ * the GNU General Public License version 2 as published by the Free Software Foundation.
+ * See the LICENSE file in the repository root.
  */
 #ifndef SX_TEST_H
 #define SX_TEST_H

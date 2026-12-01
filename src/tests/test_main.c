@@ -1,6 +1,13 @@
 /*
  * test_main.c - the unit test runner. `sintranx_unit_tests <filter>` runs only the tests
  * whose name contains <filter>. Exit 0 when every test run passed.
+ *
+ * SPDX-License-Identifier: GPL-2.0-only
+ * Copyright (C) 2026 RetroCore Labs
+ *
+ * This program is free software; you can redistribute it and/or modify it under the terms of
+ * the GNU General Public License version 2 as published by the Free Software Foundation.
+ * See the LICENSE file in the repository root.
  */
 #include "test.h"
 

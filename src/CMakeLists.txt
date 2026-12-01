@@ -4,8 +4,35 @@ cmake_minimum_required(VERSION 3.16)
 # Every source lives under src/ (house layout); run cmake with -S src.
 project(sintranx VERSION 0.1.0 DESCRIPTION "SINTRAN III on a host OS" LANGUAGES C CXX)
 
+# House C standard (c-coding-standard skill): gnu11 pinned, never the compiler default.
 set(CMAKE_C_STANDARD 11)
 set(CMAKE_C_STANDARD_REQUIRED ON)
+set(CMAKE_C_EXTENSIONS ON)
+set(CMAKE_EXPORT_COMPILE_COMMANDS ON) # clang-tidy reads it
+
+option(HOUSE_WERROR "Treat warnings as errors (set in CI only)" OFF)
+option(SX_SANITIZE "Build with the address and undefined-behaviour sanitizers" OFF)
+
+# Tier A warnings: must stay clean in sintranx's own code. Not applied to the submodules.
+add_library(house_warnings INTERFACE)
+target_compile_options(house_warnings INTERFACE
+    -Wall -Wextra -Wformat=2 -Wimplicit-fallthrough
+    -Wstrict-prototypes -Wmissing-prototypes -Wold-style-definition
+    -Wshadow -Wpointer-arith -Wundef -Wvla -Wwrite-strings
+    -Werror=implicit-function-declaration
+    -Werror=incompatible-pointer-types
+    -Werror=int-conversion
+    -Werror=format-security)
+if(HOUSE_WERROR)
+    target_compile_options(house_warnings INTERFACE -Werror)
+endif()
+
+# sintranx is one host process for every user (src/docs/os-design.md), so a memory fault in
+# our own code can reach another user's state. The sanitizer build is how CI catches those.
+if(SX_SANITIZE)
+    add_compile_options(-fsanitize=address,undefined -fno-omit-frame-pointer -fno-sanitize-recover=all)
+    add_link_options(-fsanitize=address,undefined)
+endif()
 
 # SDL3 is a git submodule (src/external/SDL, tag release-3.4.22), built here as a
 # static library, so nothing has to be installed on the machine.
@@ -18,15 +45,16 @@ set(SDL_EXAMPLES OFF CACHE BOOL "" FORCE)
 set(SDL_X11_XTEST OFF CACHE BOOL "" FORCE)
 add_subdirectory(external/SDL EXCLUDE_FROM_ALL)
 
-# The text grid of a console window: no SDL in it, so the unit tests run without a display.
+# The text grid of a console window. It uses only SDL's mutex and condition, never video, so
+# the unit tests run without a display.
 add_library(sxconsole STATIC app/console.c)
 target_include_directories(sxconsole PUBLIC app)
-target_link_libraries(sxconsole PUBLIC SDL3::SDL3-static)
+target_link_libraries(sxconsole PUBLIC SDL3::SDL3-static PRIVATE house_warnings)
 
 add_executable(sintranx app/main.c)
-target_link_libraries(sintranx PRIVATE sxconsole SDL3::SDL3-static)
+target_link_libraries(sintranx PRIVATE sxconsole SDL3::SDL3-static house_warnings)
 
 enable_testing()
 add_executable(sintranx_unit_tests tests/test_main.c tests/test_console.c)
-target_link_libraries(sintranx_unit_tests PRIVATE sxconsole)
+target_link_libraries(sintranx_unit_tests PRIVATE sxconsole house_warnings)
 add_test(NAME unit COMMAND sintranx_unit_tests)

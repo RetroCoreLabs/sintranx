@@ -19,10 +19,19 @@ jobs:
             libxcursor-dev libxi-dev libxkbcommon-dev libwayland-dev libegl1-mesa-dev \
             libgl1-mesa-dev libdecor-0-dev
       - name: Configure
-        run: cmake -S src -B build -G Ninja -DCMAKE_BUILD_TYPE=Debug
+        run: cmake -S src -B build -G Ninja -DCMAKE_BUILD_TYPE=Debug -DHOUSE_WERROR=ON
       - name: Build
         run: cmake --build build -j4
       - name: Unit tests
         run: ctest --test-dir build --output-on-failure </dev/null
       - name: Docs checker
         run: python3 src/tools/check-docs.py .
+      # sintranx is one host process for every user (src/docs/os-design.md): the address and
+      # undefined-behaviour sanitizers catch memory faults in our own code that could reach
+      # another user's state.
+      - name: Configure with sanitizers
+        run: cmake -S src -B build-san -G Ninja -DCMAKE_BUILD_TYPE=Debug -DHOUSE_WERROR=ON -DSX_SANITIZE=ON
+      - name: Build with sanitizers
+        run: cmake --build build-san -j4
+      - name: Unit tests with sanitizers
+        run: ctest --test-dir build-san --output-on-failure </dev/null

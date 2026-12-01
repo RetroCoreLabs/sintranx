@@ -1,12 +1,18 @@
 /*
- * console.h - one console window's text: a grid of characters, the cursor, and the keys
- * typed and not yet read.
+ * console.h - one console window's text grid, cursor and typed-ahead keys.
  *
- * Two threads use it. The UI thread (SDL) puts keys in with sx_console_put_key and draws the
- * grid with sx_console_snapshot. The thread that runs SINTRAN for this terminal writes text
- * with sx_console_write and takes keys with sx_console_read_key, which waits for a key.
- * One mutex guards everything; no call holds it while it waits for the other thread except
- * through the condition variable.
+ * SPDX-License-Identifier: GPL-2.0-only
+ * Copyright (C) 2026 RetroCore Labs
+ *
+ * This program is free software; you can redistribute it and/or modify it under the terms of
+ * the GNU General Public License version 2 as published by the Free Software Foundation.
+ * See the LICENSE file in the repository root.
+ *
+ * Threads: two threads use one console. The UI thread (SDL) puts keys in with
+ * sx_console_put_key and draws with sx_console_snapshot. The thread that runs SINTRAN for
+ * this terminal writes with sx_console_write and takes keys with sx_console_read_key, which
+ * waits for a key. One mutex inside the console guards every field; it is the only lock, so
+ * there is no lock order to keep.
  *
  * Phase 1 is a plain text console. The TDV 2200 terminal (escape sequences, function keys)
  * is section 7 of the plan (nd-lang docs/plan-modern-sintran.md) and is not here.
@@ -22,32 +28,75 @@
 #define SX_CONSOLE_ROWS 24
 #define SX_CONSOLE_KEYS 1024 /* keys typed ahead and not read yet */
 
+/* Opaque: only console.c sees the fields. */
 typedef struct SxConsole SxConsole;
 
+/**
+ * @brief Make a console with a blank grid, the cursor top left and no keys waiting.
+ * @return The console, or NULL when memory or the SDL mutex could not be had.
+ */
 SxConsole *sx_console_create(void);
+
+/**
+ * @brief Free a console. No other thread may use it any more.
+ * @param c The console; NULL does nothing.
+ */
 void sx_console_destroy(SxConsole *c);
 
-/* Text out. CR (015) moves to column 0, LF (012) to the next line (the grid scrolls up at the
- * bottom), BS (010) one column left, BEL (007) is ignored. Other bytes below 040 and DEL are
- * not drawn. The parity bit (0200) is dropped, as a terminal on a 7-bit line does. */
-void sx_console_write(SxConsole *c, const char *text, size_t len);
+/**
+ * @brief Put text on the grid at the cursor.
+ *
+ * CR (015) moves to column 0, LF (012) to the next line (the grid scrolls up at the bottom),
+ * BS (010) one column left, BEL (007) is ignored. Other bytes below 040 and DEL are not
+ * drawn. The parity bit (0200) is dropped, as a terminal on a 7-bit line does.
+ *
+ * @param c    The console.
+ * @param text The bytes to write; need not end in a NUL.
+ * @param len  How many bytes.
+ * @return 0, or -1 when c is NULL or text is NULL with len above 0.
+ */
+int sx_console_write(SxConsole *c, const char *text, size_t len);
 
-/* A key typed in the window. Returns false when the type-ahead buffer is full (key lost). */
-bool sx_console_put_key(SxConsole *c, uint8_t key);
+/**
+ * @brief A key typed in the window: add it to the keys waiting to be read.
+ * @param c   The console.
+ * @param key The byte the key sends.
+ * @return 0 when kept; -1 when c is NULL, the console is closed, or the buffer is full
+ *         (the key is lost).
+ */
+int sx_console_put_key(SxConsole *c, uint8_t key);
 
-/* The next key typed; waits until there is one. Returns -1 once sx_console_close was called
- * and every key before it has been read. */
+/**
+ * @brief Take the oldest key waiting; wait until there is one.
+ * @param c The console.
+ * @return The key (0..255); -1 once sx_console_close was called and every key typed before
+ *         it has been read, or when c is NULL.
+ */
 int sx_console_read_key(SxConsole *c);
 
-/* Like sx_console_read_key but never waits: -1 when no key is waiting. */
+/**
+ * @brief Take the oldest key waiting, without waiting.
+ * @param c The console.
+ * @return The key (0..255), or -1 when no key is waiting or c is NULL.
+ */
 int sx_console_poll_key(SxConsole *c);
 
-/* The window is closing: wake a waiting reader; it gets -1. */
+/**
+ * @brief The window is closing: wake a waiting reader (it gets -1) and refuse new keys.
+ * @param c The console; NULL does nothing.
+ */
 void sx_console_close(SxConsole *c);
 
-/* A copy of the grid for drawing: rows * cols bytes, row by row, and the cursor.
- * Returns true when the grid changed since the last snapshot. */
-bool sx_console_snapshot(SxConsole *c, char out[SX_CONSOLE_ROWS][SX_CONSOLE_COLS], int *cur_col,
-                         int *cur_row);
+/**
+ * @brief Copy the grid and the cursor for drawing.
+ * @param c       The console.
+ * @param out     Receives the grid, row by row, blanks where nothing is written.
+ * @param cur_col Receives the cursor column (a full line shows it on the last column).
+ * @param cur_row Receives the cursor row.
+ * @return true when the grid changed since the last snapshot; false when it did not, or
+ *         when an argument is NULL (nothing is copied then).
+ */
+bool sx_console_snapshot(SxConsole *c, char out[SX_CONSOLE_ROWS][SX_CONSOLE_COLS],
+                         int *cur_col, int *cur_row);
 
 #endif

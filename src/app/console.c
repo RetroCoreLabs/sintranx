@@ -1,5 +1,12 @@
 /*
- * console.c - see console.h.
+ * console.c - one console window's text grid, cursor and typed-ahead keys (see console.h).
+ *
+ * SPDX-License-Identifier: GPL-2.0-only
+ * Copyright (C) 2026 RetroCore Labs
+ *
+ * This program is free software; you can redistribute it and/or modify it under the terms of
+ * the GNU General Public License version 2 as published by the Free Software Foundation.
+ * See the LICENSE file in the repository root.
  */
 #include "console.h"
 
@@ -79,28 +86,32 @@ static void new_line(SxConsole *c)
     }
 }
 
-void sx_console_write(SxConsole *c, const char *text, size_t len)
+int sx_console_write(SxConsole *c, const char *text, size_t len)
 {
+    if (c == NULL || (text == NULL && len > 0))
+    {
+        return -1;
+    }
     SDL_LockMutex(c->lock);
     for (size_t i = 0; i < len; i++)
     {
-        uint8_t ch = (uint8_t)text[i] & 0177u;
+        uint8_t ch = (uint8_t)((uint8_t)text[i] & 0x7Fu); /* drop the parity bit */
         switch (ch)
         {
-        case 015:
+        case 0x0Du: /* CR, 015 */
             c->col = 0;
             break;
-        case 012:
+        case 0x0Au: /* LF, 012 */
             new_line(c);
             break;
-        case 010:
+        case 0x08u: /* BS, 010 */
             if (c->col > 0)
             {
                 c->col--;
             }
             break;
         default:
-            if (ch < 040 || ch == 0177)
+            if (ch < 0x20u || ch == 0x7Fu)
             {
                 break; /* BEL and the other control bytes draw nothing */
             }
@@ -117,21 +128,26 @@ void sx_console_write(SxConsole *c, const char *text, size_t len)
     }
     c->changed = true;
     SDL_UnlockMutex(c->lock);
+    return 0;
 }
 
-bool sx_console_put_key(SxConsole *c, uint8_t key)
+int sx_console_put_key(SxConsole *c, uint8_t key)
 {
-    bool kept = false;
+    if (c == NULL)
+    {
+        return -1;
+    }
+    int result = -1;
     SDL_LockMutex(c->lock);
     if (!c->closed && c->count < SX_CONSOLE_KEYS)
     {
         c->keys[(c->head + c->count) % SX_CONSOLE_KEYS] = key;
         c->count++;
-        kept = true;
+        result = 0;
         SDL_SignalCondition(c->key_ready);
     }
     SDL_UnlockMutex(c->lock);
-    return kept;
+    return result;
 }
 
 /* Take the oldest key. Called with the lock held and count > 0. */
@@ -145,6 +161,10 @@ static int take_key(SxConsole *c)
 
 int sx_console_read_key(SxConsole *c)
 {
+    if (c == NULL)
+    {
+        return -1;
+    }
     int key = -1;
     SDL_LockMutex(c->lock);
     while (c->count == 0 && !c->closed)
@@ -161,6 +181,10 @@ int sx_console_read_key(SxConsole *c)
 
 int sx_console_poll_key(SxConsole *c)
 {
+    if (c == NULL)
+    {
+        return -1;
+    }
     int key = -1;
     SDL_LockMutex(c->lock);
     if (c->count > 0)
@@ -173,15 +197,23 @@ int sx_console_poll_key(SxConsole *c)
 
 void sx_console_close(SxConsole *c)
 {
+    if (c == NULL)
+    {
+        return;
+    }
     SDL_LockMutex(c->lock);
     c->closed = true;
     SDL_BroadcastCondition(c->key_ready);
     SDL_UnlockMutex(c->lock);
 }
 
-bool sx_console_snapshot(SxConsole *c, char out[SX_CONSOLE_ROWS][SX_CONSOLE_COLS], int *cur_col,
-                         int *cur_row)
+bool sx_console_snapshot(SxConsole *c, char out[SX_CONSOLE_ROWS][SX_CONSOLE_COLS],
+                         int *cur_col, int *cur_row)
 {
+    if (c == NULL || out == NULL || cur_col == NULL || cur_row == NULL)
+    {
+        return false;
+    }
     SDL_LockMutex(c->lock);
     memcpy(out, c->grid, sizeof c->grid);
     /* A full line leaves the cursor past the last column; it is drawn on the last column. */

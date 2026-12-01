@@ -1,5 +1,12 @@
 /*
  * test_console.c - the console grid and its key buffer (src/app/console.c).
+ *
+ * SPDX-License-Identifier: GPL-2.0-only
+ * Copyright (C) 2026 RetroCore Labs
+ *
+ * This program is free software; you can redistribute it and/or modify it under the terms of
+ * the GNU General Public License version 2 as published by the Free Software Foundation.
+ * See the LICENSE file in the repository root.
  */
 #include "console.h"
 #include "test.h"
@@ -102,8 +109,8 @@ static void test_console_keys_in_order(void)
 {
     SxConsole *c = sx_console_create();
     CHECK(sx_console_poll_key(c) == -1);
-    CHECK(sx_console_put_key(c, 'A'));
-    CHECK(sx_console_put_key(c, 015));
+    CHECK(sx_console_put_key(c, 'A') == 0);
+    CHECK(sx_console_put_key(c, 015) == 0);
     CHECK(sx_console_read_key(c) == 'A');
     CHECK(sx_console_poll_key(c) == 015);
     CHECK(sx_console_poll_key(c) == -1);
@@ -115,9 +122,9 @@ static void test_console_full_buffer_loses_key(void)
     SxConsole *c = sx_console_create();
     for (int i = 0; i < SX_CONSOLE_KEYS; i++)
     {
-        CHECK(sx_console_put_key(c, (uint8_t)'a'));
+        CHECK(sx_console_put_key(c, (uint8_t)'a') == 0);
     }
-    CHECK(!sx_console_put_key(c, (uint8_t)'b'));
+    CHECK(sx_console_put_key(c, (uint8_t)'b') == -1);
     sx_console_destroy(c);
 }
 
@@ -131,7 +138,7 @@ static void test_console_read_waits_for_key(void)
     SxConsole *c = sx_console_create();
     SDL_Thread *t = SDL_CreateThread(reader, "reader", c);
     CHECK(t != NULL);
-    CHECK(sx_console_put_key(c, 'Q'));
+    CHECK(sx_console_put_key(c, 'Q') == 0);
     int got = 0;
     SDL_WaitThread(t, &got);
     CHECK(got == 'Q');
@@ -147,7 +154,7 @@ static void test_console_close_wakes_reader(void)
     int got = 0;
     SDL_WaitThread(t, &got);
     CHECK(got == -1);
-    CHECK(!sx_console_put_key(c, 'Z')); /* nothing goes in after close */
+    CHECK(sx_console_put_key(c, 'Z') == -1); /* nothing goes in after close */
     sx_console_destroy(c);
 }
 
