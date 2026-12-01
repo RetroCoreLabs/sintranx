@@ -5,8 +5,15 @@
 # SPDX-License-Identifier: GPL-2.0-only
 # Copyright (C) 2026 RetroCore Labs
 
-CMAKE      ?= cmake
-CTEST      ?= ctest
+# The full path, found by the shell: make runs a program by searching PATH itself and stops at
+# the first entry with that name even when it is a folder (emsdk puts .../emscripten, which
+# holds a folder "cmake", early in PATH: "make: cmake: Permission denied"). The shell's lookup
+# skips folders.
+CMAKE      ?= $(shell command -v cmake)
+CTEST      ?= $(shell command -v ctest)
+ifeq ($(CMAKE),)
+$(error cmake not found on PATH - install CMake 3.16 or newer)
+endif
 GENERATOR  ?= Ninja
 JOBS       ?= $(shell nproc 2>/dev/null || echo 4)
 SRC        := src
