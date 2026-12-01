@@ -13,8 +13,8 @@
  * The desktop is the host window. Inside it: windows that can be anywhere and overlap, each
  * with a title bar holding minimise, maximise and close boxes, and a taskbar along the bottom
  * with a Start button and one button per window. The Start button opens the start menu above
- * it; its items are given by the caller (today only "Console"). A window's contents are of a kind: a
- * terminal today, a drawing surface later (nd-lang docs/plan-modern-sintran.md section 11).
+ * it; its items are given by the caller (today only "Console"). A window's contents are of a
+ * kind: a terminal today, a drawing surface later (nd-lang docs/plan-modern-sintran.md section 11).
  * The window manager keeps an opaque pointer to the contents and does not look inside.
  *
  * Size (owner rule, 2026-12-01): a window's contents have a base size and a scale, and the
