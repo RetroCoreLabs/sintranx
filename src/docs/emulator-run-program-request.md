@@ -44,8 +44,12 @@ file system is part of that core (owner decision, 2026-12-01; `os-design.md`). S
 
 5. **The ndmonlib to use is given from outside.** When sintranx builds nd100x and nd500x, both
    link the one ndmonlib sintranx provides (its submodule `src/external/ndmonlib`), not each
-   its own submodule copy (today nd100x carries `f77cdbd` and nd500x `c8052ad`, both 210
-   commits behind ndmonlib `main` at `097c039`).
+   its own submodule copy (at the commits sintranx pins, nd100x carries `f77cdbd` and
+   nd500x `c8052ad`). Those two are NOT on ndmonlib's `main`: they belong to an older history
+   of ndmonlib that `main` no longer contains (`main` was rewritten; its root is `fa4e599`, the
+   old one `38bcaf2`, same date and message). No branch on GitHub holds them, so GitHub may
+   drop them. The local checkouts `~/repos/nd100x` and `~/repos/nd500x` already have `097c039`
+   in their working tree, not yet committed as the new submodule pin.
 
 How ndmonlib changes travel (owner rule, 2026-12-01): ndmonlib code is changed, committed and
 pushed ONLY in the ndmonlib repository itself (RetroCoreLabs/ndmonlib). Never inside a
