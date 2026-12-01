@@ -82,8 +82,11 @@ static void test_console_scrolls(void)
         SDL_snprintf(line, sizeof line, "L%d\r\n", i);
         write_str(c, line);
     }
-    /* 26 lines and a final CR LF: the last line written (L25) is next to the bottom row. */
-    CHECK(strcmp(row_text(c, SX_CONSOLE_ROWS - 2, &col, &row), "L25") == 0);
+    /* ROWS + 2 lines and a final CR LF: the last line written is next to the bottom row,
+     * and three lines have scrolled off the top. */
+    char last[16];
+    SDL_snprintf(last, sizeof last, "L%d", SX_CONSOLE_ROWS + 1);
+    CHECK(strcmp(row_text(c, SX_CONSOLE_ROWS - 2, &col, &row), last) == 0);
     CHECK(strcmp(row_text(c, 0, &col, &row), "L3") == 0);
     CHECK(row == SX_CONSOLE_ROWS - 1 && col == 0);
     sx_console_destroy(c);

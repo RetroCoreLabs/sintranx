@@ -12,8 +12,9 @@
  * window is and what a click hits; this file draws it and sends keys to the front window.
  * Each terminal window has its own console and runs its own sintranx shell on a thread of its
  * own; the shell talks to its console only. Text uses SDL's own 8x8 debug font
- * (SDL_RenderDebugText): twice its size in terminals, its own size in title bars and the
- * taskbar. A TDV font comes with the TDV terminal (plan section 7).
+ * (SDL_RenderDebugText): in a terminal at the window's scale (default 2, larger when the
+ * window is maximised; a terminal is always 80 x 25 and grows only by its font), at its own
+ * size in title bars and the taskbar. A TDV font comes with the TDV terminal (plan section 7).
  *
  * Threads: this thread (SDL, UI) owns the window manager and the terminal list. A shell
  * thread touches only its own console (console.h guards it with a mutex).
@@ -26,9 +27,10 @@
 #include "shell.h"
 #include "wm.h"
 
-#define CELL   16 /* pixels per terminal character cell: the 8x8 font at scale 2 */
-#define TERM_W (SX_CONSOLE_COLS * CELL)
-#define TERM_H (SX_CONSOLE_ROWS * CELL)
+#define FONT_PX        8    /* SDL's debug font: 8 x 8 pixels at scale 1 */
+#define TERM_BASE_W    (SX_CONSOLE_COLS * FONT_PX)
+#define TERM_BASE_H    (SX_CONSOLE_ROWS * FONT_PX)
+#define TERM_DEF_SCALE 2.0f /* the default font size: 16 x 16 pixel cells */
 #define DESK_W 1600
 #define DESK_H 1000
 
@@ -87,7 +89,7 @@ static Terminal *terminal_open(SxWm *wm, int number)
     }
     char title[SX_WM_TITLE_MAX + 1];
     (void)snprintf(title, sizeof title, "TERM %d", number);
-    if (sx_wm_open(wm, title, SX_CONTENT_TERMINAL, t, TERM_W, TERM_H) < 0)
+    if (sx_wm_open(wm, title, SX_CONTENT_TERMINAL, t, TERM_BASE_W, TERM_BASE_H, TERM_DEF_SCALE) < 0)
     {
         sx_console_destroy(t->con);
         SDL_free(t);
@@ -130,17 +132,18 @@ static void text(SDL_Renderer *r, int x, int y, const char *s)
     SDL_RenderDebugText(r, (float)x, (float)y, s);
 }
 
-static void draw_terminal(SDL_Renderer *r, SxRect area, Terminal *t, bool cursor_on)
+static void draw_terminal(SDL_Renderer *r, SxRect area, float scale, Terminal *t,
+                          bool cursor_on)
 {
     static char grid[SX_CONSOLE_ROWS][SX_CONSOLE_COLS];
     int cur_col = 0;
     int cur_row = 0;
     (void)sx_console_snapshot(t->con, grid, &cur_col, &cur_row);
     fill(r, area, 0, 0, 0);
-    SDL_SetRenderScale(r, 2.0f, 2.0f);
+    SDL_SetRenderScale(r, scale, scale);
     SDL_SetRenderDrawColor(r, 0, 230, 0, 255);
-    const float ox = (float)area.x / 2.0f;
-    const float oy = (float)area.y / 2.0f;
+    const float ox = (float)area.x / scale;
+    const float oy = (float)area.y / scale;
     char line[SX_CONSOLE_COLS + 1];
     for (int row = 0; row < SX_CONSOLE_ROWS; row++)
     {
@@ -170,12 +173,23 @@ static void draw_window(SDL_Renderer *r, const SxWindow *win, bool front, bool b
         fill(r, title, 70, 70, 80);
     }
     text(r, title.x + 6, title.y + ((SX_WM_TITLE_H - 8) / 2), win->title);
-    SxRect close = sx_wm_close_rect(win);
-    fill(r, close, 170, 40, 40);
-    text(r, close.x + 3, close.y + 3, "x");
+    SxRect box = sx_wm_box_rect(win, SX_HIT_MINIMIZE);
+    fill(r, box, 80, 80, 100);
+    text(r, box.x + 3, box.y + 3, "_");
+    box = sx_wm_box_rect(win, SX_HIT_MAXIMIZE);
+    fill(r, box, 80, 80, 100);
+    text(r, box.x + 3, box.y + 3, win->maximized ? "=" : "#");
+    box = sx_wm_box_rect(win, SX_HIT_CLOSE);
+    fill(r, box, 170, 40, 40);
+    text(r, box.x + 3, box.y + 3, "x");
     if (win->kind == SX_CONTENT_TERMINAL)
     {
-        draw_terminal(r, sx_wm_content_rect(win), (Terminal *)win->content, front && blink);
+        SxRect inner = {win->frame.x + SX_WM_BORDER, win->frame.y + SX_WM_BORDER + SX_WM_TITLE_H,
+                        win->frame.w - (2 * SX_WM_BORDER),
+                        win->frame.h - SX_WM_TITLE_H - (2 * SX_WM_BORDER)};
+        fill(r, inner, 0, 0, 0); /* a maximised terminal is centred on black */
+        draw_terminal(r, sx_wm_content_rect(win), win->scale, (Terminal *)win->content,
+                      front && blink);
     }
 }
 
@@ -194,6 +208,10 @@ static void draw_taskbar(SDL_Renderer *r, SxWm *wm)
         {
             fill(r, b, 30, 70, 150);
         }
+        else if (w->minimized)
+        {
+            fill(r, b, 50, 50, 58);
+        }
         else
         {
             fill(r, b, 70, 70, 80);
@@ -206,9 +224,13 @@ static void draw(SDL_Renderer *r, SxWm *wm, bool blink)
 {
     SDL_SetRenderDrawColor(r, 20, 60, 90, 255); /* desktop */
     SDL_RenderClear(r);
+    const SxWindow *front = sx_wm_focused(wm);
     for (size_t i = 0; i < wm->count; i++)
     {
-        draw_window(r, &wm->windows[i], i + 1 == wm->count, blink);
+        if (!wm->windows[i].minimized)
+        {
+            draw_window(r, &wm->windows[i], &wm->windows[i] == front, blink);
+        }
     }
     draw_taskbar(r, wm);
     SDL_RenderPresent(r);
@@ -236,9 +258,9 @@ static void send_key(SxWm *wm, uint8_t key)
     }
 }
 
-static void mouse_down(SxWm *wm, int x, int y, int *next_number)
+static void mouse_down(SxWm *wm, int x, int y, int clicks, int *next_number)
 {
-    SxHit hit = sx_wm_mouse_down(wm, x, y);
+    SxHit hit = sx_wm_mouse_down(wm, x, y, clicks);
     if (hit.kind == SX_HIT_NEW_TERMINAL)
     {
         if (terminal_open(wm, *next_number) != NULL)
@@ -249,10 +271,6 @@ static void mouse_down(SxWm *wm, int x, int y, int *next_number)
     else if (hit.kind == SX_HIT_CLOSE)
     {
         close_window(wm, hit.window_id);
-    }
-    else if (hit.kind == SX_HIT_TASK_BUTTON)
-    {
-        (void)sx_wm_raise(wm, hit.window_id);
     }
 }
 
@@ -269,7 +287,8 @@ static bool handle_event(const SDL_Event *ev, SxWm *wm, int *next_number)
     case SDL_EVENT_MOUSE_BUTTON_DOWN:
         if (ev->button.button == SDL_BUTTON_LEFT)
         {
-            mouse_down(wm, (int)ev->button.x, (int)ev->button.y, next_number);
+            mouse_down(wm, (int)ev->button.x, (int)ev->button.y, (int)ev->button.clicks,
+                       next_number);
         }
         break;
     case SDL_EVENT_MOUSE_MOTION:

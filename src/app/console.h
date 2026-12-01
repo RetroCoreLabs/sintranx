@@ -25,7 +25,7 @@
 #include <stdint.h>
 
 #define SX_CONSOLE_COLS 80
-#define SX_CONSOLE_ROWS 24
+#define SX_CONSOLE_ROWS 25 /* a TDV terminal: 80 x 25 */
 #define SX_CONSOLE_KEYS 1024 /* keys typed ahead and not read yet */
 
 /* Opaque: only console.c sees the fields. */
