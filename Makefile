@@ -29,25 +29,45 @@ ROOT ?= .
 # never hang a test run.
 CTEST_FLAGS := --output-on-failure
 
-.PHONY: all debug release sanitize test test-unit test-run valgrind check run run-sanitize \
+.PHONY: reconfigure all debug release sanitize test test-unit test-run valgrind check run run-sanitize \
         submodules docs-check format clean help
 
 all: debug
 
 ## Builds ------------------------------------------------------------------------------------
 
-debug: ## Debug build in build/ (the default)
-	$(CMAKE) -S $(SRC) -B $(BUILD_DIR) -G $(GENERATOR) -DCMAKE_BUILD_TYPE=Debug
+# CMake is set up once per build folder: the set-up runs only when the folder has no
+# CMakeCache.txt yet. After that the build step alone runs (CMake re-runs its own set-up when a
+# CMakeLists.txt changes). `make reconfigure` does the set-up again by hand.
+CONFIGURE_DEBUG    := -G $(GENERATOR) -DCMAKE_BUILD_TYPE=Debug
+CONFIGURE_RELEASE  := -G $(GENERATOR) -DCMAKE_BUILD_TYPE=Release
+CONFIGURE_SANITIZE := -G $(GENERATOR) -DCMAKE_BUILD_TYPE=Debug -DSX_SANITIZE=ON
+
+$(BUILD_DIR)/CMakeCache.txt:
+	$(CMAKE) -S $(SRC) -B $(BUILD_DIR) $(CONFIGURE_DEBUG)
+
+$(BUILD_DIR_RELEASE)/CMakeCache.txt:
+	$(CMAKE) -S $(SRC) -B $(BUILD_DIR_RELEASE) $(CONFIGURE_RELEASE)
+
+$(BUILD_DIR_SANITIZE)/CMakeCache.txt:
+	$(CMAKE) -S $(SRC) -B $(BUILD_DIR_SANITIZE) $(CONFIGURE_SANITIZE)
+
+debug: $(BUILD_DIR)/CMakeCache.txt ## Debug build in build/ (the default)
 	$(CMAKE) --build $(BUILD_DIR) -j$(JOBS)
 
-release: ## Release build in build-release/
-	$(CMAKE) -S $(SRC) -B $(BUILD_DIR_RELEASE) -G $(GENERATOR) -DCMAKE_BUILD_TYPE=Release
+release: $(BUILD_DIR_RELEASE)/CMakeCache.txt ## Release build in build-release/
 	$(CMAKE) --build $(BUILD_DIR_RELEASE) -j$(JOBS)
 
-sanitize: ## Build in build-san/ with the address and undefined-behaviour sanitizers
-	$(CMAKE) -S $(SRC) -B $(BUILD_DIR_SANITIZE) -G $(GENERATOR) -DCMAKE_BUILD_TYPE=Debug \
-		-DSX_SANITIZE=ON
+sanitize: $(BUILD_DIR_SANITIZE)/CMakeCache.txt ## Build in build-san/ with the address and undefined-behaviour sanitizers
 	$(CMAKE) --build $(BUILD_DIR_SANITIZE) -j$(JOBS)
+
+reconfigure: ## Set CMake up again in every build folder that exists (built files are kept)
+	@if [ -f $(BUILD_DIR)/CMakeCache.txt ]; then rm -f $(BUILD_DIR)/CMakeCache.txt; \
+		$(MAKE) --no-print-directory $(BUILD_DIR)/CMakeCache.txt; fi
+	@if [ -f $(BUILD_DIR_RELEASE)/CMakeCache.txt ]; then rm -f $(BUILD_DIR_RELEASE)/CMakeCache.txt; \
+		$(MAKE) --no-print-directory $(BUILD_DIR_RELEASE)/CMakeCache.txt; fi
+	@if [ -f $(BUILD_DIR_SANITIZE)/CMakeCache.txt ]; then rm -f $(BUILD_DIR_SANITIZE)/CMakeCache.txt; \
+		$(MAKE) --no-print-directory $(BUILD_DIR_SANITIZE)/CMakeCache.txt; fi
 
 ## Tests and memory checks -------------------------------------------------------------------
 
