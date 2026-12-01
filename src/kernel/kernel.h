@@ -1,0 +1,72 @@
+/*
+ * kernel.h - the sintranx kernel thread: every MON call from every thread is queued here and
+ * run, one at a time and in the order queued, against the one shared SINTRAN core.
+ *
+ * SPDX-License-Identifier: GPL-2.0-only
+ * Copyright (C) 2026 RetroCore Labs
+ *
+ * This program is free software; you can redistribute it and/or modify it under the terms of
+ * the GNU General Public License version 2 as published by the Free Software Foundation.
+ * See the LICENSE file in the repository root.
+ *
+ * Owner decision, 2026-12-01 (src/docs/os-design.md): MON calls from users' programs, RT
+ * programs and the system are queued to ONE kernel thread. The core (ndmonlib's MonSystem and
+ * the file system) is only ever touched by that thread, so it needs no locks of its own.
+ *
+ * A call is a function and a pointer. A CPU's MON handler (nd100x, nd500x) queues a call and
+ * waits: sx_kernel_call returns only after the kernel thread has run the function, and gives
+ * back its result. The calling CPU does nothing meanwhile, as a real CPU waits in the monitor.
+ *
+ * Threads: sx_kernel_call from any thread except the kernel thread itself (that would wait
+ * for itself forever; it is refused). One mutex inside guards the queue.
+ */
+#ifndef SX_KERNEL_H
+#define SX_KERNEL_H
+
+#include <stdbool.h>
+
+/** A call run on the kernel thread; its return value is handed back to the caller. */
+typedef int (*SxKernelFn)(void *arg);
+
+/* Opaque: only kernel.c sees the fields. */
+typedef struct SxKernel SxKernel;
+
+/**
+ * @brief Start the kernel thread.
+ * @return The kernel, or NULL when memory, a lock or the thread could not be had.
+ */
+SxKernel *sx_kernel_start(void);
+
+/**
+ * @brief Stop the kernel thread and free it. Calls already queued are run first; calls made
+ *        after this began are refused. No thread may wait in sx_kernel_call when it returns.
+ * @param k The kernel; NULL does nothing.
+ */
+void sx_kernel_stop(SxKernel *k);
+
+/**
+ * @brief Run fn(arg) on the kernel thread and wait for it.
+ * @param k      The kernel.
+ * @param fn     The call.
+ * @param arg    Passed to fn.
+ * @param result Receives fn's return value; may be NULL.
+ * @return 0 when fn ran; -1 when an argument is bad, the kernel is stopping, or the caller is
+ *         the kernel thread itself (fn did not run).
+ */
+int sx_kernel_call(SxKernel *k, SxKernelFn fn, void *arg, int *result);
+
+/**
+ * @brief Whether the calling thread is the kernel thread.
+ * @param k The kernel.
+ * @return true on the kernel thread; false elsewhere or when k is NULL.
+ */
+bool sx_kernel_is_current(const SxKernel *k);
+
+/**
+ * @brief How many calls the kernel thread has run since it started.
+ * @param k The kernel.
+ * @return The count; 0 when k is NULL.
+ */
+unsigned long sx_kernel_calls_run(SxKernel *k);
+
+#endif

@@ -1,7 +1,7 @@
 # sintranx plan
 
-Next: the kernel thread started by the app, then running programs once nd-lang delivers
-the run-one-program libraries.
+Next: build ndmonlib into sintranx and start the one SINTRAN core (MonSystem) on the kernel
+thread; then running programs once nd-lang delivers the run-one-program libraries.
 
 Outstanding work only; finished items are deleted. The overall plan and its background are in
 nd-lang `docs/plan-modern-sintran.md`.

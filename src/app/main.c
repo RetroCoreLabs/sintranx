@@ -25,6 +25,7 @@
 
 #include "console.h"
 #include "shell.h"
+#include "kernel.h"
 #include "tasks.h"
 #include "wm.h"
 
@@ -437,6 +438,16 @@ int main(int argc, char *argv[])
         return 1;
     }
     const int ui_task = sx_tasks_add(s_tasks, SX_TASK_SYSTEM, "Desktop", "", "UI thread");
+    /* The kernel thread: every MON call will be queued to it (kernel.h). No CPU queues calls
+     * yet; that comes with the run-one-program libraries from nd100x and nd500x. */
+    SxKernel *kernel = sx_kernel_start();
+    if (kernel == NULL)
+    {
+        SDL_Log("kernel thread: %s", SDL_GetError());
+    }
+    const int kernel_task =
+        (kernel != NULL) ? sx_tasks_add(s_tasks, SX_TASK_SYSTEM, "Kernel", "", "MON call queue")
+                         : -1;
     static SxWm wm;
     sx_wm_init(&wm, DESK_W, DESK_H);
     sx_wm_set_menu(&wm, MENU_ITEMS, sizeof MENU_ITEMS / sizeof MENU_ITEMS[0]);
@@ -468,6 +479,8 @@ int main(int argc, char *argv[])
     {
         close_window(&wm, wm.windows[wm.count - 1].id);
     }
+    sx_kernel_stop(kernel);
+    (void)sx_tasks_remove(s_tasks, kernel_task);
     (void)sx_tasks_remove(s_tasks, ui_task);
     sx_tasks_destroy(s_tasks);
     SDL_DestroyRenderer(ren);
