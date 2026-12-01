@@ -50,7 +50,7 @@ static void put_be16(FILE *f, uint16_t v)
 }
 
 /* Write the program as a :BPUN that starts by itself at 1000B. Returns 0 on success. */
-static int write_bpun(const char *path)
+static int write_bpun(const char *path, const uint16_t *words, uint16_t n)
 {
     FILE *f = fopen(path, "wb");
     if (f == NULL)
@@ -60,14 +60,13 @@ static int write_bpun(const char *path)
     static const char pre[] = "\r\n001000/000000\r\n000000\r\n000001";
     (void)fwrite(pre, 1, sizeof pre - 1, f);
     (void)fputc('!', f);
-    const uint16_t n = (uint16_t)(sizeof PROGRAM / sizeof PROGRAM[0]);
     put_be16(f, 01000);
     put_be16(f, n);
     uint16_t sum = 0;
     for (uint16_t i = 0; i < n; i++)
     {
-        put_be16(f, PROGRAM[i]);
-        sum = (uint16_t)(sum + PROGRAM[i]);
+        put_be16(f, words[i]);
+        sum = (uint16_t)(sum + words[i]);
     }
     put_be16(f, sum);
     put_be16(f, 0); /* action 0: start by itself */
@@ -152,7 +151,7 @@ static void test_run_nd100_program(void)
     CHECK(mkdtemp(dir) != NULL);
     char path[600];
     (void)snprintf(path, sizeof path, "%s/OKPROG.BPUN", dir);
-    CHECK(write_bpun(path) == 0);
+    CHECK(write_bpun(path, PROGRAM, (uint16_t)(sizeof PROGRAM / sizeof PROGRAM[0])) == 0);
 
     SxKernel *k = sx_kernel_start();
     CHECK(k != NULL);
@@ -209,6 +208,18 @@ static void test_run_nd100_program(void)
     CHECK(strncmp(text + SX_CONSOLE_COLS + 1, "OK", 2) == 0);
     sx_console_close(c2);
     SDL_WaitThread(t, NULL);
+
+    /* A MON call ndmonlib has no handler for (145B: no mon_145B_ file in ndmonlib
+     * src/handlers) stops the program by name; the run must say so, not report an end. */
+    static const uint16_t UNKNOWN_MON[] = {0153145, 0153000};
+    char path2[600];
+    (void)snprintf(path2, sizeof path2, "%s/BADMON.BPUN", dir);
+    CHECK(write_bpun(path2, UNKNOWN_MON, 2) == 0);
+    msg[0] = '\0';
+    CHECK(sx_run_program(r, s, SX_PROG_ND100, path2, "", msg, sizeof msg) == -1);
+    printf("stop text: %s\n", msg);
+    CHECK(msg[0] != '\0');
+    (void)remove(path2);
 
     sx_session_destroy(r, s2);
     sx_console_destroy(c2);

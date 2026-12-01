@@ -411,6 +411,8 @@ static int run_nd100(SxRunner *r, SxSession *s, const char *path, const char *ar
     req.mon_handler = mon_handler;
     req.mon_context = &mj;
     static Nd100RunResult res;
+    /* BUGS.md S7: with the host's own handler nd100_run_execute reports ENDED also when a MON
+     * call stopped the program; nd100x is to say which end it was. */
     const Nd100RunEnd end = nd100_run_execute(&req, &res);
     switch (end)
     {

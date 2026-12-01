@@ -50,3 +50,26 @@ ndmonlib together (a call that must wait gives the kernel thread back and is res
 key comes); it is not to be papered over by running waits on the caller's thread. Until it is
 fixed, only one program at a time may run (nd100x has one CPU per process in any case).
 
+
+## S7 - A program stopped by a monitor call is reported as ended normally
+
+Measured 2026-12-01, test `run_nd100_program` (`src/tests/test_run.c`), kept failing on
+purpose. A :BPUN that calls MON 145B (no handler in ndmonlib) stops with the notice
+"MON 145B: no ND-100 calling form", but `sx_run_program` returns 0, as for a program that
+left with MON 0B. Cause, in nd100x `dbb5604`: `Nd100MonGlue` has only `stop_text`, and MON 0B
+fills it too ("Program exit (MON 0B LEAVE)"), so the text cannot tell the two apart; and with
+the host's own MON handler, `nd100_run_execute` reads its own unused glue and returns ENDED.
+nd500x's glue has `program_ended` for this. Asked of nd100x (nd-lang): the same field, used by
+the run library, and a request field for the host's glue. Not worked around by matching the
+notice text.
+
+## S8 - ND-500 programs cannot run yet: nd500_run calls ndmonlib from the CPU's thread
+
+Read 2026-12-01 in nd500x `0146694` `src/mon/nd500_run.c`. Besides the monitor-call handler,
+`nd500_run_execute` calls ndmonlib itself from the thread that runs the CPU: it serves the
+session (a process-wide setting), sets the command text, the domain and the console, opens the
+scratch file, polls for ESCAPE every 16384 instructions, and reads a waiting program's input
+line. sintranx keeps every ndmonlib call on its kernel thread, because all terminals share the
+SINTRAN state; these calls would race with another terminal's. Asked of nd500x (nd-lang): every
+such call goes through the host's monitor thread, proven by a test that runs the monitor work
+on a second thread. :DOM files answer "not in sintranx yet" until then.
