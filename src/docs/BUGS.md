@@ -208,7 +208,8 @@ terminals' background programs, measured on lane 2.
 
 Reported by the nd-lang session, 2026-12-02: one unit_ssh failure in a build-san run before f1a909d, not
 repeated; its log is lost, so which check failed is not known. At f1a909d 24 of 24 sanitizer entries passed
-there. Settled by: the output of a failing run (keep it), then the cause.
+there. Run 30 times in the sanitizer build on 2026-12-02 (at 708506a): 30 of 30 passed. The cause is still
+unknown. Settled by: the output of a failing run (keep it), then the cause.
 
 ## S23 - A monitor call that never returns holds up Shutdown, quit and SIGTERM
 
