@@ -83,6 +83,19 @@ version, written before the decisions above. Outstanding:
 - **W8. Later, in stages** (research/ui-model-research.md section 6): more element kinds,
   layout, text fields (sintranx edits), menus and dialogs, images, clipboard, GKS workstation
   service, windows from other machines over XMSG.
+- **W9. After VM support exists** (whole SINTRAN III systems booted in nd100x/nd500x inside
+  sintranx, `[[sintranx-virtual-machines-idea]]` in the owner's notes): programs inside a VM must
+  reach the window call too, so the VM forwards MON 175B to sintranx (owner, 2026-12-02).
+  - **nd100x as a VM:** the real SINTRAN in the VM answers monitor calls, not ndmonlib, so
+    nd100x needs a compiled-in hook for exactly this call that hands it out to sintranx. The
+    booted SINTRAN must also know 175B as a valid call: the untested L07 patch and its open
+    points are in `research/mon-175b-in-sintran-vm.md`.
+  - **nd500x as a VM:** the owner's assumption is that nd500x always goes through ndmonlib, so
+    175B reaches sintranx with no extra hook. **Unverified:** inside a booted SINTRAN, an
+    ND-500 program's monitor calls may go to the real SINTRAN on the ND-100 side (the 5MPM
+    link) instead; to be checked when VM support is built, before relying on it.
+  - Who may forward: only the VM's own sintranx; the window's owner is the VM's program, with
+    the same ownership and limits as any program.
 - **Kept in step:** every change to the call updates NDInsight
   `Developer/MON/calls/175B_UserDef5.yaml` in the same piece of work. Two 175B commits there
   are local; NDInsight is pushed only when the owner says so, after `git merge origin/main`.
