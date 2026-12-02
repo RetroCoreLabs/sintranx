@@ -124,6 +124,22 @@ typedef struct
 void sx_session_line_done(SxSession *s);
 
 /**
+ * @brief Carry out a SINTRAN III command that ndmonlib carries out itself (mon_command.h:
+ *        CREATE-FILE, DELETE-FILE, TERMINAL-MODE), for this session, on the kernel thread.
+ *        Messages go to the session's window as SINTRAN III printed them.
+ * @param r       The runner.
+ * @param s       The session.
+ * @param command The full command name (as the shell's lookup gave it).
+ * @param params  The text after the command name.
+ * @param why     Receives why, when the result is not 0.
+ * @param whyn    Size of why.
+ * @return 0 done; 1 ndmonlib does not carry out this command; -1 a form of it that was not
+ *         measured (why says which), or a bad argument.
+ */
+int sx_session_command(SxRunner *r, SxSession *s, const char *command, const char *params,
+                       char *why, size_t whyn);
+
+/**
  * @brief Read how the last command line ended; safe from any thread.
  * @param s   The session.
  * @param out Receives the result; zeroed when s is NULL.

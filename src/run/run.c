@@ -27,6 +27,7 @@
 
 #include <SDL3/SDL.h>
 
+#include "mon_command.h"
 #include "mon_file_table.h"
 #include "mon_session.h"
 #include "nd100_run.h"
@@ -371,6 +372,68 @@ void sx_session_destroy(SxRunner *r, SxSession *s)
     }
     SDL_DestroyMutex(s->result_lock);
     SDL_free(s);
+}
+
+typedef struct
+{
+    SxSession *s;
+    int (*fn)(const char *, char *, size_t);
+    const char *params;
+    char *why;
+    size_t whyn;
+} CommandJob;
+
+static int command_call(void *arg)
+{
+    CommandJob *j = arg;
+    MonSession *before = mon_session_serve(&j->s->mon);
+    const int rc = j->fn(j->params, j->why, j->whyn);
+    (void)mon_session_serve(before);
+    return rc;
+}
+
+int sx_session_command(SxRunner *r, SxSession *s, const char *command, const char *params,
+                       char *why, size_t whyn)
+{
+    if (why == NULL || whyn == 0)
+    {
+        return -1;
+    }
+    why[0] = '\0';
+    if (command == NULL || params == NULL)
+    {
+        (void)snprintf(why, whyn, "bad argument");
+        return -1;
+    }
+    CommandJob j = {s, NULL, params, why, whyn};
+    if (strcmp(command, "CREATE-FILE") == 0)
+    {
+        j.fn = mon_command_create_file;
+    }
+    else if (strcmp(command, "DELETE-FILE") == 0)
+    {
+        j.fn = mon_command_delete_file;
+    }
+    else if (strcmp(command, "TERMINAL-MODE") == 0)
+    {
+        j.fn = mon_command_terminal_mode;
+    }
+    else
+    {
+        return 1;
+    }
+    if (r == NULL || s == NULL)
+    {
+        (void)snprintf(why, whyn, "no SINTRAN session for this terminal");
+        return -1;
+    }
+    int rc = -1;
+    if (sx_kernel_call(r->kernel, command_call, &j, &rc) != 0)
+    {
+        (void)snprintf(why, whyn, "the kernel thread did not take the call");
+        return -1;
+    }
+    return (rc == MON_COMMAND_DONE) ? 0 : -1;
 }
 
 void sx_session_line_done(SxSession *s)

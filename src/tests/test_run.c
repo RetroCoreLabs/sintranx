@@ -16,10 +16,13 @@
  * byte in A to device T (1 = the terminal) and skips the next word on success
  * (ndmonlib src/handlers/mon_2B_OutByte.c); MON 0B ends the program.
  */
+#define _XOPEN_SOURCE 700 /* nftw */
+#include <ftw.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/stat.h>
 #include <unistd.h>
 
 #include <SDL3/SDL.h>
@@ -81,6 +84,22 @@ static int touch(const char *dir, const char *name)
     return (f != NULL && fclose(f) == 0) ? 0 : -1;
 }
 
+static int remove_entry(const char *path, const struct stat *st, int flag, struct FTW *ftw)
+{
+    (void)st;
+    (void)flag;
+    (void)ftw;
+    return remove(path);
+}
+
+/* Removes a test's root folder with everything ndmonlib put in it (the terminal's scratch
+ * file SCRATCH/SCRATCHnn:DATA stays after a session, as in SINTRAN III). Deepest first, no
+ * symbolic links followed. */
+static void remove_tree(const char *dir)
+{
+    (void)nftw(dir, remove_entry, 16, FTW_DEPTH | FTW_PHYS);
+}
+
 static void remove_in(const char *dir, const char *name)
 {
     char path[512];
@@ -110,7 +129,7 @@ static void test_program_find(void)
     remove_in(dir, "EDIT.BPUN");
     remove_in(dir, "link.dom");
     remove_in(dir, "only.prog.xat");
-    (void)rmdir(dir);
+    remove_tree(dir);
 }
 
 static char *screen_text(SxConsole *c, char *buf, size_t size)
@@ -232,7 +251,7 @@ static void test_run_nd100_program(void)
     CHECK(sx_core_stop(k) == 0);
     sx_kernel_stop(k);
     (void)remove(path);
-    (void)rmdir(dir);
+    remove_tree(dir);
 }
 
 /* A real ND-500 run: the :DOM named by SX_TEST_DOM (nd-lang's tests/ndlink/TRAP2.DOM, a
@@ -289,10 +308,90 @@ static void test_run_nd500_program(void)
     sx_runner_destroy(r);
     CHECK(sx_core_stop(k) == 0);
     sx_kernel_stop(k);
-    (void)rmdir(dir);
+    remove_tree(dir);
+}
+
+/* Types one line at the shell and waits until the session counts it as finished. */
+static void shell_line(SxConsole *c, SxSession *s, const char *line)
+{
+    SxLineResult before;
+    sx_session_result(s, &before);
+    for (const char *p = line; *p != '\0'; p++)
+    {
+        (void)sx_console_put_key(c, (uint16_t)(unsigned char)*p);
+    }
+    (void)sx_console_put_key(c, 015);
+    SxLineResult now;
+    for (int i = 0; i < 500; i++)
+    {
+        sx_session_result(s, &now);
+        if (now.lines > before.lines)
+        {
+            return;
+        }
+        static char grid[SX_CONSOLE_ROWS][SX_CONSOLE_COLS];
+        const uint64_t gen = sx_console_read_grid(c, grid, NULL, NULL);
+        (void)sx_console_wait_change(c, gen, 20);
+    }
+}
+
+/* CREATE-FILE and DELETE-FILE typed at the shell are carried out by ndmonlib for the
+ * terminal's session (user GUEST, the file in <root>/GUEST); a second CREATE-FILE prints
+ * SINTRAN III's FILE ALREADY EXISTS. A command ndmonlib does not have still says so. */
+static void test_shell_file_commands(void)
+{
+    char dir[] = "/tmp/sxcmdXXXXXX";
+    CHECK(mkdtemp(dir) != NULL);
+    /* The root's user list (ndmonlib docs/users-json.md): DELETE-FILE refuses for a user that
+     * is not in it. GUEST's slot 9 (11B) is the one the lane-2 pack's USERS.JSON gives. */
+    char users[600];
+    (void)snprintf(users, sizeof users, "%s/USERS.JSON", dir);
+    FILE *uf = fopen(users, "w");
+    CHECK(uf != NULL);
+    (void)fputs("{\"users\":[{\"name\":\"GUEST\",\"directory_index\":0,\"user_index\":9}]}\n", uf);
+    (void)fclose(uf);
+    SxKernel *k = sx_kernel_start();
+    CHECK(k != NULL);
+    CHECK(sx_core_start(k, dir) == 0);
+    char why[512] = "";
+    SxRunner *r = sx_runner_create(k, dir, why, sizeof why);
+    CHECK(r != NULL);
+    SxConsole *c = sx_console_create();
+    SxSession *s = sx_session_create(r, c);
+    CHECK(s != NULL);
+    ShellArgs a = {c, r, s};
+    SDL_Thread *t = SDL_CreateThread(shell_thread, "shell", &a);
+    CHECK(t != NULL);
+
+    char file[600];
+    (void)snprintf(file, sizeof file, "%s/GUEST/SXTEST.DATA", dir);
+    char text[SX_CONSOLE_ROWS * (SX_CONSOLE_COLS + 1) + 1];
+    shell_line(c, s, "CRE-FI SXTEST:DATA,0");
+    struct stat st;
+    CHECK(stat(file, &st) == 0);
+    shell_line(c, s, "CRE-FI SXTEST:DATA,0");
+    CHECK(strstr(screen_text(c, text, sizeof text), "FILE ALREADY EXISTS") != NULL);
+    shell_line(c, s, "DELETE-FILE SXTEST:DATA");
+    if (stat(file, &st) == 0)
+    {
+        printf("%s\n", screen_text(c, text, sizeof text));
+    }
+    CHECK(stat(file, &st) != 0);
+    shell_line(c, s, "LIST-FILES");
+    CHECK(strstr(screen_text(c, text, sizeof text), "LIST-FILES: not in sintranx yet") != NULL);
+
+    sx_console_close(c);
+    SDL_WaitThread(t, NULL);
+    sx_session_destroy(r, s);
+    sx_console_destroy(c);
+    sx_runner_destroy(r);
+    CHECK(sx_core_stop(k) == 0);
+    sx_kernel_stop(k);
+    remove_tree(dir);
 }
 
 const TestCase run_tests[] = {
+    {"shell_file_commands", test_shell_file_commands},
     {"run_nd500_program", test_run_nd500_program},
     {"program_find", test_program_find},
     {"run_nd100_program", test_run_nd100_program},

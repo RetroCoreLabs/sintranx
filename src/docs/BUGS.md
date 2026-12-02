@@ -3,22 +3,22 @@
 Each entry names what is not yet as real SINTRAN III does it, and how it gets settled. Lane 2
 is real SINTRAN III running on nd100x.
 
-## S1 - The command list is not SINTRAN III's own
+## S1 - The command list is not SINTRAN III's own - FIXED 2026-12-02
 
-`src/shell/commands.txt` (184 names) is copied from the index of `docs/SINTRAN-Commands.md` in
-the nd100x repository. Its commit (b07f250, 2025-06-03) does not say where the list came from,
-and it is incomplete: it has no EXIT, although the SINTRAN III Reference Manual
-(ND-60.128.5) describes EXIT. A missing name changes what an abbreviation finds and when the
-answer is AMBIGUOUS.
-
-Settled by: running `HELP,,,` on lane 2 as SYSTEM and as a normal user, saving the output in
-`docs/measurements/`, and replacing `commands.txt` with it.
+The shell's list is now made at build time from ndmonlib's `metadata/sintran_commands.txt`:
+the 252 commands `HELP,,,` printed on lane 2 (measured 2026-11-30, nd-lang
+`docs/measurements/sintran-commands-2026-11-30.md`). The old 184-name `commands.txt` is gone.
 
 ## S3 - A full command name that also starts another command
 
-`sx_command_lookup` takes an exact full name even when it is also the start of a longer name;
-the Users Guide does not say. Settled by: finding such a pair in the `HELP,,,` list (S1) and
-typing the short one on lane 2.
+`sx_command_lookup` takes an exact full name even when it is also the start of a longer name.
+ndmonlib's `mon_command_find` records this measured at the console of lane 2: COPY ran COPY
+although COPY-FILE and COPY-DEVICE are there too (ndmonlib `include/ndmon/mon_command.h`).
+Still open: the rest of the matching rule (parts split at '-', each part a start of the same
+part) is measured in ndmonlib but not checked against `sx_command_lookup`, and the answer text:
+sintranx prints `AMBIGUOUS`, an ND-100 program's 70B printed an empty line and
+`AMBIGUOUS COMMAND`; the console answer is not measured. Settled by: using `mon_command_find`
+in the shell, or a test that runs both on every name in the list.
 
 ## S4 - Answers that are sintranx's own text
 

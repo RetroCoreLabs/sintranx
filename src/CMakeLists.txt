@@ -66,13 +66,13 @@ add_library(sxconsole STATIC app/console.c)
 target_include_directories(sxconsole PUBLIC app)
 target_link_libraries(sxconsole PUBLIC SDL3::SDL3-static PRIVATE house_warnings)
 
-# The command names: made from the data file src/shell/commands.txt at build time.
+# The command names: made at build time from ndmonlib's measured list (metadata/sintran_commands.txt).
 set(SX_COMMANDS_C ${CMAKE_CURRENT_BINARY_DIR}/commands_table.c)
 add_custom_command(OUTPUT ${SX_COMMANDS_C}
-    COMMAND ${CMAKE_COMMAND} -DIN=${CMAKE_CURRENT_SOURCE_DIR}/shell/commands.txt
+    COMMAND ${CMAKE_COMMAND} -DIN=${CMAKE_CURRENT_SOURCE_DIR}/external/ndmonlib/metadata/sintran_commands.txt
             -DOUT=${SX_COMMANDS_C} -P ${CMAKE_CURRENT_SOURCE_DIR}/shell/gen_commands_table.cmake
-    DEPENDS shell/commands.txt shell/gen_commands_table.cmake
-    COMMENT "Command names from commands.txt")
+    DEPENDS external/ndmonlib/metadata/sintran_commands.txt shell/gen_commands_table.cmake
+    COMMENT "Command names from ndmonlib sintran_commands.txt")
 
 # The sintranx shell: line editing, command lookup, the command loop.
 # Running programs: the program lookup, the terminal sessions, nd100x's run library with its

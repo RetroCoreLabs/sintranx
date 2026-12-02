@@ -171,6 +171,32 @@ static bool run_program(SxConsole *con, SxRunner *runner, SxSession *session, co
     return true;
 }
 
+/* A command: carried out by ndmonlib when it has it (sx_session_command); otherwise the
+ * shell says it is not built. The parameter text is what follows the command word, without
+ * the commas or spaces after the word. */
+static void run_command(SxConsole *con, SxRunner *runner, SxSession *session,
+                        const char *command, const char *line)
+{
+    char msg[SX_EDIT_MAX + 600];
+    char why[512];
+    const char *params = args_after_word(line);
+    while (*params == ',' || *params == ' ')
+    {
+        params++;
+    }
+    const int rc = sx_session_command(runner, session, command, params, why, sizeof why);
+    if (rc == 1)
+    {
+        (void)snprintf(msg, sizeof msg, "%s: not in sintranx yet\r\n", command);
+        put_text(con, msg);
+    }
+    else if (rc < 0)
+    {
+        (void)snprintf(msg, sizeof msg, "%s: not done: %s\r\n", command, why);
+        put_text(con, msg);
+    }
+}
+
 static void run_line(SxConsole *con, SxRunner *runner, SxSession *session, const char *line)
 {
     char word[SX_EDIT_MAX + 1];
@@ -196,8 +222,7 @@ static void run_line(SxConsole *con, SxRunner *runner, SxSession *session, const
     }
     else
     {
-        (void)snprintf(msg, sizeof msg, "%s: not in sintranx yet\r\n", g_sx_command_names[idx]);
-        put_text(con, msg);
+        run_command(con, runner, session, g_sx_command_names[idx], line);
     }
 }
 

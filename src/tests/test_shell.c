@@ -59,7 +59,7 @@ static void test_lookup_real_table(void)
     CHECK(i >= 0 && strcmp(g_sx_command_names[i], "LIST-FILES") == 0);
     i = sx_command_lookup("DEL-FILE", g_sx_command_names, g_sx_command_count);
     CHECK(i >= 0 && strcmp(g_sx_command_names[i], "DELETE-FILE") == 0);
-    CHECK(g_sx_command_count == 184u);
+    CHECK(g_sx_command_count == 252u); /* ndmonlib metadata/sintran_commands.txt */
 }
 
 /* Type a string of keys into the editor; returns the last result. */
@@ -278,7 +278,9 @@ static void test_shell_history_and_edit(void)
     sx_console_close(c);
     CHECK(sx_shell_run(c, NULL, NULL) == 0);
     CHECK(strcmp(grid_row(c, 2), "@de-fi") == 0); /* the edited line, drawn over cleanly */
-    CHECK(strcmp(grid_row(c, 3), "DELETE-FILE: not in sintranx yet") == 0);
+    /* No session given: ndmonlib carries out DELETE-FILE, but only for a session. */
+    CHECK(strcmp(grid_row(c, 3), "DELETE-FILE: not done: no SINTRAN session for this terminal") ==
+          0);
     sx_console_destroy(c);
 }
 
