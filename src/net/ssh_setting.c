@@ -16,15 +16,13 @@
 #include <stdlib.h>
 #include <string.h>
 #include <strings.h>
-#include <sys/stat.h>
 
-#include "mon_config.h"
-#include "mon_file_rights.h"
-#include "mon_file_table.h"
-#include "mon_path.h"
+#include "system_file.h"
 
-#define SETTING "(SYSTEM)SSH:SXCF"
-#define LINE    128
+#define SETTING_NAME "(SYSTEM)SSH"
+#define SETTING_TYPE "SXCF"
+#define SETTING      SETTING_NAME ":" SETTING_TYPE
+#define LINE         128
 
 /* One line "NAME=VALUE" into o. */
 static int take_line(const char *line, SxSshOptions *o, char *why, size_t whyn)
@@ -87,38 +85,6 @@ int sx_ssh_setting_text(const char *text, size_t n, SxSshOptions *out, char *why
     return 0;
 }
 
-/* May anybody but SYSTEM write the file? -1: yes, or it cannot be told; why says which. */
-static int only_system_writes(const char *path, char *why, size_t whyn)
-{
-    char user[64];
-    size_t i = 0;
-    for (; mon_config_get_user_at(i, user, sizeof user) == 1; i++)
-    {
-        unsigned tier = 0;
-        char because[256] = "";
-        if (strcasecmp(user, "SYSTEM") == 0)
-        {
-            continue;
-        }
-        if (mon_rights_for_user(path, user, &tier, because, sizeof because) != 0)
-        {
-            (void)snprintf(why, whyn, "%s: %s", SETTING, because);
-            return -1;
-        }
-        if ((tier & (MON_RIGHT_W | MON_RIGHT_A | MON_RIGHT_D)) != 0u)
-        {
-            (void)snprintf(why, whyn, "%s: user %s may change it", SETTING, user);
-            return -1;
-        }
-    }
-    if (i == 0)
-    {
-        (void)snprintf(why, whyn, "%s: there is no user list to look at", SETTING);
-        return -1;
-    }
-    return 0;
-}
-
 typedef struct
 {
     SxSshOptions *out;
@@ -129,22 +95,13 @@ typedef struct
 static int setting_call(void *arg)
 {
     const Job *j = arg;
-    char path[1024];
-    struct stat st;
     uint8_t *text = NULL;
     size_t n = 0;
-    if (mon_translate_path("(SYSTEM)SSH", "SXCF", path, sizeof path) != 0 || stat(path, &st) != 0)
+    const int got = sx_system_file_load(SETTING_NAME, SETTING_TYPE, SX_SSH_SETTING_MAX, &text, &n,
+                                        j->why, j->whyn);
+    if (got <= 0)
     {
-        return 0; /* there is none */
-    }
-    if (only_system_writes(path, j->why, j->whyn) != 0)
-    {
-        return -1;
-    }
-    if (mon_file_host_load(path, SX_SSH_SETTING_MAX, &text, &n) != 0)
-    {
-        (void)snprintf(j->why, j->whyn, "%s: it cannot be read, or is too long", SETTING);
-        return -1;
+        return got;
     }
     const int rc = sx_ssh_setting_text((const char *)text, n, j->out, j->why, j->whyn);
     free(text);

@@ -107,6 +107,9 @@ add_library(sxrun STATIC run/run.c run/mon175.c session/password.c)
 target_include_directories(sxrun PUBLIC run)
 target_link_libraries(sxrun PUBLIC sxconsole sxkernel sxproc sxsubsys PRIVATE sxnd100 sxnd500 sxnativesub mon house_warnings)
 
+# The group ADMIN and the files of SYSTEM that say what sintranx does (session/admin.h).
+target_sources(sxrun PRIVATE session/admin.c session/system_file.c)
+
 # The password hash is made slow on purpose (600000 rounds). In an unoptimised build one check
 # takes seconds, so this one file is always optimised.
 set_source_files_properties(${CMAKE_CURRENT_SOURCE_DIR}/external/ndmonlib/src/support/mon_auth_hash.c
@@ -221,8 +224,8 @@ set(SX_TEST_ENV "SX_TEST_SRC=${CMAKE_CURRENT_SOURCE_DIR}"
     "SX_TEST_DOM=${CMAKE_CURRENT_SOURCE_DIR}/tests/data/TRAP2.DOM"
     "SX_TEST_WINDOW_DOM=${CMAKE_CURRENT_SOURCE_DIR}/tests/data/WINDOW.DOM")
 
-list(APPEND SX_SUITES gfx draw)
-target_sources(sintranx_unit_tests PRIVATE tests/test_gfx.c tests/test_draw.c)
+list(APPEND SX_SUITES gfx draw admin)
+target_sources(sintranx_unit_tests PRIVATE tests/test_gfx.c tests/test_draw.c tests/test_admin.c)
 target_link_libraries(sintranx_unit_tests PRIVATE sxgfx)
 
 foreach(suite IN LISTS SX_SUITES)
