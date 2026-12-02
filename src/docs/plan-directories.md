@@ -14,6 +14,16 @@ for files via filenames must support rouiting based on directory name, and deful
 could also be a config. File explorer must also have the option to swtich directory. later we will exgend
 filebrowser to have one more level, COSMOS machine id".
 
+**In force: the owner's two later decisions (2026-12-02).** They replace the PACK-X default and the rule
+that the name in the .IMG always decides:
+
+1. "ok, lets turn it around. Lets do our main filesystem will be PACK-ONE, and when mounting other disks we
+   can give an aliase for the HDD directory so we dont use the directory name in the HDD .IMG file. But i still
+   want to be able to configure what we call the sintranx main dir"
+2. "yes, read write! the ndfs library support both. just be careful with setting the xat/ndfs fields correct
+   and map users via name not user id - user id's can be very different from diretory to directory but the
+   name should be the key"
+
 Sources: *manual* = read there; *code* = read in the code at sintranx f100034, ndmonlib 9371a37,
 norskdata-ndfs c4d71b1 (WSL checkout); *carve* = NDInsight's disassembly notes; *inference* = marked so.
 Nothing was run or measured for this plan.
@@ -114,9 +124,8 @@ file call (175B WRITE-PROTECT VIOLATION exists, REF 18551 and 19791).
 | Users, quota, friends, default access | `ndfs_get_users`, `ndfs_list_friends`, `ndfs_get_default_file_access` | `filesystem.h` |
 | Files | `ndfs_get_object_entries` (access word, dates, open counts, pages, bytes, slot) | `object_entry.h` |
 | Reading | whole file (`ndfs_read_file`), or page by page: `ndfs_get_file_blocks` then `ndfs_read_disk_page`; block 0 is a hole | `filesystem.h` 105, 135, 563 |
-| Writing | whole file, with page allocation and quota kept; `ndfs_patch_file_region` writes in place only - not past the end, not into a hole | `filesystem.h` 174, 577 |
-| Missing for an open file that is written in parts | add a page, set the byte count, set open counts | not found in `filesystem.h` |
-| Entered flag | `ndfs_release_directory` clears it; no call to set it found | `filesystem.h` 318 |
+| Writing | yes, whole files and file administration; not yet an open file written in parts. Section 3, "What the library can write" | `src/filesystem.c`, read there |
+| Entered flag | `ndfs_release_directory` clears it; nothing in `filesystem.c` sets it (the callers of `ndfs_mb_write_extended` are 3136 release, 4876 fsck and image_creator.c 388) | `filesystem.c` 3119 |
 | Parity | none by itself: bytes as stored, or strip / set on request | `filesystem.h` 93-97 |
 | Damage | a page that cannot be read is counted, not hidden (`ndfs_get_damage_report`) | `filesystem.h` 639 |
 
@@ -180,10 +189,11 @@ One entry a directory; its place is the directory index.
 
 | Field | Native | Image |
 |---|---|---|
-| name | setting, default `PACK-X` in sintranx | from the image's master block, never from a setting |
+| name | setting, default `PACK-ONE` | the alias when one is given, else the name in the master block. The image is not renamed |
 | kind | host folder | NDFS image |
+| name on the disc | - | kept beside the alias, shown only in the Files window's mount text |
 | host path | the root | the .IMG file |
-| read only | no | yes in the first stage |
+| read only | no | when mounted so, or a reason in "Damage guard" |
 | main | yes | no (section "Users") |
 | default | yes | by setting |
 | handle, damage text, open files | - | ndfs handle, opened and used only on the kernel thread |
@@ -191,8 +201,8 @@ One entry a directory; its place is the directory index.
 The table is filled before the first program and changes only through one call to enter and one to release,
 both on the kernel thread. That fits ndfs's one-thread rule.
 
-**Name in ndmonlib.** The library's own default stays `PACK-ONE`, so nd100x and nd500x shells and the
-comparisons with lane 2 do not change. sintranx sets `PACK-X`. (46 lines under ndmonlib's tests name PACK.)
+**Name in ndmonlib.** The library's own default stays `PACK-ONE`, so nothing changes for the nd100x and nd500x
+shells or the comparisons with lane 2. sintranx uses the same default; a setting changes it.
 
 **Default directory.** The directory named by the setting gets directory index 0; the others follow in the
 order they are mounted. With SINTRAN's own rule "lowest index where the user has space" it is then
@@ -203,16 +213,29 @@ without a quota).
 USERS.JSON's `directory_index` is then an old copy: 143B, 214B and 217B take it from the table; the
 key is still read by nobody else and is kept.
 
-**Names that collide.** Whole names, any case:
+**Names and aliases.** The alias replaces the disc's own name everywhere in sintranx: file names, 256B, 327B,
+421B, lists, windows. Only the Files window's mount text also shows the disc's own name.
 
-- an image named as the native directory: the image is refused, by name, and the rest goes on. The native
-  directory always wins because its users are the log-in's;
-- two images of one name (two real packs are often both PACK-ONE): the second is refused, as ENTER-DIRECTORY
-  refuses it (REF 4688); an image mounted from a terminal gets the same answer;
-- a setting that names PACK-ONE for the native directory is allowed; it only makes PACK-ONE packs refused;
-- a short name that fits two directories gives 027B when it is used, not when they are mounted;
-- an image with no valid name (empty, or a character no directory name may hold): refused, with the reason;
-  a name of more than 16 characters in the setting: sintranx says so and does not start the directory.
+A valid native name or alias: 1 to 16 letters, digits and hyphens (CREATE-DIRECTORY, REF 2068 onwards,
+"maximum of 16 alphanumeric characters, including the hyphen"). Lower case is made upper case. Anything else is
+refused with the reason; nothing is cut or changed. RENAME-DIRECTORY (REF 7556) refuses a new name that is entered
+on another unit; ENTER-DIRECTORY the same (REF 4688). So:
+
+- alias, or name without alias, equal to the native name, another image's name or alias: the second mount is
+  refused, and the text says to give an alias. The native directory is always first, so it wins;
+- an image PACK-ONE without an alias while the native one is PACK-ONE: refused, "give an alias". Two packs both
+  named PACK-ONE can be mounted with two aliases;
+- the disc's own name is not a second name: with alias OLDPACK, `(PACK-ONE:...)` never means that image;
+- an alias that is a short form of another name (PACK and PACK-ONE) is allowed: a whole name wins, and a short
+  form that fits two gives 027B (FLPAR 128-138);
+- a disc whose own name is not valid (empty, other characters): mountable only with an alias;
+- one image file mounted twice, also under two aliases: refused (compared by the host's file identity).
+
+| Reads the name | Answers |
+|---|---|
+| 256B, 327B, 421B | the alias or native name of the file's directory; today PACK-ONE is written in |
+| LIST-FILES, LIST-DIRECTORIES-ENTERED, DIRECTORY-STATISTICS, LIST-USERS and the like | the same |
+| a program that reads page 0 of the image itself | the disc's own name |
 
 ### Settings
 
@@ -222,15 +245,15 @@ before it can be read. So two things are known before any file is read: the root
 
 | Key | Meaning | Default |
 |---|---|---|
-| `directory.native` | the native directory's name | PACK-X |
+| `directory.native` | the native directory's name | PACK-ONE |
 | `directory.default` | the name that gets index 0 | the native name |
 | `directory.image.N` | host path of an image, in mount order | none |
-| `directory.image.N.access` | `read` or `write` | `read` |
+| `directory.image.N.alias` | its name in sintranx | the disc's own name |
+| `directory.image.N.access` | `write` or `read` | `write` |
 
 Until the store exists, and after it for a test run: `--directory NAME`, `--default-directory NAME`,
-`--image FILE` (may be given many times, read only). The command line wins over the
-keys. A default directory that is not mounted: sintranx starts with the native directory as default and says
-so in a notice; it does not stop.
+`--image FILE[,alias=NAME][,read]` (many times). The command line wins over the keys. A default directory that
+is not mounted: sintranx starts with the native directory as default and says so in a notice; it does not stop.
 
 ### Finding a file
 
@@ -247,8 +270,8 @@ decides where a file is. All of 50B, 54B, 220B, 221B, 237B, 256B, 257B, 327B, 70
 6. Create: never leaves step 3 or the user's default directory; a user with space nowhere gets 073B NO SPACE
    IN DEFAULT DIRECTORIES (text read, case not measured).
 
-A program or mode file with `(PACK-ONE:...)` written in it works today only because the directory part is
-thrown away. With routing it gets 026B unless a PACK-ONE is mounted: question 1.
+A program or mode file with `(PACK-ONE:...)` in it keeps working with the default native name. When the setting
+gives the native directory another name, it gets 026B as on SINTRAN III unless something else is named PACK-ONE.
 
 ### Keeping a file: one store, two kinds
 
@@ -256,41 +279,67 @@ thrown away. With routing it gets 026B unless a PACK-ONE is mounted: question 1.
 `FILE*`, and a directory and user of its own in place of "the folder in the path":
 
 - **host store**: what it does now, unchanged.
-- **image store**: page reads through ndfs. A hole reads as 0 in a 117B or a byte read only when lane 2 says
+- **image store**: page reads and writes through ndfs (section "What the library can write"). A hole reads as 0 in a 117B or a byte read only when lane 2 says
   so; SINTRAN gives NO SUCH PAGE for a hole in some paths (ndfs `filesystem.h` 143-157), so a hole stops the
   call by name until measured.
 
 No host file call in handlers; the list in section 2 is moved to the store, in step 2, with no change in
 what they answer. ndmonlib is changed only by nd-lang.
 
-### Images: read only first (recommended)
+### What the library can write
 
-Reading needs nothing new from ndfs and cannot harm a pack. Writing needs the calls section 2 lists as
-missing, the entered flag, and a stop for a file another program (an emulator) has open. So:
+"The ndfs library supports both" is right for whole files and for the administration of a directory. It is not
+yet right for what SINTRAN's file calls do: open, write one page or byte, close. The list is from reading every
+function of `src/filesystem.c` (lines given) at c4d71b1, with `xat.c`, `object_entry.c`, `backend_stdio.c`.
 
-- **Stage A, read only:** image opened `rb`; nothing in the file changes, so opens do not update the open counts and
-  dates. A create, write, delete, rename, access change stops by name; the SINTRAN answer is measured on a
-  write-protected floppy first.
-- **Stage B, write:** one image at a time, after a backup copy the user asked for; refuse an image whose
-  entered flag is set by another system, and one that is a virtual machine's disc (plan-virtual-machines.md);
-  set the flag at mount, clear it at release; dates and open counts in SINTRAN's own form. New files
-  get the 30-year date rule of ndmonlib's clock. fsck clean after every test.
+| Writes today | Line |
+|---|---|
+| whole file made or overwritten, with holes, parity and access word | 2543-2709 |
+| empty contiguous file | 2786 |
+| bytes changed in place in pages that exist | 3557 |
+| delete, rename | 2874, 2931 |
+| users, quota, password cleared, friends, default access, object blocks | 3014-3360, 3434, 3694-3760 |
+| access word, three dates | 3617, 3633 |
+| one raw disc page (no allocation, not committed until something else commits) | 5285 |
+| clear the entered flag; fsck with undo | 3119, 4935, 5035 |
 
-A read-only mount of an image with its entered flag set is allowed, and says so: someone may be writing it.
+Missing or unsafe for us; each is a request in section 6:
+
+| No. | What | Where |
+|---|---|---|
+| W1 | Open by object, not by path. A path has no version: `parse_path` cuts the type to 4 characters, so `NAME:SYMB;2` becomes `NAME:SYMB`; `find_object` takes the first match, and a name without a type matches any type | 310-371, 396-445 |
+| W2 | Add one page to a file (index and sub-index), fill a hole. Patch refuses past the end and in a hole | 3579, 3586 |
+| W3 | Write into a contiguous file that is made but empty: the block list is as long as the byte count, so it is empty | 3466 onwards, `logical_pages` |
+| W4 | Set the byte count alone (73B, close) | only inside the writers, 1772, 1882, 1953 |
+| W5 | Set current and total open count, header bits 14, 12 and 11 | stored by `object_entry.c` 173-175; header kept from the disc, 144-149; no caller may set them |
+| W6 | Set the entered flag and system number | only cleared, 3119 |
+| W7 | A write over the quota must fail. Today the user's `pages_reserved` is raised silently | 2688-2695, 2829-2834 |
+| W8 | An overwrite must keep file type flags (it sets INDEXED alone) and byte 32 of a new file must be given by the caller | 1961, 1810, `ndfs_oe_init` |
+| W9 | Safe order: the old blocks are freed, and may be reused, before the entry points to the new ones. The notes of the format say bit file, user, object (`docs/NDFS-FORMAT.md` 643); the code makes object, user, bit file (1972-1974) and the cache writes in slot order (183) | 1939-1974 |
+| W10 | A failed page write in the middle: `write_object_page` and `write_bit_file` results are not checked | 1831-1833, 1972-1974, 2923-2925 |
+| W11 | Flush to the disc itself, not only to the host (`fflush` only) | backend_stdio.c 60 |
+| W12 | `find_user_by_name` is by name, but `resolve_user_ref` (friends, default access) takes a name made only of digits as an index. ndmonlib must never pass such a name | 3165-3185 |
+| W13 | Rename ignores the user of the new path and does not refuse a name already there | 2931-2966 |
+| W14 | A path without a user means the first user of the pack: ndmonlib always gives the user | 2626-2633 |
+
+Rewriting the whole file at every close instead of W2 to W4 is not planned: it changes the pages SINTRAN would
+have kept, loses holes and dates, and a crash in it loses the file.
+
+Reading needs nothing new.
 
 ### Users, rights, quotas, dates, reservations, parity on an image
 
 | What | Native directory | Image |
 |---|---|---|
 | Log-in, password | USERS.JSON | never: images are not main |
-| Who is who | - | by **name**: user LANE2 of sintranx is user LANE2 of the image. A native user with no entry on the image has no space there: they may read public files and cannot create |
+| Who is who | - | by **name**, see "Users by name" |
 | Owner of a file | folder's user | the object entry's user on that image |
-| Friends | USERS.JSON | USERS.JSON (main directory): UG 1408. nd-lang's first view was the image's entry; the manual says main. The image's own friend list is not used: its numbers are indexes in that disc's user file, and its rules may be old |
+| Friends | USERS.JSON | USERS.JSON (main directory): UG 1408. The image's own friend list is not used or changed |
 | Password word on the image | - | not read |
 | Access word of a file | .xat side file | object entry |
-| Default access for a new file | USERS.JSON | USERS.JSON of the main user (inference from TS 3332); stage B |
+| Default access for a new file | USERS.JSON | USERS.JSON of the main user (inference from TS 3332), given to the writer by us, not taken from the image's user entry (create_new_file 1803-1808) |
 | Quota | USERS.JSON `ndfs.pages_*` | the image's user entry (manual: space is per directory) |
-| Dates, open counts, bytes, pages, slot (217B) | .xat, USERS.JSON `object_indexes` | object entry, as SINTRAN keeps them |
+| Dates, open counts, bytes, pages, slot (217B) | .xat, USERS.JSON `object_indexes` | object entry; section "Every field" |
 | User index (143B, 214B, 217B) | USERS.JSON | `user_index` of the entry on that image |
 | Reservations, "opened by another user" (155B, 156B) | per file | per file, the same table; key is directory, user, name, type, version. Missing for all files today (S17); rules in nd-lang `docs/measurements/log-in-out-2026-12-02.md` |
 | Text parity | .xat `ndfs.parity` | as stored: bit 7 is on the disc already, so no conversion and no .xat |
@@ -299,6 +348,100 @@ A read-only mount of an image with its entered flag set is allowed, and says so:
 
 Log-in as an image's user is not possible; the image must not change who may log in. Making an image
 main would mean log-in from its user file: not planned.
+
+### Users by name
+
+The key is the user name, any case. An index belongs to one directory and is looked up there, by name, when a
+call must give or take one; it is never compared between two directories and never copied from one to another.
+
+| Where an index is kept or compared | What it means | Rule |
+|---|---|---|
+| object entry byte 34, object index, versions (`object_entry.h`; ndfs `user_index`) | owner on that disc, fixed by the slot | found by name in that disc's user file; a new file gets that disc's index (create_new_file 1750) |
+| file number (217B, 274B, 273B) | slot in that user's own region | with (directory, user of that directory) only |
+| ndfs delete and friends (2901, 3251) | index inside the same image | stays inside the image: right as it is |
+| friends of an image's user entry | index on that disc | not used. USERS.JSON `ndfs.friends` holds names ("NAME=LETTERS"), used for all directories |
+| friends given or listed on an image (ndfs call) | index or digits read as index (W12) | not called by ndmonlib |
+| `ndfs.user_index` in a .xat | the index on the disc the file came from | a copy of where it was; ndmonlib does not read it. `ndfs_xat_to_object` (xat.c 160) would put it into an entry: that function is not used |
+| `ndfs.user_name`, `rights.owner` in a .xat | a name | the name decides, then the folder; the index never |
+| USERS.JSON `user_index`, `directory_index` | index on the native directory | 143B, 214B, 217B, 41B of a native file; the directory part comes from the table |
+| 143B, 213B, 214B, 217B, 250B, 273B, 274B, 215B, 216B, 41B | (directory index, user index) | translated to and from a name at the edge of the call with that directory's list. 214B of (1,n) is image user n; 213B gives the index of the name in the directory asked for |
+| quota (USERS.JSON `ndfs.pages_*`; image user entry) | by user | by name in each |
+| reservations, open files | by session and file | user name in the session; the file key is directory, owner name, name, type, version |
+| rights on a file | owner index on disc | `mon_rights_for_user` compares names already (mon_file_rights.c); the image store gives it the owner's name |
+| RT programs, terminal and scratch files | - | native only |
+
+A name that is on one side only:
+
+- **On the image, not in USERS.JSON.** Its files are reached as `(DIR:OLDUSER)NAME:TYPE` through the public
+  tier; nobody is its owner, and a friend rule needs a main user. That the user of a named directory is looked
+  up in that directory is inference: 046B (no such user) and 047B (none in main directory) are two errors, and
+  ndmonlib's measured 047B came from one directory only. Until lane 2 answers, the open stops by name.
+  Listing the users and files in the Files window does not wait: SINTRAN's own rule only forbids
+  **making** a user on a second directory before the main one (REF 2266).
+- **In USERS.JSON, not on the image.** No space there (UG 5284): reads by public tier, SYSTEM as SINTRAN's
+  rules give it, no file made. ndmonlib does not add a user by itself; SYSTEM gives CREATE-USER and
+  GIVE-USER-SPACE (not built). What create answers: measure (046B, 047B or 073B).
+- **SYSTEM on the image** is just the user of that name. An image's SYSTEM has no power over the native one.
+- **Two spellings** that differ in case only are one name; a disc holding both is mounted read only, with a notice
+  (ndfs would always take the first).
+
+### Every field
+
+Native: .xat key, USERS.JSON key or host value. Image: object entry bytes, ndfs field. "Copy" is COPY-FILE, 2 ways.
+
+| Field | Native | Image | Copy between directories |
+|---|---|---|---|
+| name, type | host file name | bytes 2-21 | same name rules, 16 and 4 characters |
+| owner | user folder, `rights.owner` | byte 34, by slot | the person copying, by name |
+| access word | `rights`, else `ndfs.access_bits` | 26-27 | new file: the copier's default; existing file: kept (as measured in COPY-FILE) |
+| created | `ndfs.date_created` (+ `ndfs.host_created`) | 40-43 | now, as COPY-FILE makes it |
+| last read, last write | `ndfs.last_read_date`, `ndfs.last_write_date` (+ `ndfs.host_written`) | 44-47, 48-51 | source read now, destination written now. Both sides use packed ND dates with the 30-year rule, so a word needs no change; the host times exist only natively |
+| total open count | `ndfs.total_open_count` | 38-39 (W5) | each counts its own open |
+| current open count | not kept; not in .xat | 36-37 (W5) | not copied; set back to 0 at release |
+| bytes | host size; parity flag does not change it | 56-59, minus 1; empty 0xFFFFFFFF (W4) | equal. ndmonlib's `object_entry_to_buffer` writes 0 for an empty file (mon_file_table.c), only its own 41B path corrects it |
+| pages | `ndfs.pages_in_file` for a contiguous file, else from the size | 52-55, real pages without holes; quota also counts index pages | worked out on the destination |
+| parity | `ndfs.parity`: host bytes are 7-bit | bit 7 is in the bytes; no key | native flagged to image: bit 7 set. Image to native: bytes as stored, no flag. A file never gets two parities |
+| file type flags: indexed, contiguous | `ndfs.file_type_flags`, read only today | 28-29, bits 3 and 4 (W8) | destination made as COPY-FILE makes one. Contiguous source: what lane 2 makes is not measured, so refused by name until then |
+| allocated, library, spooling, peripheral, terminal, tape flags | not kept natively | 28-29 | a source or destination with one of these is refused by name |
+| device number, terminal | not kept | 30-31 | refused by name when not 0 |
+| file type code, byte 32 | `ndfs.file_type`, not read by ndmonlib | 32 (W8) | not copied; what SINTRAN writes on a new file: measure |
+| versions | not built natively | 22-25, several entries one name (W1) | a version above 1 refused by name; a single file points to itself |
+| header bits 15, 14, 12, 11 | worked out from the open (41B) | 0-1 (W5) | not copied |
+| holes | `ndfs.holes`, not read by ndmonlib (and not by `ndfs_xat_deserialize`, xat.c 318-364) | in the index | a file with holes refused by name until lane 2 shows what COPY-FILE makes |
+| object index | USERS.JSON `object_indexes` | position on disc | new on the destination |
+| keys of other programs in the .xat | kept | no place | native to image: copying a file with such keys is allowed, as COPY-FILE copies content; the source .xat is not changed |
+| the .xat | beside the host file | **never**: an image file has no side file | - |
+
+COPY-FILE copies content, not these fields, so nothing is lost there that SINTRAN keeps; the refusals are for
+what would change the content or its kind. A move between directories does not exist in SINTRAN.
+
+### Damage guard
+
+What SINTRAN does: the entered flag with a system number refuses a disc another system has entered
+(code-logic/enter-directory.md 400-422); a directory is released before it is taken off; page errors are
+repaired by TEST-DIRECTORY, which rebuilds the bit file, and REGENERATE-DIRECTORY, with a backup first
+advised (SUP 13393, 13491-13517). No write journal was found in those texts.
+
+What we do, and no more:
+
+1. Mount for writing: **host lock** on the image file, kept until release, refused when another program has it.
+   This stops a second sintranx; nd100x takes no such lock (no flock, fcntl lock or LockFile in its source),
+   so rule 2 is what stops it. Windows: opened without write sharing.
+2. **Entered flag** (W6) with sintranx's system number, which must not be 0 (0 means nobody). Entered by another
+   number: write refused, read allowed with a notice. Entered by our own number: the last run ended without a
+   release; allowed as SINTRAN allows it, after rule 3. Released at shutdown and at release.
+   Known gap: an emulator that has the image open but whose SINTRAN has released it is not seen.
+3. **fsck, read only, at each mount for writing.** Not clean: mounted read only, with the report in the notice.
+   sintranx never repairs by itself.
+4. **Order of writes** (W9): new pages marked used, data, index, entry, then old pages freed; a crash then leaves
+   pages marked used that nobody owns, which TEST-DIRECTORY repairs, and never two files on one page.
+5. Flush to the disc (W11) at every close and release.
+6. **No copy first.** SINTRAN makes none and the owner asked for none; an image may be large. Backup is the
+   user's, as on a real pack. Tests use images made at test time, never an owner's pack.
+
+An image the host gives no write right to, a short or unaligned image, a virtual machine's disc
+(plan-virtual-machines.md): read only. A failed page write: the directory becomes read only, the call gives
+an I/O error by name, the notice says so. That error's number is not measured.
 
 Release while a program from the image is open: 041B; users cannot have it as main; nothing is closed by
 force. sintranx's shutdown closes files, then releases.
@@ -345,42 +488,49 @@ Each step: the test first, seen to fail, then the code. "N" is nd-lang's work in
 "S" is sintranx's.
 
 1. **N: directory table and name routing on one native directory.** Test first: unit test `test_directories`
-   in ndmonlib: a table with one native directory named PACK-X; 256B of `A:SYMB` gives `(PACK-X:USER)...`
-   (today `(PACK-ONE:...`), and `(PACK-X:USER)A:SYMB` opens while `(OTHER:USER)A:SYMB` gives 026B
+   in ndmonlib: a table with one native directory named MAIN-X by the setting; 256B of `A:SYMB` gives
+   `(MAIN-X:USER)...` (today `(PACK-ONE:...`), and `(MAIN-X:USER)A:SYMB` opens while `(OTHER:USER)A:SYMB` gives 026B
    (today it opens). Includes the two written-in places, 421B and 327B.
 2. **N: the store under the file table.** Test first: a store with a fake backend; 1B, 117B and 62B read it.
    Every existing ndmonlib test stays green, and the handlers of section 2 lose `host_file`.
 3. **N: norskdata-ndfs as a submodule of ndmonlib.** Needs ndfs's build option first. Test first: a build of
    ndmonlib with `-DNDMON_WITH_NDFS=ON` fails until the target exists; a unit test mounts a small image made
    by ndfs `image_creator.h` at test time (no ND file in the repository).
-4. **N: read-only images.** Test first: two users on a made image, one native root; open, byte count, text with
-   parity, another user's file without right refused, a hole stopped by name, create refused; the
-   collisions of section 3 one by one; release with an open file 041B.
-5. **N: user's default directory, then LIST-FILES with the real name, then LIST-DIRECTORIES-ENTERED and
-   DIRECTORY-STATISTICS.** Test first: LIST-FILES on the PACK-X table prints PACK-X.
-6. **N: programs as bytes.** Run libraries of nd100x and nd500x take bytes and a name. Test first: ctest of
+4. **N: images, reading.** Test first: two users on a made image, one native root; open, byte count, text with
+   parity, another user's file without right refused, a hole stopped by name; an alias and the collisions of
+   section 3 one by one; image users in another index order than USERS.JSON: owner, 143B, 214B, 217B by name;
+   release with an open file 041B.
+5. **N: images, writing.** Needs W1 to W11. Tests first, each on a made image, fsck clean after it: create and
+   write in parts past 512 pages, then read; overwrite keeps access, created date and flags; contiguous
+   file made and written; the open counts and byte count after open, write, close equal lane 2's; user index 7 on
+   the image and 2 in USERS.JSON, same name, and the file is in the image's region 7; quota full refused and
+   `pages_reserved` unchanged; copy both ways with parity; each refusal of "Every field"; a user on one side
+   only; two locks refused; entered by another number refused; not-clean image read only; killed between two
+   page writes (a page store that stops after N writes, for every N): never two files on one page, old or new file whole.
+6. **N: user's default directory, then LIST-FILES with the real name, then LIST-DIRECTORIES-ENTERED and
+   DIRECTORY-STATISTICS.** Test first: LIST-FILES on the MAIN-X table prints MAIN-X.
+7. **N: programs as bytes.** Run libraries of nd100x and nd500x take bytes and a name. Test first: ctest of
    `nd100_run` on a :BPUN in memory; ND-500 on TRAP2.DOM in memory.
-7. **S: move the pins, the command line keys, `--image`.** Test first: `test_core` - a core with root and one
-   made image has two directories, the native one named PACK-X. Then the real-program test: a
-   program on the image runs from `@(IMG:USER)NAME`.
-8. **S: the native door.** Test first: `test_native` lists directories, and files of the image as a user with
-   and without right.
-9. **S: Files window.** Test first: `test_files` - the rows of the directory list; a click changes users and files.
-10. **S: editor dialogs.** Test first: `test_editor` - open from an image, save refused with a text.
-11. **S: settings keys** when the settings store exists (plan-native-apps.md step 8); test: the
+8. **S: move the pins, the command line keys, `--image` with alias.** Test first: `test_core` - a core with root
+   and one made image named PACK-ONE, alias OLD, has PACK-ONE and OLD; without the alias the mount is refused.
+   Then the real-program test: a program on the image runs from `@(OLD:USER)NAME` and one writes a file there.
+9. **S: the native door.** Test first: `test_native` lists directories, and files of the image as a user with
+   and without right; saves one.
+10. **S: Files window.** Test first: `test_files` - the rows of the directory list; a click changes users and files.
+11. **S: editor dialogs.** Test first: `test_editor` - open from and save to an image; save to a read only one
+    refused with a text.
+12. **S: settings keys** when the settings store exists (plan-native-apps.md step 8); test: the
     file's keys give the same table as the command line.
-12. **N then S: write (stage B)**, after the owner's answer to question 2.
-13. **S: mount and release from the desktop**, SET-DEFAULT-DIRECTORY, the rights of section 1.
+13. **S: mount (with an alias box) and release from the desktop**, SET-DEFAULT-DIRECTORY, the rights of section 1.
 14. **Later: the machine level.**
 
-Steps 1 to 10 need no owner answer except that step 1 may wait for question 1's answer before its 026B part
-is final; without one it follows SINTRAN III.
+No step waits for an owner answer.
 
 ## 6. Requests
 
 To nd-lang (ndmonlib, nd100x, nd500x):
 
-1. Steps 1 to 6, in that order, each with its pin moves.
+1. Steps 1 to 7, in that order, each with its pin moves.
 2. Measure on lane 2, when the owner says build (two packs and a floppy entered):
    - `(DIR:USER)F:T`, `(DIR:)F:T`, `(X)F:T` where X is a directory, a user, both; shortened directory names; an
      unknown one; two that fit; lower case; the answers of 50B, 54B, 221B, 237B, 256B, 257B, 327B, CREATE-FILE,
@@ -393,25 +543,24 @@ To nd-lang (ndmonlib, nd100x, nd500x):
    - ENTER-DIRECTORY with files open elsewhere (REF 4686 "All open files are closed"), of a name entered
      already, of a floppy by a plain user; RELEASE-DIRECTORY with a file open, with the user's default, of the
      main one; what open files, reservations and a running program see.
+   - COPY-FILE between two directories: holes, contiguous source, versions, access word, byte 32; a new file's byte 32.
+   - current and total open count, header bits and byte count on the disc page during an open and after its close;
+     write over the quota; what a crash during a write leaves.
    - a write, create, delete and open-for-write on a write-protected floppy; whether an open updates it.
    - reading a hole through 1B, 117B, 412B.
    - LIST-DIRECTORIES-ENTERED, DIRECTORY-STATISTICS, SET-DEFAULT-DIRECTORY, CLEAR-DEFAULT-DIRECTORY texts.
    - whether a log-in user's scratch file is on the main directory when the default is another.
 3. The YAML of every call measured, in both copies.
 
-To norskdata-ndfs: build option without tests and ndtool; `${CMAKE_SOURCE_DIR}` in ndtool made its own
-folder; for stage B: extend a file page by page, set bytes and open counts, set the entered flag.
+To norskdata-ndfs: a build option without tests and ndtool; `${CMAKE_SOURCE_DIR}` in ndtool made its own folder;
+W1 to W11 and W13 of "What the library can write", each with its line; W12: a digits-only name is a name when
+the caller says so; `ndfs_xat_deserialize` to read `ndfs.holes`. Each one test first in its own suite, and in the
+other languages of that repository where the function exists.
 
 ## 7. Questions for the owner
 
-1. **A program or mode file that says `(PACK-ONE:SYSTEM)...` in its text, when the native directory is
-   PACK-X.** Today such a name works because the directory part is ignored. Recommended: as SINTRAN III - a
-   directory that is not there gives DIRECTORY NOT ENTERED, so the file must be changed, or a real PACK-ONE
-   image mounted. The other way: a list of extra names for the native directory in the settings; easier for
-   installed products, but then a real PACK-ONE image clashes with it.
-2. **Writing to a mounted image.** Recommended: read only first, write later as stage B with one image
-   marked for writing in its setting. The other way: never, files are copied to the native directory instead.
+None open. Both earlier questions are answered (top of this file).
 
 Not asked because SINTRAN III or an earlier answer decides: who may mount (SYSTEM; floppies anybody), that the
 native directory stays main, that images never log anybody in, that a second directory of the same name is
-refused, that the image name decides. Nothing in steps 1 to 10 waits for an answer.
+refused, no copy before writing, no repair by itself. What lane 2 must show stops by name until measured.
