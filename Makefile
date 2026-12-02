@@ -23,7 +23,11 @@ BUILD_DIR_RELEASE  := build-release
 BUILD_DIR_SANITIZE := build-san
 
 # SINTRAN root folder for `make run` (the folder sintranx looks for programs and files in).
-ROOT ?= .
+# The SINTRAN root `make run` uses: a folder in the build folder, made on first run with a user
+# list (USERS.JSON, ndmonlib docs/users-json.md) naming SYSTEM and GUEST, so the commands ndmonlib
+# carries out work at once. ROOT=<folder> runs on another root, e.g. a copy of a real SINTRAN
+# file tree. Never the repository itself: ndmonlib makes its SCRATCH folder in the root.
+ROOT ?= $(BUILD_DIR)/root
 
 # ctest runs with standard input from /dev/null: a program that waits on standard input must
 # never hang a test run.
@@ -89,10 +93,15 @@ check: test sanitize docs-check ## Everything CI checks: test, then the sanitize
 
 ## Running -----------------------------------------------------------------------------------
 
-run: debug ## Start sintranx (ROOT=<folder> sets the SINTRAN root, default .)
+run: debug $(ROOT)/USERS.JSON ## Start sintranx (ROOT=<folder> sets the SINTRAN root, default build/root)
 	$(BUILD_DIR)/sintranx --root $(ROOT)
 
-run-sanitize: sanitize ## Start the sanitizer build of sintranx
+# Made only when the root has no user list; an existing USERS.JSON is never touched.
+%/USERS.JSON:
+	mkdir -p $*
+	echo '{"comment": "Made by make run for a fresh root; slots as on the lane-2 pack (ndmonlib docs/users-json.md).", "users": [{"name": "SYSTEM", "directory_index": 0, "user_index": 0}, {"name": "GUEST", "directory_index": 0, "user_index": 9}]}' > $@
+
+run-sanitize: sanitize $(ROOT)/USERS.JSON ## Start the sanitizer build of sintranx
 	$(BUILD_DIR_SANITIZE)/sintranx --root $(ROOT)
 
 ## Other -------------------------------------------------------------------------------------
