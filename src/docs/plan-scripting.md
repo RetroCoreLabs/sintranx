@@ -38,6 +38,7 @@ state; calls run one at a time; UI changes go through the UI thread.
 - **One MCP server inside sintranx**, on TCP port 5800 of 127.0.0.1 (owner, 2026-12-02).
   - It speaks MCP over HTTP (POST `/mcp`, one JSON-RPC message each), the form MCP clients
     connect to directly.
+  - `--mcp-port N` takes another port, 0 any free one: for tests, which read the port from the log.
   - Start the program and the server is on; if the port is taken, sintranx says so and does
     not serve.
 - **A thin Python client** `tools/sintranx_expect.py` over the MCP tools, with the calls of
@@ -55,7 +56,9 @@ state; calls run one at a time; UI changes go through the UI thread.
 | `run` | type a command, wait for the prompt, return the output and how the program ended |
 | `program_abort` | stop the program in a terminal |
 | `tasks_list` | the task manager's list |
-| `quit` | end sintranx |
+| `session_list` | the log-in sessions: number, user, kind, state, places taken |
+| `login` / `lock` / `logout` | the log-in page and the start menu's rows; logout's `answer`: anyway or cancel |
+| `quit` | end sintranx, at once |
 
 ## Missing pieces in sintranx
 

@@ -52,7 +52,7 @@ git clone --recurse-submodules https://github.com/RetroCoreLabs/sintranx.git
 cd sintranx
 cmake -S src -B build -G Ninja
 cmake --build build
-build/sintranx
+make run                # on build/root, with the users SYSTEM and GUEST, no passwords
 ```
 
 ## Building from source
@@ -77,7 +77,8 @@ src/build.sh            # debug build in build/
 src/build.sh test       # build, then every ctest entry: unit suites, a real run, valgrind
 src/build.sh sanitize   # build-san/ with the address and undefined-behaviour sanitizers, tests
 src/build.sh all        # test, then sanitize: what CI runs
-build/sintranx --root <folder>                     # the SINTRAN root folder
+build/sintranx --root <folder>                     # the SINTRAN root folder; starts at the log-in page
+build/sintranx --root <folder> --user GUEST        # logged in as a user without a password
 build/sintranx --open "Window demo"                # also run a start menu row at start
 build/sintranx_unit_tests --suite kernel           # one suite
 build/sintranx_unit_tests editor                   # tests whose name contains "editor"

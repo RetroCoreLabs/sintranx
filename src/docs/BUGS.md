@@ -186,19 +186,20 @@ refuses a save when the file has changed since it was opened. Settled by: nd-lan
 lane 2 which opens by another user and another terminal of the same user are refused, with which
 code, and ndmonlib checking across sessions.
 
-## S18 - All terminal windows are terminal 1 and share one scratch file
-
-Read in the code 2026-12-02, not tried: run.c makes every session without setting a terminal
-number, so each has number 1 and `(SCRATCH)SCRATCH01:DATA`. Settled by: terminal numbers per
-session (plan-sessions.md, nd-lang request).
-
 ## S19 - A native program file (.SNX) is not run
 
 What is in one is not designed (plan-native-apps.md, question 1). The native subsystem claims the
 type and refuses: "native files: not in sintranx yet" (test `subsys_native`). Settled by: the answer
 to that question, then the loader in `src/subsys/native`.
 
-## S20 - Lock, Logout and Shutdown in the start menu are refused
+## S20 - Shutdown in the start menu and on the log-in page is refused
 
-Each opens a box that says why (`src/apps/notice.h`, test `editor_notice`). Settled by: plan-sessions.md
-L7 and L9 (Lock), L6 (Logout), L8 (Shutdown).
+It says why (`src/apps/notice.h`, test `editor_notice`). Settled by: plan-sessions.md L8.
+
+## S21 - MON 30B stops by name in every terminal but the first
+
+Each terminal session has a terminal number of its own, the lowest free one from 1, so a scratch file of
+its own. ndmonlib knows the background RT program of terminal 1 only (BAK01), and 30B stops with that
+text on the others (read in ndmonlib `mon_30B_GetOwnRTAddress.c`, not tried). An open Files window or editor
+takes a number too, so the first terminal may not have number 1. Settled by: the addresses of the other
+terminals' background programs, measured on lane 2.

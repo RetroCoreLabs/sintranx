@@ -782,6 +782,7 @@ static void test_run_nd500_program(void)
     }
     char dir[] = "/tmp/sxdomXXXXXX";
     CHECK(mkdtemp(dir) != NULL);
+    CHECK(write_users(dir) == 0);
     SxKernel *k = sx_kernel_start();
     CHECK(sx_core_start(k, dir) == 0);
     char why[512] = "";

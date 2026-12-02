@@ -555,6 +555,16 @@ static const char *string_arg(const cJSON *args, const char *name)
     return cJSON_IsString(v) ? v->valuestring : "";
 }
 
+/* Overwrite a text, also when nobody reads it any more. */
+static void wipe_text(char *s, size_t n)
+{
+    volatile char *p = s;
+    for (size_t i = 0; i < n; i++)
+    {
+        p[i] = '\0';
+    }
+}
+
 /* The tools of the log-in sessions: done by the program (SxMcpHost). */
 static cJSON *tool_session(SxMcp *m, const char *n, const cJSON *args)
 {
@@ -583,6 +593,11 @@ static cJSON *tool_session(SxMcp *m, const char *n, const cJSON *args)
         rc = (host.login != NULL) ? host.login(host.ctx, string_arg(args, "user"),
                                                string_arg(args, "password"), text, sizeof text)
                                   : -1;
+        cJSON *typed = cJSON_GetObjectItemCaseSensitive(args, "password");
+        if (cJSON_IsString(typed))
+        {
+            wipe_text(typed->valuestring, strlen(typed->valuestring));
+        }
     }
     return text_result(text, rc != 0);
 }
@@ -898,6 +913,7 @@ static int SDLCALL conn_thread(void *arg)
                 cJSON_Delete(answer);
             }
         }
+        wipe_text(body, strlen(body)); /* it may hold a password (tool login) */
         free(body);
         if (!ok)
         {

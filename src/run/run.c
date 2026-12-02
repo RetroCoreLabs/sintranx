@@ -24,6 +24,7 @@
 #include "mon_command.h"
 #include "mon_config.h"
 #include "mon_file_table.h"
+#include "mon_password.h"
 #include "mon_session.h"
 #include "mon_terminal_state.h"
 #include "mon175.h"
@@ -59,6 +60,7 @@ struct SxRunner
     char root[512];
     SxProcTable *procs; /* the records of programs */
     SxSubsystems *subsystems;
+    bool numbers[MAX_TERMINAL_DEVICES]; /* terminal numbers in use; kernel thread only */
 };
 
 /* ---- the window as ndmonlib's console (called on the kernel thread) ---- */
@@ -222,6 +224,11 @@ void sx_runner_destroy(SxRunner *r)
     SDL_free(r);
 }
 
+SxKernel *sx_runner_kernel(SxRunner *r)
+{
+    return (r != NULL) ? r->kernel : NULL;
+}
+
 const char *sx_runner_root(const SxRunner *r)
 {
     return (r != NULL) ? r->root : ".";
@@ -274,9 +281,25 @@ SxSubsystems *sx_runner_subsystems(SxRunner *r)
 static int session_init_call(void *arg)
 {
     SxSession *s = arg;
+    bool *numbers = s->runner->numbers;
+    uint16_t number = 1; /* as the console; 0 is no terminal */
+    while (number < MAX_TERMINAL_DEVICES && numbers[number])
+    {
+        number++;
+    }
+    if (number >= MAX_TERMINAL_DEVICES)
+    {
+        return -1;
+    }
     mon_session_init(&s->mon);
     s->mon.console = &s->io;
-    (void)snprintf(s->mon.user, sizeof s->mon.user, "%s", s->user);
+    if (mon_session_set_user(&s->mon, s->user) != MON_PASSWORD_OK)
+    {
+        return -1;
+    }
+    /* A number of its own, so a scratch file of its own (mon_session.h). */
+    mon_session_set_terminal(&s->mon, number);
+    numbers[number] = true;
     return 0;
 }
 
@@ -335,6 +358,7 @@ static int session_end_call(void *arg)
 {
     SxSession *s = arg;
     mon_session_end(&s->mon);
+    s->runner->numbers[s->mon.terminal_no] = false;
     return 0;
 }
 

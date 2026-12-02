@@ -55,6 +55,9 @@ SxRunner *sx_runner_create(SxKernel *k, const char *root, char *why, size_t whyn
  */
 void sx_runner_destroy(SxRunner *r);
 
+/** @brief The kernel thread the runner was made with; NULL when r is NULL. */
+SxKernel *sx_runner_kernel(SxRunner *r);
+
 /**
  * @brief The folder programs are looked for in.
  * @param r The runner.

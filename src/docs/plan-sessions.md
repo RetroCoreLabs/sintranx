@@ -4,7 +4,8 @@ Outstanding work only; finished items are deleted. Owner's request of 2026-12-02
 is marked so. The facts about SINTRAN III's own ENTER, LOGOUT and password check are collected apart
 from this plan.
 
-**Next:** L1 (the session table); G1 needs nothing. nd-lang: request 4, then L9.
+**Next:** G1 (the admin group), then K1 and L8. Built: the log-in sessions, the page, Lock, Logout, the
+password check; their rules below are what the code does.
 
 ## What the owner asked for (2026-12-02)
 
@@ -29,8 +30,7 @@ from this plan.
 | A window that dies (told to nd-lang) | "we need to be aware we are now creatign a more modern os, wrapped aroung old ideas. log-out, hang-up or stop-terminal is equal to one of our console windows dying (normal or not)", corrected: a window closing "is not 'the log-out' but its similar as a 'log out' in the way it releases resources" | only that window's resources are released; the user stays logged in and the other windows are left alone, nothing is printed. A terminal window is one SINTRAN session: closing it, EXIT and a crash call ndmonlib's one session-end routine (program ended, files closed, reservations freed, scratch file; safe to call twice and after a fault). Desktop Logout does it for every terminal of the log-in session |
 
 What waits for what: the admin group (G1) needs nothing. Shutdown (L8) and "see all" need G1. Ending a
-program from the task manager (K1) needs L1 and G1. The password check (L9) needs request 4 of
-nd-lang. Lock needs L9: it is built in L7 and its row refuses by name until then. Logout (L6) needs none of them.
+program from the task manager (K1) needs G1.
 
 ## Words
 
@@ -46,19 +46,10 @@ stop is SET-UNAVAILABLE, broadcast, wait and stop the rest, STOP-SYSTEM logs nob
 (ND-30.003.007 section 3.1, given by the fact search, not read again here). Files opened by command
 are closed at log-out (ND-60.132.03 line 2994).
 
-## What the code is today (read at 74fd799)
+## What the code is today, of what is left
 
 | Part | Today |
 |---|---|
-| `SxSession` (`run/run.c`) | One per terminal window, and one per Files window (its door). Holds a `MonSession`, a console, an abort flag, the program running. Not a log-in: no number, no state. |
-| Its user | Copied from `SxRunner.user` when it is made (SYSTEM, or `--user`). One user for the whole desktop. |
-| Terminal number | `mon_session_init` gives every one terminal 1; nothing in sintranx calls `mon_session_set_terminal`. All windows share the scratch file SCRATCH01, and the process record's `session` is always 1. |
-| Log-out | `mon_session_logout` (clears the scratch file) is not called. |
-| Process record (`proc/proc.h`) | Has a `session` field: the terminal number for ND programs, 0 for the window demo. Nothing reads it but `sx_proc_info`. |
-| Task line (`system/tasks.h`) | Group, name, owner text, what. No session. Terminals are listed as "local", not as their user. |
-| Windows (`desktop/wm`) | One list, 32 windows, no owner. A 175B window is found by its handle; the service knows its program's number. `hidden` is the program's own (175B 104). |
-| Files windows, demos, terminals | Held by `app/main.c`. |
-| Closing a terminal | `terminal_free` on the UI thread: abort, close the console, join the shell. It waits for the program's end; the run ends at its next slice (run.h). |
 | Closing a 175B window | CLOSE event; the program decides. |
 | Ending sintranx | window close, MCP `quit`, `--exit-after`: the loop ends, demos are stopped and joined, windows closed one by one with the joins above. Nobody is asked. |
 | Remote users | None: no telnet or ssh exists. |
@@ -159,42 +150,23 @@ log-in screen nobody is logged in: its Shutdown button asks for the name and pas
 ### 5. The log-in screen
 
 - Full desktop, a plain warm colour, in the middle: the name of the system, a "User" field
-  (a "Password" field when the check exists, L9), Log in and Shutdown buttons; the users of the locked sessions listed below. TAB, ENTER
+  a "Password" field, Log in and Shutdown buttons; the users of the locked sessions listed below. TAB, ENTER
   and the mouse. Drawn with `ui.h`, not through 175B (no program may draw a log-in window).
 - No start menu, no taskbar.
-- `--user NAME` still skips it at start; without it the desktop starts as SYSTEM as today until L9; a start
-  option `--login` shows the screen, so it can be tested before.
-- Before L9 the screen has **no password field** and says: "No passwords yet. Anybody can use any user
-  name here." `--password` stays refused by name; Lock too. From L9 on: section 8.
+- The desktop starts at it. `--user NAME [--password TEXT]` logs in at start without it; a refused one
+  ends the program with status 1.
 
 ### 6. The start menu
 
-The rows Lock, Logout and Shutdown are there, below a dividing line, and refuse in a box with the
-reason (`apps/notice.h`, BUGS.md S20) until L7/L9, L6 and L8.
+The rows Change password, Lock, Logout and Shutdown are there, below a dividing line. Shutdown refuses in a
+box with the reason (`apps/notice.h`, BUGS.md S20) until L8.
 
 ### 7. What is asked of nd-lang (ndmonlib)
 
-1. Reservations carry no session (`ReservationEntry` has no such field), none is freed by a session's
-   end, and a top-level program's exit clears the reservations of **every** session
-   (`mon_file_table.c` 269-272). SINTRAN III keeps a program's device reservation until the user logs
-   out (ND-60.132.03 line 2623) and, by the fact search, per user and terminal (ND-60.128.5 error
-   140B, not read here). Needed for step L6; without it a log-out frees other users' reservations.
-2. A way to close a session: close its files, give back its reservations, clear its scratch file
-   (`mon_session_logout` does only the last, and the host must call it itself), in one routine.
-3. Terminal numbers per session: which numbers a desktop's windows get, and whether a window of a
-   second log-in of one user has a scratch file of its own; sintranx can call
-   `mon_session_set_terminal` when that is decided.
-4. Passwords, ndmonlib being the only writer of USERS.JSON (section 8):
-   a. the SINTRAN word of a text (with the vectors of section 8 as tests);
-   b. read a user's two values; a missing key is "none", a key of the wrong form is an error by name;
-   c. make the modern hash of a text (slow, uses no ndmonlib record, may run on any thread) and compare it;
-   d. store or clear both values in one write, only if they are still what the caller read;
-   e. USERS.JSON and its `.TMP` made with mode 0600, and a test that no SINTRAN file name reaches USERS.JSON;
-   f. CHANGE-PASSWORD, CLEAR-PASSWORD and ENTER use a to d; MON 44B, 241B and 326B the word or text they carry
-      (the calls are stubs today). Measured on lane 2: the dialogue texts, the longest password, what a typed
-      password does for a user with none, if bit 7 is kept, ENTER's waiting time and count of tries.
-5. The user of a session: `mon_config_set_current_user` or a routine that checks and sets
-   `MonSession.user`; today sintranx writes the field itself.
+Left: CHANGE-PASSWORD, CLEAR-PASSWORD and ENTER use the password functions (`mon_password.h`); MON 44B, 241B
+and 326B the word or text they carry. Measured on lane 2: the dialogue texts, ENTER's waiting time and count
+of tries. Which numbers a real system gives its terminals: sintranx gives each terminal session the lowest
+free one from 1, and 30B stops by name on every number but 1 (BUGS.md S21).
 The many-CPU plan (nd-lang `plan-many-cpus.md`) is independent of this one, but one program at a time
 (S14) still holds for all sessions together until it is built.
 
@@ -244,7 +216,8 @@ eb0b767); written in one step by ndmonlib (`mon_config.c` 141-151).
   even time). Copied into ndmonlib with its tests; it is no XMSG work. Nothing in sintranx's tree, ndmonlib
   or SDL has such code now (searched). Argon2id, as RetroIO has it, is harder to search on
   graphics cards but needs a new outside library in C. The value names its method, so it can be changed later.
-  Count 600000 (chosen; time not measured). The salt comes from the host (`getrandom`, `BCryptGenRandom`).
+  Count 600000 (chosen; one check took 566 ms on the development machine, with that one file optimised;
+  2960 ms not optimised, so it always is). The salt comes from the host (`getrandom`, `BCryptGenRandom`).
 - **Case:** hashed after SINTRAN's a-z to A-Z, so that one password does not work in one place and fail in another. It loses
   some strength; chosen for agreement.
 - **What it does not do:** in a stolen USERS.JSON the word throws out 65535 of 65536 guesses at no cost, and
@@ -379,9 +352,6 @@ console and commands. Tests keep it so: `subsys_nd100_includes`, `subsys_nd500_i
   and one machine a place in `bring_up`.
 - A program on the desktop (the Files window, `SxProgram.on_desktop`) has no thread. `sx_program_stop`
   asks, the desktop closes its window and calls `sx_program_closed`.
-- The session in a record is the terminal's number (`SxProgramWhere.session`), 0 for a program
-  started from the menu. The log-in session and a terminal field of its own are L1's.
-- A terminal's user in the task list is "local" (`main.c` LOCAL_USER), not its user.
 
 ### Why the pieces are as they are (git log -S)
 
@@ -400,8 +370,6 @@ is the owner's decision.
 
 ### What is left of the target
 
-- `sx_programs_of(session)`, the list for Logout and the task manager: L1.
-- The record's fields log-in session and terminal or window it came from; when it was started: L1.
 - `sx_program_doing` is not shown in the task manager yet: K1.
 - The Files window becomes a program with windows of its own (no step yet).
 - `.snx` is refused by name (BUGS.md S19) until question 1 of `plan-native-apps.md` is answered; the
@@ -414,7 +382,7 @@ is the owner's decision.
 program record like any other, on any of the three subsystems, with session 0 and an owner user,
 started by `sx_program_start` with session 0 (which no log-in session can ask for) and stopped by
 `sx_program_stop`. No log-in session owns it: Logout and Lock do not touch it
-(`sx_programs_of(session)` never gives it), and Shutdown ends it in order. It has no terminal window.
+(`sx_procs_of` never gives it), and Shutdown ends it in order. It has no terminal window.
 
 ## Steps
 
@@ -422,20 +390,9 @@ Sizes: S a few hours, M a day or two. Each ends with all tests green.
 
 | # | Step | Size | What proves it |
 |---|---|---|---|
-| L1 | Session table; number in the program record and task line; refused when unknown or ending | M | `unit_session`; a start in an ending session is refused; lines carry the session; a record with session 0 and an owner user is not in any session's list |
-| L2 | `wm` shows one session; task manager filtered | M | `test_wm`: windows of another session are not drawn (count, hit, focus, button) |
-| L3 | Session's user goes to `SxSession`, Files and demo; runner no longer holds the user | M | a terminal in user A's session lists A's files, at the same time one in B's lists B's |
-| L5 | Reaper thread; `close_window` uses it (S14 rest) | M | closing a window whose program does not stop for 5 s returns at once |
-| L6 | Logout | M | two sessions: one logs out; only its programs and windows end, the other's run on; a CLOSE refusal keeps the session; needs request 1 for the reservation test (named in BUGS till then) |
-| L7 | Log-in screen and `--login`, log in again, second user, Lock (its row refuses by name until L9) | M | MCP app test, lock through MCP: lock, log in as another user, the first's terminal is not shown but runs; log in as the first: it is back |
 | G1 | The admin group: file, `sx_admin` | S | unit tests: no file, SYSTEM alone, second member, unknown user, file that a friend may write refused; a SINTRAN file open as a member of ADMIN is still refused 111B |
 | K1 | Task manager: own session, "See all", End; `sx_program_end` with the table of section 10 (after L1, G1) | M | each cell of the table as a case, with a refusal for every "no"; kernel lines have no number; a busy native program is shown as not ending and nothing is freed |
 | L8 | Shutdown (after G1), window close box, `shutdown` in MCP | S | app test: a program with a CLOSE answer is asked; quit still at once; a user outside ADMIN is refused by name |
-| L9 | Passwords (after request 4): the check on its own thread, log-in screen, unlock, `--password`, change-password box, the Lock row on | M | the words AF, ORANGE, TIGER42, secret; wrong, empty, no password, word only, hash only; ORANGE as orange; another text with the same word is refused; a MON call is answered while a check is running; no text in log or MCP answers |
-
-L1 to L5 and L7's layout need nothing that does not exist. The telnet and ssh kinds are only values
-until remote log-in is built; the rule "the same user's remote programs go on" is tested with two
-desktop-kind sessions until then.
 
 ## Questions for the owner
 

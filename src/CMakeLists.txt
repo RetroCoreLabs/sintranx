@@ -97,9 +97,14 @@ target_link_libraries(sxnativesub PUBLIC sxsubsys PRIVATE house_warnings)
 # The sintranx shell: line editing, command lookup, the command loop.
 # Running programs: the program lookup, the terminal sessions, nd100x's run library with its
 # MON calls queued to the kernel thread (run/run.h).
-add_library(sxrun STATIC run/run.c run/mon175.c run/program_find.c)
+add_library(sxrun STATIC run/run.c run/mon175.c run/program_find.c session/password.c)
 target_include_directories(sxrun PUBLIC run)
 target_link_libraries(sxrun PUBLIC sxconsole sxkernel sxproc sxsubsys PRIVATE sxnd100 sxnd500 sxnativesub mon house_warnings)
+
+# The password hash is made slow on purpose (600000 rounds). In an unoptimised build one check
+# takes seconds, so this one file is always optimised.
+set_source_files_properties(${CMAKE_CURRENT_SOURCE_DIR}/external/ndmonlib/src/support/mon_auth_hash.c
+                            TARGET_DIRECTORY mon PROPERTIES COMPILE_OPTIONS "-O2")
 
 # The MCP server (mcp/mcp.h): TCP port 5800 on 127.0.0.1, MCP over HTTP; cJSON from ndmonlib's
 # submodule (target cjson_objects), the one copy in the program.
@@ -170,12 +175,12 @@ target_link_libraries(sintranx PRIVATE sxproc sxwin sxapps sxui sxnative sxmcp s
 target_link_libraries(sintranx PRIVATE sxlogin)
 
 enable_testing()
-add_executable(sintranx_unit_tests tests/test_main.c tests/test_console.c tests/test_shell.c tests/test_wm.c tests/test_tasks.c tests/test_kernel.c tests/test_core.c tests/test_run.c tests/test_mcp.c tests/test_native.c tests/test_files.c tests/test_wincall.c tests/test_proc.c tests/test_tek.c tests/test_editor.c tests/test_subsys.c tests/test_session.c tests/test_page.c tests/test_logout.c)
+add_executable(sintranx_unit_tests tests/test_main.c tests/test_console.c tests/test_shell.c tests/test_wm.c tests/test_tasks.c tests/test_kernel.c tests/test_core.c tests/test_run.c tests/test_mcp.c tests/test_native.c tests/test_files.c tests/test_wincall.c tests/test_proc.c tests/test_tek.c tests/test_editor.c tests/test_subsys.c tests/test_session.c tests/test_page.c tests/test_logout.c tests/test_password.c)
 target_link_libraries(sintranx_unit_tests PRIVATE mon sxlogin sxsubsys sxtek sxproc sxwin sxapps sxui sxcore sxkernel sxsystem sxdesktop sxshell sxnative sxrun sxmcp sxconsole house_warnings)
 
 # One ctest entry per suite (the runner's --suite), as nd100x registers one per test program,
 # so a failure names its suite. Label "unit".
-set(SX_SUITES console shell wm tasks kernel core run mcp native files wincall proc tek editor subsys session page logout)
+set(SX_SUITES console shell wm tasks kernel core run mcp native files wincall proc tek editor subsys session page logout password)
 # Test data (tests/data/README.md), handed to the tests by environment.
 set(SX_TEST_ENV "SX_TEST_SRC=${CMAKE_CURRENT_SOURCE_DIR}"
     "SX_TEST_DOM=${CMAKE_CURRENT_SOURCE_DIR}/tests/data/TRAP2.DOM"
@@ -191,8 +196,12 @@ endforeach()
 # this is the run the sanitizers check; with valgrind below it is checked again under memcheck.
 set(SX_RUN_ROOT ${CMAKE_CURRENT_BINARY_DIR}/run-root)
 file(MAKE_DIRECTORY ${SX_RUN_ROOT})
+# The runs log in as SYSTEM, who has no password there, and so open a terminal.
+file(WRITE ${SX_RUN_ROOT}/USERS.JSON
+     "{\"users\": [{\"name\": \"SYSTEM\", \"directory_index\": 0, \"user_index\": 0}]}\n")
 set(SX_RUN_ENV SDL_VIDEO_DRIVER=dummy SDL_RENDER_DRIVER=software)
-add_test(NAME run_app COMMAND sintranx --root ${SX_RUN_ROOT} --exit-after 2000 --mcp-port 0)
+add_test(NAME run_app COMMAND sintranx --root ${SX_RUN_ROOT} --user SYSTEM --exit-after 2000
+                              --mcp-port 0)
 set_tests_properties(run_app PROPERTIES LABELS run ENVIRONMENT "${SX_RUN_ENV}" TIMEOUT 60 RUN_SERIAL TRUE)
 
 # The real program driven through its MCP server (tests/test_mcp_app.py), on a free port
@@ -219,7 +228,7 @@ if(SX_VALGRIND)
                                    ENVIRONMENT "${SX_TEST_ENV}")
     add_test(NAME memcheck_run_app
              COMMAND ${SX_MEMCHECK} $<TARGET_FILE:sintranx> --root ${SX_RUN_ROOT}
-                     --exit-after 2000 --mcp-port 0)
+                     --user SYSTEM --exit-after 20000 --mcp-port 0)
     set_tests_properties(memcheck_run_app PROPERTIES LABELS memcheck
                          ENVIRONMENT "${SX_RUN_ENV}" TIMEOUT 300 RUN_SERIAL TRUE)
 endif()

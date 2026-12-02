@@ -13,10 +13,7 @@
 
 #include "native_programs.h"
 
-/* Why the rows for the log-in session are refused (src/docs/plan-sessions.md). */
-#define SX_NOTICE_LOCK                                                                         \
-    "Lock: not in sintranx yet. Opening a locked desktop needs a password check, and there is " \
-    "none."
+/* Why the row Shutdown is refused (src/docs/plan-sessions.md). */
 #define SX_NOTICE_SHUTDOWN                                                                     \
     "Shutdown: not in sintranx yet. It is for users in the group ADMIN, and there are no "      \
     "groups."

@@ -10,6 +10,7 @@
 # test's own child and is ended by its handle at the end.
 
 import atexit
+import hashlib
 import json
 import os
 import shutil
@@ -23,24 +24,35 @@ sys.path.insert(0, sys.argv[2])
 from sintranx_mcp import Sintranx, SintranxError  # noqa: E402
 
 
-def wait_for_port(proc):
-    """The port from the line the program logs once its server listens."""
+def copy_log(source, sink):
+    with sink:
+        for line in source:
+            sink.write(line)
+            sink.flush()
+
+
+def wait_for_port(proc, log):
+    """The port from the line the program logs once its server listens; the log goes to a file."""
+    sink = open(log, "w", encoding="utf-8")
     for line in proc.stderr:
+        sink.write(line)
         if "MCP server on port " in line:
             port = int(line.rsplit(" ", 1)[1])
             # The rest of its log is taken by a thread, so the pipe never fills.
-            threading.Thread(target=proc.stderr.read, daemon=True).start()
+            threading.Thread(target=copy_log, args=(proc.stderr, sink), daemon=True).start()
             return port
     raise RuntimeError(f"sintranx ended early, code {proc.wait()}")
 
 
-def start(root, *options):
+ENV = dict(os.environ, SDL_VIDEO_DRIVER="dummy", SDL_RENDER_DRIVER="software")
+
+
+def start(root, *options, log=os.devnull):
     """sintranx on a root with its own MCP port: the process and the client."""
-    env = dict(os.environ, SDL_VIDEO_DRIVER="dummy", SDL_RENDER_DRIVER="software")
     proc = subprocess.Popen([sys.argv[1], "--root", root, "--exit-after", "60000",
-                             "--mcp-port", "0", *options], env=env, text=True,
+                             "--mcp-port", "0", *options], env=ENV, text=True,
                             stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
-    return proc, Sintranx(wait_for_port(proc))
+    return proc, Sintranx(wait_for_port(proc, log))
 
 
 def refused(call, *args):
@@ -86,6 +98,9 @@ def logout_asks():
         sx.login("SYSTEM")
         check(refused(sx.logout, "cancel"), "cancel with no log-out waiting")
         check(sx.logout("anyway") == "logged out", "logout anyway")
+        wait_sessions(sx, [], check)
+        sx.login("GUEST")  # no notice: nothing runs but the shell
+        check(sx.logout() == "logged out", "logout with nothing running")
         sx.quit()
         check(proc.wait(timeout=30) == 0, "exit code")
     finally:
@@ -93,6 +108,55 @@ def logout_asks():
         proc.wait()
     for what in bad:
         print("logout_asks: " + what)
+    return len(bad)
+
+
+def passwords():
+    """A user with SINTRAN's word only and one with a hash, and no text in log or answers."""
+    bad = []
+
+    def check(ok, what):
+        if not ok:
+            bad.append(what)
+
+    root = make_root()
+    users = os.path.join(root, "USERS.JSON")
+    with open(users, encoding="ascii") as f:
+        data = json.load(f)
+    salt = bytes(range(16))
+    digest = hashlib.pbkdf2_hmac("sha256", b"TIGER42", salt, 1000)
+    data["users"][0]["password"] = f"pbkdf2-sha256:1000:{salt.hex()}:{digest.hex()}"
+    data["users"][1]["ndfs.password"] = 590  # the word of AF
+    with open(users, "w", encoding="ascii") as f:
+        json.dump(data, f)
+    log = os.path.join(root, "LOG")
+    answers = []
+    for options in (("--user", "SYSTEM"), ("--user", "SYSTEM", "--password", "TIGER43")):
+        code = subprocess.run([sys.argv[1], "--root", root, "--mcp-port", "0", "--exit-after",
+                               "60000", *options], env=ENV, stdout=subprocess.DEVNULL,
+                              stderr=subprocess.DEVNULL, timeout=60, check=False).returncode
+        check(code == 1, f"{options}: code {code}")
+    proc, sx = start(root, "--user", "system", "--password", "tiger42", log=log)
+    try:
+        check(sx.sessions() == [(1, "SYSTEM", "desktop", "active")], f"{sx.sessions()}")
+        sx.lock()
+        for user, text in (("SYSTEM", "TIGER43"), ("NOBODY", "TIGER43"), ("GUEST", "AG")):
+            answers.append(refused(sx.login, user, text) or "logged in")
+            check(answers[-1] == "Wrong user or password.", f"{user}: {answers[-1]}")
+        answers.append(refused(sx.login, "GUEST", "AF") or "logged in")
+        check("choose a password" in answers[-1], f"word only: {answers[-1]}")
+        answers.append(sx.login("SYSTEM", "TIGER42"))
+        check(sx.sessions() == [(1, "SYSTEM", "desktop", "active")], f"{sx.sessions()}")
+        sx.quit()
+        check(proc.wait(timeout=30) == 0, "exit code")
+    finally:
+        proc.kill()
+        proc.wait()
+    with open(log, encoding="utf-8", errors="replace") as f:
+        said = (f.read() + "\n".join(answers)).upper()
+    check("TIGER4" not in said, "a password is in the log or an answer")
+    for what in bad:
+        print("passwords: " + what)
     return len(bad)
 
 
@@ -104,11 +168,12 @@ def login_lock_login():
         if not ok:
             bad.append(what)
 
-    proc, sx = start(make_root(), "--login")
+    root = make_root()
+    proc, sx = start(root)
     try:
-        check(sx.sessions() == [] and sx.terminals() == [], "somebody is logged in at --login")
+        check(sx.sessions() == [] and sx.terminals() == [], "somebody is logged in at the start")
         check(refused(sx.open_terminal), "a terminal opened on the log-in page")
-        check("NOBODY" in (refused(sx.login, "NOBODY") or "").upper(), "NOBODY may log in")
+        check(refused(sx.login, "NOBODY") == "Wrong user or password.", "NOBODY")
         check(refused(sx.lock), "lock with nobody logged in")
         sx.login("system")
         check(sx.sessions() == [(1, "SYSTEM", "desktop", "active")], f"1: {sx.sessions()}")
@@ -131,7 +196,7 @@ def login_lock_login():
                                 (2, "GUEST", "desktop", "locked")], f"4: {sx.sessions()}")
         check(sx.terminals() == [1, 2], "SYSTEM got a new terminal when it came back")
         # Log out SYSTEM; GUEST's locked session is not touched.
-        check(sx.logout() == "logged out", "logout with nothing running")
+        sx.logout()
         wait_sessions(sx, [(2, "GUEST", "desktop", "locked")], check)
         check(sx.terminals() == [2], f"after logout: {sx.terminals()}")
         sx.login("SYSTEM")
@@ -151,17 +216,11 @@ def login_lock_login():
 
 
 def main():
-    env = dict(os.environ, SDL_VIDEO_DRIVER="dummy", SDL_RENDER_DRIVER="software")
     # A root of its own: ndmonlib makes the terminal's scratch file there, and without --root
     # that would be the folder ctest runs in.
-    root = tempfile.mkdtemp(prefix="sxmcp")
-    atexit.register(shutil.rmtree, root, True)
-    proc = subprocess.Popen([sys.argv[1], "--root", root, "--exit-after", "60000",
-                             "--mcp-port", "0"], env=env, text=True,
-                            stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
+    proc, sx = start(make_root(), "--user", "SYSTEM")
     failures = 0
     try:
-        sx = Sintranx(wait_for_port(proc))
         for tool in ("terminal_list", "terminal_send", "terminal_waitfor",
                      "terminal_readscreen", "tasks_list"):
             if tool not in sx.tools():
@@ -215,6 +274,7 @@ def main():
         proc.wait()
     failures += login_lock_login()
     failures += logout_asks()
+    failures += passwords()
     print("mcp_app: " + ("passed" if failures == 0 else f"{failures} failed"))
     return 1 if failures else 0
 

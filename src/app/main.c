@@ -38,6 +38,7 @@
 #include "native_programs.h"
 #include "notice.h"
 #include "page.h"
+#include "password.h"
 #include "proc.h"
 #include "reaper.h"
 #include "run.h"
@@ -80,8 +81,22 @@ static SxTasks *s_tasks;
 static SxLogins *s_logins;
 static uint32_t s_login;
 
-/* The log-in page, shown while s_login is 0 (login/page.h). */
+/* The log-in page (login/page.h), and what its form is for. It is shown while s_login is 0, and
+ * for a change of password over the desktop. */
+typedef enum
+{
+    PAGE_LOGIN,  /* user and password */
+    PAGE_CHOOSE, /* his password has only SINTRAN's word: he must choose one */
+    PAGE_CHANGE  /* Change password, from the start menu */
+} PageMode;
+
 static SxPage s_page;
+static PageMode s_page_mode;
+
+static bool page_is_shown(void)
+{
+    return s_login == 0 || s_page_mode == PAGE_CHANGE;
+}
 
 /* Ends closed terminals, so this thread does not wait for what runs in them. */
 static SxReaper *s_reaper;
@@ -394,7 +409,7 @@ static void draw_taskbar(SDL_Renderer *r, SxWm *wm)
 
 static void draw(SDL_Renderer *r, SxWm *wm, bool blink)
 {
-    if (s_login == 0)
+    if (page_is_shown())
     {
         sx_page_draw(r, &s_page, wm->desk_w, wm->desk_h, blink);
         SDL_RenderPresent(r);
@@ -506,18 +521,45 @@ static int ui_call(UiKind kind, int number)
 
 /* ---- log in and lock (src/docs/plan-sessions.md sections 2 and 5) ---- */
 
+/* Take what was typed out of memory. */
+static void page_wipe(void)
+{
+    for (int i = 0; i < SX_PAGE_FIELDS_MAX; i++)
+    {
+        sx_password_wipe(s_page.fields[i].text, sizeof s_page.fields[i].text);
+    }
+}
+
+/* Show the form for a new password. */
+static void page_show_password(PageMode mode, const char *heading)
+{
+    s_page_mode = mode;
+    s_mouse_window = -1;
+    page_wipe();
+    sx_page_init(&s_page, heading);
+    if (mode == PAGE_CHANGE)
+    {
+        (void)sx_page_add_field(&s_page, "Old", true);
+    }
+    (void)sx_page_add_field(&s_page, "New", true);
+    (void)sx_page_add_field(&s_page, "Again", true);
+    (void)sx_page_add_button(&s_page, "Change");
+    (void)sx_page_add_button(&s_page, "Cancel");
+}
+
 /* Show the log-in page: its heading and fields, and the users whose session is locked. */
 static void page_show(SxWm *wm)
 {
     s_login = 0;
     sx_wm_show_session(wm, 0);
     s_mouse_window = -1;
+    s_page_mode = PAGE_LOGIN;
+    page_wipe();
     sx_page_init(&s_page, "sintranx");
     (void)sx_page_add_field(&s_page, "User", false);
+    (void)sx_page_add_field(&s_page, "Password", true);
     (void)sx_page_add_button(&s_page, "Log in");
     (void)sx_page_add_button(&s_page, "Shutdown");
-    (void)snprintf(s_page.notes[0], sizeof s_page.notes[0],
-                   "No passwords yet. Anybody can use any user name here.");
     SxLoginInfo list[SX_LOGINS_MAX];
     const size_t n = sx_logins_list(s_logins, list, SX_LOGINS_MAX);
     for (size_t i = 0; i < n && s_page.locked_count < SX_PAGE_NAMES_MAX; i++)
@@ -574,10 +616,26 @@ static int desktop_enter(SxWm *wm, int *next_number, const char *user, char *why
     {
         return -1;
     }
+    s_page_mode = PAGE_LOGIN;
+    page_wipe();
     sx_wm_show_session(wm, s_login);
     if (locked == 0 && terminal_open(wm, *next_number) != NULL)
     {
         (*next_number)++;
+    }
+    if ((SDL_strcmp(name, "SYSTEM") == 0 || SDL_strcmp(name, "RT") == 0) &&
+        sx_password_is_none(s_runner, name))
+    {
+        /* ND-30.003.007 line 776: these two should always have one. */
+        char text[256];
+        char no[256] = "";
+        (void)snprintf(text, sizeof text,
+                       "User %s has no password: anybody can log in as %s. Change password in "
+                       "the start menu sets one.",
+                       name, name);
+        const SxProgramWhere where = {.user = name, .session = s_login};
+        (void)sx_program_start(s_subsystems, &where, sx_notice_program()->name, text, no,
+                               sizeof no);
     }
     return 0;
 }
@@ -589,8 +647,228 @@ static int desktop_lock(SxWm *wm, char *why, size_t whyn)
         (void)snprintf(why, whyn, "nobody is logged in on the desktop");
         return -1;
     }
+    const bool bare = sx_password_is_none(s_runner, login_user_name());
+    char note[SX_PAGE_LINE_MAX + 1];
+    (void)snprintf(note, sizeof note, "%s has no password: anybody can open the session.",
+                   login_user_name());
     page_show(wm);
+    if (bare)
+    {
+        (void)snprintf(s_page.notes[0], sizeof s_page.notes[0], "%s", note);
+    }
     return 0;
+}
+
+/* ---- password checks (plan-sessions.md section 8) ----
+ * A check takes the time of a slow hash, and after a wrong text some seconds more, so it is made
+ * on a thread of its own (the page's) or on the MCP server's, one at a time. */
+
+#define WRONG_WAIT_MAX 10 /* seconds */
+
+static SDL_Mutex *s_check_lock;
+static int s_wrong; /* wrong tries in a row; under s_check_lock */
+
+/* Wait, or until the desktop ends. */
+static void check_wait(int seconds)
+{
+    const Uint64 end = SDL_GetTicks() + ((Uint64)seconds * 1000u);
+    SDL_LockMutex(s_ui_lock);
+    while (!s_ui_closed && SDL_GetTicks() < end)
+    {
+        (void)SDL_WaitConditionTimeout(s_ui_done, s_ui_lock, (Sint32)(end - SDL_GetTicks()));
+    }
+    SDL_UnlockMutex(s_ui_lock);
+}
+
+static bool may_enter(SxPasswordAnswer a)
+{
+    return a == SX_PASSWORD_RIGHT || a == SX_PASSWORD_NONE;
+}
+
+/* Check a password; a wrong one is answered later, 1 second more each time in a row. */
+static SxPasswordAnswer check_password(const char *user, const char *text)
+{
+    SDL_LockMutex(s_check_lock);
+    const SxPasswordAnswer a = sx_password_check(s_runner, user, text);
+    const bool wrong = a == SX_PASSWORD_WRONG || a == SX_PASSWORD_NO_USER;
+    if (may_enter(a) || a == SX_PASSWORD_WORD_ONLY)
+    {
+        s_wrong = 0;
+    }
+    if (wrong)
+    {
+        s_wrong += (s_wrong < WRONG_WAIT_MAX) ? 1 : 0;
+        check_wait(s_wrong);
+    }
+    SDL_UnlockMutex(s_check_lock);
+    return a;
+}
+
+/* What a refused log-in says; the same for a wrong name and a wrong password. */
+static const char *refused_text(SxPasswordAnswer a)
+{
+    switch (a)
+    {
+    case SX_PASSWORD_WRONG:
+    case SX_PASSWORD_NO_USER:
+        return "Wrong user or password.";
+    case SX_PASSWORD_WORD_ONLY:
+        return "The user must choose a password on the log-in page first.";
+    default:
+        return "The password could not be checked: see the log.";
+    }
+}
+
+/* What the page's thread is doing. The texts are wiped as soon as they are used. */
+static struct
+{
+    SDL_Thread *thread; /* NULL: nothing */
+    SDL_AtomicInt done;
+    PageMode mode;
+    char user[SX_PAGE_TEXT_MAX + 1];
+    char old[SX_PAGE_TEXT_MAX + 1]; /* the typed password; kept while the user must choose one */
+    char text[SX_PAGE_TEXT_MAX + 1];
+    SxPasswordAnswer answer;
+    int rc; /* the change */
+    char why[SX_PAGE_LINE_MAX + 1];
+} s_check;
+
+static int SDLCALL check_thread(void *arg)
+{
+    (void)arg;
+    if (s_check.mode == PAGE_LOGIN)
+    {
+        s_check.answer = check_password(s_check.user, s_check.old);
+    }
+    else
+    {
+        s_check.rc = sx_password_change(s_runner, s_check.user, s_check.old, s_check.text,
+                                        s_check.why, sizeof s_check.why);
+    }
+    sx_password_wipe(s_check.text, sizeof s_check.text);
+    SDL_SetAtomicInt(&s_check.done, 1);
+    SDL_Event ev;
+    SDL_zero(ev);
+    ev.type = s_ui_event;
+    (void)SDL_PushEvent(&ev);
+    return 0;
+}
+
+static void check_start(void)
+{
+    s_check.mode = s_page_mode;
+    s_check.rc = -1;
+    s_check.why[0] = '\0';
+    SDL_SetAtomicInt(&s_check.done, 0);
+    s_page.busy = true;
+    sx_page_set_error(&s_page, "");
+    s_check.thread = SDL_CreateThread(check_thread, "password", NULL);
+    if (s_check.thread == NULL)
+    {
+        s_page.busy = false;
+        sx_page_set_error(&s_page, "The password could not be checked: no thread.");
+    }
+}
+
+/* The page's thread has ended with a log-in check. */
+static void login_checked(SxWm *wm, int *next_number)
+{
+    char why[256] = "";
+    if (s_check.answer == SX_PASSWORD_WORD_ONLY)
+    {
+        page_show_password(PAGE_CHOOSE, "Choose a password");
+        (void)snprintf(s_page.notes[0], sizeof s_page.notes[0],
+                       "The password is known by its SINTRAN word only.");
+        return; /* s_check.old is needed for the change */
+    }
+    if (!may_enter(s_check.answer))
+    {
+        (void)snprintf(why, sizeof why, "%s", refused_text(s_check.answer));
+    }
+    else if (desktop_enter(wm, next_number, s_check.user, why, sizeof why) == 0)
+    {
+        return;
+    }
+    sx_page_wipe(&s_page, 1);
+    sx_page_set_error(&s_page, why);
+    sx_page_set_focus(&s_page, 1);
+}
+
+/* Once a frame: the page's thread, when it has ended. */
+static void check_tick(SxWm *wm, int *next_number)
+{
+    if (s_check.thread == NULL || SDL_GetAtomicInt(&s_check.done) == 0)
+    {
+        return;
+    }
+    SDL_WaitThread(s_check.thread, NULL);
+    s_check.thread = NULL;
+    s_page.busy = false;
+    const bool late = !page_is_shown() || s_page_mode != s_check.mode; /* MCP was faster */
+    if (!late && s_check.mode == PAGE_LOGIN)
+    {
+        login_checked(wm, next_number);
+    }
+    else if (!late && s_check.rc != 0)
+    {
+        sx_page_set_error(&s_page, s_check.why);
+    }
+    else if (!late && s_check.mode == PAGE_CHANGE)
+    {
+        s_page_mode = PAGE_LOGIN; /* the desktop again */
+        page_wipe();
+    }
+    else if (!late)
+    {
+        char why[256] = "";
+        page_show(wm);
+        if (desktop_enter(wm, next_number, s_check.user, why, sizeof why) != 0)
+        {
+            sx_page_set_error(&s_page, why);
+        }
+    }
+    if (s_page_mode != PAGE_CHOOSE)
+    {
+        sx_password_wipe(s_check.old, sizeof s_check.old);
+    }
+}
+
+/* A button of the form for a new password. */
+static void password_press(SxWm *wm, int button)
+{
+    if (button != 0)
+    {
+        sx_password_wipe(s_check.old, sizeof s_check.old);
+        if (s_page_mode == PAGE_CHANGE)
+        {
+            s_page_mode = PAGE_LOGIN;
+            page_wipe();
+        }
+        else
+        {
+            page_show(wm);
+        }
+        return;
+    }
+    const int first = (s_page_mode == PAGE_CHANGE) ? 1 : 0;
+    const char *text = s_page.fields[first].text;
+    if (SDL_strcmp(text, s_page.fields[first + 1].text) != 0)
+    {
+        sx_page_set_error(&s_page, "The new password was not typed the same way twice.");
+        return;
+    }
+    if (s_page_mode == PAGE_CHOOSE && text[0] == '\0')
+    {
+        sx_page_set_error(&s_page, "Choose a password.");
+        return;
+    }
+    if (s_page_mode == PAGE_CHANGE)
+    {
+        (void)snprintf(s_check.user, sizeof s_check.user, "%s", login_user_name());
+        (void)snprintf(s_check.old, sizeof s_check.old, "%s", s_page.fields[0].text);
+    }
+    (void)snprintf(s_check.text, sizeof s_check.text, "%s", text);
+    check_start();
 }
 
 /* ---- log out (plan-sessions.md section 3) ---- */
@@ -787,20 +1065,23 @@ static int desktop_logout(SxWm *wm, const char *answer, char *why, size_t whyn)
 }
 
 /* A button of the log-in page was pressed. */
-static void page_press(SxWm *wm, int *next_number, int button)
+static void page_press(SxWm *wm, int button)
 {
-    if (button == 0)
+    if (button < 0 || s_check.thread != NULL)
     {
-        char why[256] = "";
-        char user[SX_PAGE_TEXT_MAX + 1];
-        (void)snprintf(user, sizeof user, "%s", s_page.fields[0].text);
-        if (desktop_enter(wm, next_number, user, why, sizeof why) != 0)
-        {
-            sx_page_set_error(&s_page, why);
-            sx_page_set_focus(&s_page, 0);
-        }
+        return;
     }
-    else if (button == 1)
+    if (s_page_mode != PAGE_LOGIN)
+    {
+        password_press(wm, button);
+    }
+    else if (button == 0)
+    {
+        capitals(s_check.user, sizeof s_check.user, s_page.fields[0].text);
+        (void)snprintf(s_check.old, sizeof s_check.old, "%s", s_page.fields[1].text);
+        check_start();
+    }
+    else
     {
         sx_page_set_error(&s_page, SX_NOTICE_SHUTDOWN);
     }
@@ -837,7 +1118,7 @@ static SxPageKey page_key(const SDL_KeyboardEvent *k)
     }
 }
 
-static void page_event(const SDL_Event *ev, SxWm *wm, int *next_number)
+static void page_event(const SDL_Event *ev, SxWm *wm)
 {
     int button = -1;
     switch (ev->type)
@@ -858,7 +1139,7 @@ static void page_event(const SDL_Event *ev, SxWm *wm, int *next_number)
     default:
         break;
     }
-    page_press(wm, next_number, button);
+    page_press(wm, button);
 }
 
 static int ui_run_one(SxWm *wm, int *next_number, const UiRequest *r)
@@ -1006,7 +1287,14 @@ static int host_logout(void *ctx, const char *answer, char *out, size_t outn)
 static int host_login(void *ctx, const char *user, const char *password, char *out, size_t outn)
 {
     (void)ctx;
-    (void)password; /* no password check yet (plan-sessions.md L9) */
+    char name[SX_PAGE_TEXT_MAX + 1];
+    capitals(name, sizeof name, user);
+    const SxPasswordAnswer a = check_password(name, password);
+    if (!may_enter(a))
+    {
+        (void)snprintf(out, outn, "%s", refused_text(a));
+        return -1;
+    }
     (void)snprintf(out, outn, "logged in");
     UiRequest r = {.kind = UI_LOGIN, .user = user, .out = out, .outn = outn};
     return ui_send(&r);
@@ -1209,12 +1497,20 @@ static void menu_task_manager(SxWm *wm, int *next_number)
     tasks_open(wm);
 }
 
-/* The rows for the log-in session: refused in a box until they are built (plan-sessions.md). */
+/* The rows for the log-in session. Shutdown is refused in a box until it is built
+ * (plan-sessions.md). */
 static void menu_lock(SxWm *wm, int *next_number)
+{
+    char why[256] = "";
+    (void)next_number;
+    (void)desktop_lock(wm, why, sizeof why);
+}
+
+static void menu_change_password(SxWm *wm, int *next_number)
 {
     (void)wm;
     (void)next_number;
-    (void)start_native(sx_notice_program(), SX_NOTICE_LOCK);
+    page_show_password(PAGE_CHANGE, "Change password");
 }
 
 static void menu_logout(SxWm *wm, int *next_number)
@@ -1246,7 +1542,8 @@ static const MenuEntry MENU[] = {
     {"Text editor", menu_text_editor, false},
     {"Window demo", menu_window_demo, false},
     {"Task manager", menu_task_manager, false},
-    {"Lock", menu_lock, true},
+    {"Change password", menu_change_password, true},
+    {"Lock", menu_lock, false},
     {"Logout", menu_logout, false},
     {"Shutdown", menu_shutdown, false},
 };
@@ -1534,9 +1831,9 @@ static bool handle_event(const SDL_Event *ev, SxWm *wm, int *next_number)
     case SDL_EVENT_TEXT_INPUT:
     case SDL_EVENT_MOUSE_MOTION:
     case SDL_EVENT_MOUSE_WHEEL:
-        if (s_login == 0)
+        if (page_is_shown())
         {
-            page_event(ev, wm, next_number);
+            page_event(ev, wm);
             return true;
         }
         break;
@@ -1613,19 +1910,25 @@ static bool handle_event(const SDL_Event *ev, SxWm *wm, int *next_number)
     return true;
 }
 
-/* The start without the log-in page: the desktop of --user, or SYSTEM. Without a SINTRAN core the
- * desktop is SYSTEM's and runs no SINTRAN programs. */
-static bool desktop_start(SxWm *wm, int *next_number, const char *user)
+/* --user NAME [--password TEXT]: log in without the page. Returns false when refused. */
+static bool desktop_start(SxWm *wm, int *next_number, const char *user, const char *password)
 {
     char why[256] = "";
-    s_login = sx_login_start(s_logins, (user != NULL) ? user : "SYSTEM", SX_LOGIN_DESKTOP, why,
-                             sizeof why);
-    sx_wm_show_session(wm, s_login);
-    if (s_login != 0 && terminal_open(wm, *next_number) != NULL)
+    const SxPasswordAnswer a = sx_password_check(s_runner, user, (password != NULL) ? password : "");
+    if (!may_enter(a))
     {
-        (*next_number)++;
+        SDL_Log("--user %s: %s", user,
+                (password == NULL) ? "not logged in: the user is not in USERS.JSON, or "
+                                     "--password is needed"
+                                   : refused_text(a));
+        return false;
     }
-    return s_login != 0;
+    if (desktop_enter(wm, next_number, user, why, sizeof why) != 0)
+    {
+        SDL_Log("--user %s: %s", user, why);
+        return false;
+    }
+    return true;
 }
 
 int main(int argc, char *argv[])
@@ -1671,10 +1974,8 @@ int main(int argc, char *argv[])
     /* The one SINTRAN core, on the kernel thread. --root DIR names the host folder that
      * holds the SINTRAN files; without it, ndmonlib's default (the current folder). */
     const char *root = NULL;
-    /* --user NAME [--password TEXT]: the desktop's user, the log-in shortcut until the log-in
-     * screen exists (src/docs/plan-native-apps.md step 1). Without it: SYSTEM. */
+    /* --user NAME [--password TEXT]: log in at start. Without it: the log-in page. */
     const char *login_user = NULL;
-    bool login_page = false; /* --login: start at the log-in page */
     const char *open_row = NULL; /* --open: a start menu row run at start */
     const char *login_password = NULL;
     uint16_t mcp_port = SX_MCP_PORT; /* --mcp-port N: another port; 0: any free one (tests) */
@@ -1706,10 +2007,6 @@ int main(int argc, char *argv[])
             exit_after_ms = SDL_strtoull(argv[i + 1], NULL, 10);
         }
     }
-    for (int i = 1; i < argc; i++)
-    {
-        login_page = login_page || (SDL_strcmp(argv[i], "--login") == 0);
-    }
     const bool core_up = (kernel != NULL) && (sx_core_start(kernel, root) == 0);
     if (kernel != NULL && !core_up)
     {
@@ -1727,25 +2024,13 @@ int main(int argc, char *argv[])
         SDL_Log("the ND-100 machine did not start: %s", why);
     }
     sx_runner_set_procs(s_runner, s_procs);
-    /* A wrong user ends sintranx before the desktop. How SINTRAN III stores and checks a
-     * password is not measured, so a given password is refused by name, never ignored. */
-    bool login_ok = true;
-    if (login_password != NULL)
-    {
-        SDL_Log("--password: not in sintranx yet (SINTRAN III's password check is not measured)");
-        login_ok = false;
-    }
-    else if (login_user != NULL &&
-             (s_runner == NULL || sx_runner_check_user(s_runner, login_user, why, sizeof why) != 0))
-    {
-        SDL_Log("--user %s: %s", login_user, (s_runner == NULL) ? "no SINTRAN core" : why);
-        login_ok = false;
-    }
+    bool login_ok = true; /* a refused --user ends sintranx */
     static SxWm wm;
     sx_wm_init(&wm, DESK_W, DESK_H);
     char mcp_why[256] = "";
     s_ui_lock = SDL_CreateMutex();
     s_ui_done = SDL_CreateCondition();
+    s_check_lock = SDL_CreateMutex();
     s_ui_event = SDL_RegisterEvents(1);
     s_mcp = (s_ui_lock != NULL && s_ui_done != NULL && s_ui_event != 0)
                 ? sx_mcp_start(mcp_port, s_tasks, mcp_why, sizeof mcp_why)
@@ -1767,10 +2052,6 @@ int main(int argc, char *argv[])
                    (unsigned)sx_mcp_port(s_mcp));
     const int mcp_task =
         (s_mcp != NULL) ? sx_tasks_add(s_tasks, SX_TASK_SYSTEM, "MCP server", "", mcp_where, 0) : -1;
-    if (s_mcp != NULL)
-    {
-        SDL_Log("MCP server on port %u", (unsigned)sx_mcp_port(s_mcp)); /* a test reads it */
-    }
     if (!subsystems_up())
     {
         SDL_Log("native programs cannot be started");
@@ -1781,9 +2062,18 @@ int main(int argc, char *argv[])
     menu_up(&wm);
     int next_number = 1;
     page_show(&wm);
-    if (login_ok && !login_page)
+    if (s_runner == NULL)
     {
-        login_ok = desktop_start(&wm, &next_number, login_user);
+        sx_page_set_error(&s_page, "The SINTRAN core did not start: see the log.");
+    }
+    if (login_user != NULL)
+    {
+        login_ok = desktop_start(&wm, &next_number, login_user, login_password);
+    }
+    if (s_mcp != NULL)
+    {
+        /* After --user is logged in: a test that reads this line finds its terminal. */
+        SDL_Log("MCP server on port %u", (unsigned)sx_mcp_port(s_mcp));
     }
     if (s_login != 0 && open_row != NULL)
     {
@@ -1822,6 +2112,7 @@ int main(int argc, char *argv[])
         sx_programs_reap(s_subsystems, false);
         files_close_stopped(&wm);
         win_sync(&wm);
+        check_tick(&wm, &next_number);
         logout_tick(&wm);
         logout_reap();
         if (s_quit)
@@ -1836,6 +2127,12 @@ int main(int argc, char *argv[])
     }
 
     ui_close_queue();
+    if (s_check.thread != NULL)
+    {
+        SDL_WaitThread(s_check.thread, NULL); /* ui_close_queue ended its waiting */
+    }
+    sx_password_wipe(s_check.old, sizeof s_check.old);
+    page_wipe();
     sx_programs_reap(s_subsystems, true);
     win_sync(&wm);
     while (wm.count > 0)
@@ -1845,6 +2142,7 @@ int main(int argc, char *argv[])
     sx_reaper_destroy(s_reaper); /* waits for every terminal */
     s_reaper = NULL;
     sx_mcp_stop(s_mcp);
+    SDL_DestroyMutex(s_check_lock);
     SDL_DestroyCondition(s_ui_done);
     SDL_DestroyMutex(s_ui_lock);
     s_mcp = NULL;

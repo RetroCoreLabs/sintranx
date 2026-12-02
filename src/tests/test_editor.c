@@ -431,29 +431,24 @@ static void test_two_editors(void)
     desk_down(&d);
 }
 
-/* The start menu's rows for the log-in session refuse by name, in a box that says why. */
+/* The start menu's row Shutdown refuses by name, in a box that says why. */
 static void test_notice(void)
 {
-    static const char *const texts[2][2] = {{SX_NOTICE_LOCK, "Lock: not in sintranx yet. "},
-                                            {SX_NOTICE_SHUTDOWN,
-                                             "Shutdown: not in sintranx yet. "}};
     Desk d;
     desk_up(&d);
     SxSubsystems *ss = sx_runner_subsystems(d.r);
     CHECK(sx_native_add(ss, sx_notice_program(), NULL) == 0);
-    for (int i = 0; i < 2; i++)
-    {
-        CHECK(strncmp(texts[i][0], texts[i][1], strlen(texts[i][1])) == 0);
-        char why[256] = "";
-        const SxProgramWhere where = {.user = "GUEST"};
-        const uint32_t n = sx_program_start(ss, &where, "Notice", texts[i][0], why, sizeof why);
-        CHECK(n != 0);
-        const SxWinNew box = next_window(&d, "sintranx");
-        button(&d, &box, 0);
-        WAIT_FOR(!sx_program_running(ss, n));
-        CHECK(!sx_program_running(ss, n));
-        sx_programs_reap(ss, false);
-    }
+    static const char START[] = "Shutdown: not in sintranx yet. ";
+    CHECK(strncmp(SX_NOTICE_SHUTDOWN, START, strlen(START)) == 0);
+    char why[256] = "";
+    const SxProgramWhere where = {.user = "GUEST"};
+    const uint32_t n = sx_program_start(ss, &where, "Notice", SX_NOTICE_SHUTDOWN, why, sizeof why);
+    CHECK(n != 0);
+    const SxWinNew box = next_window(&d, "sintranx");
+    button(&d, &box, 0);
+    WAIT_FOR(!sx_program_running(ss, n));
+    CHECK(!sx_program_running(ss, n));
+    sx_programs_reap(ss, false);
     CHECK(sx_win_count(d.w) == 0 && sx_procs_count(d.procs) == 0);
     desk_down(&d);
 }
