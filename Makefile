@@ -29,6 +29,12 @@ BUILD_DIR_SANITIZE := build-san
 # file tree. Never the repository itself: ndmonlib makes its SCRATCH folder in the root.
 ROOT ?= $(BUILD_DIR)/root
 
+# This machine's own settings, not in git (src/local.mk): ND_ARCHIVE (the folder of SINTRAN disk
+# images) and ND500_DOMS (a folder of :DOM files), which src/tools/fill-run-root.sh takes real
+# Norsk Data programs from for `make run`. Without them the root gets only TRAP2.DOM.
+-include src/local.mk
+export ND_ARCHIVE ND500_DOMS
+
 # ctest runs with standard input from /dev/null: a program that waits on standard input must
 # never hang a test run.
 CTEST_FLAGS := --output-on-failure
@@ -93,7 +99,8 @@ check: test sanitize docs-check ## Everything CI checks: test, then the sanitize
 
 ## Running -----------------------------------------------------------------------------------
 
-run: debug $(ROOT)/USERS.JSON ## Start sintranx (ROOT=<folder> sets the SINTRAN root, default build/root)
+run: debug $(ROOT)/USERS.JSON ## Start sintranx on build/root, filled with real :PROG/:BPUN/:DOM programs (ROOT=<folder> for another root)
+	bash src/tools/fill-run-root.sh $(ROOT)
 	$(BUILD_DIR)/sintranx --root $(ROOT)
 
 # Made only when the root has no user list; an existing USERS.JSON is never touched.

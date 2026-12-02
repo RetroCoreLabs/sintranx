@@ -92,3 +92,19 @@ Measured 2026-12-02: `run_nd500_program` with TRAP2.DOM in the sanitizer build. 
 `nd500_mmu.c:1652: left shift of 128 by 24 places cannot be represented in type 'int'` (nd500x
 `d4f243a`): the four bytes of a page table entry are shifted as `int`, so an entry with bit 31
 set (read-only) is undefined behaviour in C. The fix belongs in nd500x; asked of nd-lang.
+
+## S11 - Interactive ND-100 programs stop at their first keyboard read
+
+Measured 2026-12-02 through the MCP server: QED-1644L, MAC-1415C, MAC-1628C, NPL-1896D,
+FTN-2090I, BRF-LINKER-C01, BRF-EDITOR-1858F, LOOK-FILE-2244E, NRL-1935J and GPM-2365B print
+their banner and prompt, then stop at the first MON 1B (DITAP-1880D at 50B) with
+"the call waits for input; this shell has no terminal input". ND-500 programs prompt and wait
+correctly.
+
+Cause: nd100x `src/ndmon/nd100x_ndmon.c` decides that there is no input from its own global
+console (`s_console`, set only by `nd100x_ndmon_set_input`), not from the console of the session
+it serves; sintranx gives each session its own console. Setting the global from one terminal
+would read the wrong window's keys with two terminals open, so sintranx does not do it.
+
+Settled by: nd-lang changes the glue to use the served session's console (asked 2026-12-02);
+sintranx moves the nd100x pin and a test types into QED.
