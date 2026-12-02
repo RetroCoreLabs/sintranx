@@ -1,8 +1,7 @@
 # sintranx plan
 
-Next: the basic commands (owner, 2026-12-02): nd-lang measures LIST-FILES, COPY-FILE,
-(USER)NAME:TYPE names with the program-finding rules, ENTER/LOGOUT/WHO-IS-ON on lane 2 and
-builds them in ndmonlib; sintranx moves its pin and wires each into `sx_session_command`.
+Next: native programs, log-in, the file browser and system settings (owner, 2026-12-02):
+[plan-native-apps.md](plan-native-apps.md), step 1. The basic commands from nd-lang are in.
 
 Outstanding work only; finished items are deleted. The overall plan and its background are in
 nd-lang `docs/plan-modern-sintran.md`.
