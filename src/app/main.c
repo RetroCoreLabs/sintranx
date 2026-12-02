@@ -625,20 +625,6 @@ static int desktop_enter(SxWm *wm, int *next_number, const char *user, char *why
     {
         (*next_number)++;
     }
-    if ((SDL_strcmp(name, "SYSTEM") == 0 || SDL_strcmp(name, "RT") == 0) &&
-        sx_password_is_none(s_runner, name))
-    {
-        /* ND-30.003.007 line 776: these two should always have one. */
-        char text[256];
-        char no[256] = "";
-        (void)snprintf(text, sizeof text,
-                       "User %s has no password: anybody can log in as %s. Change password in "
-                       "the start menu sets one.",
-                       name, name);
-        const SxProgramWhere where = {.user = name, .session = s_login};
-        (void)sx_program_start(s_subsystems, &where, sx_notice_program()->name, text, no,
-                               sizeof no);
-    }
     return 0;
 }
 
@@ -649,15 +635,7 @@ static int desktop_lock(SxWm *wm, char *why, size_t whyn)
         (void)snprintf(why, whyn, "nobody is logged in on the desktop");
         return -1;
     }
-    const bool bare = sx_password_is_none(s_runner, login_user_name());
-    char note[SX_PAGE_LINE_MAX + 1];
-    (void)snprintf(note, sizeof note, "%s has no password: anybody can open the session.",
-                   login_user_name());
     page_show(wm);
-    if (bare)
-    {
-        (void)snprintf(s_page.notes[0], sizeof s_page.notes[0], "%s", note);
-    }
     return 0;
 }
 

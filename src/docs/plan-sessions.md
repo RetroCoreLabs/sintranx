@@ -225,8 +225,8 @@ eb0b767); written in one step by ndmonlib (`mon_config.c` 141-151).
   hash mainly stops log-in at the desktop by a text that only happens to have the same word.
 - **No password** (SINTRAN allows it; ND-30.003.007 line 776 says SYSTEM and RT should always have one): word 0 or no key,
   and no `password` key. The empty field logs in, a typed text does not (to be measured, request 4f). Every user of
-  today is so. Lock still works for such a user, and says that anybody can open it. For SYSTEM and RT the
-  desktop shows a notice at log-in. A new password that is not empty but has the word 0 is refused.
+  today is so. Lock still works for such a user. That a user has no password is shown to nobody on the
+  screen: not on the page, not at Lock, not at log-in (owner: "dont scream that to anhyone"). A new password that is not empty but has the word 0 is refused.
 - **Word only** (user from a pack): the typed text is checked by its word. Then the user must choose a password twice
   before the desktop shows (the same one is allowed), which stores both; the desktop does not store the typed text by
   itself, as it may be another text with the same word. A changed password is not written back to the pack.
