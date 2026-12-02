@@ -23,13 +23,14 @@ nd-lang `docs/plan-modern-sintran.md`.
   80 x 24 (BUGS S15).
 - The TDV emulation in C: an agent of its own, from the RetroTermWeb repository.
 
-## Debug windows for SYSTEM (owner, 2026-12-02)
+## Inspector: the debugger tool for SYSTEM (owner, 2026-12-02)
 
 "we shluld add some debug windows in sintranx for system, to list all structures and have a waut to
 navigate the structure arrays or listings  - visually". After the subsystems and the log-in sessions, as their
 records are among the things shown. Not designed yet; the first thoughts:
 
-- A start menu row for the admin group (first only SYSTEM); read only.
+- A start menu row "Inspector" (owner: "should be a debugger tool available on on the start menu,
+  maybe called Inspector"), for the admin group (first only SYSTEM); read only.
 - A list of the structures on the left, the entries of the chosen one in the middle, the fields of
   the chosen entry on the right; a field that points at another entry leads to it, and back.
 - Visually: the structures are drawn as boxes with lines to what they point at, an array as a row of
