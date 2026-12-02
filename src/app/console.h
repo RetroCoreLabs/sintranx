@@ -125,6 +125,14 @@ size_t sx_console_peek_keys(SxConsole *c, uint16_t *out, size_t max);
 int sx_console_wait_keys(SxConsole *c, size_t seen);
 
 /**
+ * @brief How many times sx_console_wait_keys had to block for want of a key. Each one also
+ *        wakes sx_console_wait_change, so a watcher can wait for a reader to be waiting.
+ * @param c The console.
+ * @return The count; 0 when c is NULL.
+ */
+uint64_t sx_console_key_waits(SxConsole *c);
+
+/**
  * @brief The window is closing: wake a waiting reader (it gets -1) and refuse new keys.
  * @param c The console; NULL does nothing.
  */

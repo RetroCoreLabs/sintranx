@@ -23,6 +23,7 @@ struct SxConsole
     char grid[SX_CONSOLE_ROWS][SX_CONSOLE_COLS];
     int col;
     int row;
+    uint64_t key_waits;   /* sx_console_wait_keys calls that had to block (sx_console_key_waits) */
     bool changed;         /* for the window's drawing: cleared by sx_console_snapshot */
     uint64_t generation;  /* for readers outside the window: counts every grid change */
 
@@ -259,6 +260,12 @@ int sx_console_wait_keys(SxConsole *c, size_t seen)
         return 0;
     }
     SDL_LockMutex(c->lock);
+    if (c->count <= seen && !c->closed)
+    {
+        /* A reader is about to wait: tell watchers (a test types only then). */
+        c->key_waits++;
+        SDL_BroadcastCondition(c->grid_changed);
+    }
     while (c->count <= seen && !c->closed)
     {
         SDL_WaitCondition(c->key_ready, c->lock);
@@ -266,6 +273,18 @@ int sx_console_wait_keys(SxConsole *c, size_t seen)
     const int more = (c->count > seen) ? 1 : 0;
     SDL_UnlockMutex(c->lock);
     return more;
+}
+
+uint64_t sx_console_key_waits(SxConsole *c)
+{
+    if (c == NULL)
+    {
+        return 0;
+    }
+    SDL_LockMutex(c->lock);
+    const uint64_t n = c->key_waits;
+    SDL_UnlockMutex(c->lock);
+    return n;
 }
 
 void sx_console_close(SxConsole *c)

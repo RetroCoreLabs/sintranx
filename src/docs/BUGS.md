@@ -114,9 +114,12 @@ sintranx moves the nd100x pin and a test types into QED.
 
 Fixed in nd100x 0342132 (the input wait asks the served session's console). Checked through the
 MCP server on the new pin: NPL-1896D, FTN-2090I and MAC-1415C print their prompt and wait for
-keys. The unit test nd100_reads_keyboard (prompt, wait, key, echo) passes on both the old and the
-new pin, so it guards reading the keyboard but does not reproduce S11; what made the old pin
-stop is not found.
+keys. The unit test nd100_reads_keyboard types its key only once the program's read is blocked
+(sx_console_key_waits): it fails on the old pin b942a67 and passes on 0342132. A key typed
+before the read is found at once and never reaches the wait that S11 broke (nd-lang's trace,
+0 of 6 runs waited), which is why the first version of the test passed on both pins.
+Still open, as S6: the wait blocks inside the kernel call, so other terminals' MON calls wait
+too and the abort flag is not seen until a key comes.
 
 ## S12 - QED answers every typed line with PARITY ERROR AT LINE 1
 

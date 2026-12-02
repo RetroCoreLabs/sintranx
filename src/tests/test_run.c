@@ -480,12 +480,15 @@ static void test_nd100_reads_keyboard(void)
     {
         CHECK(sx_console_put_key(c, (uint16_t)(unsigned char)keys[i]) == 0);
     }
+    /* The key is typed only once the program's read is blocked waiting for one (counted by
+     * the console): a key typed earlier is found at once and the wait S11 broke never runs. */
+    const uint64_t waits_before = sx_console_key_waits(c);
     bool prompted = false;
     for (int i = 0; i < 500 && !prompted; i++)
     {
         static char grid[SX_CONSOLE_ROWS][SX_CONSOLE_COLS];
         const uint64_t gen = sx_console_read_grid(c, grid, NULL, NULL);
-        prompted = (grid[1][0] == '?');
+        prompted = (grid[1][0] == '?') && (sx_console_key_waits(c) > waits_before);
         if (!prompted)
         {
             (void)sx_console_wait_change(c, gen, 20);
