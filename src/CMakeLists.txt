@@ -181,11 +181,11 @@ endforeach()
 set(SX_RUN_ROOT ${CMAKE_CURRENT_BINARY_DIR}/run-root)
 file(MAKE_DIRECTORY ${SX_RUN_ROOT})
 set(SX_RUN_ENV SDL_VIDEO_DRIVER=dummy SDL_RENDER_DRIVER=software)
-add_test(NAME run_app COMMAND sintranx --root ${SX_RUN_ROOT} --exit-after 2000)
+add_test(NAME run_app COMMAND sintranx --root ${SX_RUN_ROOT} --exit-after 2000 --mcp-port 0)
 set_tests_properties(run_app PROPERTIES LABELS run ENVIRONMENT "${SX_RUN_ENV}" TIMEOUT 60 RUN_SERIAL TRUE)
 
-# The real program driven through its MCP server on port 5800 (tests/test_mcp_app.py). RUN_SERIAL:
-# the port is fixed, so no other test may start a sintranx at the same time.
+# The real program driven through its MCP server (tests/test_mcp_app.py), on a free port
+# (--mcp-port 0), so a sintranx on 5800 is never touched.
 find_package(Python3 COMPONENTS Interpreter)
 if(Python3_Interpreter_FOUND)
     add_test(NAME mcp_app COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/test_mcp_app.py
@@ -208,7 +208,7 @@ if(SX_VALGRIND)
                                    ENVIRONMENT "${SX_TEST_ENV}")
     add_test(NAME memcheck_run_app
              COMMAND ${SX_MEMCHECK} $<TARGET_FILE:sintranx> --root ${SX_RUN_ROOT}
-                     --exit-after 2000)
+                     --exit-after 2000 --mcp-port 0)
     set_tests_properties(memcheck_run_app PROPERTIES LABELS memcheck
                          ENVIRONMENT "${SX_RUN_ENV}" TIMEOUT 300 RUN_SERIAL TRUE)
 endif()

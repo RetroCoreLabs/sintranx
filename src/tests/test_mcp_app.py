@@ -12,32 +12,24 @@
 import atexit
 import os
 import shutil
-import socket
 import subprocess
 import sys
 import tempfile
+import threading
 
 sys.path.insert(0, sys.argv[2])
-from sintranx_mcp import PORT, Sintranx, SintranxError  # noqa: E402
+from sintranx_mcp import Sintranx, SintranxError  # noqa: E402
 
 
-def wait_for_port(proc, deadline_s=30.0):
-    """Connect until the server accepts, at most deadline_s. Between tries it waits on the
-    process itself (0.1 s), which also returns at once if sintranx ended."""
-    import time
-    end = time.monotonic() + deadline_s
-    while time.monotonic() < end:
-        if proc.poll() is not None:
-            raise RuntimeError(f"sintranx ended early, code {proc.returncode}")
-        try:
-            socket.create_connection(("127.0.0.1", PORT), timeout=1.0).close()
-            return
-        except OSError:
-            try:
-                proc.wait(timeout=0.1)
-            except subprocess.TimeoutExpired:
-                pass
-    raise RuntimeError("the MCP server did not answer")
+def wait_for_port(proc):
+    """The port from the line the program logs once its server listens."""
+    for line in proc.stderr:
+        if "MCP server on port " in line:
+            port = int(line.rsplit(" ", 1)[1])
+            # The rest of its log is taken by a thread, so the pipe never fills.
+            threading.Thread(target=proc.stderr.read, daemon=True).start()
+            return port
+    raise RuntimeError(f"sintranx ended early, code {proc.wait()}")
 
 
 def main():
@@ -46,12 +38,12 @@ def main():
     # that would be the folder ctest runs in.
     root = tempfile.mkdtemp(prefix="sxmcp")
     atexit.register(shutil.rmtree, root, True)
-    proc = subprocess.Popen([sys.argv[1], "--root", root, "--exit-after", "60000"], env=env,
-                            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    proc = subprocess.Popen([sys.argv[1], "--root", root, "--exit-after", "60000",
+                             "--mcp-port", "0"], env=env, text=True,
+                            stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
     failures = 0
     try:
-        wait_for_port(proc)
-        sx = Sintranx()
+        sx = Sintranx(wait_for_port(proc))
         for tool in ("terminal_list", "terminal_send", "terminal_waitfor",
                      "terminal_readscreen", "tasks_list"):
             if tool not in sx.tools():

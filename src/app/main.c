@@ -1188,6 +1188,7 @@ int main(int argc, char *argv[])
     const char *login_user = NULL;
     const char *open_row = NULL; /* --open: a start menu row run at start */
     const char *login_password = NULL;
+    uint16_t mcp_port = SX_MCP_PORT; /* --mcp-port N: another port; 0: any free one (tests) */
     Uint64 exit_after_ms = 0; /* --exit-after MS: end by itself (the ctest run checks) */
     for (int i = 1; i + 1 < argc; i++)
     {
@@ -1206,6 +1207,10 @@ int main(int argc, char *argv[])
         else if (SDL_strcmp(argv[i], "--open") == 0)
         {
             open_row = argv[i + 1];
+        }
+        else if (SDL_strcmp(argv[i], "--mcp-port") == 0)
+        {
+            mcp_port = (uint16_t)SDL_strtoul(argv[i + 1], NULL, 10);
         }
         else if (SDL_strcmp(argv[i], "--exit-after") == 0)
         {
@@ -1248,7 +1253,7 @@ int main(int argc, char *argv[])
     s_ui_done = SDL_CreateCondition();
     s_ui_event = SDL_RegisterEvents(1);
     s_mcp = (s_ui_lock != NULL && s_ui_done != NULL && s_ui_event != 0)
-                ? sx_mcp_start(SX_MCP_PORT, s_tasks, mcp_why, sizeof mcp_why)
+                ? sx_mcp_start(mcp_port, s_tasks, mcp_why, sizeof mcp_why)
                 : NULL;
     const SxMcpHost host = {host_open_terminal, host_close_terminal, host_quit, NULL};
     sx_mcp_set_host(s_mcp, &host);
@@ -1256,9 +1261,15 @@ int main(int argc, char *argv[])
     {
         SDL_Log("MCP server not started: %s", mcp_why);
     }
-    const int mcp_task = (s_mcp != NULL) ? sx_tasks_add(s_tasks, SX_TASK_SYSTEM, "MCP server", "",
-                                                        "127.0.0.1:5800, MCP over HTTP /mcp")
-                                         : -1;
+    char mcp_where[64];
+    (void)snprintf(mcp_where, sizeof mcp_where, "127.0.0.1:%u, MCP over HTTP /mcp",
+                   (unsigned)sx_mcp_port(s_mcp));
+    const int mcp_task =
+        (s_mcp != NULL) ? sx_tasks_add(s_tasks, SX_TASK_SYSTEM, "MCP server", "", mcp_where) : -1;
+    if (s_mcp != NULL)
+    {
+        SDL_Log("MCP server on port %u", (unsigned)sx_mcp_port(s_mcp)); /* a test reads it */
+    }
     if (!subsystems_up())
     {
         SDL_Log("native programs cannot be started");
