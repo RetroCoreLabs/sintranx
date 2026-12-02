@@ -4,7 +4,7 @@ Outstanding work only; finished items are deleted. Owner's request of 2026-12-02
 is marked so. The facts about SINTRAN III's own ENTER, LOGOUT and password check are collected apart
 from this plan.
 
-**Next:** S0, after the editor is committed; L4 can go before it.
+**Next:** S0, after the editor is committed; L4 and G1 can go before it. nd-lang: request 4, then L9.
 
 ## What the owner asked for (2026-12-02)
 
@@ -17,6 +17,19 @@ from this plan.
   session information.
 - Lock goes to the log-in screen without logging out. Another user logging in there is a new
   session, and the desktop shows only that user's programs.
+
+## Decided (owner, 2026-12-02)
+
+| Question | Decision, in the owner's words | Read as |
+|---|---|---|
+| Passwords, Lock | "i think we have a users json ? cant we put the hashed password there ? or maybe use the sintran password hasing as described in ndinsight (which is very  weak, but its that hash that goes on the wire when doing xmsg/cosmos)" | both, side by side, in USERS.JSON: section 8 |
+| Logout | ask first (programs asked to close; then Log out anyway / Cancel) | section 3, as it was recommended |
+| Shutdown | "users in admin group, in the beginning that will only be system - and groups are something new i think for sintranx (it maybe similar to friends ?) analyse, as we need to be compatible with the old system but still tr to be modern" | section 9 |
+| Task manager | "sees all, but default only his session - and a switch on the task manaager to \"see all\". Also system can kill all processes (except kernel processes) users can only kill their own programs un their own session and rt prorams in thur name" | section 10. "Sees all" is read as: SYSTEM (inference, as the question asked was about SYSTEM; Q6) |
+
+What waits for what: the admin group (G1) needs nothing. Shutdown (L8) and "see all" need G1. Ending a
+program from the task manager (K1) needs S5, L1 and G1. The password check (L9) needs request 4 of
+nd-lang. Lock needs L9: it is built in L7 and its row refuses by name until then. Logout (L6) needs none of them.
 
 ## Words
 
@@ -93,8 +106,7 @@ from the desktop session that opened them.
   button, cannot have focus. This is a second reason to be off screen, beside the program's own
   hidden, so both keep their meaning. Limits (32 windows, 32 window programs) are shared by all
   sessions for now; a full table refuses as today.
-- Task manager: shows the lines of the active session, and the RT and system groups. SYSTEM sees all
-  sessions, with a session column (inference, Q2).
+- Task manager: section 10.
 - Keys, mouse and focus go through `wm`, so they reach only the shown session. A program in a
   session that is not shown gets FOCUS-OUT and goes on running; its window calls work as now.
 - Lock: state locked, the desktop shows the log-in screen. Nothing is stopped.
@@ -117,7 +129,7 @@ Order:
 
 1. Ask. Every program window with a close box gets CLOSE, so a program can ask about unsaved text.
    If a program still has windows, the desktop shows a list of those with two buttons, "Log out
-   anyway" and "Cancel" (no time limit: unsaved text is worth more than a fast log-out; Q3).
+   anyway" and "Cancel" (decided; no time limit: unsaved text is worth more than a fast log-out).
    Cancel: nothing is stopped; programs that ended themselves stay ended. ND terminals are not
    asked, as SINTRAN programs cannot be asked; the list names the programs running in them.
 2. State ending: nothing new starts in the session; the log-in screen shows at once.
@@ -140,8 +152,8 @@ Order:
    the order `plan-rt-services.md` gives; then the program ends as `main()` does now. Programs that do not end are named in the log; the process then ends without freeing them.
 3. MCP `quit` and `--exit-after` keep their meaning: no question, at once, as tests use it. The new
    MCP tool `shutdown` asks like the menu. The host window's close box asks as Shutdown does.
-Who may: any logged-in user for now; "System actions need SYSTEM" is already decided in
-`plan-native-apps.md`, so Shutdown from a user other than SYSTEM is refused by name (Q4).
+Who may: members of the admin group (section 9), at first only SYSTEM; others are refused by name. On the
+log-in screen nobody is logged in: its Shutdown button asks for the name and password of an admin.
 
 ### 5. The log-in screen
 
@@ -149,15 +161,10 @@ Who may: any logged-in user for now; "System actions need SYSTEM" is already dec
   (a "Password" field when the check exists, L9), Log in and Shutdown buttons; the users of the locked sessions listed below. TAB, ENTER
   and the mouse. Drawn with `ui.h`, not through 175B (no program may draw a log-in window).
 - No start menu, no taskbar.
-- `--user NAME` still skips it at start; without it the desktop starts as SYSTEM as today until the
-  password check exists; a start option `--login` shows the screen, so it can be tested now.
-- Password: SINTRAN III's check is not measured. No password is stored anywhere: not in
-  USERS.JSON, not in ndmonlib, which has no ENTER, LOGOUT, WHO-IS-ON or list of sessions. So before
-  the check exists the screen has **no password field** and says in plain text: "No passwords yet.
-  Anybody can use any user name here." It chooses a user named in USERS.JSON and cannot refuse one
-  for a wrong password; `--password` stays refused by name. A locked
-  session is opened again the same way: **Lock does not protect anything before the password check
-  exists**, and the Lock row says so when chosen (it must not be mistaken for security).
+- `--user NAME` still skips it at start; without it the desktop starts as SYSTEM as today until L9; a start
+  option `--login` shows the screen, so it can be tested before.
+- Before L9 the screen has **no password field** and says: "No passwords yet. Anybody can use any user
+  name here." `--password` stays refused by name; Lock too. From L9 on: section 8.
 
 ### 6. The start menu
 
@@ -176,12 +183,179 @@ is drawn; hit testing skips it. The line is above the last group: Lock, Logout, 
 3. Terminal numbers per session: which numbers a desktop's windows get, and whether a window of a
    second log-in of one user has a scratch file of its own; sintranx can call
    `mon_session_set_terminal` when that is decided.
-4. ENTER (log-in) and LOGOUT as ndmonlib routines, with the password check and the stored password,
-   measured on lane 2. Then `--password` and the log-in screen use it.
+4. Passwords, ndmonlib being the only writer of USERS.JSON (section 8):
+   a. the SINTRAN word of a text (with the vectors of section 8 as tests);
+   b. read a user's two values; a missing key is "none", a key of the wrong form is an error by name;
+   c. make the modern hash of a text (slow, uses no ndmonlib record, may run on any thread) and compare it;
+   d. store or clear both values in one write, only if they are still what the caller read;
+   e. USERS.JSON and its `.TMP` made with mode 0600, and a test that no SINTRAN file name reaches USERS.JSON;
+   f. CHANGE-PASSWORD, CLEAR-PASSWORD and ENTER use a to d; MON 44B, 241B and 326B the word or text they carry
+      (the calls are stubs today). Measured on lane 2: the dialogue texts, the longest password, what a typed
+      password does for a user with none, if bit 7 is kept, ENTER's waiting time and count of tries.
 5. The user of a session: `mon_config_set_current_user` or a routine that checks and sets
    `MonSession.user`; today sintranx writes the field itself.
 The many-CPU plan (nd-lang `plan-many-cpus.md`) is independent of this one, but one program at a time
 (S14) still holds for all sessions together until it is built.
+
+### 8. Passwords
+
+**The SINTRAN word.** One 16-bit word at bytes 18-19 of the 64-byte user entry, high byte first
+(NDInsight `SINTRAN/Filesystem/on-disk-format/user-entry.md` lines 114-139). Start at 0; for each
+character up to CR: a-z to upper case, word rotated left 3 within 16 bits, plus the character. No salt,
+case does not count, empty gives 0. Evidence:
+
+| Evidence | Where |
+|---|---|
+| Carved: routine LOGIN at 060616B in segment S3CP of L VSX-500, loop 060754B-060773B | NDInsight `tools/sintran-segment-carver/versions/L-VSX-500/re/PASSWORD-ALGORITHM.md` lines 82-105 |
+| Stored words of real accounts, two users | the same, lines 5-9 and 466-468 (the words are not printed there) |
+| Log-in with AF, and with its word's octal digits 1 1 1 6, on an emulated ND-120CX under VSX/500 K | the same, lines 168-183 |
+| On the wire: the COSMOS file access request has the word, never the text; a wrong one answers error 60B | NDInsight `SINTRAN/XMSG/DOC/XMSG-FA-ACCESS-PASSWORD-ON-THE-WIRE-2026-07-29.md` lines 37-85, 103-116 |
+| Code with tests | `SintranPassword.cs` 45-73 (Xmsg.Api), RetroIO.Identity `SintranPasswordWord.cs` 48-71; in C, libxmsg `sintran_password.c` (1db3a8b) |
+
+Worked by hand, AF: 0 rotated is 0, plus A (101B) = 101B; 101B rotated left 3 = 1010B, plus F (106B) = 1116B
+= 590, the word of lines 173-175. On the wire: `secret` = 6D2AH, `ORANGE` = 382AH. Not proved: if bit 7 of
+a character is kept (the same document, lines 39-46). The terminal log-in over XMSG (TAD) was not looked at: it carries a
+terminal's characters with an echo-off message for the password, so the typed text goes over (inference).
+
+It protects little: it has 65536 values, any text with the same value logs in, and who can read the word can log in (PASSWORD-ALGORITHM.md
+section 6). MON 241B takes the word itself as the password (NDInsight `241B_NewUser.yaml`,
+UserPassword: "the contents of the password location in the user entry"), and 44B gives it out, to RT and SYSTEM for other
+users (`44B_GetUserEntry.yaml` line 12). So it is needed, and is as good as the password.
+
+**USERS.JSON today**: no password key; unknown keys are kept (ndmonlib `docs/users-json.md` lines 43-46,
+eb0b767); written in one step by ndmonlib (`mon_config.c` 141-151).
+
+| Choice | For | Against | Cost |
+|---|---|---|---|
+| Only the SINTRAN word | pack images, 44B, 241B, COSMOS | any of many texts opens the desktop | S |
+| Only a modern hash | good for log-in | COSMOS, 241B, 44B and packs cannot work: the word cannot be got from the hash | M |
+| **Both** (chosen; RetroIO does it, `JsonRetroIDP.cs` 545-547) | each where it is needed | the word beside it helps who steals the file (below) | M, most of it nd-lang |
+
+**Both.** Per user:
+
+| Key | Value | Checked for |
+|---|---|---|
+| `ndfs.password` (RetroIO's key name, `NdfsPropertyBagKeys.cs` 333) | the word, 0 to 65535 | COSMOS, 241B, 44B, copying a user to or from a pack |
+| `password` | `pbkdf2-sha256:<count>:<salt, 32 hex digits>:<hash, 64 hex digits>` | every log-in with a typed text: desktop, unlock, telnet, ssh, and ENTER, 326B, `--password` |
+
+- **Which hash:** PBKDF2 with SHA-256 from libxmsg `src/libxmsg/auth/auth_hash.c` and `.h` (the owner's own,
+  MIT as ndmonlib is, 328 lines, only `string.h`, tested against the standards' examples, with a compare in
+  even time). Copied into ndmonlib with its tests; it is no XMSG work. Nothing in sintranx's tree, ndmonlib
+  or SDL has such code now (searched). Argon2id, as RetroIO has it, is harder to search on
+  graphics cards but needs a new outside library in C. The value names its method, so it can be changed later.
+  Count 600000 (chosen; time not measured). The salt comes from the host (`getrandom`, `BCryptGenRandom`).
+- **Case:** hashed after SINTRAN's a-z to A-Z, so that one password does not work in one place and fail in another. It loses
+  some strength; chosen for agreement.
+- **What it does not do:** in a stolen USERS.JSON the word throws out 65535 of 65536 guesses at no cost, and
+  opens COSMOS by itself. So the file must not be readable (mode 0600, no SINTRAN name for it), and the modern
+  hash mainly stops log-in at the desktop by a text that only happens to have the same word.
+- **No password** (SINTRAN allows it; ND-30.003.007 line 776 says SYSTEM and RT should always have one): word 0 or no key,
+  and no `password` key. The empty field logs in, a typed text does not (to be measured, request 4f). Every user of
+  today is so. Lock still works for such a user, and says that anybody can open it. For SYSTEM and RT the
+  desktop shows a notice at log-in. A new password that is not empty but has the word 0 is refused.
+- **Word only** (user from a pack): the typed text is checked by its word. Then the user must choose a password twice
+  before the desktop shows (the same one is allowed), which stores both; the desktop does not store the typed text by
+  itself, as it may be another text with the same word. A changed password is not written back to the pack.
+- **Hash but no word:** log-in works; COSMOS and 241B as that user are refused by name.
+- **Hash and word not of the same text** (edited by hand, or a word written from a pack): cannot be seen until a right
+  text is typed; then named in the log. The hash decides log-in.
+- **Where it runs:** the kernel thread only copies the two values out; the hash is worked out on a thread of its own
+  (it would stop every MON call otherwise); a change is stored by a kernel call (4d). The text is wiped after use and is never
+  in a log, task line, event log or MCP answer.
+- **Wrong password:** the same message for a wrong name and a wrong password; 1 second longer wait for each wrong try
+  in a row, at most 10 (chosen; SINTRAN holds too, PASSWORD-ALGORITHM.md 185-192). No lock-out on the desktop.
+- **Forgotten:** CLEAR-PASSWORD, SYSTEM only (ND-60.128.5 lines 1681-1692), clears both. SYSTEM's own: both keys taken
+  out of USERS.JSON by hand on the host.
+
+Project passwords belong to accounting, not to users (section 9); not built, a project is refused by name.
+
+### 9. The admin group
+
+**SINTRAN III has no groups of people.** What it has:
+
+| Thing | What it decides | Source |
+|---|---|---|
+| Three kinds of user area: public, RT, SYSTEM | which commands; by name, fixed | ND-30.003.007 section 1.3, lines 752-762 |
+| Many people on one user area | several may be logged in on it at once | the same, line 772 |
+| Own, friend and public letters R W A C D on every file | file access only | ND-60.128.5 lines 8742-8757 |
+| Friends: at most 8 a user, of the same main directory, each with letters; they replace public access, also when less | file access only | ND-60.128.5 lines 2186-2191, 8904-8907; user entry bytes 48-63 |
+| SYSTEM is no exception to file rights: to read a user's files it is made a friend | | ND-30.003.007 lines 7441-7446 |
+| Project name and password (accounting) | who pays; asked at log-in when accounting runs; nothing about access | ND-30.003.007 lines 12435, 12596-12600; ND-10315B line 349 |
+
+| | Friends | Unix or Windows group | Admin group here |
+|---|---|---|---|
+| Belongs to | one owner's files | the system | the system |
+| Who makes it | each user for his own files | administrator | SYSTEM |
+| How many | 8 | many | one group |
+| Decides | file letters | file access, and system rights | four actions, no file access |
+
+A friend list says "X may use MY files". It cannot say "X may stop the system": it has no letter for it, its
+holder is one user, and anybody may make friends. If the friends of SYSTEM were taken as admins, RT and
+COSMOS-BASIC would be admins on the real pack (`user-entry.md` lines 91-97). So a group is not the same thing.
+
+**Design.** One group, ADMIN, in a SINTRAN file owned by SYSTEM, `(SYSTEM)GROUPS:SXGR` (type name chosen), one line
+`ADMIN=SYSTEM,NAME`; this is where settings live by the decision in `plan-native-apps.md`, and ndmonlib needs no change.
+
+- No file: ADMIN is SYSTEM alone. SYSTEM is always in it. An unknown user, key or bad line makes the whole file
+  refused by name in the log, and ADMIN is SYSTEM alone.
+- The file is refused when friend or public may write or append (as service records are, `plan-rt-services.md`).
+- Read at each question, by the kernel thread. `sx_admin(user)` is the only question asked; no other code tests
+  the name SYSTEM for a system action.
+
+| Action | Who |
+|---|---|
+| Shutdown | ADMIN |
+| See and end all programs | ADMIN (section 10) |
+| Start and stop services | ADMIN |
+| Log another session out | ADMIN |
+| Install services or programs for all, settings, make users, edit the group | whoever may write SYSTEM's files; so SYSTEM. ADMIN gives no file access |
+
+The first four are sintranx's own actions. The last row stays with SINTRAN's file rights, so an admin that is not
+SYSTEM logs in as SYSTEM for it. This row makes the group safe: nothing runs with SYSTEM's rights for another user. It narrows
+"system actions need SYSTEM" (`plan-native-apps.md` line 37) for the first four rows only.
+
+**A SINTRAN program sees nothing different:** no MON call, file right, user entry, 241B user type (0 public, 1 SYSTEM, 2 RT)
+or command reads the group. STOP-SYSTEM and other commands that are only for SYSTEM stay so when ndmonlib has them;
+an admin who is not SYSTEM uses the menu.
+
+### 10. The task manager: seeing and ending
+
+Opens showing the lines of its own session and the RT programs in its user's name. A switch "See all", off at each
+opening, adds every session (with a session and user column), all RT programs and the kernel parts. Only
+ADMIN has the switch (Q6). SINTRAN lets every user see who is logged in (WHO-IS-ON, ND-60.128.5
+lines 10604-10605), and lists RT programs to RT and SYSTEM only (6118-6119).
+
+| Who | Own session's programs | Own programs in another session (also same user) | Others' programs | RT programs in own name | Other RT programs | Kernel parts |
+|---|---|---|---|---|---|---|
+| User | yes | no | no | yes | no | no |
+| RT (as a user) | yes | no | no | yes | no | no |
+| ADMIN | yes | yes | yes | yes | yes | no |
+
+"In own name" is the program record's owner user, not who started it. SINTRAN runs RT programs' file access as user RT
+(ND-60.128.5 line 8182), so one without a service record belongs to RT. SINTRAN's own rules are others:
+ABORT of an RT program and STOP-TERMINAL are for RT and SYSTEM (lines 684, 10008), and users abort their
+own batch jobs (line 761). The @ commands keep SINTRAN's rule; the table is for the desktop and the
+call `sx_program_end(asking session, number)`, which tests it once. MCP is the system tool: as ADMIN.
+Every refusal says which rule.
+
+**Kernel parts** are the lines of the system group. At 4e6bba7 (`app/main.c` 1024-1115) these are Desktop, Kernel,
+SINTRAN core, MCP server and ND-100 machine; the ND-500 machine, when it gets a line, and later the service
+manager are of the same kind. None has a program record, so there is no number to end. A test forbids one. (SINTRAN marks
+such programs "SINTRAN kernel" in a list too, ND-30.003.007 lines 2549-2580.)
+
+**What can be ended safely today** (read, not run):
+
+| Runs | How | Ends | Does not |
+|---|---|---|---|
+| ND program running | `sx_session_abort` (`run.c` 668-689), stop flag 770, 857 | at its next slice | while a monitor call is being carried out: it ends after it |
+| ND program waiting for a key, window event or its machine | the same wakes each | at once | |
+| Native program waiting in a window call | `sx_proc_stop` (`proc.c` 245-264) | at its next window call or wait | a native program in a loop without window calls: a thread cannot be killed safely, the line says "not ending" |
+| ND program by number | `sx_proc_stop` closes only its windows; the CPU goes on (`proc.h`, sx_proc_stop) | no | needs `sx_program_stop` of S5 |
+| Files window | closed by the desktop, no record | | needs S6 |
+| Program in its terminal only, the shell staying | abort ends the program, the terminal goes back to @ | yes (`run.c` 1004 clears the flag at the next run) | |
+| RT program | none exist | | needs `plan-rt-services.md` |
+
+Ending does not ask the program, as it is a kill: the box says that unsaved text is lost, with End and Cancel.
 
 ## The three subsystems: ND-100, ND-500, native
 
@@ -320,9 +494,11 @@ committed.
 | L4 | Start menu separator; rows Lock, Logout, Shutdown (each refuses by name until its step) | S | `test_wm` hit test around the line; unit test of the rows. Independent of S0-S6 | app/main.c |
 | L5 | Reaper thread; `close_window` uses it (S14 rest) | M | closing a window whose program does not stop for 5 s returns at once | app/main.c |
 | L6 | Logout | M | two sessions: one logs out; only its programs and windows end, the other's run on; a CLOSE refusal keeps the session; needs request 1 for the reservation test (named in BUGS till then) | |
-| L7 | Log-in screen and `--login`, Lock, log in again, second user | M | MCP app test: lock, log in as another user, the first's terminal is not shown but runs; log in as the first: it is back | |
-| L8 | Shutdown, window close box, `shutdown` in MCP | S | app test: a program with a CLOSE answer is asked; quit still at once | |
-| L9 | Password check (after request 4) | M | by its measurements | |
+| L7 | Log-in screen and `--login`, log in again, second user, Lock (its row refuses by name until L9) | M | MCP app test, lock through MCP: lock, log in as another user, the first's terminal is not shown but runs; log in as the first: it is back | |
+| G1 | The admin group: file, `sx_admin` | S | unit tests: no file, SYSTEM alone, second member, unknown user, file that a friend may write refused; a SINTRAN file open as a member of ADMIN is still refused 111B | |
+| K1 | Task manager: own session, "See all", End; `sx_program_end` with the table of section 10 (after S5, L1, G1) | M | each cell of the table as a case, with a refusal for every "no"; kernel lines have no number; a busy native program is shown as not ending and nothing is freed | app/main.c |
+| L8 | Shutdown (after G1), window close box, `shutdown` in MCP | S | app test: a program with a CLOSE answer is asked; quit still at once; a user outside ADMIN is refused by name | |
+| L9 | Passwords (after request 4): the check on its own thread, log-in screen, unlock, `--password`, change-password box, the Lock row on | M | the words AF, ORANGE, TIGER42, secret; wrong, empty, no password, word only, hash only; ORANGE as orange; another text with the same word is refused; a MON call is answered while a check is running; no text in log or MCP answers | |
 
 L1 to L5 and L7's layout need nothing that does not exist. The telnet and ssh kinds are only values
 until remote log-in is built; the rule "the same user's remote programs go on" is tested with two
@@ -333,12 +509,6 @@ desktop-kind sessions until then.
 - **Q1.** The menu: programs on top, then a line, then Lock, Logout and Shutdown at the bottom
   (recommended, as built by L4 unless answered), or these three at the top with the line under them?
   Can be built without the answer.
-- **Q2.** Should SYSTEM's task manager show all sessions' programs (recommended), or only its own
-  like everybody's? Can be built without the answer.
-- **Q3.** At Logout a program still open, for example an editor with unsaved text, holds the log-out
-  up until you choose "Log out anyway" or "Cancel" (recommended), or is it ended after a fixed time
-  without asking? Can be built without the answer (recommended form).
-- **Q4.** May any user shut sintranx down, or only SYSTEM (recommended, as already decided for
-  system actions)? Needed at L8.
-- **Q5.** Until the password check is measured: shall Lock be allowed without protection, with the
-  notice (recommended), or stay refused until a password exists? Needed at L7.
+- **Q6.** May every user switch the task manager to "See all" (to look, not to end others' programs), or only the admins,
+  at first SYSTEM (recommended: reading of the answer)? SINTRAN shows every user who is logged in, but not
+  everybody's RT programs. Can be built without the answer.
