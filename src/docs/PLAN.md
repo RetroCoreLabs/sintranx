@@ -1,8 +1,8 @@
 # sintranx plan
 
-Next: run programs from the shell with the run-one-program libraries nd-lang pushed
-(nd500x 855882a, nd100x a977655): move the nd100x submodule, build nd500_run and nd100_run
-against sintranx's ndmonlib, queue their MON calls to the kernel thread.
+Next: the basic commands (owner, 2026-12-02): nd-lang measures LIST-FILES, COPY-FILE,
+(USER)NAME:TYPE names with the program-finding rules, ENTER/LOGOUT/WHO-IS-ON on lane 2 and
+builds them in ndmonlib; sintranx moves its pin and wires each into `sx_session_command`.
 
 Outstanding work only; finished items are deleted. The overall plan and its background are in
 nd-lang `docs/plan-modern-sintran.md`.
