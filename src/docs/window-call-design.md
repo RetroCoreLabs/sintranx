@@ -470,8 +470,8 @@ clipboard is never touched with the service's lock held.
   paste is refused, with nothing changed, when a character is not in ISO 8859-1, is a control character
   the element does not hold (a field: any, line ends too), or the text goes over the limit.
 - The line end given to SDL is 12 octal alone. SDL's headers do not say what a host expects; its 3.4.22
-  source adds the CR for Windows (`SDL_windowsclipboard.c`) and passes the text on as it is on X11,
-  Wayland and macOS.
+  source adds the CR for Windows (`SDL_windowsclipboard.c`, read). What it does on X11, Wayland and
+  macOS is unverified, and so is what WSL's desktop passes on to Windows.
 - A cut, paste or undo that changes the text gives event 12, whether from a key or from 212.
 - An edit that cannot be done gives event 15: the element, x the edit, y the reason (1 no text on the
   clipboard, or the host would not give it: SDL does not tell these apart; 2 a character not in
