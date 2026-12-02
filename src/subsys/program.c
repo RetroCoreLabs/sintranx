@@ -68,9 +68,18 @@ static void say_waiting(SxSubsystems *ss, const Running *r)
     char what[SX_TASK_WHAT_MAX + 1];
     (void)snprintf(what, sizeof what, "waits for %s", r->sub->name);
     (void)sx_proc_set_state(ss->procs, r->p.number, SX_PROC_WAITING, what);
-    (void)snprintf(line, sizeof line, "%s: waiting for the %s machine; %s is running on it\r\n",
-                   base_name(r->p.path), r->sub->name,
-                   base_name(ss->entries[r->entry].places[0]->p.path));
+    if (r->sub->places == 1)
+    {
+        (void)snprintf(line, sizeof line,
+                       "%s: waiting for the %s machine; %s is running on it\r\n",
+                       base_name(r->p.path), r->sub->name,
+                       base_name(ss->entries[r->entry].places[0]->p.path));
+    }
+    else
+    {
+        (void)snprintf(line, sizeof line, "%s: waiting for an %s machine; all %u are in use\r\n",
+                       base_name(r->p.path), r->sub->name, r->sub->places);
+    }
     if (r->where.say != NULL)
     {
         r->where.say(r->where.host, line);
@@ -84,7 +93,7 @@ static bool take_place(SxSubsystems *ss, Running *r)
     bool told = false;
     SDL_LockMutex(ss->lock);
     int place = free_place(ss, r);
-    while (place < 0 && r->sub->places > 0 && r->p.stop == 0)
+    while (place < 0 && r->sub->places > 0 && __atomic_load_n(&r->p.stop, __ATOMIC_ACQUIRE) == 0)
     {
         if (!told)
         {
@@ -94,7 +103,7 @@ static bool take_place(SxSubsystems *ss, Running *r)
         SDL_WaitCondition(ss->changed, ss->lock);
         place = free_place(ss, r);
     }
-    const bool got = (r->p.stop == 0);
+    const bool got = (__atomic_load_n(&r->p.stop, __ATOMIC_ACQUIRE) == 0);
     if (got && place >= 0)
     {
         ss->entries[r->entry].places[place] = r;
@@ -334,7 +343,7 @@ int sx_program_stop(SxSubsystems *ss, uint32_t number)
     Running *r = find(ss, number);
     if (r != NULL)
     {
-        r->p.stop = 1;
+        __atomic_store_n(&r->p.stop, 1, __ATOMIC_RELEASE);
         (void)sx_proc_set_state(ss->procs, number, SX_PROC_STOPPING, "stopping");
         SDL_BroadcastCondition(ss->changed); /* it may wait for its machine */
         if (r->where.wake != NULL)
@@ -392,7 +401,7 @@ bool sx_program_stopping(SxSubsystems *ss, uint32_t number)
     }
     SDL_LockMutex(ss->lock);
     const Running *r = find(ss, number);
-    const bool stopping = (r != NULL) && (r->p.stop != 0);
+    const bool stopping = (r != NULL) && (__atomic_load_n(&r->p.stop, __ATOMIC_ACQUIRE) != 0);
     SDL_UnlockMutex(ss->lock);
     return stopping;
 }
@@ -420,7 +429,8 @@ static const char *doing_text(const Running *r, SxProcState state, char *buf, si
     case SX_PROC_STOPPING:
         return "stopping";
     case SX_PROC_WAITING:
-        (void)snprintf(buf, size, "waiting for the %s machine", r->sub->name);
+        (void)snprintf(buf, size, "waiting for %s %s machine",
+                       (r->sub->places == 1) ? "the" : "an", r->sub->name);
         return buf;
     default:
         break;

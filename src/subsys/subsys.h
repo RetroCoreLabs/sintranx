@@ -27,7 +27,7 @@
 struct MonSession;
 
 #define SX_SUBSYSTEMS_MAX 8
-#define SX_PLACES_MAX     8
+#define SX_PLACES_MAX     16
 
 /* How a run ended. */
 typedef enum
@@ -59,8 +59,8 @@ typedef struct
     char args[1024];        /* the rest of the command line */
     char user[SX_PROC_USER_MAX + 1]; /* the user it runs as */
     uint32_t session;       /* its log-in session (session.h); 0: none */
-    volatile int stop;      /* not 0: the program is to end */
-    unsigned place;         /* the machine it has: 0 .. places-1 */
+    volatile int stop;      /* not 0: the program is to end. Any thread sets it: atomic access */
+    unsigned place;         /* its place among those running: 0 .. places-1 */
     void (*room)(void *ctx, const volatile int *stop); /* NULL, or called on its thread before each
                                                         * monitor call: its terminal's line may be
                                                         * behind (run.h sx_session_set_line) */
@@ -80,16 +80,16 @@ typedef struct
     const char *name;   /* "ND-100" */
     const char *engine; /* what it runs on, "nd100x"; NULL: no machine */
     SxMachine machine;
-    unsigned places; /* machines: programs that run at the same time, at most SX_PLACES_MAX;
-                      * 0: it has no machine and no limit */
+    unsigned places; /* programs that run at the same time, at most SX_PLACES_MAX, whether
+                      * their machines are made by bring_up or by each run; 0: no limit */
 
     /** @brief How well it knows the file. */
     SxClaim (*claims)(void *state, const char *path);
 
-    /** @brief Start its machines. Returns its state, or NULL (why says why). */
+    /** @brief Start what its programs share. Returns its state, or NULL (why says why). */
     void *(*bring_up)(SxKernel *k, char *why, size_t whyn);
 
-    /** @brief Stop them and free the state. No program may be running. */
+    /** @brief Stop that and free the state. No program may be running. */
     void (*take_down)(void *state);
 
     /**

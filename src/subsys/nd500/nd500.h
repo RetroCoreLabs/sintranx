@@ -13,6 +13,10 @@
 
 #include "subsys.h"
 
+/* ND-500 programs that run at the same time, each on a machine of its own; the next one waits. A
+ * machine is 16 MB of memory, of which the pages a program uses are taken. */
+#define SX_ND500_MACHINES 16
+
 /** @brief The subsystem's table. */
 const SxSubsystem *sx_nd500_subsystem(void);
 

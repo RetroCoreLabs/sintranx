@@ -243,12 +243,12 @@ thread for the next due one. The queue's rules, which are ndmonlib's to keep:
 
 ### The one-machine limit (BUGS S14)
 
-Until nd-lang's plan-many-cpus is built (its steps 9 and 15), one ND-100 and one ND-500 program run at a
-time. A service that goes on for ever on the ND-100 would leave every terminal with "waiting for the
+Until the ND-100 half of nd-lang's plan-many-cpus is built (its step 15), one ND-100 program runs at a
+time; ND-500 programs run at the same time, 16 at most. A service that goes on for ever on the ND-100 would leave every terminal with "waiting for the
 ND-100 machine". And a terminal at CAT-500's prompt would hold up a service for ever. A program cannot be
 set aside half way. So until then, unless the owner says otherwise (Q1, section 10):
 
-- START=BOOT, INTERVAL and AT with an ND-100 or ND-500 program are refused by name: "needs several
+- START=BOOT, INTERVAL and AT with an ND-100 program are refused by name: "needs several
   ND-100 programs at once, not in sintranx yet". They show in the services window as refused, not missing.
 - MANUAL is allowed when the machine is free, with the notice that terminals then wait for it, and is
   refused, with the holder's name, when it is not. A service never waits in the machine's queue, and RESTART
@@ -427,8 +427,8 @@ V0 to V2 need nothing that does not exist and touch no file of the editor's or t
   "a service will typically never end, it should shit there and do its things, answering xmsg or
   timers or whatever". If one ND-100 CPU were shared instead, there would have to be scheduling
   with each program's own copy of its 2 x 64 K words of memory and its registers. Built as CPUs of
-  their own: nd-lang plan-many-cpus. Today there is one ND-100 and one ND-500 machine for all, so
-  until then such a boot service is refused with the reason shown.
+  their own: nd-lang plan-many-cpus. Today each ND-500 program has a machine of its own and there is one ND-100 machine for all, so
+  until then such an ND-100 boot service is refused with the reason shown.
 - **Q2, answered (owner, 2026-12-02):** "we need a scheduler with prios". Read as: SINTRAN's rule, the
   higher number wins, also when the host has free CPUs (the option recommended); not asked again.
 - **Q3, answered (owner, 2026-12-02):** the file is closed when the program ends ("i would think close it

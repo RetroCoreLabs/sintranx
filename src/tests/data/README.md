@@ -24,4 +24,11 @@ with `nd500-as` and linked by nd-lang's `ndlink` (nd-lang commit 8408e0d6), no l
     nd500-as -o WINDOW.o WINDOW.s
     ndlink --compress -o WINDOW.DOM WINDOW.o
 
-The tests `nd500_window` and `machine_wait` run it.
+The tests `nd500_window` and `nd500_two_at_once` run it.
+
+## KEY.DOM
+
+The ND-500 program `KEY.s` of this folder, made the same way (md5 `8754dce3a25ba4b7197e6fb84ee80a4b`):
+prints `?`, reads one byte, and prints it, faults or loops as the byte says. The tests of several
+programs at once run it (`nd500_two_at_once`, `nd500_same_dom`, `nd500_endless`, `nd500_fault`,
+`nd500_limit`).

@@ -665,7 +665,8 @@ static void program_known(void *host, SxProgram *p)
         p->room_ctx = s->room_ctx;
         if (SDL_GetAtomicInt(&s->abort) != 0)
         {
-            p->stop = 1; /* aborted before its number was known */
+            /* aborted before its number was known */
+            __atomic_store_n(&p->stop, 1, __ATOMIC_RELEASE);
         }
     }
     SDL_UnlockMutex(s->result_lock);

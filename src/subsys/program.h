@@ -103,7 +103,7 @@ int sx_program_closed(SxSubsystems *ss, uint32_t number);
 const SxProgram *sx_program_look(SxSubsystems *ss, uint32_t number, const SxSubsystem **sub);
 
 /**
- * @brief What a program is doing: "waiting for the ND-500 machine", "reading the keyboard",
+ * @brief What a program is doing: "waiting for an ND-500 machine", "reading the keyboard",
  *        "waiting for a window event", "starting", "stopping", "running".
  * @param ss The registry.
  * @param number The program.

@@ -111,7 +111,7 @@ static void poll_break(void *host)
     int brk = 0;
     if (sx_kernel_call(m->kernel, poll_break_call, m, &brk) == 0 && brk != 0)
     {
-        m->program->stop = 1;
+        __atomic_store_n(&m->program->stop, 1, __ATOMIC_RELEASE);
     }
 }
 

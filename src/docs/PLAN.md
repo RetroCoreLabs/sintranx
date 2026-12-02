@@ -65,14 +65,9 @@ for it (a VM console window kind, a start menu item, a task manager group).
 
 ## Waiting on the nd-lang session
 
-- Moving the nd500x pin to the many-machines work (nd-lang, 2026-12-02; steps 7 and 8 not pushed
-  then): code that reaches a program's memory or registers outside `nd500_mon_glue_call` first binds
-  the trap store (`nd500_trap_bind`, and back). `subsys/nd500`'s window call memory runs inside the
-  glue; check every place. One machine a run then: plan-many-cpus step 9.
-- `mon_session_end(session)` (ndmonlib 5991e81) is called on the kernel thread when a terminal ends.
-  It does not set the stop flag: set the run's stop flag first, then the wait counter, then call it.
-  The record stays until the program's thread has ended.
-
+- Several ND-100 programs at once (BUGS.md S14): nd-lang's plan-many-cpus, steps 11 to 15.
+- The number of ND-500 machines is fixed (`SX_ND500_MACHINES`, 16): a setting a system manager can
+  change, with the scheduler the owner asked for (plan-rt-services.md Q2).
 - nd500x inside nd100x is still built without its MON libraries (ND500X_WITH_NDMON=OFF);
   nd-lang to switch it on when the parent has a `mon` target.
 - One library call in nd100x (and nd500x) that sets up the machine exactly as `--shell` does,

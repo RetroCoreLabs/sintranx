@@ -25,13 +25,13 @@ static const SxMon175Caller *(*s_find)(const struct MonSession *session);
 static MonWaitResult wait_event(void *context, uint64_t ticket, int64_t timeout_ms)
 {
     const SxMon175Caller *caller = context;
-    if (*caller->stop != 0)
+    if (__atomic_load_n(caller->stop, __ATOMIC_ACQUIRE) != 0)
     {
         return MON_WAIT_ABORTED;
     }
     const int st = sx_win_wait(caller->w, caller->owner, (uint32_t)ticket,
                                (timeout_ms < 0) ? -1 : (int32_t)timeout_ms);
-    if (*caller->stop != 0)
+    if (__atomic_load_n(caller->stop, __ATOMIC_ACQUIRE) != 0)
     {
         return MON_WAIT_ABORTED;
     }

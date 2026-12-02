@@ -117,7 +117,7 @@ static SxProgramEnd native_run(void *state, SxProgram *p, char *msg, size_t msgn
     (void)state;
     const Instance *i = p->instance;
     i->row->program->run(i->program, p);
-    if (p->stop != 0)
+    if (__atomic_load_n(&p->stop, __ATOMIC_ACQUIRE) != 0)
     {
         (void)snprintf(msg, msgn, "aborted");
         return SX_END_ABORTED;

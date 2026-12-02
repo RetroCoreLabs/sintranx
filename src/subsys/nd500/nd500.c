@@ -77,23 +77,14 @@ static int mon500_enter(void *mon_host, int (*fn)(void *arg), void *arg)
     return res;
 }
 
-/* The machines made here: one. nd-lang's plan-many-cpus says what more need. */
-#define ND500_PLACES 1
-
-/* One machine and what its program needs. */
+/* The machine of one run and what its program needs. */
 typedef struct
 {
     Nd500Machine machine;
     Nd500Cpu cpu;
     Mon500Job job;
     Nd500RunResult result;
-} Place500;
-
-typedef struct
-{
-    SxKernel *kernel;
-    Place500 *places[ND500_PLACES];
-} Nd500;
+} Run500;
 
 static SxClaim nd500_claims(void *state, const char *path)
 {
@@ -102,59 +93,54 @@ static SxClaim nd500_claims(void *state, const char *path)
     return (dot != NULL && strcasecmp(dot, ".dom") == 0) ? SX_CLAIM_TYPE : SX_CLAIM_NO;
 }
 
-static int nd500_start_call(void *arg)
+/* The SINTRAN tables are set up once, by sx_core_start; a machine's start leaves them alone. */
+static void *nd500_bring_up(SxKernel *k, char *why, size_t whyn)
 {
-    Place500 *m = arg;
-    nd500_run_machine_start(&m->machine, &m->cpu, NULL, 0);
-    return 0;
-}
-
-static int nd500_stop_call(void *arg)
-{
-    Place500 *m = arg;
-    nd500_run_machine_stop(&m->machine, &m->cpu);
-    return 0;
+    static int up; /* each run makes its own machine: there is no state */
+    (void)k;
+    (void)why;
+    (void)whyn;
+    return &up;
 }
 
 static void nd500_take_down(void *state)
 {
-    Nd500 *n = state;
-    for (size_t i = 0; i < ND500_PLACES; i++)
-    {
-        if (n->places[i] != NULL)
-        {
-            (void)sx_kernel_call(n->kernel, nd500_stop_call, n->places[i], NULL);
-            SDL_free(n->places[i]);
-        }
-    }
-    SDL_free(n);
+    (void)state;
 }
 
-/* The ND-500 machine of `nd500x --shell`, set up on the kernel thread: it gives ndmonlib its
- * services and file table. */
-static void *nd500_bring_up(SxKernel *k, char *why, size_t whyn)
+/* On the kernel thread: a start writes nd500x's table of monitor-call services, the one thing all
+ * machines share. -1: no memory. */
+static int nd500_start_call(void *arg)
 {
-    Nd500 *n = SDL_calloc(1, sizeof *n);
-    if (n == NULL)
+    Run500 *m = arg;
+    nd500_run_machine_start(&m->machine, &m->cpu, NULL, 0);
+    return (m->machine.memory != NULL && m->machine.share != NULL && m->cpu.mmu != NULL) ? 0 : -1;
+}
+
+/* The machine and CPU of `nd500x --shell` for one run. NULL: not made; msg says why. */
+static Run500 *new_machine(SxKernel *k, char *msg, size_t msgn)
+{
+    Run500 *m = SDL_calloc(1, sizeof *m);
+    int res = -1;
+    if (m == NULL)
     {
-        (void)snprintf(why, whyn, "out of memory");
+        (void)snprintf(msg, msgn, "no memory for an ND-500 machine");
         return NULL;
     }
-    n->kernel = k;
-    for (size_t i = 0; i < ND500_PLACES; i++)
+    if (sx_kernel_call(k, nd500_start_call, m, &res) != 0)
     {
-        Place500 *m = SDL_calloc(1, sizeof *m);
-        int res = -1;
-        if (m == NULL || sx_kernel_call(k, nd500_start_call, m, &res) != 0 || res != 0)
-        {
-            SDL_free(m);
-            nd500_take_down(n);
-            (void)snprintf(why, whyn, "the ND-500 machine did not start");
-            return NULL;
-        }
-        n->places[i] = m;
+        (void)snprintf(msg, msgn, "the kernel thread is stopping");
+        SDL_free(m);
+        return NULL;
     }
-    return n;
+    if (res != 0)
+    {
+        nd500_run_machine_stop(&m->machine, &m->cpu);
+        (void)snprintf(msg, msgn, "no memory for an ND-500 machine");
+        SDL_free(m);
+        return NULL;
+    }
+    return m;
 }
 
 /* How a placed program's run ended, and its text for the user. */
@@ -190,11 +176,16 @@ static SxProgramEnd tell_end(const Nd500RunResult *res, char *msg, size_t msgn)
     }
 }
 
+/* The machine's stop makes no ndmonlib call, so it is not made on the kernel thread. */
 static SxProgramEnd run_nd500(void *state, SxProgram *p, char *msg, size_t msgn)
 {
-    Place500 *m = ((Nd500 *)state)->places[p->place];
+    (void)state;
+    Run500 *m = new_machine(p->kernel, msg, msgn);
+    if (m == NULL)
+    {
+        return SX_END_NOT_LOADED;
+    }
     Mon500Job *mj = &m->job;
-    memset(mj, 0, sizeof *mj);
     mj->kernel = p->kernel;
     mj->program = p;
     mj->glue.session = p->mon;
@@ -212,20 +203,25 @@ static SxProgramEnd run_nd500(void *state, SxProgram *p, char *msg, size_t msgn)
     req.mon_glue = &mj->glue;
     req.mon_enter = mon500_enter;
     req.mon_host = p->kernel;
-    Nd500RunResult *res = &m->result;
     char why[512] = "";
-    if (nd500_run_program(&req, p->path, res, why, sizeof why) == ND500_RUN_PLACE_FAILED)
+    SxProgramEnd end = SX_END_NOT_LOADED;
+    if (nd500_run_program(&req, p->path, &m->result, why, sizeof why) == ND500_RUN_PLACE_FAILED)
     {
         (void)snprintf(msg, msgn, "%s: %s", p->path, why);
-        return SX_END_NOT_LOADED;
     }
-    return tell_end(res, msg, msgn);
+    else
+    {
+        end = tell_end(&m->result, msg, msgn);
+    }
+    nd500_run_machine_stop(&m->machine, &m->cpu);
+    SDL_free(m);
+    return end;
 }
 
 static const SxSubsystem SUBSYSTEM = {.name = "ND-500",
                                       .engine = "nd500x",
                                       .machine = SX_MACHINE_ND500,
-                                      .places = ND500_PLACES,
+                                      .places = SX_ND500_MACHINES,
                                       .claims = nd500_claims,
                                       .bring_up = nd500_bring_up,
                                       .take_down = nd500_take_down,

@@ -150,7 +150,7 @@ hold it, and nd100x names the missing word. Not appended by hand. Open, for the 
 file taken off an image keeps the rest of its last page (norskdata-ndfs / ndtool, or a side
 file beside it). FMAC-1920C stays out of the make run root until then.
 
-## S14 - Only one ND-500 program and one ND-100 program run at a time
+## S14 - Only one ND-100 program runs at a time (the ND-500: fixed 2026-12-02)
 
 Seen 2026-12-02: with CAT-500 at its prompt in one terminal, LED-NEW:DOM started in another showed
 nothing; after a click on X the whole desktop stopped answering. sintranx has one nd500x machine
@@ -161,8 +161,12 @@ a window waits for its shell on the UI thread, so the desktop waited for the oth
 Done: the waiting terminal says which program has the machine, and closing it ends the wait (test
 machine_wait). In the real program, three times with no window on screen: a waiting LED, a running
 CAT-500 and a running LED all closed at once, and the program ended with status 0. The X box itself
-and a start from the Files window are not tried. Open: several programs at once; nd-lang's plan is
-docs/plan-many-cpus.md in nd-lang. No second machine a run before its step 2.
+and a start from the Files window are not tried.
+
+The ND-500: each run has a machine of its own, 16 at most (`subsys/nd500/nd500.h`); the next program
+waits, says so, and can be stopped (tests `nd500_two_at_once`, `nd500_same_dom`, `nd500_endless`,
+`nd500_fault`, `nd500_limit`). A machine there is no memory for is refused by name; not tested. Open: the
+ND-100, where nd100x has one CPU a process (nd-lang docs/plan-many-cpus.md, steps 11 to 15).
 
 ## S15 - LED cannot be used: the window prints its screen control as text
 
@@ -220,3 +224,11 @@ goes on and says after 10 seconds that the SINTRAN core does not answer; the clo
 page's Shutdown do nothing more. A shutdown that has begun ends the process after its time limits. Quit
 and SIGTERM wait for the program's thread without end, as before (read in `main()`, not run). Settled by: a host file
 that is not a plain file refused by ndmonlib's file layer, and a time limit for quit.
+
+## S24 - memcheck_unit: password_threads fails when the host is busy
+
+2026-12-02: `answered >= 10` (test_password.c 186) failed once in memcheck_unit with a sanitizer run beside
+it: 6 kernel calls in a check of 11.3 seconds. Three numbers for the same binary: 20410 calls without
+valgrind, 13 under valgrind with one other valgrind run, 6 then. Inference: valgrind runs one thread at a
+time and seldom lets the kernel thread in, so a count of calls is not what the test should ask there.
+Settled by: a test that proves the same without a count that depends on valgrind's turns.

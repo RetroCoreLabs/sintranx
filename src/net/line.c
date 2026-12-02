@@ -85,7 +85,8 @@ static void wait_room(void *ctx, const volatile int *stop)
 {
     SxLine *l = ctx;
     SDL_LockMutex(l->lock);
-    while (l->count >= SX_LINE_HIGH && !l->going && !l->overrun && *stop == 0)
+    while (l->count >= SX_LINE_HIGH && !l->going && !l->overrun &&
+           __atomic_load_n(stop, __ATOMIC_ACQUIRE) == 0)
     {
         /* The stop flag has no condition of its own, so it is looked at ten times a second. */
         (void)SDL_WaitConditionTimeout(l->taken, l->lock, 100);
