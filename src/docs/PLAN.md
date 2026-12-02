@@ -65,6 +65,13 @@ for it (a VM console window kind, a start menu item, a task manager group).
 
 ## Waiting on the nd-lang session
 
+- Next pin move (nd-lang, 2026-12-02; the ndmonlib and nd500x commits were not pushed then):
+  `mon_session_remove(NULL)` once after `mon_init` frees terminal number 1, BAK01 and SCRATCH01 for the
+  first window (BUGS S21); 30B and 27B know BAK01 to BAK99, BAK05 up from L07's symbol list only.
+  nd500x `nd500_debugger`: `nd500_dap_start(NULL, port)`, `nd500_dap_add_machine(m, number, name)` a
+  program, `nd500_dap_remove_machine` before the machine is freed and with no CPU lock held; dumps with
+  `nd500_dump_load`. An ND-500 dump made before its MAP block version 2 is refused by name.
+
 - The numbers of ND-100 and ND-500 machines are fixed (`SX_ND100_MACHINES`, `SX_ND500_MACHINES`, 16 each): a setting a system manager can
   change, with the scheduler the owner asked for (plan-rt-services.md Q2).
 - nd500x inside nd100x is still built without its MON libraries (ND500X_WITH_NDMON=OFF);
