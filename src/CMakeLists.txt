@@ -79,7 +79,7 @@ add_custom_command(OUTPUT ${SX_COMMANDS_C}
 # MON calls queued to the kernel thread (run/run.h).
 add_library(sxrun STATIC run/run.c)
 target_include_directories(sxrun PUBLIC run)
-target_link_libraries(sxrun PUBLIC sxconsole sxkernel PRIVATE nd100_run mon house_warnings)
+target_link_libraries(sxrun PUBLIC sxconsole sxkernel PRIVATE nd100_run nd500_run mon house_warnings)
 
 add_library(sxshell STATIC shell/line_editor.c shell/command_lookup.c shell/shell.c ${SX_COMMANDS_C})
 target_include_directories(sxshell PUBLIC shell)

@@ -235,7 +235,65 @@ static void test_run_nd100_program(void)
     (void)rmdir(dir);
 }
 
+/* A real ND-500 run: the :DOM named by SX_TEST_DOM (nd-lang's tests/ndlink/TRAP2.DOM, a
+ * PLANC-500 program) runs on nd500x with every MON call and every ndmonlib step of the run
+ * library on the kernel thread. Its expected output is nd-lang's tests/oracle/traps/TRAP2.out,
+ * made by the real PLANC-500 G compiler's program on nd500x. Fails when SX_TEST_DOM is unset. */
+static void test_run_nd500_program(void)
+{
+    const char *dom = getenv("SX_TEST_DOM");
+    if (dom == NULL || dom[0] == '\0')
+    {
+        printf("SX_TEST_DOM is not set: the path of nd-lang's tests/ndlink/TRAP2.DOM\n");
+    }
+    CHECK(dom != NULL && dom[0] != '\0');
+    if (dom == NULL || dom[0] == '\0')
+    {
+        return;
+    }
+    char dir[] = "/tmp/sxdomXXXXXX";
+    CHECK(mkdtemp(dir) != NULL);
+    SxKernel *k = sx_kernel_start();
+    CHECK(sx_core_start(k, dir) == 0);
+    char why[512] = "";
+    SxRunner *r = sx_runner_create(k, dir, why, sizeof why);
+    if (r == NULL)
+    {
+        printf("runner: %s\n", why);
+    }
+    CHECK(r != NULL);
+    SxConsole *c = sx_console_create();
+    SxSession *s = sx_session_create(r, c);
+    char msg[1024] = "";
+    const int rc = sx_run_program(r, s, SX_PROG_ND500, dom, "", msg, sizeof msg);
+    if (rc != 0)
+    {
+        printf("run: %s\n", msg);
+    }
+    CHECK(rc == 0);
+    char grid[SX_CONSOLE_ROWS][SX_CONSOLE_COLS];
+    (void)sx_console_read_grid(c, grid, NULL, NULL);
+    static const char *const EXPECTED[] = {"START AFTER   2147483647", "ADD4 -2147483648",
+                                           "ADD2       -32768"};
+    for (int i = 0; i < 3; i++)
+    {
+        const bool same = strncmp(grid[i], EXPECTED[i], strlen(EXPECTED[i])) == 0;
+        if (!same)
+        {
+            printf("row %d: %.*s\n", i, SX_CONSOLE_COLS, grid[i]);
+        }
+        CHECK(same);
+    }
+    sx_session_destroy(r, s);
+    sx_console_destroy(c);
+    sx_runner_destroy(r);
+    CHECK(sx_core_stop(k) == 0);
+    sx_kernel_stop(k);
+    (void)rmdir(dir);
+}
+
 const TestCase run_tests[] = {
+    {"run_nd500_program", test_run_nd500_program},
     {"program_find", test_program_find},
     {"run_nd100_program", test_run_nd100_program},
     {NULL, NULL},

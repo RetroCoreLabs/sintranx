@@ -51,7 +51,7 @@ key comes); it is not to be papered over by running waits on the caller's thread
 fixed, only one program at a time may run (nd100x has one CPU per process in any case).
 
 
-## S7 - A program stopped by a monitor call is reported as ended normally
+## S7 - A program stopped by a monitor call is reported as ended normally (fixed)
 
 Measured 2026-12-01, test `run_nd100_program` (`src/tests/test_run.c`), kept failing on
 purpose. A :BPUN that calls MON 145B (no handler in ndmonlib) stops with the notice
@@ -61,9 +61,10 @@ fills it too ("Program exit (MON 0B LEAVE)"), so the text cannot tell the two ap
 the host's own MON handler, `nd100_run_execute` reads its own unused glue and returns ENDED.
 nd500x's glue has `program_ended` for this. Asked of nd100x (nd-lang): the same field, used by
 the run library, and a request field for the host's glue. Not worked around by matching the
-notice text.
+notice text. Fixed 2026-12-02 by nd100x 82887ef (Nd100MonGlue.program_ended, Nd100RunRequest.mon_glue);
+sintranx passes its glue, and the test passes.
 
-## S8 - ND-500 programs cannot run yet: nd500_run calls ndmonlib from the CPU's thread
+## S8 - ND-500 programs cannot run yet: nd500_run calls ndmonlib from the CPU's thread (fixed)
 
 Read 2026-12-01 in nd500x `0146694` `src/mon/nd500_run.c`. Besides the monitor-call handler,
 `nd500_run_execute` calls ndmonlib itself from the thread that runs the CPU: it serves the
@@ -72,4 +73,21 @@ scratch file, polls for ESCAPE every 16384 instructions, and reads a waiting pro
 line. sintranx keeps every ndmonlib call on its kernel thread, because all terminals share the
 SINTRAN state; these calls would race with another terminal's. Asked of nd500x (nd-lang): every
 such call goes through the host's monitor thread, proven by a test that runs the monitor work
-on a second thread. :DOM files answer "not in sintranx yet" until then.
+on a second thread. Fixed 2026-12-02 by nd500x 7df5a19 (Nd500RunRequest.mon_enter, mon_glue);
+sintranx runs those steps on its kernel thread.
+
+## S9 - The ND-500 run test needs a :DOM that is not in this repository yet
+
+`run_nd500_program` (`src/tests/test_run.c`) runs the :DOM named by `SX_TEST_DOM` and fails
+when it is not set, so `make test` fails on a machine without it. With nd-lang's
+`tests/ndlink/TRAP2.DOM` it passes (2026-12-02): the window shows the three lines of nd-lang's
+`tests/oracle/traps/TRAP2.out`. That file is the ND Linker's uncompressed layout (areas at
+fixed file offsets, 6.3 MB on a host disk); a compressed-layout copy of a few KB has been asked
+of nd-lang, to be kept here as test data.
+
+## S10 - nd500x shifts into the sign bit when it reads a read-only page entry
+
+Measured 2026-12-02: `run_nd500_program` with TRAP2.DOM in the sanitizer build. UBSan:
+`nd500_mmu.c:1652: left shift of 128 by 24 places cannot be represented in type 'int'` (nd500x
+`d4f243a`): the four bytes of a page table entry are shifted as `int`, so an entry with bit 31
+set (read-only) is undefined behaviour in C. The fix belongs in nd500x; asked of nd-lang.

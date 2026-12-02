@@ -1,6 +1,6 @@
 # Scripting sintranx from outside
 
-Next: decide the port, then the MCP thread and the terminal list (items 1 and 3 below).
+Next: the MCP server on port 5800 (owner, 2026-12-02), then the MCP thread and the terminal list (items 1 and 3 below).
 
 Owner request (2026-12-01): sintranx must be scriptable from outside, perhaps as nd100x is from
 Python. Analysis of nd100x and RetroTerm below; nothing built yet.
@@ -30,7 +30,7 @@ Owner rule (global): an MCP server is a TCP server on a fixed 127.0.0.1 port, in
 program it belongs to, never stdio and never a separate program; many clients see the same live
 state; calls run one at a time; UI changes go through the UI thread.
 
-- **One MCP server inside sintranx**, on a fixed port.
+- **One MCP server inside sintranx**, on TCP port 5800 of 127.0.0.1 (owner, 2026-12-02).
   - It speaks JSON-RPC, one message per line, on the socket, and the HTTP `/mcp` form so Claude
     Code can connect as it does to RetroTerm.
   - Start the program and the server is on; if the port is taken, sintranx says so and does
@@ -76,6 +76,3 @@ ctest starts `SDL_VIDEO_DRIVER=dummy sintranx --root <folder>` and a Python test
 No window and no sleeps; a failed wait prints the screen it saw. `--exit-after` stays as a
 safety net.
 
-## Open
-
-- The port number (RetroTerm has 5715; nd100x's gateway 5010/5020; COSMOS hub 5010).

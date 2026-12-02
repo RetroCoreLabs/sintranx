@@ -30,6 +30,7 @@
 #include "mon_file_table.h"
 #include "mon_session.h"
 #include "nd100_run.h"
+#include "nd500_run.h"
 
 /* A terminal's session. */
 struct SxSession
@@ -47,6 +48,10 @@ struct SxRunner
     char root[512];
     bool nd100_up;
     SDL_Mutex *nd100_lock; /* one ND-100 CPU per process: one ND-100 program at a time */
+    bool nd500_up;
+    SDL_Mutex *nd500_lock; /* one ND-500 machine: one ND-500 program at a time */
+    Nd500Machine *nd500_machine;
+    Nd500Cpu *nd500_cpu;
 };
 
 /* ---- finding the program file ---- */
@@ -202,6 +207,20 @@ static bool io_is_typed(void *ctx)
 
 /* ---- runner and sessions ---- */
 
+static int nd500_start_call(void *arg)
+{
+    SxRunner *r = arg;
+    nd500_run_machine_start(r->nd500_machine, r->nd500_cpu, NULL, 0);
+    return 0;
+}
+
+static int nd500_stop_call(void *arg)
+{
+    SxRunner *r = arg;
+    nd500_run_machine_stop(r->nd500_machine, r->nd500_cpu);
+    return 0;
+}
+
 SxRunner *sx_runner_create(SxKernel *k, const char *root, char *why, size_t whyn)
 {
     if (k == NULL || why == NULL || whyn == 0)
@@ -233,6 +252,20 @@ SxRunner *sx_runner_create(SxKernel *k, const char *root, char *why, size_t whyn
         return NULL;
     }
     r->nd100_up = true;
+    /* The ND-500 machine of `nd500x --shell`, set up on the kernel thread: it gives ndmonlib
+     * its services and file table. */
+    r->nd500_lock = SDL_CreateMutex();
+    r->nd500_machine = SDL_calloc(1, sizeof *r->nd500_machine);
+    r->nd500_cpu = SDL_calloc(1, sizeof *r->nd500_cpu);
+    int res = -1;
+    if (r->nd500_lock == NULL || r->nd500_machine == NULL || r->nd500_cpu == NULL ||
+        sx_kernel_call(k, nd500_start_call, r, &res) != 0 || res != 0)
+    {
+        (void)snprintf(why, whyn, "the ND-500 machine did not start");
+        sx_runner_destroy(r);
+        return NULL;
+    }
+    r->nd500_up = true;
     return r;
 }
 
@@ -242,10 +275,17 @@ void sx_runner_destroy(SxRunner *r)
     {
         return;
     }
+    if (r->nd500_up)
+    {
+        (void)sx_kernel_call(r->kernel, nd500_stop_call, r, NULL);
+    }
     if (r->nd100_up)
     {
         nd100_run_machine_stop();
     }
+    SDL_free(r->nd500_cpu);
+    SDL_free(r->nd500_machine);
+    SDL_DestroyMutex(r->nd500_lock);
     SDL_DestroyMutex(r->nd100_lock);
     SDL_free(r);
 }
@@ -410,9 +450,8 @@ static int run_nd100(SxRunner *r, SxSession *s, const char *path, const char *ar
     req.stop_flag = &s->abort;
     req.mon_handler = mon_handler;
     req.mon_context = &mj;
+    req.mon_glue = &mj.glue; /* how the run ended is read from the glue our handler uses */
     static Nd100RunResult res;
-    /* BUGS.md S7: with the host's own handler nd100_run_execute reports ENDED also when a MON
-     * call stopped the program; nd100x is to say which end it was. */
     const Nd100RunEnd end = nd100_run_execute(&req, &res);
     switch (end)
     {
@@ -430,6 +469,99 @@ static int run_nd100(SxRunner *r, SxSession *s, const char *path, const char *ar
     }
 }
 
+/* ---- the ND-500 run ---- */
+
+typedef struct
+{
+    SxKernel *kernel;
+    Nd500MonGlue glue;
+    Nd500Cpu *cpu;
+    const Nd500MonCall *call;
+    uint32_t *out_resolved;
+    int result;
+} Mon500Job;
+
+static int mon500_call(void *arg)
+{
+    Mon500Job *m = arg;
+    m->result = nd500_mon_glue_call(&m->glue, m->cpu, m->call, m->out_resolved);
+    return 0;
+}
+
+/* The CPU's MON handler, on the terminal thread: the call runs on the kernel thread while the
+ * CPU waits here (the glue reads and writes the CPU's memory, which nothing else touches
+ * meanwhile). */
+static int mon500_handler(void *context, Nd500Cpu *cpu, const Nd500MonCall *call,
+                          uint32_t *out_resolved)
+{
+    Mon500Job *m = context;
+    m->cpu = cpu;
+    m->call = call;
+    m->out_resolved = out_resolved;
+    if (sx_kernel_call(m->kernel, mon500_call, m, NULL) != 0)
+    {
+        (void)snprintf(m->glue.stop_text, sizeof m->glue.stop_text,
+                       "MON %oB: the kernel thread is stopping\n", (unsigned)call->mon_number);
+        return 0;
+    }
+    return m->result;
+}
+
+/* nd500_run's own ndmonlib steps (begin, the ESCAPE poll, the input wait, release): on the
+ * kernel thread. The input wait blocks it (BUGS.md S6). */
+static int mon500_enter(void *mon_host, int (*fn)(void *arg), void *arg)
+{
+    int res = -1;
+    if (sx_kernel_call((SxKernel *)mon_host, fn, arg, &res) != 0)
+    {
+        return -1;
+    }
+    return res;
+}
+
+static int run_nd500(SxRunner *r, SxSession *s, const char *path, const char *args, char *msg,
+                     size_t msgn)
+{
+    static Mon500Job mj; /* one ND-500 program at a time (nd500_lock) */
+    memset(&mj, 0, sizeof mj);
+    mj.kernel = r->kernel;
+    mj.glue.session = &s->mon;
+    mj.glue.collect_stop = 1;
+    Nd500RunRequest req;
+    memset(&req, 0, sizeof req);
+    req.machine = r->nd500_machine;
+    req.cpu = r->nd500_cpu;
+    req.args = args;
+    req.session = &s->mon;
+    req.console = &s->io;
+    req.stop_flag = &s->abort;
+    req.mon_handler = mon500_handler;
+    req.mon_context = &mj;
+    req.mon_glue = &mj.glue;
+    req.mon_enter = mon500_enter;
+    req.mon_host = r->kernel;
+    static Nd500RunResult res;
+    char why[512] = "";
+    const Nd500RunEnd end = nd500_run_program(&req, path, &res, why, sizeof why);
+    switch (end)
+    {
+    case ND500_RUN_ENDED:
+        return 0;
+    case ND500_RUN_ABORTED:
+        (void)snprintf(msg, msgn, "aborted");
+        return -1;
+    case ND500_RUN_PLACE_FAILED:
+        (void)snprintf(msg, msgn, "%s: %s", path, why);
+        return -1;
+    case ND500_RUN_INPUT_ENDED:
+        (void)snprintf(msg, msgn, "the program waits for input and none can come");
+        return -1;
+    default:
+        (void)snprintf(msg, msgn, "%s", (res.text[0] != '\0') ? res.text : "the CPU stopped");
+        return -1;
+    }
+}
+
 int sx_run_program(SxRunner *r, SxSession *s, SxProgKind kind, const char *path,
                    const char *args, char *msg, size_t msgn)
 {
@@ -438,21 +570,26 @@ int sx_run_program(SxRunner *r, SxSession *s, SxProgKind kind, const char *path,
         return -1;
     }
     msg[0] = '\0';
-    if (kind == SX_PROG_ND500)
-    {
-        (void)snprintf(msg, msgn, "%s: ND-500 programs (:DOM) are not in sintranx yet", path);
-        return -1;
-    }
-    if (kind != SX_PROG_ND100)
+    if (kind != SX_PROG_ND100 && kind != SX_PROG_ND500)
     {
         (void)snprintf(msg, msgn, "%s: not a program", path);
         return -1;
     }
     s->abort = 0;
     sx_console_set_bytes_only(s->con, true);
-    SDL_LockMutex(r->nd100_lock);
-    const int rc = run_nd100(r, s, path, (args != NULL) ? args : "", msg, msgn);
-    SDL_UnlockMutex(r->nd100_lock);
+    int rc;
+    if (kind == SX_PROG_ND100)
+    {
+        SDL_LockMutex(r->nd100_lock);
+        rc = run_nd100(r, s, path, (args != NULL) ? args : "", msg, msgn);
+        SDL_UnlockMutex(r->nd100_lock);
+    }
+    else
+    {
+        SDL_LockMutex(r->nd500_lock);
+        rc = run_nd500(r, s, path, (args != NULL) ? args : "", msg, msgn);
+        SDL_UnlockMutex(r->nd500_lock);
+    }
     sx_console_set_bytes_only(s->con, false);
     return rc;
 }
