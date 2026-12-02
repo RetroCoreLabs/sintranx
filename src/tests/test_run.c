@@ -62,6 +62,24 @@ static const uint16_t ECHO_PROGRAM[] = {
     0153000, /* MON 0      leave */
 };
 
+/* Reads one byte and prints '1' when its bit 7 is set, '0' when not (BUGS S12: a typed byte
+ * reaches the program with even parity in bit 7, as on lane 2; 'C' 103B is 303B there). */
+static const uint16_t PARITY_PROGRAM[] = {
+    0171001,       /* SAT 1 */
+    0170400 | '?', /* SAA '?' */
+    0153002,       /* MON 2      OUTBT */
+    0170400,       /* SAA 0      (error path, skipped) */
+    0171001,       /* SAT 1 */
+    0153001,       /* MON 1      INBT */
+    0170400,       /* SAA 0      (error path, skipped) */
+    0154471,       /* SHA SHR 7  bit 7 to bit 0 (a byte: nothing above it) */
+    0172460,       /* AAA 060    '0' or '1' */
+    0171001,       /* SAT 1 */
+    0153002,       /* MON 2 */
+    0170400,       /* SAA 0      (error path, skipped) */
+    0153000,       /* MON 0      leave */
+};
+
 static void put_be16(FILE *f, uint16_t v)
 {
     (void)fputc((v >> 8u) & 0xFFu, f);
@@ -528,8 +546,89 @@ static void test_nd100_reads_keyboard(void)
     remove_tree(dir);
 }
 
+/* BUGS S12: the byte a program reads has even parity in bit 7 ('C' 103B -> 303B, lane 2). */
+static void test_nd100_key_parity(void)
+{
+    char dir[] = "/tmp/sxrunXXXXXX";
+    CHECK(mkdtemp(dir) != NULL);
+    char path[600];
+    (void)snprintf(path, sizeof path, "%s/SYSTEM", dir);
+    CHECK(mkdir(path, 0755) == 0);
+    (void)snprintf(path, sizeof path, "%s/SYSTEM/PARPROG.BPUN", dir);
+    CHECK(write_bpun(path, PARITY_PROGRAM,
+                     (uint16_t)(sizeof PARITY_PROGRAM / sizeof PARITY_PROGRAM[0])) == 0);
+    CHECK(write_users(dir) == 0);
+    SxKernel *k = sx_kernel_start();
+    CHECK(k != NULL);
+    CHECK(sx_core_start(k, dir) == 0);
+    char why[512] = "";
+    SxRunner *r = sx_runner_create(k, dir, why, sizeof why);
+    CHECK(r != NULL);
+    SxConsole *c = sx_console_create();
+    SxSession *s = sx_session_create(r, c);
+    CHECK(s != NULL);
+    ShellArgs a = {c, r, s};
+    SDL_Thread *t = SDL_CreateThread(shell_thread, "shell", &a);
+    CHECK(t != NULL);
+
+    /* The line; then, once the program's '?' is on the screen (it is reading the keyboard now,
+     * with nothing typed: the case S11 stopped), the key. No RETURN after it: that would be a
+     * second command line, and its result would be read here. */
+    static const char keys[] = "parprog:bpun\r";
+    for (size_t i = 0; i + 1 < sizeof keys; i++)
+    {
+        CHECK(sx_console_put_key(c, (uint16_t)(unsigned char)keys[i]) == 0);
+    }
+    /* The key is typed only once the program's read is blocked waiting for one (counted by
+     * the console): a key typed earlier is found at once and the wait S11 broke never runs. */
+    const uint64_t waits_before = sx_console_key_waits(c);
+    bool prompted = false;
+    for (int i = 0; i < 500 && !prompted; i++)
+    {
+        static char grid[SX_CONSOLE_ROWS][SX_CONSOLE_COLS];
+        const uint64_t gen = sx_console_read_grid(c, grid, NULL, NULL);
+        prompted = (grid[1][0] == '?') && (sx_console_key_waits(c) > waits_before);
+        if (!prompted)
+        {
+            (void)sx_console_wait_change(c, gen, 20);
+        }
+    }
+    CHECK(prompted);
+    CHECK(sx_console_put_key(c, 'C') == 0);
+    SxLineResult res;
+    for (int i = 0; i < 500; i++)
+    {
+        sx_session_result(s, &res);
+        if (res.lines > 0)
+        {
+            break;
+        }
+        static char grid[SX_CONSOLE_ROWS][SX_CONSOLE_COLS];
+        const uint64_t gen = sx_console_read_grid(c, grid, NULL, NULL);
+        (void)sx_console_wait_change(c, gen, 20);
+    }
+    char text[SX_CONSOLE_ROWS * (SX_CONSOLE_COLS + 1) + 1];
+    screen_text(c, text, sizeof text);
+    CHECK(res.ran_program && res.program_ok);
+        CHECK(text[SX_CONSOLE_COLS + 1 + 2] == '1'); /* col 0 '?', col 1 the echo, col 2 */
+    if (!res.program_ok)
+    {
+        printf("stop: %s\n%s\n", res.text, text);
+    }
+
+    sx_console_close(c);
+    SDL_WaitThread(t, NULL);
+    sx_session_destroy(r, s);
+    sx_console_destroy(c);
+    sx_runner_destroy(r);
+    CHECK(sx_core_stop(k) == 0);
+    sx_kernel_stop(k);
+    remove_tree(dir);
+}
+
 const TestCase run_tests[] = {
     {"nd100_reads_keyboard", test_nd100_reads_keyboard},
+    {"nd100_key_parity", test_nd100_key_parity},
     {"shell_file_commands", test_shell_file_commands},
     {"run_nd500_program", test_run_nd500_program},
     {"program_find", test_program_find},

@@ -121,11 +121,14 @@ before the read is found at once and never reaches the wait that S11 broke (nd-l
 Still open, as S6: the wait blocks inside the kernel call, so other terminals' MON calls wait
 too and the abort flag is not seen until a key comes.
 
-## S12 - QED answers every typed line with PARITY ERROR AT LINE 1
+## S12 - QED answers every typed line with PARITY ERROR AT LINE 1 - FIXED 2026-12-02
 
-Measured 2026-12-02 through the MCP server (nd100x 0342132, ndmonlib 5b7c657): `QED` (QED-1644L
-:PROG) starts, prints QED 4.3 and `*`; after `A` every line typed (HELLO FROM QED, `.`, `1,$P`)
-gives `PARITY ERROR AT LINE 1`. The window sends bytes with bit 7 clear. Not known: whether QED
-checks parity on the terminal bytes or on its work file, and what SINTRAN III's terminal driver
-hands it. Settled by: the same keys on lane 2, and the bytes QED's 1B calls return there and here
-(sent to nd-lang 2026-12-02).
+QED-1644L compares every byte it reads with a table of even-parity characters (code at
+007244B). On lane 2 the terminal card sets bit 7 to even parity: A RETURN H E gave 101 215
+110 305 (octal); the window gave bit 7 clear (nd-lang measurements
+nd100-compilers-shell-2026-11-30 section 23). Fixed in src/run/run.c: the read, peek and
+look-ahead a program sees give each byte with even parity (mon_even_parity); the shell's own
+prompt still reads the bytes as typed. Test nd100_key_parity ('C' read as 303B) failed before
+the change. Checked through the MCP server: QED takes text; NC-A06 and LINKER-B01 start and
+prompt, their typed input not yet checked with the parity console. Open: a custom escape
+character with odd parity (mon_is_escape_break compares the whole byte) is not measured.

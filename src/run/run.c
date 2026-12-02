@@ -31,6 +31,7 @@
 #include "mon_config.h"
 #include "mon_file_table.h"
 #include "mon_session.h"
+#include "mon_terminal_state.h"
 #include "nd100_run.h"
 #include "nd500_run.h"
 
@@ -149,10 +150,21 @@ SxProgKind sx_program_find(const char *dir, const char *name, char *out, size_t 
 
 /* ---- the window as ndmonlib's console (called on the kernel thread) ---- */
 
+/* A typed byte as a program reads it: even parity in bit 7, as the terminal card gives it on
+ * lane 2 ('C' 103B is 303B, RETURN 215B; nd-lang measurements nd100-compilers-shell-2026-11-30
+ * section 23). QED checks it and prints PARITY ERROR without it (BUGS S12). The read, the
+ * peek and the look-ahead all give it, or they would disagree. The shell's own prompt reads
+ * the console directly and gets the byte as typed. -1 and key codes above a byte pass as they
+ * are. */
+static int key_as_read(int key)
+{
+    return (key >= 0 && key <= 0377) ? mon_even_parity((uint8_t)key) : key;
+}
+
 static int io_read_char(void *ctx)
 {
     SxSession *s = ctx;
-    return sx_console_read_key(s->con); /* bytes only while a program runs; -1: closed */
+    return key_as_read(sx_console_read_key(s->con)); /* bytes only while a program runs */
 }
 
 static void io_write_char(void *ctx, int ch)
@@ -178,7 +190,7 @@ static int io_peek_char(void *ctx)
 {
     SxSession *s = ctx;
     uint16_t k = 0;
-    return (sx_console_peek_keys(s->con, &k, 1) > 0) ? (int)k : -1;
+    return (sx_console_peek_keys(s->con, &k, 1) > 0) ? key_as_read((int)k) : -1;
 }
 
 static void io_discard_typeahead(void *ctx)
@@ -197,7 +209,7 @@ static size_t io_peek_waiting(void *ctx, uint8_t *out, size_t max)
     const size_t n = sx_console_peek_keys(s->con, keys, room);
     for (size_t i = 0; i < n && i < room; i++)
     {
-        out[i] = (uint8_t)keys[i];
+        out[i] = (uint8_t)key_as_read((int)keys[i]);
     }
     s->peek_seen = n;
     return n;
