@@ -146,13 +146,15 @@ static void test_places(void)
                                     .run = run_until_stopped,
                                     .stop = stop_nothing};
     SxWinService *w = sx_win_create();
-    SxTasks *tasks = sx_tasks_create();
-    SxProcTable *t = sx_procs_create(w, tasks);
+    SxLogins *logins = sx_logins_create();
+    SxTasks *tasks = sx_tasks_create(logins);
+    SxProcTable *t = sx_procs_create(w, tasks, logins);
     SxSubsystems *ss = sx_subsystems_create(NULL);
     char why[256] = "";
+    const uint32_t login = sx_login_start(logins, "GUEST", SX_LOGIN_DESKTOP, why, sizeof why);
     CHECK(sx_subsystems_add(ss, &TWO, why, sizeof why) == 0);
-    const SxProgramWhere free_run = {.user = "GUEST", .session = 4};
-    const SxProgramWhere waits = {.user = "GUEST", .session = 4, .waits = true};
+    const SxProgramWhere free_run = {.user = "GUEST", .session = login};
+    const SxProgramWhere waits = {.user = "GUEST", .session = login, .waits = true};
     CHECK(sx_program_start(ss, &free_run, "/x/P.A", "", why, sizeof why) == 0);
     CHECK(strstr(why, "no process table") != NULL);
     sx_subsystems_set_procs(ss, t);
@@ -162,7 +164,7 @@ static void test_places(void)
     const uint32_t c = sx_program_start(ss, &waits, "/x/R.A", "e", why, sizeof why);
     CHECK(c != 0 && state_is(t, c, SX_PROC_WAITING));
     SxProcInfo info;
-    CHECK(sx_proc_info(t, c, &info) == 0 && strcmp(info.name, "R.A") == 0 && info.session == 4);
+    CHECK(sx_proc_info(t, c, &info) == 0 && strcmp(info.name, "R.A") == 0 && info.session == login);
     sx_programs_reap(ss, false);
     CHECK(sx_procs_count(t) == 3); /* nothing has finished */
     CHECK(sx_program_stop(ss, b) == 0 && state_is(t, b, SX_PROC_STOPPING));
@@ -173,9 +175,13 @@ static void test_places(void)
     CHECK(sx_program_wait(ss, c, msg, sizeof msg) == SX_END_NOT_LOADED); /* ended once */
     sx_programs_reap(ss, true);
     CHECK(sx_procs_count(t) == 0 && sx_tasks_count(tasks, SX_TASK_USER) == 0);
+    CHECK(sx_login_set_ending(logins, login) == 0);
+    CHECK(sx_program_start(ss, &free_run, "/x/P.A", "", why, sizeof why) == 0);
+    CHECK(strstr(why, "the log-in session is ended") != NULL);
     sx_subsystems_destroy(ss);
     sx_procs_destroy(t);
     sx_tasks_destroy(tasks);
+    sx_logins_destroy(logins);
     sx_win_destroy(w);
 }
 
@@ -245,8 +251,8 @@ static void check_drawn(SxSubsystems *ss, SxProcTable *t, int *host)
 static void test_native(void)
 {
     SxWinService *w = sx_win_create();
-    SxTasks *tasks = sx_tasks_create();
-    SxProcTable *t = sx_procs_create(w, tasks);
+    SxTasks *tasks = sx_tasks_create(NULL);
+    SxProcTable *t = sx_procs_create(w, tasks, NULL);
     SxSubsystems *ss = sx_subsystems_create(NULL);
     char why[256] = "";
     int host = 0;

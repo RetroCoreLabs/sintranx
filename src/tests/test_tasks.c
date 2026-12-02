@@ -34,7 +34,7 @@ static const char *row(int r)
 
 static void test_tasks_empty(void)
 {
-    SxTasks *t = sx_tasks_create();
+    SxTasks *t = sx_tasks_create(NULL);
     CHECK(sx_tasks_format(t, &g_grid[0][0], ROWS, COLS) == 8);
     CHECK(strcmp(row(0), "User programs") == 0);
     CHECK(strcmp(row(1), "  (none)") == 0);
@@ -47,10 +47,10 @@ static void test_tasks_empty(void)
 
 static void test_tasks_add_change_remove(void)
 {
-    SxTasks *t = sx_tasks_create();
-    int a = sx_tasks_add(t, SX_TASK_USER, "TERM 1", "local", "shell");
-    int b = sx_tasks_add(t, SX_TASK_SYSTEM, "Desktop", "", "UI thread");
-    int c = sx_tasks_add(t, SX_TASK_USER, "TERM 2", "local", "shell");
+    SxTasks *t = sx_tasks_create(NULL);
+    int a = sx_tasks_add(t, SX_TASK_USER, "TERM 1", "local", "shell", 0);
+    int b = sx_tasks_add(t, SX_TASK_SYSTEM, "Desktop", "", "UI thread", 0);
+    int c = sx_tasks_add(t, SX_TASK_USER, "TERM 2", "local", "shell", 0);
     CHECK(a > 0 && b > a && c > b);
     CHECK(sx_tasks_count(t, SX_TASK_USER) == 2 && sx_tasks_count(t, SX_TASK_RT) == 0);
     CHECK(sx_tasks_set_what(t, c, "LIST-FILES") == 0);
@@ -63,22 +63,22 @@ static void test_tasks_add_change_remove(void)
     CHECK(sx_tasks_set_what(t, a, "x") == -1);
     (void)sx_tasks_format(t, &g_grid[0][0], ROWS, COLS);
     CHECK(strncmp(row(1), "  TERM 2", 8) == 0);
-    int d = sx_tasks_add(t, SX_TASK_RT, "RT", "", "");
+    int d = sx_tasks_add(t, SX_TASK_RT, "RT", "", "", 0);
     CHECK(d > c); /* ids are never reused */
     sx_tasks_destroy(t);
 }
 
 static void test_tasks_limits(void)
 {
-    SxTasks *t = sx_tasks_create();
-    CHECK(sx_tasks_add(t, SX_TASK_GROUPS, "x", "", "") == -1);
-    CHECK(sx_tasks_add(t, SX_TASK_USER, NULL, "", "") == -1);
-    CHECK(sx_tasks_add(NULL, SX_TASK_USER, "x", "", "") == -1);
+    SxTasks *t = sx_tasks_create(NULL);
+    CHECK(sx_tasks_add(t, SX_TASK_GROUPS, "x", "", "", 0) == -1);
+    CHECK(sx_tasks_add(t, SX_TASK_USER, NULL, "", "", 0) == -1);
+    CHECK(sx_tasks_add(NULL, SX_TASK_USER, "x", "", "", 0) == -1);
     for (int i = 0; i < SX_TASKS_MAX; i++)
     {
-        CHECK(sx_tasks_add(t, SX_TASK_USER, "x", "", "") > 0);
+        CHECK(sx_tasks_add(t, SX_TASK_USER, "x", "", "", 0) > 0);
     }
-    CHECK(sx_tasks_add(t, SX_TASK_USER, "x", "", "") == -1); /* full */
+    CHECK(sx_tasks_add(t, SX_TASK_USER, "x", "", "", 0) == -1); /* full */
     /* More rows than fit: the list stops at the last row. */
     CHECK(sx_tasks_format(t, &g_grid[0][0], ROWS, COLS) == ROWS);
     CHECK(sx_tasks_format(t, NULL, ROWS, COLS) == -1);

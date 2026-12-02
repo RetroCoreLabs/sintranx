@@ -67,7 +67,11 @@ const char *sx_runner_root(const SxRunner *r);
  *        the terminal window as its console.
  * @param r   The runner.
  * @param con The terminal's console; it must outlive the session.
- * @return The session, or NULL.
+ * @param user The user it is logged in as, checked by the caller.
+ * @param login The log-in session it belongs to (session.h); it takes a place there until
+ *              sx_session_destroy. The runner must have its process table (sx_runner_set_procs)
+ *              for another than 0.
+ * @return The session, or NULL (also when the log-in session is unknown or ending).
  */
 /**
  * @brief Set the user every new session starts as (the desktop's user). SYSTEM until set.
@@ -94,7 +98,7 @@ void sx_runner_set_procs(SxRunner *r, SxProcTable *t);
 /** @brief The registry of the runner's subsystems (NULL: NULL). */
 SxSubsystems *sx_runner_subsystems(SxRunner *r);
 
-SxSession *sx_session_create(SxRunner *r, SxConsole *con);
+SxSession *sx_session_create(SxRunner *r, SxConsole *con, const char *user, uint32_t login);
 
 /**
  * @brief Free a session. No program may be running in it.

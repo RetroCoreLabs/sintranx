@@ -189,7 +189,7 @@ SxFiles *sx_files_create(SxRunner *r)
     }
     f->runner = r;
     f->con = sx_console_create();
-    f->session = (f->con != NULL) ? sx_session_create(r, f->con) : NULL;
+    f->session = (f->con != NULL) ? sx_session_create(r, f->con, sx_runner_user(r), 0) : NULL;
     f->door = (f->session != NULL) ? sx_native_open(r, f->session) : NULL;
     if (f->door == NULL)
     {

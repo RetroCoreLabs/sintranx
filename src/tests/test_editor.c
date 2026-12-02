@@ -105,8 +105,8 @@ static void desk_up(Desk *d)
     CHECK(d->r != NULL);
     CHECK(sx_runner_set_user(d->r, "GUEST", why, sizeof why) == 0);
     d->w = sx_win_create();
-    d->tasks = sx_tasks_create();
-    d->procs = sx_procs_create(d->w, d->tasks);
+    d->tasks = sx_tasks_create(NULL);
+    d->procs = sx_procs_create(d->w, d->tasks, NULL);
     sx_runner_set_procs(d->r, d->procs);
     CHECK(sx_native_add(sx_runner_subsystems(d->r), sx_editor_program(), d->r) == 0);
 }

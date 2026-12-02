@@ -140,10 +140,15 @@ target_link_libraries(sxshell PUBLIC sxconsole sxrun PRIVATE house_warnings)
 # The desktop's window manager: where windows are, front-to-back order, hit testing. No SDL.
 add_library(sxsystem STATIC system/tasks.c)
 target_include_directories(sxsystem PUBLIC system)
-target_link_libraries(sxsystem PUBLIC SDL3::SDL3-static PRIVATE house_warnings)
+target_link_libraries(sxsystem PUBLIC sxsession SDL3::SDL3-static PRIVATE house_warnings)
 
 add_library(sxkernel STATIC kernel/kernel.c)
 target_include_directories(sxkernel PUBLIC kernel)
+# The log-in sessions (session/session.h).
+add_library(sxsession STATIC session/session.c)
+target_include_directories(sxsession PUBLIC session)
+target_link_libraries(sxsession PUBLIC SDL3::SDL3-static PRIVATE house_warnings)
+
 target_link_libraries(sxkernel PUBLIC SDL3::SDL3-static PRIVATE house_warnings)
 
 add_library(sxcore STATIC core/core.c)
@@ -159,12 +164,12 @@ target_link_libraries(sintranx PRIVATE sxproc sxwin sxapps sxui sxnative sxmcp s
                       SDL3::SDL3-static ${SX_PLATFORM_LIBS} house_warnings)
 
 enable_testing()
-add_executable(sintranx_unit_tests tests/test_main.c tests/test_console.c tests/test_shell.c tests/test_wm.c tests/test_tasks.c tests/test_kernel.c tests/test_core.c tests/test_run.c tests/test_mcp.c tests/test_native.c tests/test_files.c tests/test_wincall.c tests/test_proc.c tests/test_tek.c tests/test_editor.c tests/test_subsys.c)
+add_executable(sintranx_unit_tests tests/test_main.c tests/test_console.c tests/test_shell.c tests/test_wm.c tests/test_tasks.c tests/test_kernel.c tests/test_core.c tests/test_run.c tests/test_mcp.c tests/test_native.c tests/test_files.c tests/test_wincall.c tests/test_proc.c tests/test_tek.c tests/test_editor.c tests/test_subsys.c tests/test_session.c)
 target_link_libraries(sintranx_unit_tests PRIVATE mon sxsubsys sxtek sxproc sxwin sxapps sxui sxcore sxkernel sxsystem sxdesktop sxshell sxnative sxrun sxmcp sxconsole house_warnings)
 
 # One ctest entry per suite (the runner's --suite), as nd100x registers one per test program,
 # so a failure names its suite. Label "unit".
-set(SX_SUITES console shell wm tasks kernel core run mcp native files wincall proc tek editor subsys)
+set(SX_SUITES console shell wm tasks kernel core run mcp native files wincall proc tek editor subsys session)
 # Test data (tests/data/README.md), handed to the tests by environment.
 set(SX_TEST_ENV "SX_TEST_SRC=${CMAKE_CURRENT_SOURCE_DIR}"
     "SX_TEST_DOM=${CMAKE_CURRENT_SOURCE_DIR}/tests/data/TRAP2.DOM"

@@ -39,6 +39,7 @@
 
 #include <SDL3/SDL.h>
 
+#include "session.h"
 #include "tasks.h"
 #include "wincall.h"
 
@@ -73,8 +74,9 @@ typedef struct
     const char *user; /* cut to SX_PROC_USER_MAX, in the task list to SX_TASK_OWNER_MAX */
     const char *what; /* the task list's text; cut to SX_TASK_WHAT_MAX */
     SxMachine machine;
-    unsigned session;   /* the session's number; 0: none */
+    uint32_t session;   /* the log-in session (session.h); 0: sintranx itself, RT programs */
     size_t memory_size; /* bytes of call memory, zeroed (native programs); 0: none */
+    unsigned terminal;  /* its terminal's number in SINTRAN III; 0: none */
 } SxProcStart;
 
 /* A program's record, as a copy. */
@@ -84,7 +86,8 @@ typedef struct
     char name[SX_PROC_NAME_MAX + 1];
     char user[SX_PROC_USER_MAX + 1];
     SxMachine machine;
-    unsigned session;
+    uint32_t session;
+    unsigned terminal;
     SDL_Time started; /* SDL_GetCurrentTime: nanoseconds since 1970; 0 when not known */
     int task_id;      /* its line in the task list; -1 when that list was full */
     SxProcState state;
@@ -97,9 +100,10 @@ typedef void (*SxProcRelease)(void *context);
  * @brief Make an empty process table.
  * @param w The window service; it must outlive the table.
  * @param tasks The task list; it must outlive the table.
- * @return The table, or NULL (an argument is NULL, out of memory, no lock).
+ * @param logins The log-in sessions; must outlive the table. NULL: programs of session 0 only.
+ * @return The table, or NULL (w or tasks is NULL, out of memory, no lock).
  */
-SxProcTable *sx_procs_create(SxWinService *w, SxTasks *tasks);
+SxProcTable *sx_procs_create(SxWinService *w, SxTasks *tasks, SxLogins *logins);
 
 /**
  * @brief End every program still in the table (sx_proc_end) and free the table. No program's
@@ -122,13 +126,28 @@ size_t sx_procs_count(SxProcTable *t);
  */
 SxWinService *sx_procs_win(SxProcTable *t);
 
+/** @brief The log-in sessions the table was made with (NULL: NULL). */
+SxLogins *sx_procs_logins(SxProcTable *t);
+
+/**
+ * @brief The programs of a log-in session, newest first. Session 0 has no list: what runs in it
+ *        (RT programs, sintranx's own) is no session's.
+ * @param t The table.
+ * @param session The session.
+ * @param out Gets at most max numbers; may be NULL when max is 0.
+ * @param max Room in out.
+ * @return How many there are, also when more than max.
+ */
+size_t sx_procs_of(SxProcTable *t, uint32_t session, uint32_t *out, size_t max);
+
 /**
  * @brief Make a program's record, its call memory and its task list line, and make the program
  *        known to the window call.
  * @param t The table.
  * @param s What it is started with; name, user and what may not be NULL.
  * @return The program's number: never 0, never given twice by one table; 0 when refused (bad
- *         argument, out of memory, no room in the window call, numbers used up).
+ *         argument, the session is unknown or ending, out of memory, no room in the window
+ *         call, numbers used up).
  */
 uint32_t sx_proc_start(SxProcTable *t, const SxProcStart *s);
 

@@ -642,7 +642,7 @@ static void *editor_create(SxProgram *p, void *host)
     (void)snprintf(e->me, sizeof e->me, "%s", sx_runner_user(r));
     (void)snprintf(e->first, sizeof e->first, "%.*s", (int)sizeof e->first - 1, p->args);
     e->con = sx_console_create();
-    e->session = (e->con != NULL) ? sx_session_create(r, e->con) : NULL;
+    e->session = (e->con != NULL) ? sx_session_create(r, e->con, sx_runner_user(r), 0) : NULL;
     e->door = (e->session != NULL) ? sx_native_open(r, e->session) : NULL;
     if (e->door == NULL)
     {

@@ -38,6 +38,7 @@
 #include "notice.h"
 #include "proc.h"
 #include "run.h"
+#include "session.h"
 #include "tasks.h"
 #include "wm.h"
 
@@ -72,6 +73,10 @@ typedef struct
  * freed after the last one. */
 static SxTasks *s_tasks;
 
+/* The log-in sessions (session/session.h), and the one the desktop shows; 0: none. */
+static SxLogins *s_logins;
+static uint32_t s_login;
+
 /* Runs programs (run.h). Made after the SINTRAN core started, before any terminal; NULL when
  * the core or the machine did not start (the shell then says a program cannot be run). */
 static SxRunner *s_runner;
@@ -91,8 +96,12 @@ static SxSubsystems *s_subsystems;
  * 5800 was taken; the program then runs without it. */
 static SxMcp *s_mcp;
 
-/* The user of a local terminal until logins exist (plan-modern-sintran.md section 8). */
-#define LOCAL_USER "local"
+/* The user of the log-in session the desktop shows. */
+static const char *login_user_name(void)
+{
+    static SxLoginInfo info;
+    return (sx_login_info(s_logins, s_login, &info) == 0) ? info.user : "";
+}
 
 static int SDLCALL shell_thread(void *arg)
 {
@@ -168,15 +177,15 @@ static Terminal *terminal_open(SxWm *wm, int number)
         SDL_free(t);
         return NULL;
     }
-    t->session = sx_session_create(s_runner, t->con); /* NULL when s_runner is NULL */
+    t->session = sx_session_create(s_runner, t->con, login_user_name(), s_login); /* NULL: no runner */
     t->shell = SDL_CreateThread(shell_thread, "shell", t);
     if (t->shell == NULL)
     {
         SDL_Log("shell thread: %s", SDL_GetError());
     }
     (void)sx_mcp_add_terminal(s_mcp, number, t->con, t->session); /* NULL server: nothing */
-    t->task_id = sx_tasks_add(s_tasks, SX_TASK_USER, title, LOCAL_USER,
-                              (t->shell != NULL) ? "shell" : "shell did not start");
+    t->task_id = sx_tasks_add(s_tasks, SX_TASK_USER, title, login_user_name(),
+                              (t->shell != NULL) ? "shell" : "shell did not start", s_login);
     return t;
 }
 
@@ -588,13 +597,12 @@ static void menu_new_terminal(SxWm *wm, int *next_number)
     }
 }
 
-/* Start a native program by its name, as the desktop's user. SYSTEM is the default user until
- * the log-in exists (plan-native-apps.md). Its number, 0 when refused. */
+/* Start a native program by its name, in the log-in session the desktop shows. Its number, 0
+ * when refused. */
 static uint32_t start_native(const SxNativeProgram *program, const char *args)
 {
     char why[256] = "";
-    const SxProgramWhere where = {.user = (s_runner != NULL) ? sx_runner_user(s_runner)
-                                                             : "SYSTEM"};
+    const SxProgramWhere where = {.user = login_user_name(), .session = s_login};
     const uint32_t number =
         sx_program_start(s_subsystems, &where, program->name, args, why, sizeof why);
     if (number == 0)
@@ -704,7 +712,7 @@ static void machine_lines_add(void)
             (void)snprintf(what, sizeof what,
                            (sub->places == 1) ? "%s, one program at a time" : "%s, %u programs",
                            sub->engine, sub->places);
-            s_machine_lines[i] = sx_tasks_add(s_tasks, SX_TASK_SYSTEM, name, "", what);
+            s_machine_lines[i] = sx_tasks_add(s_tasks, SX_TASK_SYSTEM, name, "", what, 0);
         }
     }
 }
@@ -1159,8 +1167,9 @@ int main(int argc, char *argv[])
         return 1;
     }
     s_win = sx_win_create();
-    s_tasks = sx_tasks_create();
-    s_procs = sx_procs_create(s_win, s_tasks); /* NULL when either is */
+    s_logins = sx_logins_create();
+    s_tasks = sx_tasks_create(s_logins);
+    s_procs = sx_procs_create(s_win, s_tasks, s_logins); /* NULL when either is */
     if (s_procs == NULL)
     {
         SDL_Log("task list: %s", SDL_GetError());
@@ -1169,7 +1178,7 @@ int main(int argc, char *argv[])
         SDL_Quit();
         return 1;
     }
-    const int ui_task = sx_tasks_add(s_tasks, SX_TASK_SYSTEM, "Desktop", "", "UI thread");
+    const int ui_task = sx_tasks_add(s_tasks, SX_TASK_SYSTEM, "Desktop", "", "UI thread", 0);
     /* The kernel thread: every MON call will be queued to it (kernel.h). No CPU queues calls
      * yet; that comes with the run-one-program libraries from nd100x and nd500x. */
     SxKernel *kernel = sx_kernel_start();
@@ -1178,7 +1187,7 @@ int main(int argc, char *argv[])
         SDL_Log("kernel thread: %s", SDL_GetError());
     }
     const int kernel_task =
-        (kernel != NULL) ? sx_tasks_add(s_tasks, SX_TASK_SYSTEM, "Kernel", "", "MON call queue")
+        (kernel != NULL) ? sx_tasks_add(s_tasks, SX_TASK_SYSTEM, "Kernel", "", "MON call queue", 0)
                          : -1;
     /* The one SINTRAN core, on the kernel thread. --root DIR names the host folder that
      * holds the SINTRAN files; without it, ndmonlib's default (the current folder). */
@@ -1224,7 +1233,7 @@ int main(int argc, char *argv[])
     }
     const int core_task =
         core_up ? sx_tasks_add(s_tasks, SX_TASK_SYSTEM, "SINTRAN core", "",
-                               (root != NULL) ? root : "root: current folder")
+                               (root != NULL) ? root : "root: current folder", 0)
                 : -1;
     /* The ND-100 machine programs run on, set up as `nd100x --shell` has it. */
     char why[512] = "";
@@ -1248,6 +1257,11 @@ int main(int argc, char *argv[])
         SDL_Log("--user %s: %s", login_user, (s_runner == NULL) ? "no SINTRAN core" : why);
         login_ok = false;
     }
+    if (login_ok)
+    {
+        s_login = sx_login_start(s_logins, (s_runner != NULL) ? sx_runner_user(s_runner) : "SYSTEM",
+                                 SX_LOGIN_DESKTOP, why, sizeof why);
+    }
     char mcp_why[256] = "";
     s_ui_lock = SDL_CreateMutex();
     s_ui_done = SDL_CreateCondition();
@@ -1265,7 +1279,7 @@ int main(int argc, char *argv[])
     (void)snprintf(mcp_where, sizeof mcp_where, "127.0.0.1:%u, MCP over HTTP /mcp",
                    (unsigned)sx_mcp_port(s_mcp));
     const int mcp_task =
-        (s_mcp != NULL) ? sx_tasks_add(s_tasks, SX_TASK_SYSTEM, "MCP server", "", mcp_where) : -1;
+        (s_mcp != NULL) ? sx_tasks_add(s_tasks, SX_TASK_SYSTEM, "MCP server", "", mcp_where, 0) : -1;
     if (s_mcp != NULL)
     {
         SDL_Log("MCP server on port %u", (unsigned)sx_mcp_port(s_mcp)); /* a test reads it */
@@ -1360,6 +1374,7 @@ int main(int argc, char *argv[])
     (void)sx_tasks_remove(s_tasks, kernel_task);
     (void)sx_tasks_remove(s_tasks, ui_task);
     sx_tasks_destroy(s_tasks);
+    sx_logins_destroy(s_logins);
     SDL_DestroyRenderer(ren);
     SDL_DestroyWindow(win);
     SDL_Quit();

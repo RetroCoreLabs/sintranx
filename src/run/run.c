@@ -37,7 +37,9 @@ struct SxSession
     MonSession mon;      /* ndmonlib's record; used on the kernel thread only */
     ConsoleIO io;        /* the window as ndmonlib's console */
     SxConsole *con;
-    SxRunner *runner;    /* the runner that made it (its start user) */
+    SxRunner *runner;    /* the runner that made it */
+    uint32_t login;      /* its log-in session (session.h) */
+    char user[MON_USER_NAME_MAX]; /* the user it was logged in as */
     size_t peek_seen;    /* keys waiting at the last peek_waiting (wait_for_new_input) */
     SDL_AtomicInt abort;   /* sx_session_abort during the line */
     SDL_AtomicInt reading; /* its program's thread waits for a key */
@@ -289,26 +291,35 @@ static int session_init_call(void *arg)
     SxSession *s = arg;
     mon_session_init(&s->mon);
     s->mon.console = &s->io;
-    (void)snprintf(s->mon.user, sizeof s->mon.user, "%s", s->runner->user);
+    (void)snprintf(s->mon.user, sizeof s->mon.user, "%s", s->user);
     return 0;
 }
 
-SxSession *sx_session_create(SxRunner *r, SxConsole *con)
+SxSession *sx_session_create(SxRunner *r, SxConsole *con, const char *user, uint32_t login)
 {
-    if (r == NULL || con == NULL)
+    if (r == NULL || con == NULL || user == NULL || strlen(user) >= MON_USER_NAME_MAX)
+    {
+        return NULL;
+    }
+    SxLogins *logins = sx_procs_logins(r->procs);
+    if (sx_login_take(logins, login) != 0)
     {
         return NULL;
     }
     SxSession *s = SDL_calloc(1, sizeof *s);
     if (s == NULL)
     {
+        sx_login_give(logins, login);
         return NULL;
     }
     s->con = con;
     s->runner = r;
+    s->login = login;
+    (void)snprintf(s->user, sizeof s->user, "%s", user);
     s->result_lock = SDL_CreateMutex();
     if (s->result_lock == NULL)
     {
+        sx_login_give(logins, login);
         SDL_free(s);
         return NULL;
     }
@@ -325,6 +336,7 @@ SxSession *sx_session_create(SxRunner *r, SxConsole *con)
     int res = -1;
     if (sx_kernel_call(r->kernel, session_init_call, s, &res) != 0 || res != 0)
     {
+        sx_login_give(logins, login);
         SDL_DestroyMutex(s->result_lock);
         SDL_free(s);
         return NULL;
@@ -332,15 +344,12 @@ SxSession *sx_session_create(SxRunner *r, SxConsole *con)
     return s;
 }
 
-/* Close what the session still has open (its open_files hold host FILE handles). NULL
- * context: only the write-back of an ND-500 file mapped as a segment needs one, and a
- * program's own end (MON 0B) does that with its context. */
-static int session_close_call(void *arg)
+/* What the session holds is given back (files, reservations, its scratch file). The written pages
+ * of an ND-500 file mapped as a segment were brought back by the program's own end. */
+static int session_end_call(void *arg)
 {
     SxSession *s = arg;
-    MonSession *before = mon_session_serve(&s->mon);
-    mon_file_table_close_all_for_exit(NULL);
-    (void)mon_session_serve(before);
+    mon_session_end(&s->mon);
     return 0;
 }
 
@@ -352,7 +361,8 @@ void sx_session_destroy(SxRunner *r, SxSession *s)
     }
     if (r != NULL)
     {
-        (void)sx_kernel_call(r->kernel, session_close_call, s, NULL);
+        (void)sx_kernel_call(r->kernel, session_end_call, s, NULL);
+        sx_login_give(sx_procs_logins(r->procs), s->login);
     }
     SDL_DestroyMutex(s->result_lock);
     SDL_free(s);
@@ -615,7 +625,8 @@ static int start_and_wait(SxRunner *r, SxSession *s, const char *path, const cha
     }
     const SxProgramWhere where = {.mon = &s->mon,
                                   .user = j.user,
-                                  .session = j.terminal,
+                                  .session = s->login,
+                                  .terminal = j.terminal,
                                   .waits = true,
                                   .say = program_say,
                                   .wake = program_wake,

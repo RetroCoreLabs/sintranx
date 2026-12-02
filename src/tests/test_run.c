@@ -94,8 +94,8 @@ typedef struct
 static void procs_up(Procs *p, SxRunner *r)
 {
     p->w = sx_win_create();
-    p->tasks = sx_tasks_create();
-    p->t = sx_procs_create(p->w, p->tasks);
+    p->tasks = sx_tasks_create(NULL);
+    p->t = sx_procs_create(p->w, p->tasks, NULL);
     CHECK(p->t != NULL);
     sx_runner_set_procs(r, p->t);
 }
@@ -105,7 +105,7 @@ static void procs_check_and_free(Procs *p, uint32_t runs)
 {
     CHECK(sx_procs_count(p->t) == 0);
     CHECK(sx_tasks_count(p->tasks, SX_TASK_USER) == 0);
-    const SxProcStart s = {"NEXT", "GUEST", "native program", SX_MACHINE_NATIVE, 0, 0};
+    const SxProcStart s = {"NEXT", "GUEST", "native program", SX_MACHINE_NATIVE, 0, 0, 0};
     CHECK(sx_proc_start(p->t, &s) == runs + 1);
     sx_procs_destroy(p->t);
     sx_tasks_destroy(p->tasks);
@@ -339,7 +339,7 @@ static char run_window_program(const char *dom, const uint16_t *words, WinDo wha
     Procs procs;
     procs_up(&procs, r);
     SxConsole *c = sx_console_create();
-    SxSession *s = sx_session_create(r, c);
+    SxSession *s = sx_session_create(r, c, "SYSTEM", 0);
     WinRun run = {.r = r, .s = s, .path = (dom != NULL) ? dom : path};
     SDL_SetAtomicInt(&run.done, 0);
     SDL_Thread *t = SDL_CreateThread(win_run_thread, "window program", &run);
@@ -483,7 +483,7 @@ static void machine_wait(const char *dom, const char *told, bool abort)
     {
         memset(&run[i], 0, sizeof run[i]);
         run[i].r = r;
-        run[i].s = sx_session_create(r, c[i]);
+        run[i].s = sx_session_create(r, c[i], "SYSTEM", 0);
         run[i].path = (dom != NULL) ? dom : path;
         t[i] = SDL_CreateThread(win_run_thread, "window program", &run[i]);
         for (int n = 0; i == 0 && n < 1000 && sx_win_count(procs.w) < 2; n++)
@@ -581,7 +581,7 @@ static void test_run_texts(void)
     Procs procs;
     procs_up(&procs, r);
     SxConsole *c = sx_console_create();
-    SxSession *s = sx_session_create(r, c);
+    SxSession *s = sx_session_create(r, c, "SYSTEM", 0);
     char path[600];
     (void)snprintf(path, sizeof path, "%s/NONE.BPUN", dir);
     text_of_run(r, s, path, "Cannot open '", "': ");
@@ -688,7 +688,7 @@ static void test_run_nd100_program(void)
     Procs procs;
     procs_up(&procs, r);
     SxConsole *c = sx_console_create();
-    SxSession *s = sx_session_create(r, c);
+    SxSession *s = sx_session_create(r, c, "SYSTEM", 0);
     CHECK(s != NULL);
 
     char msg[1024] = "";
@@ -704,7 +704,7 @@ static void test_run_nd100_program(void)
     /* From the shell: the name typed in lower case, with its type (no type finds :PROG only,
      * as on lane 2), finds SYSTEM's OKPROG:BPUN. */
     SxConsole *c2 = sx_console_create();
-    SxSession *s2 = sx_session_create(r, c2);
+    SxSession *s2 = sx_session_create(r, c2, "SYSTEM", 0);
     ShellArgs args = {c2, r, s2};
     SDL_Thread *t = SDL_CreateThread(shell_thread, "shell", &args);
     CHECK(t != NULL);
@@ -791,7 +791,7 @@ static void test_run_nd500_program(void)
     Procs procs;
     procs_up(&procs, r);
     SxConsole *c = sx_console_create();
-    SxSession *s = sx_session_create(r, c);
+    SxSession *s = sx_session_create(r, c, "SYSTEM", 0);
     char msg[1024] = "";
     const int rc = sx_run_program(r, s, dom, "", msg, sizeof msg);
     if (rc != 0)
@@ -867,7 +867,7 @@ static void test_shell_file_commands(void)
     CHECK(strcmp(sx_runner_user(r), "SYSTEM") == 0);
     CHECK(sx_runner_set_user(r, "GUEST", why, sizeof why) == 0);
     SxConsole *c = sx_console_create();
-    SxSession *s = sx_session_create(r, c);
+    SxSession *s = sx_session_create(r, c, "GUEST", 0);
     CHECK(s != NULL);
     ShellArgs a = {c, r, s};
     SDL_Thread *t = SDL_CreateThread(shell_thread, "shell", &a);
@@ -939,7 +939,7 @@ static void test_nd100_reads_keyboard(void)
     Procs procs;
     procs_up(&procs, r);
     SxConsole *c = sx_console_create();
-    SxSession *s = sx_session_create(r, c);
+    SxSession *s = sx_session_create(r, c, "SYSTEM", 0);
     CHECK(s != NULL);
     ShellArgs a = {c, r, s};
     SDL_Thread *t = SDL_CreateThread(shell_thread, "shell", &a);
@@ -1024,7 +1024,7 @@ static void test_nd100_abort_while_waiting(void)
     Procs procs;
     procs_up(&procs, r);
     SxConsole *c = sx_console_create();
-    SxSession *s = sx_session_create(r, c);
+    SxSession *s = sx_session_create(r, c, "SYSTEM", 0);
     CHECK(s != NULL);
     ShellArgs a = {c, r, s};
     SDL_Thread *t = SDL_CreateThread(shell_thread, "shell", &a);
@@ -1061,7 +1061,7 @@ static void test_nd100_abort_while_waiting(void)
     sx_program_doing(sx_runner_subsystems(r), 1, doing, sizeof doing);
     CHECK(info.state == SX_PROC_RUNNING && strcmp(doing, "reading the keyboard") == 0);
     CHECK(strcmp(info.name, "ECHOPROG.BPUN") == 0 && strcmp(info.user, "SYSTEM") == 0);
-    CHECK(info.machine == SX_MACHINE_ND100 && info.session == 1); /* terminal 1 */
+    CHECK(info.machine == SX_MACHINE_ND100 && info.session == 0 && info.terminal == 1);
     CHECK(sx_procs_count(procs.t) == 1);
     /* No key: the program is stopped while it waits (S6: the wait is on its own thread). */
     sx_session_abort(s);
@@ -1113,7 +1113,7 @@ static void test_nd100_key_parity(void)
     Procs procs;
     procs_up(&procs, r);
     SxConsole *c = sx_console_create();
-    SxSession *s = sx_session_create(r, c);
+    SxSession *s = sx_session_create(r, c, "SYSTEM", 0);
     CHECK(s != NULL);
     ShellArgs a = {c, r, s};
     SDL_Thread *t = SDL_CreateThread(shell_thread, "shell", &a);

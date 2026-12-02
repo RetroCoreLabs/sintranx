@@ -19,6 +19,7 @@ typedef struct
 {
     int id; /* 0 = free slot */
     SxTaskGroup group;
+    uint32_t login;
     char name[SX_TASK_NAME_MAX + 1];
     char owner[SX_TASK_OWNER_MAX + 1];
     char what[SX_TASK_WHAT_MAX + 1];
@@ -27,6 +28,7 @@ typedef struct
 struct SxTasks
 {
     SDL_Mutex *lock;
+    SxLogins *logins;
     TaskEntry entries[SX_TASKS_MAX]; /* in the order added; removal closes the gap */
     size_t count;
     int next_id;
@@ -35,7 +37,7 @@ struct SxTasks
 static const char *const GROUP_TITLES[SX_TASK_GROUPS] = {
     "User programs", "RT programs", "System parts (no user started them)"};
 
-SxTasks *sx_tasks_create(void)
+SxTasks *sx_tasks_create(SxLogins *logins)
 {
     SxTasks *t = SDL_calloc(1, sizeof *t);
     if (t == NULL)
@@ -48,6 +50,7 @@ SxTasks *sx_tasks_create(void)
         SDL_free(t);
         return NULL;
     }
+    t->logins = logins;
     t->next_id = 1;
     return t;
 }
@@ -63,10 +66,11 @@ void sx_tasks_destroy(SxTasks *t)
 }
 
 int sx_tasks_add(SxTasks *t, SxTaskGroup group, const char *name, const char *owner,
-                 const char *what)
+                 const char *what, uint32_t login)
 {
     if (t == NULL || name == NULL || owner == NULL || what == NULL || (int)group < 0 ||
-        group >= SX_TASK_GROUPS)
+        group >= SX_TASK_GROUPS || (group != SX_TASK_USER && login != 0) ||
+        !sx_login_open(t->logins, login))
     {
         return -1;
     }
@@ -77,6 +81,7 @@ int sx_tasks_add(SxTasks *t, SxTaskGroup group, const char *name, const char *ow
         TaskEntry *e = &t->entries[t->count];
         e->id = t->next_id;
         e->group = group;
+        e->login = login;
         (void)snprintf(e->name, sizeof e->name, "%s", name);
         (void)snprintf(e->owner, sizeof e->owner, "%s", owner);
         (void)snprintf(e->what, sizeof e->what, "%s", what);

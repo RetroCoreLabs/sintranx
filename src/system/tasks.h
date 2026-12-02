@@ -23,6 +23,9 @@
 
 #include <stdbool.h>
 #include <stddef.h>
+#include <stdint.h>
+
+#include "session.h"
 
 #define SX_TASKS_MAX      128
 #define SX_TASK_NAME_MAX  32
@@ -42,9 +45,11 @@ typedef struct SxTasks SxTasks;
 
 /**
  * @brief Make an empty task list.
+ * @param logins The log-in sessions its lines belong to; must outlive the list. NULL: only
+ *               lines of session 0 can be added.
  * @return The list, or NULL when memory or the mutex could not be had.
  */
-SxTasks *sx_tasks_create(void);
+SxTasks *sx_tasks_create(SxLogins *logins);
 
 /**
  * @brief Free a task list. No other thread may use it any more.
@@ -59,11 +64,12 @@ void sx_tasks_destroy(SxTasks *t);
  * @param name  What it is ("Terminal 1", "File system"); cut to SX_TASK_NAME_MAX.
  * @param owner The user it runs for; "" for system parts. Cut to SX_TASK_OWNER_MAX.
  * @param what  What it is doing ("shell", a program name); cut to SX_TASK_WHAT_MAX.
- * @return The entry's id (above 0, never reused); -1 when the list is full or an argument
- *         is bad.
+ * @param login The log-in session it belongs to; 0 for system parts and RT programs.
+ * @return The entry's id (above 0, never reused); -1 when the list is full, the session is not
+ *         open (session.h), or an argument is bad.
  */
 int sx_tasks_add(SxTasks *t, SxTaskGroup group, const char *name, const char *owner,
-                 const char *what);
+                 const char *what, uint32_t login);
 
 /**
  * @brief Change what an entry is doing.

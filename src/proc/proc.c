@@ -33,13 +33,14 @@ struct SxProcTable
 {
     SxWinService *w;
     SxTasks *tasks;
+    SxLogins *logins;
     SDL_Mutex *lock; /* guards the fields below and the records in the list */
     Proc *first;
     size_t count;
     uint32_t next_number; /* 0: used up */
 };
 
-SxProcTable *sx_procs_create(SxWinService *w, SxTasks *tasks)
+SxProcTable *sx_procs_create(SxWinService *w, SxTasks *tasks, SxLogins *logins)
 {
     if (w == NULL || tasks == NULL)
     {
@@ -58,6 +59,7 @@ SxProcTable *sx_procs_create(SxWinService *w, SxTasks *tasks)
     }
     t->w = w;
     t->tasks = tasks;
+    t->logins = logins;
     t->next_number = 1;
     return t;
 }
@@ -72,6 +74,7 @@ static void release_all(SxProcTable *t, Proc *p)
     }
     sx_win_release_owner(t->w, p->info.number);
     (void)sx_tasks_remove(t->tasks, p->info.task_id); /* -1 when it had no line: nothing to do */
+    sx_login_give(t->logins, p->info.session);
     SDL_free(p->memory);
     SDL_free(p);
 }
@@ -93,6 +96,34 @@ void sx_procs_destroy(SxProcTable *t)
 SxWinService *sx_procs_win(SxProcTable *t)
 {
     return (t != NULL) ? t->w : NULL; /* set once, at the table's start */
+}
+
+SxLogins *sx_procs_logins(SxProcTable *t)
+{
+    return (t != NULL) ? t->logins : NULL; /* set once, at the table's start */
+}
+
+size_t sx_procs_of(SxProcTable *t, uint32_t session, uint32_t *out, size_t max)
+{
+    if (t == NULL || session == 0)
+    {
+        return 0;
+    }
+    size_t n = 0;
+    SDL_LockMutex(t->lock);
+    for (const Proc *p = t->first; p != NULL; p = p->next)
+    {
+        if (p->info.session == session)
+        {
+            if (n < max && out != NULL)
+            {
+                out[n] = p->info.number;
+            }
+            n++;
+        }
+    }
+    SDL_UnlockMutex(t->lock);
+    return n;
 }
 
 size_t sx_procs_count(SxProcTable *t)
@@ -154,6 +185,7 @@ static Proc *new_record(const SxProcStart *s)
     (void)snprintf(p->info.user, sizeof p->info.user, "%s", s->user);
     p->info.machine = s->machine;
     p->info.session = s->session;
+    p->info.terminal = s->terminal;
     if (!SDL_GetCurrentTime(&p->info.started))
     {
         p->info.started = 0;
@@ -168,20 +200,27 @@ uint32_t sx_proc_start(SxProcTable *t, const SxProcStart *s)
     {
         return 0;
     }
+    if (sx_login_take(t->logins, s->session) != 0)
+    {
+        return 0;
+    }
     Proc *p = new_record(s);
     if (p == NULL)
     {
+        sx_login_give(t->logins, s->session);
         return 0;
     }
     const uint32_t number = take_number(t);
     if (number == 0 || sx_win_add_program(t->w, number) != SX_WIN_OK)
     {
+        sx_login_give(t->logins, s->session);
         SDL_free(p->memory);
         SDL_free(p);
         return 0;
     }
     p->info.number = number;
-    p->info.task_id = sx_tasks_add(t->tasks, SX_TASK_USER, s->name, s->user, s->what);
+    p->info.task_id = sx_tasks_add(t->tasks, SX_TASK_USER, s->name, s->user, s->what,
+                                   s->session);
     SDL_LockMutex(t->lock);
     p->next = t->first;
     t->first = p;

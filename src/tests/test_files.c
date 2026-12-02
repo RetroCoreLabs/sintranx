@@ -109,7 +109,7 @@ static void test_browser(void)
     CHECK(sx_runner_set_user(r, "GUEST", why, sizeof why) == 0);
     /* Two files of GUEST's, made through ndmonlib as a terminal would. */
     SxConsole *c = sx_console_create();
-    SxSession *s = sx_session_create(r, c);
+    SxSession *s = sx_session_create(r, c, "GUEST", 0);
     CHECK(sx_session_command(r, s, "CREATE-FILE", "SXDOC:DATA,0", why, sizeof why) == 0);
     CHECK(sx_session_command(r, s, "CREATE-FILE", "SXPRG:BPUN,0", why, sizeof why) == 0);
     CHECK(sx_session_command(r, s, "CREATE-FILE", "SXTXT:SYMB,0", why, sizeof why) == 0);

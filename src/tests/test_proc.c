@@ -24,6 +24,7 @@
 typedef struct
 {
     SxWinService *w;
+    SxLogins *logins;
     SxTasks *tasks;
     SxProcTable *t;
 } World;
@@ -31,8 +32,9 @@ typedef struct
 static void world_up(World *o)
 {
     o->w = sx_win_create();
-    o->tasks = sx_tasks_create();
-    o->t = sx_procs_create(o->w, o->tasks);
+    o->logins = sx_logins_create();
+    o->tasks = sx_tasks_create(o->logins);
+    o->t = sx_procs_create(o->w, o->tasks, o->logins);
     CHECK(o->t != NULL);
 }
 
@@ -40,12 +42,13 @@ static void world_down(World *o)
 {
     sx_procs_destroy(o->t);
     sx_tasks_destroy(o->tasks);
+    sx_logins_destroy(o->logins);
     sx_win_destroy(o->w);
 }
 
 static uint32_t begin(World *o, const char *name)
 {
-    const SxProcStart s = {name, "GUEST", "native program", SX_MACHINE_NATIVE, 0, MEMORY};
+    const SxProcStart s = {name, "GUEST", "native program", SX_MACHINE_NATIVE, 0, MEMORY, 0};
     return sx_proc_start(o->t, &s);
 }
 
@@ -110,12 +113,14 @@ static void test_record(void)
 {
     World o;
     world_up(&o);
-    const SxProcStart s = {"EDIT", "RONNY", "ND-500 program", SX_MACHINE_ND500, 7, 0};
+    char why[128];
+    const uint32_t login = sx_login_start(o.logins, "RONNY", SX_LOGIN_DESKTOP, why, sizeof why);
+    const SxProcStart s = {"EDIT", "RONNY", "ND-500 program", SX_MACHINE_ND500, login, 0, 0};
     const uint32_t n = sx_proc_start(o.t, &s);
     SxProcInfo i;
     memset(&i, 0, sizeof i);
     CHECK(sx_proc_info(o.t, n, &i) == 0);
-    CHECK(i.number == n && i.machine == SX_MACHINE_ND500 && i.session == 7);
+    CHECK(i.number == n && i.machine == SX_MACHINE_ND500 && i.session == login);
     CHECK(strcmp(i.name, "EDIT") == 0 && strcmp(i.user, "RONNY") == 0);
     CHECK(i.started != 0 && i.task_id > 0);
     CHECK(sx_proc_memory(o.t, n, NULL) == NULL); /* asked for none */
@@ -132,10 +137,10 @@ static void test_arguments(void)
 {
     World o;
     world_up(&o);
-    CHECK(sx_procs_create(NULL, o.tasks) == NULL);
-    CHECK(sx_procs_create(o.w, NULL) == NULL);
-    const SxProcStart no_name = {NULL, "U", "W", SX_MACHINE_NATIVE, 0, 0};
-    const SxProcStart ok = {"N", "U", "W", SX_MACHINE_NATIVE, 0, 0};
+    CHECK(sx_procs_create(NULL, o.tasks, NULL) == NULL);
+    CHECK(sx_procs_create(o.w, NULL, NULL) == NULL);
+    const SxProcStart no_name = {NULL, "U", "W", SX_MACHINE_NATIVE, 0, 0, 0};
+    const SxProcStart ok = {"N", "U", "W", SX_MACHINE_NATIVE, 0, 0, 0};
     CHECK(sx_proc_start(NULL, &ok) == 0);
     CHECK(sx_proc_start(o.t, NULL) == 0);
     CHECK(sx_proc_start(o.t, &no_name) == 0);

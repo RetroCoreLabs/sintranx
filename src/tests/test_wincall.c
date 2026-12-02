@@ -615,8 +615,8 @@ static SxSubsystems *demo_up(SxProcTable *procs, uint32_t *number)
 static void test_demo(void)
 {
     SxWinService *w = sx_win_create();
-    SxTasks *tasks = sx_tasks_create();
-    SxProcTable *procs = sx_procs_create(w, tasks);
+    SxTasks *tasks = sx_tasks_create(NULL);
+    SxProcTable *procs = sx_procs_create(w, tasks, NULL);
     uint32_t number = 0;
     SxSubsystems *ss = demo_up(procs, &number);
     const SxWinDemo *d = sx_native_instance(ss, number);
@@ -650,8 +650,8 @@ static void test_demo(void)
 static void test_demo_stop(void)
 {
     SxWinService *w = sx_win_create();
-    SxTasks *tasks = sx_tasks_create();
-    SxProcTable *procs = sx_procs_create(w, tasks);
+    SxTasks *tasks = sx_tasks_create(NULL);
+    SxProcTable *procs = sx_procs_create(w, tasks, NULL);
     uint32_t number = 0;
     SxSubsystems *ss = demo_up(procs, &number);
     WAIT_FOR(sx_win_count(w) == 4);

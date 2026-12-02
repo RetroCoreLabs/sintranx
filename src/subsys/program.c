@@ -204,11 +204,16 @@ static bool make_record(Running *r, char *why, size_t whyn)
                                .what = r->p.what,
                                .machine = r->sub->machine,
                                .session = r->where.session,
+                               .terminal = r->where.terminal,
                                .memory_size = r->p.memory_size};
     r->p.number = sx_proc_start(r->p.procs, &start);
     if (r->p.number == 0)
     {
-        (void)snprintf(why, whyn, "%s: no room for another running program", start.name);
+        (void)snprintf(why, whyn,
+                       sx_login_open(sx_procs_logins(r->p.procs), start.session)
+                           ? "%s: no room for another running program"
+                           : "%s: the log-in session is ended",
+                       start.name);
     }
     return r->p.number != 0;
 }

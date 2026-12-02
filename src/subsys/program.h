@@ -34,7 +34,8 @@ typedef struct
 {
     struct MonSession *mon;                    /* NULL: none */
     const char *user;                          /* the user it runs as */
-    unsigned session;                          /* for its record */
+    uint32_t session;                          /* its log-in session, for its record */
+    unsigned terminal;                         /* its terminal's number; 0: none */
     bool waits;                                /* the starter calls sx_program_wait */
     void (*say)(void *host, const char *text); /* a line for its terminal */
     void (*wake)(void *host);                  /* end a wait for a key */
