@@ -4,8 +4,8 @@
 is a first version from before these decisions and is rebuilt to this design in W2
 (`plan-native-apps.md`). Sources: the "Decided" rows of `plan-native-apps.md`, and
 `research/ui-model-research.md`, `ui-model-research-2.md`, `gks-in-the-window-call.md`,
-`floats/README.md`. Where this document chooses something those do not settle, it says
-**(proposal)**; those are listed at the end for the owner.
+`floats/README.md`. Where this document chooses something those do not settle, it says so; the
+owner's answers to those are in section 16.
 
 The call's description for other projects is NDInsight `Developer/MON/calls/175B_UserDef5.yaml`;
 it is updated in the same piece of work as every change here.
@@ -26,13 +26,13 @@ it is updated in the same piece of work as every change here.
 
 | Program | How it names its request block | Address unit |
 |---|---|---|
-| ND-100 | register A holds the block's address **(proposal; fixed in W4 with nd-lang, written into the YAML `calling:` block)** | word address |
+| ND-100 | register A holds the block's address **(decided; written into the YAML `calling:` block in W4)** | word address |
 | ND-500 | `CALLG` to segment 31 offset 175B, argument 1 = the block address **(decided)** | byte address |
 | native | `sx_mon175(block)` from the SDK; the same bytes | host pointer, never stored |
 
 The call copies the block in, checks it, does the job, and copies the outputs back into the
 same block. The return: the status word in the block, and on the ND-100 also in A
-**(proposal)**. sintranx never keeps a pointer into a program's memory after a call.
+**(decided)**. sintranx never keeps a pointer into a program's memory after a call.
 
 ## 3. Byte order and layout
 
@@ -106,7 +106,7 @@ with `TOO-OLD` when sintranx is older. A program that skips HELLO still works.
 
 ## 7. Handles
 
-- A handle is **32 bits**: kind (8 bits) | generation (8 bits) | slot (16 bits) **(proposal: the
+- A handle is **32 bits**: kind (8 bits) | generation (8 bits) | slot (16 bits) **(decided; the
   first research suggested 16-bit handles for ND-100 memory; 32 bits leaves room for the kind
   tag and many objects, at two words per handle)**.
 - Kinds: 1 window, 2 element, 3 timer, 4 pixel area, 5 image; more later.
