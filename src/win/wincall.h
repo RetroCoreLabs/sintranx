@@ -19,7 +19,7 @@
  * offset, never by a C structure: 16-bit words high byte first, 32-bit values high word first
  * (design section 3). sx_win_put16 and its sisters fill and read a block.
  *
- * Built: the functions of SxWinFunction, the element kinds label, button and container, and
+ * Built: the functions of SxWinFunction, the element kinds of SxWinElementKind, and
  * the events of SxWinEventKind. Every other function code answers BAD-FUNCTION, and QUERY's
  * feature bits name only what is built. ND programs do not reach the call (plan W4).
  *
@@ -33,7 +33,8 @@
  * Threads: the calls run on the kernel thread (or a native program's thread); the desktop (UI
  * thread) draws, turns mouse clicks into events and creates and closes the real windows. One
  * lock covers the service; a program's memory is read and written outside it. Only sx_win_wait
- * waits, on a condition, which releases the lock.
+ * waits, on a condition, which releases the lock. The clipboard is called on the UI thread
+ * only, without the lock.
  */
 #ifndef WINCALL_H
 #define WINCALL_H
@@ -54,6 +55,7 @@
 #define SX_WIN_WINDOWS_EACH  16   /* windows one program may hold */
 #define SX_WIN_ELEMENTS_EACH 256  /* elements one program may hold */
 #define SX_WIN_QUEUE         64   /* events waiting for one program */
+#define SX_WIN_EDITS_EACH    16   /* EDIT-TEXT edits waiting for one program */
 #define SX_WIN_TIMERS_EACH   16   /* timers one program may hold */
 #define SX_WIN_TEXT_MAX      4096 /* bytes in one text */
 #define SX_WIN_AREA_MAX      1048576 /* bytes in a text area */
@@ -82,6 +84,7 @@ typedef enum
     SX_WIN_READ_TEXT = 0207,
     SX_WIN_INSERT_ROW = 0210,
     SX_WIN_REMOVE_ROWS = 0211,
+    SX_WIN_EDIT_TEXT = 0212,
     SX_WIN_WAIT_EVENT = 0300,
     SX_WIN_SET_TIMER = 0302,
     SX_WIN_CANCEL_TIMER = 0303,
@@ -208,6 +211,11 @@ enum
     SX_WB_REMOVE_COUNT = 24,  /* 32 bits */
     SX_WB_REMOVE_SIZE = 28,
 
+    SX_WB_EDIT_HANDLE = 16, /* 32 bits */
+    SX_WB_EDIT_EDIT = 20,   /* SxWinEdit */
+    SX_WB_EDIT_RESERVED = 22,
+    SX_WB_EDIT_SIZE = 24,
+
     SX_WB_TIMER_MS = 16,    /* 32 bits, 1 to 7FFFFFFF hex */
     SX_WB_TIMER_FLAGS = 20, /* SX_WIN_TIMER_REPEAT */
     SX_WB_TIMER_RESERVED = 22,
@@ -280,9 +288,33 @@ typedef enum
     SX_WIN_EV_VALUE = 11, /* a list's chosen row changed; value: the row */
     SX_WIN_EV_TEXT = 12,  /* a text changed; value: its length */
     SX_WIN_EV_ENTER = 13, /* Enter in a text field; value: its length */
-    SX_WIN_EV_ROW = 14    /* a row chosen: double press or Enter; value: the row */
+    SX_WIN_EV_ROW = 14,   /* a row chosen: double press or Enter; value: the row */
+    SX_WIN_EV_REFUSED = 15 /* x: SxWinEdit, y: SxWinReason, value: the character, or 0 */
 } SxWinEventKind;
-#define SX_WIN_EV_LAST 14
+#define SX_WIN_EV_LAST 15
+
+/** Edits of a text (design section 18). */
+typedef enum
+{
+    SX_WIN_EDIT_UNDO = 1,
+    SX_WIN_EDIT_CUT = 2,
+    SX_WIN_EDIT_COPY = 3,
+    SX_WIN_EDIT_PASTE = 4
+} SxWinEdit;
+
+/** Why an edit was refused. */
+typedef enum
+{
+    SX_WIN_REASON_NONE = 0,
+    SX_WIN_REASON_NO_TEXT = 1,   /* the clipboard is empty, or the host would not give it */
+    SX_WIN_REASON_NOT_LATIN = 2, /* a character not in ISO 8859-1 */
+    SX_WIN_REASON_CONTROL = 3,   /* a control character the element does not hold */
+    SX_WIN_REASON_LIMIT = 4,
+    SX_WIN_REASON_READ_ONLY = 5,
+    SX_WIN_REASON_HOST = 6,    /* the host did not take the text */
+    SX_WIN_REASON_CHANGED = 7, /* the text or selection changed meanwhile */
+    SX_WIN_REASON_MEMORY = 8
+} SxWinReason;
 
 /** Key codes; a key that has a character has key code 0 and the character instead. */
 typedef enum
@@ -325,7 +357,9 @@ typedef enum
     SX_WIN_PROP_SELECT_END = 0102, /* the cursor */
     SX_WIN_PROP_READ_ONLY = 0103,
     SX_WIN_PROP_ROWS = 0104,
-    SX_WIN_PROP_KEYBOARD = 0105
+    SX_WIN_PROP_KEYBOARD = 0105,
+    SX_WIN_PROP_EDITS = 0106,     /* bit n: edit n can be done now */
+    SX_WIN_PROP_UNDO_STEPS = 0107 /* only 0 can be set */
 } SxWinProperty;
 
 /* A colour field: kind in the high byte, value below (design section 10). */
@@ -383,6 +417,7 @@ typedef enum
 #define SX_WIN_FEATURE_MENUS    0x0040u
 #define SX_WIN_FEATURE_TEXT     0x0080u
 #define SX_WIN_FEATURE_LISTS    0x0100u
+#define SX_WIN_FEATURE_EDITS    0x0200u /* clipboard and undo */
 
 #define SX_WIN_TIMER_REPEAT 0x0001u /* SET-TIMER flag */
 
@@ -524,6 +559,23 @@ void sx_win_release_owner(SxWinService *w, uint32_t owner);
 
 /* ---- the desktop's side (UI thread) ---- */
 
+/** The clipboard, UTF-8; both are called on the UI thread without the service's lock. */
+typedef struct
+{
+    void *context;
+    bool (*put)(void *context, const char *utf8);
+    char *(*get)(void *context); /* SDL_free it; NULL or "" when there is no text */
+} SxWinClipboard;
+
+/** @brief The clipboard to use (copied); without one it is empty and takes nothing. */
+void sx_win_set_clipboard(SxWinService *w, const SxWinClipboard *clipboard);
+
+/** @brief Whether the clipboard has text now, for property SX_WIN_PROP_EDITS. */
+void sx_win_clipboard_has(SxWinService *w, bool has);
+
+/** @brief Do the edits programs queued with EDIT-TEXT. */
+void sx_win_run_edits(SxWinService *w);
+
 /** @brief The desktop's size in pixels, for QUERY. */
 void sx_win_set_screen(SxWinService *w, int width, int height);
 
@@ -576,6 +628,7 @@ void sx_win_focus(SxWinService *w, uint32_t window);
  * @param key SxWinKey, or 0 when there is a character.
  * @param character ISO 8859-1, control characters included; 0 when there is a key code.
  * @param modifiers SX_WIN_MOD_ bits.
+ * A clipboard or undo key does its edit here, after the queued ones.
  */
 void sx_win_key(SxWinService *w, uint32_t window, uint16_t key, uint16_t character,
                 uint16_t modifiers);

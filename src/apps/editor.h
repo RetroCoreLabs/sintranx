@@ -9,8 +9,8 @@
  * See the LICENSE file in the repository root.
  *
  * It runs on its own thread with a session of its own, as the runner's user, and reads and
- * writes files only through the native door (native/nativetext.h). Cut, copy, paste, undo,
- * national characters and the recovery copy are not built.
+ * writes files only through the native door (native/nativetext.h). National characters and
+ * the recovery copy are not built.
  */
 #ifndef EDITOR_H
 #define EDITOR_H

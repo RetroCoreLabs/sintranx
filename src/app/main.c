@@ -28,6 +28,7 @@
 #include "wincall.h"
 #include "windemo.h"
 #include "editor.h"
+#include "cliptext.h"
 #include "console.h"
 #include "shell.h"
 #include "core.h"
@@ -1057,6 +1058,15 @@ static void win_sync(SxWm *wm)
         }
     }
     sx_win_focus(s_win, program_focused(wm));
+    sx_win_run_edits(s_win);
+}
+
+/* The host's clipboard for text elements; this thread runs SDL's video. */
+static void clipboard_up(void)
+{
+    const SxWinClipboard clipboard = sx_clip_sdl();
+    sx_win_set_clipboard(s_win, &clipboard);
+    sx_win_clipboard_has(s_win, SDL_HasClipboardText());
 }
 
 /* One SDL event. Returns false when the program should end. */
@@ -1090,6 +1100,10 @@ static bool handle_event(const SDL_Event *ev, SxWm *wm, int *next_number)
     case SDL_EVENT_MOUSE_BUTTON_UP:
         sx_wm_mouse_up(wm);
         program_release(wm, (int)ev->button.x, (int)ev->button.y, ev->button.button);
+        break;
+    case SDL_EVENT_CLIPBOARD_UPDATE:
+    case SDL_EVENT_WINDOW_FOCUS_GAINED:
+        sx_win_clipboard_has(s_win, SDL_HasClipboardText());
         break;
     case SDL_EVENT_KEY_DOWN:
     {
@@ -1253,6 +1267,7 @@ int main(int argc, char *argv[])
     static SxWm wm;
     sx_wm_init(&wm, DESK_W, DESK_H);
     sx_win_set_screen(s_win, DESK_W, DESK_H);
+    clipboard_up();
     menu_up(&wm);
     int next_number = 1;
     if (login_ok && terminal_open(&wm, next_number) != NULL)

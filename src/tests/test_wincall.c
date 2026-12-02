@@ -15,6 +15,7 @@
 
 #include <SDL3/SDL.h>
 
+#include "cliptext.h"
 #include "test.h"
 #include "ui.h"
 #include "wincall.h"
@@ -205,7 +206,7 @@ static void test_query_hello(void)
     start(&p, SX_WIN_QUERY, SX_WB_QUERY_SIZE);
     CHECK(run(&p) == SX_WIN_OK);
     CHECK(sx_win_get16(at(&p, 16)) == 1 && sx_win_get16(at(&p, 18)) == 1);
-    CHECK(sx_win_get32(at(&p, 20)) == 0x1C7); /* windows, elements, timers, menus, texts, lists */
+    CHECK(sx_win_get32(at(&p, 20)) == 0x3C7); /* all that is built */
     CHECK(sx_win_get16(at(&p, 24)) == 16 && sx_win_get16(at(&p, 26)) == 256);
     CHECK(sx_win_get16(at(&p, 28)) == 64 && sx_win_get16(at(&p, 30)) == 4096);
     CHECK(sx_win_get32(at(&p, 32)) == 0); /* no drawing batches */
@@ -221,7 +222,7 @@ static void test_query_hello(void)
 /* The header's checks, each with its own error (design sections 4, 5 and 11). */
 static void test_header(void)
 {
-    static const uint16_t UNBUILT[] = {2, 0105, 0177, 0212, 0301, 0305, 0400, 0500, 01400, 0xFFFF};
+    static const uint16_t UNBUILT[] = {2, 0105, 0177, 0213, 0301, 0305, 0400, 0500, 01400, 0xFFFF};
     SxWinService *w = sx_win_create();
     Prog p;
     prog_init(&p, w, 1);
@@ -1510,7 +1511,419 @@ static void test_draw(void)
     sx_win_destroy(w);
 }
 
+/* ---- clipboard and undo (design section 18) ---- */
+
+/* A clipboard the test controls. */
+typedef struct
+{
+    char text[8192];
+    bool refuses;
+    int puts;
+    int gets;
+    void (*meanwhile)(void *); /* run while the text is on its way */
+    void *arg;
+} Board;
+
+static bool board_put(void *context, const char *utf8)
+{
+    Board *b = context;
+    b->puts++;
+    if (b->meanwhile != NULL)
+    {
+        b->meanwhile(b->arg);
+    }
+    if (b->refuses)
+    {
+        return false;
+    }
+    (void)snprintf(b->text, sizeof b->text, "%s", utf8);
+    return true;
+}
+
+static char *board_get(void *context)
+{
+    Board *b = context;
+    b->gets++;
+    return SDL_strdup(b->text);
+}
+
+static SxWinService *edit_up(Prog *p, Board *b)
+{
+    SxWinService *w = sx_win_create();
+    memset(b, 0, sizeof *b);
+    const SxWinClipboard c = {b, board_put, board_get};
+    sx_win_set_clipboard(w, &c);
+    prog_init(p, w, 1);
+    return w;
+}
+
+static void ctrl(Prog *p, uint32_t win, char letter)
+{
+    sx_win_key(p->w, win, 0, (uint16_t)(letter - '@'), SX_WIN_MOD_CTRL);
+}
+
+static int edit_text(Prog *p, uint32_t h, unsigned edit)
+{
+    start(p, SX_WIN_EDIT_TEXT, SX_WB_EDIT_SIZE);
+    sx_win_put32(at(p, SX_WB_EDIT_HANDLE), h);
+    sx_win_put16(at(p, SX_WB_EDIT_EDIT), (uint16_t)edit);
+    return run(p);
+}
+
+static void select_text(Prog *p, uint32_t h, uint32_t from, uint32_t to)
+{
+    CHECK(set_prop(p, h, SX_WIN_PROP_SELECT_START, from) == SX_WIN_OK);
+    CHECK(set_prop(p, h, SX_WIN_PROP_SELECT_END, to) == SX_WIN_OK);
+}
+
+/* The next event is a refusal, with these; and nothing follows it. */
+static bool refused(Prog *p, uint32_t h, unsigned edit, unsigned reason, uint32_t value)
+{
+    return next_kind(p) == SX_WIN_EV_REFUSED && ev_element(p) == h &&
+           sx_win_get16(event(p) + SX_WE_X) == edit &&
+           sx_win_get16(event(p) + SX_WE_Y) == reason && ev_value(p) == value &&
+           next_kind(p) == 0;
+}
+
+static void test_clip_area(void)
+{
+    Prog p;
+    Board b;
+    SxWinService *w = edit_up(&p, &b);
+    const uint32_t win = open_win(&p, "T");
+    const uint32_t a = make(&p, SX_WIN_TEXT_AREA, win, 0, 0, 300, 100, "");
+    CHECK(set_prop(&p, a, SX_WIN_PROP_KEYBOARD, 1) == SX_WIN_OK);
+    CHECK(replace(&p, a, 0, 0, "one\ntwo\t\xC5") == SX_WIN_OK);
+    ctrl(&p, win, 'C'); /* nothing selected: the clipboard is left alone */
+    ctrl(&p, win, 'X');
+    CHECK(b.puts == 0 && next_kind(&p) == 0);
+    ctrl(&p, win, 'A');
+    CHECK(get_prop(&p, a, SX_WIN_PROP_SELECT_START) == 0);
+    CHECK(get_prop(&p, a, SX_WIN_PROP_SELECT_END) == 9);
+    ctrl(&p, win, 'C');
+    CHECK(strcmp(b.text, "one\ntwo\t\xC3\x85") == 0 && b.puts == 1);
+    CHECK(text_is(&p, a, "one\ntwo\t\xC5") && next_kind(&p) == 0);
+    select_text(&p, a, 7, 3);
+    ctrl(&p, win, 'X');
+    CHECK(strcmp(b.text, "\ntwo") == 0 && text_is(&p, a, "one\t\xC5"));
+    CHECK(next_kind(&p) == SX_WIN_EV_TEXT && ev_element(&p) == a && ev_value(&p) == 5);
+    CHECK(get_prop(&p, a, SX_WIN_PROP_SELECT_END) == 3);
+    (void)snprintf(b.text, sizeof b.text, "%s", "a\r\nb\rc\nd\xC3\xBF");
+    select_text(&p, a, 0, 3); /* in place of it */
+    ctrl(&p, win, 'V');
+    CHECK(text_is(&p, a, "a\nb\nc\nd\xFF\t\xC5") && get_prop(&p, a, SX_WIN_PROP_SELECT_END) == 8);
+    CHECK(get_prop(&p, a, SX_WIN_PROP_SELECT_START) == 8);
+    CHECK(next_kind(&p) == SX_WIN_EV_TEXT && next_kind(&p) == 0);
+    sx_win_key(w, win, 0, 'V' - '@', SX_WIN_MOD_CTRL | SX_WIN_MOD_ALT); /* AltGr: the program's */
+    sx_win_key(w, win, 0, 'Z' - '@', SX_WIN_MOD_CTRL | SX_WIN_MOD_SHIFT);
+    CHECK(next_kind(&p) == SX_WIN_EV_KEY && next_kind(&p) == SX_WIN_EV_KEY);
+    CHECK(text_is(&p, a, "a\nb\nc\nd\xFF\t\xC5"));
+    sx_win_destroy(w);
+}
+
+static void test_clip_refused(void)
+{
+    Prog p;
+    Board b;
+    SxWinService *w = edit_up(&p, &b);
+    const uint32_t win = open_win(&p, "T");
+    const uint32_t a = make(&p, SX_WIN_TEXT_AREA, win, 0, 0, 300, 100, "");
+    CHECK(set_prop(&p, a, SX_WIN_PROP_KEYBOARD, 1) == SX_WIN_OK);
+    CHECK(replace(&p, a, 0, 0, "abc") == SX_WIN_OK);
+    select_text(&p, a, 0, 3);
+    ctrl(&p, win, 'V'); /* empty */
+    CHECK(refused(&p, a, SX_WIN_EDIT_PASTE, SX_WIN_REASON_NO_TEXT, 0));
+    (void)snprintf(b.text, sizeof b.text, "x\xE2\x82\xACy");
+    ctrl(&p, win, 'V');
+    CHECK(refused(&p, a, SX_WIN_EDIT_PASTE, SX_WIN_REASON_NOT_LATIN, 0x20AC));
+    (void)snprintf(b.text, sizeof b.text, "x\x1By");
+    ctrl(&p, win, 'V');
+    CHECK(refused(&p, a, SX_WIN_EDIT_PASTE, SX_WIN_REASON_CONTROL, 033));
+    (void)snprintf(b.text, sizeof b.text, "x\xC2\x85y"); /* 205 octal, not in ISO 8859-1's part */
+    ctrl(&p, win, 'V');
+    CHECK(refused(&p, a, SX_WIN_EDIT_PASTE, SX_WIN_REASON_CONTROL, 0x85));
+    (void)snprintf(b.text, sizeof b.text, "x\xC5y"); /* not UTF-8 */
+    ctrl(&p, win, 'V');
+    CHECK(refused(&p, a, SX_WIN_EDIT_PASTE, SX_WIN_REASON_NOT_LATIN, 0xFFFD));
+    CHECK(text_is(&p, a, "abc") && get_prop(&p, a, SX_WIN_PROP_SELECT_START) == 0);
+    CHECK(get_prop(&p, a, SX_WIN_PROP_SELECT_END) == 3);
+    b.refuses = true;
+    ctrl(&p, win, 'X'); /* the host does not take it: nothing is cut */
+    CHECK(refused(&p, a, SX_WIN_EDIT_CUT, SX_WIN_REASON_HOST, 0) && text_is(&p, a, "abc"));
+    b.refuses = false;
+    CHECK(set_prop(&p, a, SX_WIN_PROP_READ_ONLY, 1) == SX_WIN_OK);
+    (void)snprintf(b.text, sizeof b.text, "zz");
+    ctrl(&p, win, 'V');
+    CHECK(refused(&p, a, SX_WIN_EDIT_PASTE, SX_WIN_REASON_READ_ONLY, 0));
+    ctrl(&p, win, 'X');
+    CHECK(refused(&p, a, SX_WIN_EDIT_CUT, SX_WIN_REASON_READ_ONLY, 0));
+    CHECK(strcmp(b.text, "zz") == 0);
+    ctrl(&p, win, 'Z');
+    CHECK(refused(&p, a, SX_WIN_EDIT_UNDO, SX_WIN_REASON_READ_ONLY, 0));
+    ctrl(&p, win, 'C');
+    CHECK(strcmp(b.text, "abc") == 0 && text_is(&p, a, "abc") && next_kind(&p) == 0);
+    sx_win_destroy(w);
+}
+
+static void test_clip_field(void)
+{
+    Prog p;
+    Board b;
+    SxWinService *w = edit_up(&p, &b);
+    const uint32_t win = open_win(&p, "T");
+    const uint32_t f = make(&p, SX_WIN_TEXT_FIELD, win, 0, 0, 100, 0, "NAME");
+    CHECK(set_prop(&p, f, SX_WIN_PROP_KEYBOARD, 1) == SX_WIN_OK);
+    CHECK(get_prop(&p, f, SX_WIN_PROP_UNDO_STEPS) == 0); /* a new text has nothing to undo */
+    ctrl(&p, win, 'A');
+    ctrl(&p, win, 'X');
+    CHECK(strcmp(b.text, "NAME") == 0 && text_is(&p, f, ""));
+    ctrl(&p, win, 'V');
+    ctrl(&p, win, 'V');
+    CHECK(text_is(&p, f, "NAMENAME"));
+    ctrl(&p, win, 'Z');
+    CHECK(text_is(&p, f, "NAME"));
+    CHECK(next_kind(&p) == SX_WIN_EV_TEXT && next_kind(&p) == 0);
+    (void)snprintf(b.text, sizeof b.text, "x\r\n");
+    ctrl(&p, win, 'V'); /* one line */
+    CHECK(refused(&p, f, SX_WIN_EDIT_PASTE, SX_WIN_REASON_CONTROL, 012));
+    (void)snprintf(b.text, sizeof b.text, "x\ty");
+    ctrl(&p, win, 'V');
+    CHECK(refused(&p, f, SX_WIN_EDIT_PASTE, SX_WIN_REASON_CONTROL, 011));
+    memset(b.text, 'a', SX_WIN_TEXT_MAX - 3);
+    b.text[SX_WIN_TEXT_MAX - 3] = '\0';
+    ctrl(&p, win, 'V'); /* one over */
+    CHECK(refused(&p, f, SX_WIN_EDIT_PASTE, SX_WIN_REASON_LIMIT, 0) && text_is(&p, f, "NAME"));
+    b.text[SX_WIN_TEXT_MAX - 4] = '\0';
+    ctrl(&p, win, 'V');
+    CHECK(get_prop(&p, f, SX_WIN_PROP_TEXT_LENGTH) == SX_WIN_TEXT_MAX);
+    CHECK(set_text(&p, f, "NEW") == SX_WIN_OK); /* 204 begins a new text */
+    CHECK(get_prop(&p, f, SX_WIN_PROP_UNDO_STEPS) == 0);
+    sx_win_destroy(w);
+}
+
+static void test_undo(void)
+{
+    Prog p;
+    Board b;
+    SxWinService *w = edit_up(&p, &b);
+    const uint32_t win = open_win(&p, "T");
+    const uint32_t a = make(&p, SX_WIN_TEXT_AREA, win, 0, 0, 300, 100, "");
+    CHECK(set_prop(&p, a, SX_WIN_PROP_KEYBOARD, 1) == SX_WIN_OK);
+    ctrl(&p, win, 'Z'); /* nothing: taken, no event */
+    CHECK(next_kind(&p) == 0);
+    type(&p, win, "abc\rde");
+    CHECK(get_prop(&p, a, SX_WIN_PROP_UNDO_STEPS) == 3); /* two runs and the line end */
+    select_text(&p, a, 5, 1);
+    type(&p, win, "X"); /* in place of the selection */
+    CHECK(text_is(&p, a, "aXe"));
+    type(&p, win, "Y"); /* the same run */
+    sx_win_key(w, win, 0, 010, 0);
+    CHECK(text_is(&p, a, "aXe"));
+    while (next_kind(&p) != 0)
+    {
+    }
+    ctrl(&p, win, 'Z');
+    CHECK(text_is(&p, a, "aXYe") && next_kind(&p) == SX_WIN_EV_TEXT && ev_value(&p) == 4);
+    ctrl(&p, win, 'Z');
+    CHECK(text_is(&p, a, "abc\nde"));
+    CHECK(get_prop(&p, a, SX_WIN_PROP_SELECT_START) == 5); /* selected as it was */
+    CHECK(get_prop(&p, a, SX_WIN_PROP_SELECT_END) == 1);
+    CHECK(replace(&p, a, 0, 1, "12") == SX_WIN_OK && text_is(&p, a, "12bc\nde"));
+    CHECK(get_prop(&p, a, SX_WIN_PROP_UNDO_STEPS) == 4); /* 206 is a step */
+    ctrl(&p, win, 'Z');
+    ctrl(&p, win, 'Z');
+    CHECK(text_is(&p, a, "abc\n"));
+    ctrl(&p, win, 'Z');
+    ctrl(&p, win, 'Z');
+    CHECK(text_is(&p, a, "") && get_prop(&p, a, SX_WIN_PROP_UNDO_STEPS) == 0);
+    CHECK(replace(&p, a, 0, 0, "text") == SX_WIN_OK);
+    CHECK(set_prop(&p, a, SX_WIN_PROP_UNDO_STEPS, 1) == SX_WIN_BAD_ARGUMENT);
+    CHECK(set_prop(&p, a, SX_WIN_PROP_UNDO_STEPS, 0) == SX_WIN_OK);
+    ctrl(&p, win, 'Z');
+    CHECK(text_is(&p, a, "text"));
+    for (int i = 0; i < 130; i++)
+    {
+        CHECK(replace(&p, a, 0, 0, "x") == SX_WIN_OK);
+    }
+    CHECK(get_prop(&p, a, SX_WIN_PROP_UNDO_STEPS) == 100);
+    for (int i = 0; i < 130; i++)
+    {
+        ctrl(&p, win, 'Z');
+    }
+    CHECK(get_prop(&p, a, SX_WIN_PROP_TEXT_LENGTH) == 34); /* the oldest 30 were dropped */
+    sx_win_destroy(w);
+}
+
+/* The removed bytes kept are limited: a field's 4096. */
+static void test_undo_limit(void)
+{
+    Prog p;
+    Board b;
+    SxWinService *w = edit_up(&p, &b);
+    const uint32_t win = open_win(&p, "T");
+    const uint32_t f = make(&p, SX_WIN_TEXT_FIELD, win, 0, 0, 100, 0, "");
+    CHECK(set_prop(&p, f, SX_WIN_PROP_KEYBOARD, 1) == SX_WIN_OK);
+    char piece[SX_WIN_TEXT_MAX + 1];
+    memset(piece, 'a', SX_WIN_TEXT_MAX);
+    piece[SX_WIN_TEXT_MAX] = '\0';
+    CHECK(replace(&p, f, 0, 0, piece) == SX_WIN_OK);
+    CHECK(replace(&p, f, 0, 1, "") == SX_WIN_OK);
+    CHECK(get_prop(&p, f, SX_WIN_PROP_UNDO_STEPS) == 2);
+    CHECK(replace(&p, f, 0, SX_WIN_TEXT_MAX - 1, "b") == SX_WIN_OK); /* 4095 and 1: fits */
+    CHECK(get_prop(&p, f, SX_WIN_PROP_UNDO_STEPS) == 3);
+    CHECK(replace(&p, f, 0, 1, "c") == SX_WIN_OK); /* one over: the two oldest go */
+    CHECK(get_prop(&p, f, SX_WIN_PROP_UNDO_STEPS) == 2);
+    ctrl(&p, win, 'Z');
+    ctrl(&p, win, 'Z');
+    CHECK(get_prop(&p, f, SX_WIN_PROP_TEXT_LENGTH) == SX_WIN_TEXT_MAX - 1);
+    ctrl(&p, win, 'Z');
+    CHECK(get_prop(&p, f, SX_WIN_PROP_TEXT_LENGTH) == SX_WIN_TEXT_MAX - 1);
+    sx_win_destroy(w);
+}
+
+/* A program's edits, carried out by the desktop in order. */
+static void test_edit_call(void)
+{
+    Prog p;
+    Board b;
+    SxWinService *w = edit_up(&p, &b);
+    const uint32_t win = open_win(&p, "T");
+    const uint32_t a = make(&p, SX_WIN_TEXT_AREA, win, 0, 0, 300, 100, "");
+    const uint32_t l = make(&p, SX_WIN_LABEL, win, 0, 100, 0, 0, "L");
+    CHECK(get_prop(&p, a, SX_WIN_PROP_EDITS) == 0);
+    CHECK(replace(&p, a, 0, 0, "abc") == SX_WIN_OK);
+    CHECK(get_prop(&p, a, SX_WIN_PROP_EDITS) == (1u << SX_WIN_EDIT_UNDO));
+    select_text(&p, a, 1, 3);
+    CHECK(get_prop(&p, a, SX_WIN_PROP_EDITS) == 016);
+    CHECK(set_prop(&p, a, SX_WIN_PROP_EDITS, 0) == SX_WIN_BAD_ARGUMENT);
+    sx_win_clipboard_has(w, true);
+    CHECK(get_prop(&p, a, SX_WIN_PROP_EDITS) == 036);
+    CHECK(set_prop(&p, a, SX_WIN_PROP_READ_ONLY, 1) == SX_WIN_OK);
+    CHECK(get_prop(&p, a, SX_WIN_PROP_EDITS) == (1u << SX_WIN_EDIT_COPY));
+    CHECK(set_prop(&p, a, SX_WIN_PROP_READ_ONLY, 0) == SX_WIN_OK);
+    sx_win_clipboard_has(w, false);
+    CHECK(edit_text(&p, a, 0) == SX_WIN_BAD_ARGUMENT && detail(&p) == SX_WB_EDIT_EDIT);
+    CHECK(edit_text(&p, a, 5) == SX_WIN_BAD_ARGUMENT);
+    CHECK(edit_text(&p, l, SX_WIN_EDIT_COPY) == SX_WIN_WRONG_KIND);
+    CHECK(edit_text(&p, win, SX_WIN_EDIT_COPY) == SX_WIN_WRONG_KIND);
+    CHECK(edit_text(&p, a + 1, SX_WIN_EDIT_COPY) != SX_WIN_OK);
+    start(&p, SX_WIN_EDIT_TEXT, SX_WB_EDIT_SIZE);
+    sx_win_put16(at(&p, SX_WB_EDIT_RESERVED), 1);
+    CHECK(run(&p) == SX_WIN_RESERVED_NOT_ZERO && detail(&p) == SX_WB_EDIT_RESERVED);
+    CHECK(edit_text(&p, a, SX_WIN_EDIT_CUT) == SX_WIN_OK);
+    CHECK(edit_text(&p, a, SX_WIN_EDIT_PASTE) == SX_WIN_OK);
+    CHECK(edit_text(&p, a, SX_WIN_EDIT_PASTE) == SX_WIN_OK);
+    CHECK(b.puts == 0 && b.gets == 0 && text_is(&p, a, "abc")); /* not by the program's thread */
+    sx_win_run_edits(w);
+    CHECK(b.puts == 1 && b.gets == 2 && text_is(&p, a, "abcbc"));
+    CHECK(next_kind(&p) == SX_WIN_EV_TEXT && ev_value(&p) == 5 && next_kind(&p) == 0);
+    CHECK(get_prop(&p, a, SX_WIN_PROP_EDITS) ==
+          ((1u << SX_WIN_EDIT_UNDO) | (1u << SX_WIN_EDIT_PASTE))); /* it was put there from here */
+    CHECK(edit_text(&p, a, SX_WIN_EDIT_UNDO) == SX_WIN_OK);
+    CHECK(set_prop(&p, a, SX_WIN_PROP_KEYBOARD, 1) == SX_WIN_OK);
+    type(&p, win, "!"); /* the queued edit goes before the key */
+    CHECK(text_is(&p, a, "abc!"));
+    for (int i = 0; i < SX_WIN_EDITS_EACH; i++)
+    {
+        CHECK(edit_text(&p, a, SX_WIN_EDIT_COPY) == SX_WIN_OK);
+    }
+    CHECK(edit_text(&p, a, SX_WIN_EDIT_COPY) == SX_WIN_TOO_MANY && detail(&p) == 0);
+    CHECK(close_win(&p, win) == SX_WIN_OK); /* its edits go with it */
+    sx_win_run_edits(w);
+    sx_win_destroy(w);
+}
+
+typedef struct
+{
+    Prog *p;
+    uint32_t a;
+    int how;
+} Meanwhile;
+
+/* What the program does while a cut's text is on its way to the host. */
+static void change_meanwhile(void *arg)
+{
+    const Meanwhile *m = arg;
+    if (m->how == 0)
+    {
+        CHECK(replace(m->p, m->a, 0, 0, "--") == SX_WIN_OK);
+    }
+    else
+    {
+        start(m->p, SX_WIN_DESTROY_ELEMENT, SX_WB_DESTROY_SIZE);
+        sx_win_put32(at(m->p, SX_WB_DESTROY_HANDLE), m->a);
+        CHECK(run(m->p) == SX_WIN_OK);
+    }
+}
+
+static void test_clip_meanwhile(void)
+{
+    Prog p;
+    Board b;
+    SxWinService *w = edit_up(&p, &b);
+    const uint32_t win = open_win(&p, "T");
+    const uint32_t a = make(&p, SX_WIN_TEXT_AREA, win, 0, 0, 300, 100, "");
+    CHECK(set_prop(&p, a, SX_WIN_PROP_KEYBOARD, 1) == SX_WIN_OK);
+    CHECK(replace(&p, a, 0, 0, "abc") == SX_WIN_OK);
+    select_text(&p, a, 0, 2);
+    Meanwhile m = {&p, a, 0};
+    b.meanwhile = change_meanwhile;
+    b.arg = &m;
+    ctrl(&p, win, 'X');
+    CHECK(refused(&p, a, SX_WIN_EDIT_CUT, SX_WIN_REASON_CHANGED, 0));
+    CHECK(text_is(&p, a, "--abc"));
+    m.how = 1;
+    select_text(&p, a, 0, 2);
+    ctrl(&p, win, 'X'); /* the element went: nothing more */
+    CHECK(next_kind(&p) == 0 && b.puts == 2);
+    sx_win_destroy(w);
+}
+
+/* SDL's own clipboard, with its dummy video driver, which keeps it inside SDL. */
+static void test_clip_sdl(void)
+{
+    CHECK(SDL_SetHint(SDL_HINT_VIDEO_DRIVER, "dummy"));
+    CHECK(SDL_InitSubSystem(SDL_INIT_VIDEO));
+    const char *driver = SDL_GetCurrentVideoDriver();
+    const bool inside = (driver != NULL && strcmp(driver, "dummy") == 0);
+    CHECK(inside); /* never the host's clipboard */
+    if (inside)
+    {
+        Prog p;
+        Board b;
+        SxWinService *w = edit_up(&p, &b);
+        const SxWinClipboard c = sx_clip_sdl();
+        sx_win_set_clipboard(w, &c);
+        const uint32_t win = open_win(&p, "T");
+        const uint32_t a = make(&p, SX_WIN_TEXT_AREA, win, 0, 0, 300, 100, "");
+        CHECK(set_prop(&p, a, SX_WIN_PROP_KEYBOARD, 1) == SX_WIN_OK);
+        ctrl(&p, win, 'V');
+        CHECK(refused(&p, a, SX_WIN_EDIT_PASTE, SX_WIN_REASON_NO_TEXT, 0));
+        CHECK(replace(&p, a, 0, 0, "a\n\xC6") == SX_WIN_OK);
+        ctrl(&p, win, 'A');
+        ctrl(&p, win, 'C');
+        CHECK(SDL_HasClipboardText());
+        char *got = SDL_GetClipboardText();
+        CHECK(strcmp(got, "a\n\xC3\x86") == 0);
+        SDL_free(got);
+        CHECK(SDL_SetClipboardText("q\r\nr"));
+        ctrl(&p, win, 'V');
+        CHECK(text_is(&p, a, "q\nr"));
+        sx_win_destroy(w);
+    }
+    SDL_QuitSubSystem(SDL_INIT_VIDEO);
+    (void)SDL_ResetHint(SDL_HINT_VIDEO_DRIVER);
+}
+
 const TestCase wincall_tests[] = {
+    {"win_clip_area", test_clip_area},
+    {"win_clip_refused", test_clip_refused},
+    {"win_clip_field", test_clip_field},
+    {"win_undo", test_undo},
+    {"win_undo_limit", test_undo_limit},
+    {"win_edit_call", test_edit_call},
+    {"win_clip_meanwhile", test_clip_meanwhile},
+    {"win_clip_sdl", test_clip_sdl},
     {"win_draw", test_draw},
     {"win_menu", test_menu},
     {"win_menu_rules", test_menu_rules},

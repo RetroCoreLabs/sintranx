@@ -12,6 +12,7 @@
 
 #include <string.h>
 
+#include "cliptext.h"
 #include "rowlist.h"
 #include "textedit.h"
 #include "ui.h"
@@ -126,6 +127,12 @@ typedef struct
     bool woken;
     bool waiting; /* its thread is in sx_win_wait, nothing has come yet */
     Timer timers[SX_WIN_TIMERS_EACH];
+    struct
+    {
+        uint32_t element;
+        uint16_t edit;
+    } edits[SX_WIN_EDITS_EACH]; /* EDIT-TEXT's, edits[0] the oldest */
+    size_t edit_count;
 } Owner;
 
 struct SxWinService
@@ -141,6 +148,8 @@ struct SxWinService
     int screen_h;
     uint32_t focus; /* the window with the keyboard, 0 none */
     uint32_t drag;  /* the text being selected with the mouse, 0 none */
+    SxWinClipboard clipboard; /* the functions are called without the lock */
+    bool clipboard_text;      /* it had text when the desktop last looked */
     bool mouse_taken; /* the press was a menu's: no mouse events until the next one */
 };
 
@@ -622,7 +631,8 @@ static int query(const SxWinService *w, Call *c)
     sx_win_put16(&c->b[SX_WB_QUERY_LOWEST], SX_WIN_VERSION);
     sx_win_put32(&c->b[SX_WB_QUERY_FEATURES],
                  SX_WIN_FEATURE_WINDOWS | SX_WIN_FEATURE_ELEMENTS | SX_WIN_FEATURE_TIMERS |
-                     SX_WIN_FEATURE_MENUS | SX_WIN_FEATURE_TEXT | SX_WIN_FEATURE_LISTS);
+                     SX_WIN_FEATURE_MENUS | SX_WIN_FEATURE_TEXT | SX_WIN_FEATURE_LISTS |
+                     SX_WIN_FEATURE_EDITS);
     sx_win_put16(&c->b[SX_WB_QUERY_WINDOWS], SX_WIN_WINDOWS_EACH);
     sx_win_put16(&c->b[SX_WB_QUERY_ELEMENTS], SX_WIN_ELEMENTS_EACH);
     sx_win_put16(&c->b[SX_WB_QUERY_EVENTS], SX_WIN_QUEUE);
@@ -812,7 +822,12 @@ static bool give_text(Obj *o, Call *c)
         take_text(o, c);
         return true;
     }
-    return sx_text_replace(o->edit, 0, o->edit->len, c->text, c->text_len) == 0;
+    if (sx_text_replace(o->edit, 0, o->edit->len, c->text, c->text_len) != 0)
+    {
+        return false;
+    }
+    sx_text_forget(o->edit); /* a new text: nothing to undo */
+    return true;
 }
 
 /* A new element's contents, colours and size. false: out of memory. */
@@ -1064,6 +1079,8 @@ static bool has_property(const Obj *o, uint16_t number)
     case SX_WIN_PROP_SELECT_START:
     case SX_WIN_PROP_SELECT_END:
     case SX_WIN_PROP_READ_ONLY:
+    case SX_WIN_PROP_EDITS:
+    case SX_WIN_PROP_UNDO_STEPS:
         return o->edit != NULL;
     case SX_WIN_PROP_KEYBOARD:
         return takes_keys(o);
@@ -1128,9 +1145,26 @@ static bool put_own(SxWinService *w, Obj *o, uint16_t number, uint32_t v)
         return true;
     case SX_WIN_PROP_KEYBOARD:
         return put_keyboard(w, o, v);
+    case SX_WIN_PROP_UNDO_STEPS:
+        if (v == 0)
+        {
+            sx_text_forget(o->edit);
+        }
+        return v == 0;
     default:
         return false; /* it cannot be set */
     }
+}
+
+/* The edits that can be done on a text now, bit n: edit n. */
+static uint32_t edits_of(const SxWinService *w, const SxText *t)
+{
+    const bool may = !t->read_only;
+    const bool some = t->start != t->caret;
+    return ((may && t->steps > 0) ? (1u << SX_WIN_EDIT_UNDO) : 0u) |
+           ((may && some) ? (1u << SX_WIN_EDIT_CUT) : 0u) |
+           (some ? (1u << SX_WIN_EDIT_COPY) : 0u) |
+           ((may && w->clipboard_text) ? (1u << SX_WIN_EDIT_PASTE) : 0u);
 }
 
 static uint32_t own_of(SxWinService *w, const Obj *o, uint16_t number)
@@ -1149,6 +1183,10 @@ static uint32_t own_of(SxWinService *w, const Obj *o, uint16_t number)
         return (uint32_t)o->edit->caret;
     case SX_WIN_PROP_READ_ONLY:
         return o->edit->read_only ? 1 : 0;
+    case SX_WIN_PROP_EDITS:
+        return edits_of(w, o->edit);
+    case SX_WIN_PROP_UNDO_STEPS:
+        return (uint32_t)o->edit->steps;
     default: /* SX_WIN_PROP_KEYBOARD */
         return (keyboard_of(w, &w->obj[o->window]) == o) ? 1 : 0;
     }
@@ -1358,6 +1396,38 @@ static int read_text(SxWinService *w, uint32_t owner, Call *c)
     const size_t n = SDL_min(wanted, o->edit->len - from);
     sx_win_put16(&c->b[SX_WB_READ_LEN], (uint16_t)n);
     return (n == 0) ? SX_WIN_OK : give_out(c, o->edit->b + from, n, SX_WB_READ_TO);
+}
+
+/* Queued for the desktop: only its thread may use the clipboard. */
+static int edit_text(SxWinService *w, Owner *who, uint32_t owner, Call *c)
+{
+    const uint16_t edit = sx_win_get16(&c->b[SX_WB_EDIT_EDIT]);
+    int st = SX_WIN_OK;
+    if (sx_win_get16(&c->b[SX_WB_EDIT_RESERVED]) != 0)
+    {
+        return refuse(c, SX_WB_EDIT_RESERVED, SX_WIN_RESERVED_NOT_ZERO);
+    }
+    const Obj *o = named(w, owner, c, SX_WB_EDIT_HANDLE, false, &st);
+    if (o == NULL)
+    {
+        return st;
+    }
+    if (o->edit == NULL)
+    {
+        return refuse(c, SX_WB_EDIT_HANDLE, SX_WIN_WRONG_KIND);
+    }
+    if (edit < SX_WIN_EDIT_UNDO || edit > SX_WIN_EDIT_PASTE)
+    {
+        return refuse(c, SX_WB_EDIT_EDIT, SX_WIN_BAD_ARGUMENT);
+    }
+    if (who->edit_count == SX_WIN_EDITS_EACH)
+    {
+        return SX_WIN_TOO_MANY;
+    }
+    who->edits[who->edit_count].element = sx_win_get32(&c->b[SX_WB_EDIT_HANDLE]);
+    who->edits[who->edit_count].edit = edit;
+    who->edit_count++;
+    return SX_WIN_OK;
 }
 
 /* The caller's list named at 16; NULL with *st set when refused. */
@@ -1578,6 +1648,8 @@ static int run_call(SxWinService *w, uint32_t owner, Call *c)
         return insert_row(w, owner, c);
     case SX_WIN_REMOVE_ROWS:
         return remove_rows(w, owner, c);
+    case SX_WIN_EDIT_TEXT:
+        return edit_text(w, o, owner, c);
     case SX_WIN_SET_TIMER:
         return set_timer(o, c);
     case SX_WIN_CANCEL_TIMER:
@@ -1621,6 +1693,7 @@ static const Layout LAYOUTS[] = {
     {SX_WIN_READ_TEXT, SX_WB_READ_SIZE, 0},
     {SX_WIN_INSERT_ROW, SX_WB_ROW_SIZE, SX_WB_ROW_TEXT},
     {SX_WIN_REMOVE_ROWS, SX_WB_REMOVE_SIZE, 0},
+    {SX_WIN_EDIT_TEXT, SX_WB_EDIT_SIZE, 0},
     {SX_WIN_SET_TIMER, SX_WB_TIMER_SIZE, 0},
     {SX_WIN_CANCEL_TIMER, SX_WB_CANCEL_SIZE, 0},
     {SX_WIN_FLUSH_EVENTS, SX_WB_FLUSH_SIZE, 0},
@@ -2118,6 +2191,240 @@ void sx_win_focus(SxWinService *w, uint32_t window)
     SDL_UnlockMutex(w->lock);
 }
 
+/* ---- clipboard and undo: the desktop's thread, the lock not held at the start ---- */
+
+/* The text a handle still names, or NULL (lock held). */
+static Obj *edit_of(SxWinService *w, uint32_t handle)
+{
+    Obj *o = find_any(w, handle);
+    return (o != NULL && o->edit != NULL) ? o : NULL;
+}
+
+/* An edit's answer (lock held): the text changed, or it was refused. */
+static void edit_done(SxWinService *w, const Obj *o, SxWinEdit edit, SxWinReason why,
+                      uint32_t character)
+{
+    if (why == SX_WIN_REASON_NONE)
+    {
+        push_element(w, o, SX_WIN_EV_TEXT, (uint32_t)o->edit->len);
+        return;
+    }
+    Event ev;
+    memset(&ev, 0, sizeof ev);
+    ev.kind = SX_WIN_EV_REFUSED;
+    ev.window = handle_of(w, o->window);
+    ev.element = handle_of(w, (size_t)(o - w->obj));
+    ev.x = (int)edit;
+    ev.y = (int)why;
+    ev.value = character;
+    push_event(w, o->owner, &ev);
+}
+
+static void do_undo(SxWinService *w, uint32_t handle)
+{
+    SDL_LockMutex(w->lock);
+    Obj *o = edit_of(w, handle);
+    if (o != NULL && o->edit->read_only)
+    {
+        edit_done(w, o, SX_WIN_EDIT_UNDO, SX_WIN_REASON_READ_ONLY, 0);
+    }
+    else if (o != NULL && sx_text_undo(o->edit, cells_across(o), lines_down(o)))
+    {
+        edit_done(w, o, SX_WIN_EDIT_UNDO, SX_WIN_REASON_NONE, 0);
+    }
+    SDL_UnlockMutex(w->lock);
+}
+
+/* Cut (lock held): the selection is on the clipboard; it goes if it is still the same. */
+static void cut_out(SxWinService *w, Obj *o, uint64_t serial, size_t from, size_t to)
+{
+    size_t now_from = 0;
+    size_t now_to = 0;
+    sx_text_selection(o->edit, &now_from, &now_to);
+    SxWinReason why = SX_WIN_REASON_NONE;
+    if (o->edit->read_only)
+    {
+        why = SX_WIN_REASON_READ_ONLY;
+    }
+    else if (o->edit->serial != serial || now_from != from || now_to != to)
+    {
+        why = SX_WIN_REASON_CHANGED;
+    }
+    else if (sx_text_put(o->edit, NULL, 0, cells_across(o), lines_down(o)) != 0)
+    {
+        why = SX_WIN_REASON_MEMORY;
+    }
+    edit_done(w, o, SX_WIN_EDIT_CUT, why, 0);
+}
+
+static void do_copy(SxWinService *w, uint32_t handle, SxWinEdit edit)
+{
+    SDL_LockMutex(w->lock);
+    Obj *o = edit_of(w, handle);
+    size_t from = 0;
+    size_t to = 0;
+    if (o != NULL)
+    {
+        sx_text_selection(o->edit, &from, &to);
+    }
+    if (from == to)
+    {
+        SDL_UnlockMutex(w->lock);
+        return; /* nothing selected, or the element went */
+    }
+    if (edit == SX_WIN_EDIT_CUT && o->edit->read_only)
+    {
+        edit_done(w, o, edit, SX_WIN_REASON_READ_ONLY, 0);
+        SDL_UnlockMutex(w->lock);
+        return;
+    }
+    const uint64_t serial = o->edit->serial;
+    char *utf8 = sx_clip_to_utf8(o->edit->b + from, to - from);
+    SDL_UnlockMutex(w->lock);
+    const bool put = utf8 != NULL && w->clipboard.put != NULL &&
+                     w->clipboard.put(w->clipboard.context, utf8);
+    SDL_LockMutex(w->lock);
+    w->clipboard_text = w->clipboard_text || put;
+    o = edit_of(w, handle);
+    if (o != NULL && !put)
+    {
+        edit_done(w, o, edit, (utf8 == NULL) ? SX_WIN_REASON_MEMORY : SX_WIN_REASON_HOST, 0);
+    }
+    else if (o != NULL && edit == SX_WIN_EDIT_CUT)
+    {
+        cut_out(w, o, serial, from, to);
+    }
+    SDL_UnlockMutex(w->lock);
+    SDL_free(utf8);
+}
+
+/* Put the clipboard's text in (lock held). */
+static SxWinReason paste_in(Obj *o, const char *utf8, uint32_t *character)
+{
+    uint8_t *bytes = NULL;
+    size_t n = 0;
+    size_t from = 0;
+    size_t to = 0;
+    sx_text_selection(o->edit, &from, &to);
+    if (o->edit->read_only)
+    {
+        return SX_WIN_REASON_READ_ONLY;
+    }
+    const size_t room = o->edit->max - (o->edit->len - (to - from));
+    SxWinReason why = sx_clip_from_utf8(utf8, o->edit->many, room, &bytes, &n, character);
+    if (why == SX_WIN_REASON_NONE &&
+        sx_text_put(o->edit, bytes, n, cells_across(o), lines_down(o)) != 0)
+    {
+        why = SX_WIN_REASON_MEMORY;
+    }
+    SDL_free(bytes);
+    return why;
+}
+
+static void do_paste(SxWinService *w, uint32_t handle)
+{
+    char *utf8 = (w->clipboard.get != NULL) ? w->clipboard.get(w->clipboard.context) : NULL;
+    SDL_LockMutex(w->lock);
+    Obj *o = edit_of(w, handle);
+    if (o != NULL)
+    {
+        uint32_t character = 0;
+        const SxWinReason why = paste_in(o, utf8, &character);
+        edit_done(w, o, SX_WIN_EDIT_PASTE, why, character);
+    }
+    SDL_UnlockMutex(w->lock);
+    SDL_free(utf8);
+}
+
+static void do_edit(SxWinService *w, uint32_t handle, SxWinEdit edit)
+{
+    if (edit == SX_WIN_EDIT_UNDO)
+    {
+        do_undo(w, handle);
+    }
+    else if (edit == SX_WIN_EDIT_PASTE)
+    {
+        do_paste(w, handle);
+    }
+    else
+    {
+        do_copy(w, handle, edit);
+    }
+}
+
+/* The edit of a key of the text with the keyboard (lock held), 0 none. */
+static SxWinEdit key_edit(SxWinService *w, Obj *win, uint16_t key, uint16_t character,
+                          uint16_t modifiers)
+{
+    const Obj *o = keyboard_of(w, win);
+    if (o == NULL || o->edit == NULL || key != 0 || modifiers != SX_WIN_MOD_CTRL)
+    {
+        return (SxWinEdit)0;
+    }
+    switch (character)
+    {
+    case 'Z' - '@':
+        return SX_WIN_EDIT_UNDO;
+    case 'X' - '@':
+        return SX_WIN_EDIT_CUT;
+    case 'C' - '@':
+        return SX_WIN_EDIT_COPY;
+    case 'V' - '@':
+        return SX_WIN_EDIT_PASTE;
+    default:
+        return (SxWinEdit)0;
+    }
+}
+
+void sx_win_run_edits(SxWinService *w)
+{
+    if (w == NULL)
+    {
+        return;
+    }
+    for (size_t i = 0; i < SX_WIN_PROGRAMS; i++)
+    {
+        /* As many as fit the queue: a program that goes on queueing does not hold the desktop. */
+        for (size_t n = 0; n < SX_WIN_EDITS_EACH; n++)
+        {
+            SDL_LockMutex(w->lock);
+            Owner *o = &w->owners[i];
+            const bool any = o->owner != 0 && o->edit_count > 0;
+            const uint32_t element = any ? o->edits[0].element : 0;
+            const uint16_t edit = any ? o->edits[0].edit : 0;
+            if (any)
+            {
+                o->edit_count--;
+                memmove(&o->edits[0], &o->edits[1], o->edit_count * sizeof o->edits[0]);
+            }
+            SDL_UnlockMutex(w->lock);
+            if (!any)
+            {
+                break;
+            }
+            do_edit(w, element, (SxWinEdit)edit);
+        }
+    }
+}
+
+void sx_win_set_clipboard(SxWinService *w, const SxWinClipboard *clipboard)
+{
+    if (w != NULL && clipboard != NULL)
+    {
+        w->clipboard = *clipboard; /* only the desktop's thread reads it */
+    }
+}
+
+void sx_win_clipboard_has(SxWinService *w, bool has)
+{
+    if (w != NULL)
+    {
+        SDL_LockMutex(w->lock);
+        w->clipboard_text = has;
+        SDL_UnlockMutex(w->lock);
+    }
+}
+
 /* TAB: the next (or the one before) of the elements that can have the keyboard, in the order
  * they were made, from the one that has it. false: there is none. */
 static bool next_keyboard(SxWinService *w, Obj *win, bool back)
@@ -2202,9 +2509,19 @@ void sx_win_key(SxWinService *w, uint32_t window, uint16_t key, uint16_t charact
     {
         return;
     }
+    sx_win_run_edits(w); /* queued before the key */
     SDL_LockMutex(w->lock);
     Obj *o = window_any(w, window);
     const bool menu = (o != NULL && menu_of(w, o) != NULL);
+    const SxWinEdit edit =
+        (o != NULL && !menu) ? key_edit(w, o, key, character, modifiers) : (SxWinEdit)0;
+    if (edit != 0)
+    {
+        const uint32_t handle = o->keyboard;
+        SDL_UnlockMutex(w->lock);
+        do_edit(w, handle, edit);
+        return;
+    }
     if (menu && key == 0 && character == 033)
     {
         o->menu = 0;

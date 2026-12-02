@@ -17,6 +17,7 @@
 #include "wincall.h"
 
 #define LINE_END 012
+#define CTRL_A   001
 
 SxText *sx_text_create(size_t max, bool many)
 {
@@ -33,6 +34,7 @@ void sx_text_destroy(SxText *t)
 {
     if (t != NULL)
     {
+        sx_text_forget(t);
         SDL_free(t->b);
         SDL_free(t);
     }
@@ -48,7 +50,8 @@ static size_t moved(size_t at, size_t from, size_t to, size_t n)
     return (at >= to) ? (at - (to - from) + n) : (from + n);
 }
 
-int sx_text_replace(SxText *t, size_t from, size_t to, const uint8_t *bytes, size_t n)
+/* Put the bytes in, with no step of undo. */
+static int splice(SxText *t, size_t from, size_t to, const uint8_t *bytes, size_t n)
 {
     const size_t kept = t->len - (to - from);
     if (n > t->max || kept > t->max - n)
@@ -88,7 +91,92 @@ int sx_text_replace(SxText *t, size_t from, size_t to, const uint8_t *bytes, siz
     {
         t->top = 0; /* the line at the top is gone */
     }
+    t->serial++;
     return 0;
+}
+
+/* ---- undo ---- */
+
+static void drop_oldest(SxText *t)
+{
+    t->removed -= t->step[0].removed_len;
+    SDL_free(t->step[0].removed);
+    t->steps--;
+    memmove(&t->step[0], &t->step[1], t->steps * sizeof t->step[0]);
+}
+
+void sx_text_forget(SxText *t)
+{
+    while (t->steps > 0)
+    {
+        t->steps--;
+        SDL_free(t->step[t->steps].removed);
+    }
+    t->removed = 0;
+}
+
+/* A change and its step; typed: one typed character, which joins those typed just before it. */
+static int change(SxText *t, size_t from, size_t to, const uint8_t *bytes, size_t n, bool typed)
+{
+    if (from == to && n == 0)
+    {
+        return 0;
+    }
+    SxTextStep *last = (t->steps > 0) ? &t->step[t->steps - 1] : NULL;
+    const bool joins = typed && from == to && last != NULL && last->typed &&
+                       last->at + last->inserted == from;
+    SxTextStep s = {from, n, NULL, to - from, t->start, t->caret, typed};
+    if (to > from)
+    {
+        s.removed = SDL_malloc(to - from);
+        if (s.removed == NULL)
+        {
+            return -1;
+        }
+        memcpy(s.removed, t->b + from, to - from);
+    }
+    if (splice(t, from, to, bytes, n) != 0)
+    {
+        SDL_free(s.removed);
+        return -1;
+    }
+    if (joins)
+    {
+        last->inserted += n;
+        return 0;
+    }
+    while (t->steps == SX_TEXT_STEPS || t->removed + s.removed_len > t->max)
+    {
+        drop_oldest(t); /* one step removes at most max bytes: it ends with none left */
+    }
+    t->step[t->steps++] = s;
+    t->removed += s.removed_len;
+    return 0;
+}
+
+int sx_text_replace(SxText *t, size_t from, size_t to, const uint8_t *bytes, size_t n)
+{
+    return change(t, from, to, bytes, n, false);
+}
+
+bool sx_text_undo(SxText *t, size_t cols, size_t rows)
+{
+    if (t->steps == 0)
+    {
+        return false;
+    }
+    const SxTextStep s = t->step[t->steps - 1];
+    if (splice(t, s.at, s.at + s.inserted, s.removed, s.removed_len) != 0)
+    {
+        return false; /* cannot be: the bytes were there before */
+    }
+    t->steps--;
+    t->removed -= s.removed_len;
+    SDL_free(s.removed);
+    t->start = s.start;
+    t->caret = s.caret;
+    sx_text_follow(t, cols, rows);
+    return true;
 }
 
 /* ---- lines and columns ---- */
@@ -285,6 +373,24 @@ static size_t high(const SxText *t)
     return (t->start < t->caret) ? t->caret : t->start;
 }
 
+void sx_text_selection(const SxText *t, size_t *from, size_t *to)
+{
+    *from = low(t);
+    *to = high(t);
+}
+
+int sx_text_put(SxText *t, const uint8_t *bytes, size_t n, size_t cols, size_t rows)
+{
+    const size_t from = low(t);
+    if (change(t, from, high(t), bytes, n, false) != 0)
+    {
+        return -1;
+    }
+    go(t, from + n, false);
+    sx_text_follow(t, cols, rows);
+    return 0;
+}
+
 /* ---- keys ---- */
 
 /* A moving key; false when it is not one. */
@@ -334,7 +440,8 @@ static SxTextKey put(SxText *t, size_t from, size_t to, const uint8_t *bytes, si
         to = high(t);
     }
     t->wanting = false;
-    if (t->read_only || (from == to && n == 0) || sx_text_replace(t, from, to, bytes, n) != 0)
+    const bool typed = (n == 1 && bytes[0] != LINE_END);
+    if (t->read_only || (from == to && n == 0) || change(t, from, to, bytes, n, typed) != 0)
     {
         return SX_TEXT_TAKEN;
     }
@@ -350,6 +457,13 @@ static SxTextKey character_key(SxText *t, uint16_t character, uint16_t modifiers
         (character < 0200 || character >= 0240))
     {
         return put(t, at, at, &c, 1);
+    }
+    if (character == CTRL_A && modifiers == SX_WIN_MOD_CTRL)
+    {
+        t->start = 0;
+        go(t, t->len, true);
+        t->wanting = false;
+        return SX_TEXT_TAKEN;
     }
     if ((modifiers & SX_WIN_MOD_CTRL) != 0)
     {

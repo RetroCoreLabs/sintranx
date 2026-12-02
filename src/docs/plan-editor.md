@@ -2,8 +2,7 @@
 
 Outstanding work only; finished items are deleted.
 
-**Next:** E4, cut, copy, paste and undo with the host's clipboard (owner, 2026-12-02: the Windows, Linux
-or Mac clipboard).
+**Next:** E2, national characters.
 
 ## What the owner asked for (2026-12-02)
 
@@ -53,12 +52,6 @@ open for editing (LED UPDATE-FILE); a recovery copy that survives a crash (PED, 
 - A character the variant cannot write in 7 bits is refused on save, by name and with its
   line and column - never replaced silently.
 
-### E4. Cut, copy, paste
-
-The sintranx clipboard (`plan-native-apps.md` OS part 11): Ctrl+X, Ctrl+C, Ctrl+V and the Edit
-menu; text copied to and from the host clipboard through SDL, translated between ISO 8859-1
-and UTF-8 there. Undo of the last change (Ctrl+Z), at least one step.
-
 ### E5. Safety
 
 - Closing sintranx itself stops the editors without asking: unsaved text is lost.
@@ -69,8 +62,8 @@ and UTF-8 there. Undo of the last change (Ctrl+Z), at least one step.
 
 - Which more file types open in the editor from the file browser (now :SYMB, :TEXT, :PLNC).
 - Tests: a Norwegian file read and saved unchanged; a file opened by another program refused by
-  its reservation (S17); the recovery copy after a killed editor; cut and paste through the
-  clipboard; the editor driven through the MCP server (it has no tools for mouse and keys on a
+  its reservation (S17); the recovery copy after a killed editor; the editor
+  driven through the MCP server (it has no tools for mouse and keys on a
   program window; the tests use the window call service).
 
 ## Depends on

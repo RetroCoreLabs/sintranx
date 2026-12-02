@@ -127,6 +127,14 @@ uint32_t sx_calls_get(SxCalls *c, uint32_t handle, SxWinProperty property)
     return (call(c) == SX_WIN_OK) ? sx_win_get32(&c->memory[SX_WB_PROP_VALUE]) : 0;
 }
 
+int sx_calls_edit(SxCalls *c, uint32_t handle, SxWinEdit edit)
+{
+    start(c, SX_WIN_EDIT_TEXT, SX_WB_EDIT_SIZE);
+    put32(c, SX_WB_EDIT_HANDLE, handle);
+    sx_win_put16(&c->memory[SX_WB_EDIT_EDIT], (uint16_t)edit);
+    return call(c);
+}
+
 /* Replace the bytes from start up to end of a text area. */
 static int replace(SxCalls *c, uint32_t area, uint32_t from, uint32_t to, const uint8_t *text,
                    size_t n)

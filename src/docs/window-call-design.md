@@ -84,7 +84,7 @@ shorter one (missing fields are taken as 0).
 |---|---|---|
 | 0-77 | general | 0 QUERY, 1 HELLO |
 | 100-177 | windows | 100 OPEN-WINDOW, 101 CLOSE-WINDOW, 102 SET-TITLE, 103 MOVE-RESIZE, 104 SHOW-HIDE |
-| 200-277 | elements | 200 CREATE-ELEMENT, 201 DESTROY-ELEMENT, 202 SET-PROPERTY, 203 GET-PROPERTY, 204 SET-TEXT, 205 GET-TEXT, 206 REPLACE-TEXT, 207 READ-TEXT, 210 INSERT-ROW, 211 REMOVE-ROWS |
+| 200-277 | elements | 200 CREATE-ELEMENT, 201 DESTROY-ELEMENT, 202 SET-PROPERTY, 203 GET-PROPERTY, 204 SET-TEXT, 205 GET-TEXT, 206 REPLACE-TEXT, 207 READ-TEXT, 210 INSERT-ROW, 211 REMOVE-ROWS, 212 EDIT-TEXT |
 | 300-377 | events and timers | 300 WAIT-EVENT, 301 GET-EVENT-DATA, 302 SET-TIMER, 303 CANCEL-TIMER, 304 FLUSH-EVENTS |
 | 400-477 | drawing core | 400 OPEN-DRAWING (an element kind), 401 SUBMIT-BATCH, 402 CLEAR, 403 QUERY-DRAWING |
 | 500-577 | pixel areas | 500 OPEN-PIXELS, 501 SHOW-PIXELS, 502 CLOSE-PIXELS |
@@ -109,7 +109,7 @@ code nobody has defined is refused (`BAD-FUNCTION`), never ignored.
 |---|---|---|
 | 16 | 2 | interface version (1) |
 | 18 | 2 | lowest layout version still accepted |
-| 20 | 4 | feature bits (bit 0 windows, 1 elements, 2 timers, 3 drawing, 4 pixel areas, 5 GKS, 6 menus, 7 text elements, 8 lists; more later) |
+| 20 | 4 | feature bits (bit 0 windows, 1 elements, 2 timers, 3 drawing, 4 pixel areas, 5 GKS, 6 menus, 7 text elements, 8 lists, 9 clipboard and undo; more later) |
 | 24 | 2 | windows each program may hold |
 | 26 | 2 | elements each program may hold |
 | 28 | 2 | events queued for one program |
@@ -207,7 +207,8 @@ program ends the wait.
 
 Kinds: 1 click (a button), 2 close box, 3 key, 4 mouse down, 5 mouse up, 6 mouse move (merged:
 only the latest waits in the queue), 7 resize, 8 focus in, 9 focus out, 10 timer, 11 value
-changed (a list), 12 text changed, 13 Enter in a text field, 14 row chosen in a list. Later kinds
+changed (a list), 12 text changed, 13 Enter in a text field, 14 row chosen in a list,
+15 edit refused (section 18). Later kinds
 are added at the end.
 
 Data too big for the record (a stroke's points, long text) is fetched with 301 GET-EVENT-DATA.
@@ -288,7 +289,7 @@ bytes. Later the thin GKS library sits on top.
 
 16 windows, 256 elements, 64 queued events, 16 timers and 4 pixel areas per program; text up to
 4096 bytes; a batch up to 65536 bytes. A text area holds up to 1048576 bytes, a text field 4096, a
-list 4096 rows; QUERY's block has no room for these three, so their `TOO-MANY` has detail 0.
+list 4096 rows, a program 16 queued edits (212); QUERY's block has no room for these, so their `TOO-MANY` has detail 0.
 Over a limit: `TOO-MANY`, named in `detail`.
 
 ## 14. Remote programs, later
@@ -365,7 +366,7 @@ addresses are 32 bits, the rest 16 unless said):
   parent; what reaches outside the parent is not drawn and not clicked. Of overlapping
   elements the one made last is on top.
 - **Click:** x and y are in the button. The close box event has element 0.
-- **The mask** in WAIT-EVENT: bit n = event kind n. Bit 0 and bits over 14 are refused.
+- **The mask** in WAIT-EVENT: bit n = event kind n. Bit 0 and bits over 15 are refused.
 - **A program is made known** before its first call (`sx_win_add_program`; the process record in
   W3) and event times count from there. A call by a program not known, or released, answers
   WOKEN.
@@ -403,6 +404,7 @@ Not confirmed by the owner one by one. Function codes and properties 100-177 are
 | 207 READ-TEXT | 16 element, 20 start (32), 24 address to write to, 28 bytes wanted, 30 bytes read (out) | 32 |
 | 210 INSERT-ROW | 16 list, 20 the row it becomes (32; the number of rows: last), 24 text address, 28 text length, 30 - | 32 |
 | 211 REMOVE-ROWS | 16 list, 20 first row (32), 24 how many (32) | 28 |
+| 212 EDIT-TEXT | 16 text element, 20 edit (1 undo, 2 cut, 3 copy, 4 paste), 22 - | 24 |
 
 **Menus.** A menu bar (4) has a window as parent, at most one each (a second: TOO-MANY, detail
 0); a menu (5) has a bar; a menu item (6) has a menu. x, y, width and height of all three must be
@@ -434,6 +436,8 @@ of section 13 a call is refused whole; a typed character that would go over it c
 | 103 | text | read only (0/1): the user cannot change it |
 | 104 | list | how many rows; cannot be set |
 | 105 | text, list | has the window's keyboard (0/1) |
+| 106 | text | the edits of 212 that can be done now, bit n = edit n; cannot be set |
+| 107 | text | how many steps undo can take back; only 0 can be set: they are forgotten |
 
 Setting a property that cannot be set, or a value out of range: BAD-ARGUMENT. Setting 102 scrolls
 the cursor into view. Background colour 0 is allowed.
@@ -451,8 +455,40 @@ changes nothing; every other key gives KEY as before.
   field. Shift with a moving key selects; HOME and END with ctrl go to the whole text's ends.
 - A list takes: the arrows up and down, HOME, END, PAGE UP and DOWN (event 11 when the row
   changes) and CR (event 14 when a row is chosen).
-- Control characters with ctrl (other than TAB) go to the program, so it can have Ctrl+S; the
-  clipboard and undo keys (Ctrl+X, C, V, Z) will be taken when those are built.
+- Text also takes, with ctrl and neither shift nor alt: X cut, C copy, V paste, Z undo, A select all
+  (the cursor at the end). Alt is left out because AltGr comes as ctrl and alt.
+- Other control characters with ctrl (except TAB) go to the program, so it can have Ctrl+S.
+
+**Clipboard.** It is the host's, reached through SDL on the UI thread only (SDL_clipboard.h: "should
+only be called on the main thread"). Outside it is UTF-8, inside ISO 8859-1. The keys do their edit
+at once. 212 queues it and answers OK (over 16 queued for a program: TOO-MANY, detail 0); the desktop
+does the queued edits in order, before the next key. The program's own calls are not held up and the
+clipboard is never touched with the service's lock held.
+- Copy puts the selection on the clipboard, cut also takes it out, once the host has it; with nothing
+  selected both do nothing. Copy works on a read-only text, the other edits do not.
+- Paste puts the clipboard's text in place of the selection. CR LF and CR become 12 octal. The whole
+  paste is refused, with nothing changed, when a character is not in ISO 8859-1, is a control character
+  the element does not hold (a field: any, line ends too), or the text goes over the limit.
+- The line end given to SDL is 12 octal alone. SDL's headers do not say what a host expects; its 3.4.22
+  source adds the CR for Windows (`SDL_windowsclipboard.c`) and passes the text on as it is on X11,
+  Wayland and macOS.
+- A cut, paste or undo that changes the text gives event 12, whether from a key or from 212.
+- An edit that cannot be done gives event 15: the element, x the edit, y the reason (1 no text on the
+  clipboard, or the host would not give it: SDL does not tell these apart; 2 a character not in
+  ISO 8859-1, its Unicode number in value; 3 a control character, its number in value; 4 over the
+  limit; 5 read only; 6 the host did not take the text; 7 the text or selection changed while the text
+  was on its way; 8 out of memory).
+- Property 106: undo and cut are there when the text can be changed and there is something to undo or
+  selected; copy when something is selected; paste when the text can be changed and the clipboard had
+  text when the desktop last looked (its change, the host window getting the keyboard).
+
+**Undo.** Covered: every change of the bytes by the user (typed, deleted, typed over a selection, cut,
+pasted) and by 206, also on a text that was read only then. A run of typed characters is one step; a
+line end, a move elsewhere or another change ends it. An undo puts the bytes, the selection and the
+cursor back as they were before the step. 204 begins a new text: the steps are forgotten, as they are
+by setting property 107 to 0 (a program does it after filling a text with 206). Kept for one text: 100
+steps, and in them at most as many removed bytes as the text may hold (a text area 1048576, a field
+4096); the oldest are dropped first, so the last change can always be undone. There is no redo.
 
 **Mouse.** A left press in a text puts the cursor there (with shift it selects to there), dragging
 selects; a press on a list row chooses it, a double press also gives event 14. The wheel scrolls

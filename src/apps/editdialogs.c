@@ -59,6 +59,50 @@ static void put_lines(SxCalls *c, uint32_t window, const char *text, size_t colu
     }
 }
 
+void sx_dlg_refused(const SxCallsEvent *e, char out[SX_DLG_REFUSED_MAX])
+{
+    const char *why = "";
+    switch (e->y)
+    {
+    case SX_WIN_REASON_NO_TEXT:
+        why = "The clipboard has no text, or the host did not give it.";
+        break;
+    case SX_WIN_REASON_NOT_LATIN:
+        (void)snprintf(out, SX_DLG_REFUSED_MAX,
+                       "The text has U+%04X, a character not in ISO 8859-1.", (unsigned)e->value);
+        return;
+    case SX_WIN_REASON_CONTROL:
+        (void)snprintf(out, SX_DLG_REFUSED_MAX,
+                       "The text has control character %o octal, not allowed here.",
+                       (unsigned)e->value);
+        return;
+    case SX_WIN_REASON_LIMIT:
+        why = "The text would be too long.";
+        break;
+    case SX_WIN_REASON_READ_ONLY:
+        why = "The text cannot be changed.";
+        break;
+    case SX_WIN_REASON_HOST:
+        why = "The host's clipboard did not take the text.";
+        break;
+    case SX_WIN_REASON_CHANGED:
+        why = "The text changed meanwhile.";
+        break;
+    default:
+        why = "Out of memory.";
+        break;
+    }
+    (void)snprintf(out, SX_DLG_REFUSED_MAX, "%s", why);
+}
+
+/* A refused edit of a dialog's field, named in its note. */
+static void note_refused(SxCalls *c, uint32_t note, const SxCallsEvent *e)
+{
+    char why[SX_DLG_REFUSED_MAX];
+    sx_dlg_refused(e, why);
+    sx_calls_set_text(c, note, why);
+}
+
 int sx_dlg_ask(SxCalls *c, const char *title, const char *text, const char *const buttons[3])
 {
     const uint32_t window = sx_calls_open(c, SX_DLG_ASK_W, SX_DLG_ASK_H, 0, title);
@@ -220,6 +264,9 @@ static int file_event(FileDialog *d, const SxCallsEvent *e)
         return (e->element == d->accept) ? 0 : (e->element == d->cancel) ? SX_DLG_CANCEL : 1;
     case SX_WIN_EV_ENTER:
         return 0;
+    case SX_WIN_EV_REFUSED:
+        note_refused(d->c, d->note, e);
+        return 1;
     case SX_WIN_EV_VALUE:
         if (e->element == d->users && e->value < d->user_count)
         {
@@ -314,6 +361,10 @@ int sx_dlg_find_wait(SxCalls *c, SxFindDialog *f, char *text, size_t size)
             (e.kind == SX_WIN_EV_CLICK && e.element == f->close))
         {
             return SX_DLG_CANCEL;
+        }
+        if (e.kind == SX_WIN_EV_REFUSED)
+        {
+            note_refused(c, f->note, &e);
         }
         if (e.kind == SX_WIN_EV_ENTER || (e.kind == SX_WIN_EV_CLICK && e.element == f->next))
         {

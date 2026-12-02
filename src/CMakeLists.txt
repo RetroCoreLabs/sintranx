@@ -118,7 +118,7 @@ target_include_directories(sxtek PUBLIC tek)
 target_link_libraries(sxtek PRIVATE house_warnings)
 
 # MON 175B, the window call (win/wincall.h).
-add_library(sxwin STATIC win/wincall.c win/textedit.c win/rowlist.c)
+add_library(sxwin STATIC win/wincall.c win/textedit.c win/rowlist.c win/cliptext.c)
 target_include_directories(sxwin PUBLIC win)
 target_link_libraries(sxwin PUBLIC sxui PRIVATE house_warnings)
 # The process record: what a running program holds (proc/proc.h).

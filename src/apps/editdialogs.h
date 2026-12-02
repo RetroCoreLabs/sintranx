@@ -62,6 +62,11 @@ int sx_dlg_ask(SxCalls *c, const char *title, const char *text, const char *cons
 int sx_dlg_file(SxCalls *c, SxNative *door, const char *me, const char *title, const char *accept,
                 char spec[SX_NATIVE_SPEC_MAX]);
 
+#define SX_DLG_REFUSED_MAX 80
+
+/** @brief Why an edit was refused (a SX_WIN_EV_REFUSED event), in words. */
+void sx_dlg_refused(const SxCallsEvent *e, char out[SX_DLG_REFUSED_MAX]);
+
 /** A Find dialog. */
 typedef struct
 {

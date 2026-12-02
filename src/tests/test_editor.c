@@ -231,6 +231,96 @@ static void test_open_save(void)
     desk_down(&d);
 }
 
+/* A clipboard the test controls; used only on the test's thread, which is the desktop's. */
+static bool board_put(void *context, const char *utf8)
+{
+    (void)snprintf(context, 64, "%s", utf8);
+    return true;
+}
+
+static char *board_get(void *context)
+{
+    return SDL_strdup(context);
+}
+
+/* Press a row of the Edit menu; its title is after "File". */
+static void edit_row(Desk *d, const SxWinNew *win, int row)
+{
+    const SxTheme *t = sx_ui_default_theme();
+    const int x = (4 * sx_ui_char_w(t)) + (2 * t->pad) + 4;
+    const int h = sx_ui_row_h(t);
+    sx_win_click(d->w, win->handle, x, 4, 1, 0);
+    sx_win_click(d->w, win->handle, x, h + (row * h) + 4, 1, 0);
+    sx_win_key(d->w, win->handle, 0, 033, 0); /* a disabled row leaves the menu open */
+}
+
+/* The editor's rows follow what can be done a moment later (its timer), and a row's edit is done
+ * by the desktop: press until `file` is what a save gives. */
+static bool row_gives(Desk *d, const SxWinNew *win, int row, const char *file)
+{
+    const Uint64 end = SDL_GetTicks() + 5000;
+    while (SDL_GetTicks() < end)
+    {
+        edit_row(d, win, row);
+        const Uint64 soon = SDL_GetTicks() + 300;
+        while (SDL_GetTicks() < soon)
+        {
+            SDL_Delay(5);
+            sx_win_run_edits(d->w);
+        }
+        sx_win_key(d->w, win->handle, 0, CTRL_S, SX_WIN_MOD_CTRL);
+        SDL_Delay(200);
+        if (host_is(d, "GUEST/A.SYMB", file))
+        {
+            return true;
+        }
+    }
+    return false;
+}
+
+/* The Edit menu's Undo, Cut, Copy and Paste, and a paste that is refused, named in a box. */
+static void test_clipboard(void)
+{
+    Desk d;
+    char board[64] = "";
+    desk_up(&d);
+    const SxWinClipboard c = {board, board_put, board_get};
+    sx_win_set_clipboard(d.w, &c);
+    const uint32_t e = start(&d, "A");
+    const SxWinNew win = next_window(&d, "Text editor");
+    title_is(&d, &win, "Text editor - (GUEST)A:SYMB");
+    SDL_Delay(500); /* the text is in, the rows are set */
+    sx_win_key(d.w, win.handle, 0, 'Z' - '@', SX_WIN_MOD_CTRL); /* opening is not undone */
+    edit_row(&d, &win, 1); /* Cut: disabled */
+    edit_row(&d, &win, 3); /* Paste: nothing there, disabled */
+    SDL_Delay(100);
+    sx_win_run_edits(d.w);
+    SxWinNew box;
+    CHECK(board[0] == '\0' && !sx_win_next_new(d.w, &box));
+    for (int i = 0; i < 3; i++)
+    {
+        sx_win_key(d.w, win.handle, SX_WIN_KEY_RIGHT, 0, SX_WIN_MOD_SHIFT);
+    }
+    CHECK(row_gives(&d, &win, 1, "\r\nTWO\r\n"));
+    CHECK(strcmp(board, "ONE") == 0);
+    CHECK(row_gives(&d, &win, 0, "ONE\r\nTWO\r\n")); /* Undo: selected again */
+    edit_row(&d, &win, 2);
+    SDL_Delay(100);
+    sx_win_run_edits(d.w);
+    CHECK(strcmp(board, "ONE") == 0); /* Copy: the same text */
+    sx_win_key(d.w, win.handle, SX_WIN_KEY_RIGHT, 0, 0);
+    (void)snprintf(board, sizeof board, "4\r\n5");
+    sx_win_clipboard_has(d.w, true);
+    CHECK(row_gives(&d, &win, 3, "ONE4\r\n5\r\nTWO\r\n"));
+    (void)snprintf(board, sizeof board, "\xE2\x82\xAC");
+    sx_win_key(d.w, win.handle, 0, 'V' - '@', SX_WIN_MOD_CTRL);
+    box = next_window(&d, "Not pasted");
+    button(&d, &box, 0);
+    CHECK(host_is(&d, "GUEST/A.SYMB", "ONE4\r\n5\r\nTWO\r\n"));
+    stop(&d, e);
+    desk_down(&d);
+}
+
 /* Unsaved text: Cancel goes on, Save saves, Do not save loses. */
 static void test_unsaved(void)
 {
@@ -270,11 +360,11 @@ static void test_dialogs(void)
     desk_up(&d);
     const uint32_t e = start(&d, "");
     const SxWinNew win = next_window(&d, "Text editor");
-    WAIT_FOR(sx_win_count(d.w) >= 13);
+    WAIT_FOR(sx_win_count(d.w) >= 17);
     type(&d, win.handle, "C\r");
     sx_win_key(d.w, win.handle, 0, CTRL_S, SX_WIN_MOD_CTRL);
     SxWinNew dlg = next_window(&d, "Save as");
-    WAIT_FOR(sx_win_count(d.w) >= 19);
+    WAIT_FOR(sx_win_count(d.w) >= 23);
     SDL_Delay(100); /* the keyboard is put in the name field after the elements are made */
     type(&d, dlg.handle, "NEW");
     button(&d, &dlg, 0);
@@ -283,7 +373,7 @@ static void test_dialogs(void)
     sx_win_focus(d.w, win.handle);
     sx_win_key(d.w, win.handle, 0, CTRL_O, SX_WIN_MOD_CTRL);
     dlg = next_window(&d, "Open");
-    WAIT_FOR(sx_win_count(d.w) >= 19);
+    WAIT_FOR(sx_win_count(d.w) >= 23);
     SDL_Delay(100);
     sx_win_click(d.w, dlg.handle, SX_DLG_FILES_X + 8, SX_DLG_LISTS_Y + 10, 1, 0);
     SDL_Delay(100);
@@ -372,6 +462,7 @@ static void test_notice(void)
 
 const TestCase editor_tests[] = {
     {"editor_open_save", test_open_save},
+    {"editor_clipboard", test_clipboard},
     {"editor_unsaved", test_unsaved},
     {"editor_dialogs", test_dialogs},
     {"editor_two", test_two_editors},

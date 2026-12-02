@@ -37,6 +37,10 @@ enum
     ITEM_SAVE,
     ITEM_SAVE_AS,
     ITEM_EXIT,
+    ITEM_UNDO, /* this and the next three in SxWinEdit's order */
+    ITEM_CUT,
+    ITEM_COPY,
+    ITEM_PASTE,
     ITEM_SELECT_ALL,
     ITEM_FIND,
     ITEMS
@@ -55,6 +59,7 @@ typedef struct SxEditor
     uint32_t window;
     uint32_t bar;
     uint32_t item[ITEMS];
+    uint32_t edits; /* the rows enabled now, as property SX_WIN_PROP_EDITS */
     uint32_t area;
     uint32_t status;
     int bar_h;
@@ -295,6 +300,7 @@ static bool put_text(SxEditor *e, const uint8_t *text, size_t n)
     const bool ok = sx_calls_put_area(&e->c, e->area, text, n) == 0;
     (void)sx_calls_set(&e->c, e->area, SX_WIN_PROP_SELECT_START, 0);
     (void)sx_calls_set(&e->c, e->area, SX_WIN_PROP_SELECT_END, 0);
+    (void)sx_calls_set(&e->c, e->area, SX_WIN_PROP_UNDO_STEPS, 0);
     return read_text(e) && ok;
 }
 
@@ -408,6 +414,34 @@ static void select_all(SxEditor *e)
                        sx_calls_get(&e->c, e->area, SX_WIN_PROP_TEXT_LENGTH));
 }
 
+/* The Edit menu's row of an edit. */
+static int item_of_edit(int edit)
+{
+    return ITEM_UNDO + (edit - SX_WIN_EDIT_UNDO);
+}
+
+/* Undo, Cut, Copy and Paste can be pressed when they can be done. */
+static void show_edits(SxEditor *e)
+{
+    const uint32_t now = sx_calls_get(&e->c, e->area, SX_WIN_PROP_EDITS);
+    for (int edit = SX_WIN_EDIT_UNDO; now != e->edits && edit <= SX_WIN_EDIT_PASTE; edit++)
+    {
+        (void)sx_calls_set(&e->c, e->item[item_of_edit(edit)], SX_WIN_PROP_ENABLED,
+                           (now >> (unsigned)edit) & 1u);
+    }
+    e->edits = now;
+}
+
+/* An edit could not be done. */
+static void refused(SxEditor *e, const SxCallsEvent *ev)
+{
+    static const char *const TITLE[] = {"Not undone", "Not cut", "Not copied", "Not pasted"};
+    char why[SX_DLG_REFUSED_MAX];
+    sx_dlg_refused(ev, why);
+    say(e, TITLE[SDL_clamp((int)ev->x, SX_WIN_EDIT_UNDO, SX_WIN_EDIT_PASTE) - SX_WIN_EDIT_UNDO],
+        why);
+}
+
 /* A menu item's or a key's work. True: the program ends. */
 static bool work(SxEditor *e, int item)
 {
@@ -430,6 +464,13 @@ static bool work(SxEditor *e, int item)
         break;
     case ITEM_EXIT:
         return may_lose(e);
+    case ITEM_UNDO:
+    case ITEM_CUT:
+    case ITEM_COPY:
+    case ITEM_PASTE:
+        /* refused only when 16 are waiting: the user presses again */
+        (void)sx_calls_edit(&e->c, e->area, (SxWinEdit)(item - ITEM_UNDO + SX_WIN_EDIT_UNDO));
+        break;
     case ITEM_SELECT_ALL:
         select_all(e);
         break;
@@ -462,10 +503,10 @@ static void resize(SxEditor *e, int w, int h)
 static bool make_menus(SxEditor *e)
 {
     static const SxRect NONE = {0, 0, 0, 0};
-    static const char *const ITEM_TEXT[ITEMS] = {"New      Ctrl+N", "Open     Ctrl+O",
-                                                 "Save     Ctrl+S", "Save as",
-                                                 "Exit",            "Select all",
-                                                 "Find     Ctrl+F"};
+    static const char *const ITEM_TEXT[ITEMS] = {
+        "New      Ctrl+N", "Open     Ctrl+O",   "Save     Ctrl+S",   "Save as",
+        "Exit",            "Undo       Ctrl+Z", "Cut        Ctrl+X", "Copy       Ctrl+C",
+        "Paste      Ctrl+V", "Select all Ctrl+A", "Find       Ctrl+F"};
     SxCalls *c = &e->c;
     e->bar = sx_calls_create(c, SX_WIN_MENU_BAR, e->window, NONE, "");
     const uint32_t file = sx_calls_create(c, SX_WIN_MENU, e->bar, NONE, "File");
@@ -473,10 +514,11 @@ static bool make_menus(SxEditor *e)
     bool ok = e->bar != 0;
     for (int i = 0; i < ITEMS; i++)
     {
-        e->item[i] = sx_calls_create(c, SX_WIN_MENU_ITEM, (i < ITEM_SELECT_ALL) ? file : edit,
+        e->item[i] = sx_calls_create(c, SX_WIN_MENU_ITEM, (i < ITEM_UNDO) ? file : edit,
                                      NONE, ITEM_TEXT[i]);
         ok = ok && e->item[i] != 0;
     }
+    e->edits = UINT32_MAX; /* not set yet */
     e->bar_h = (int)sx_calls_get(c, e->bar, SX_WIN_PROP_H);
     return ok;
 }
@@ -539,6 +581,7 @@ static void run(SxEditor *e)
     while (!end && !e->stopped)
     {
         show_status(e);
+        show_edits(e);
         if (!sx_calls_wait(&e->c, &ev))
         {
             break; /* the program is being stopped */
@@ -550,6 +593,10 @@ static void run(SxEditor *e)
         else if (ev.kind == SX_WIN_EV_TEXT && ev.element == e->area)
         {
             (void)read_text(e); /* for the status line; a save reads again */
+        }
+        else if (ev.kind == SX_WIN_EV_REFUSED && ev.element == e->area)
+        {
+            refused(e, &ev);
         }
         else if (ev.window == e->window)
         {

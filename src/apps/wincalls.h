@@ -71,6 +71,9 @@ int sx_calls_set(SxCalls *c, uint32_t handle, SxWinProperty property, uint32_t v
 /** @brief GET-PROPERTY; 0 when refused. */
 uint32_t sx_calls_get(SxCalls *c, uint32_t handle, SxWinProperty property);
 
+/** @brief EDIT-TEXT. The status; the answer is an event. */
+int sx_calls_edit(SxCalls *c, uint32_t handle, SxWinEdit edit);
+
 /** @brief Replace the whole text of a text area. 0, or -1 when a piece was refused. */
 int sx_calls_put_area(SxCalls *c, uint32_t area, const uint8_t *text, size_t length);
 
