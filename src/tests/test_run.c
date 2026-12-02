@@ -583,10 +583,23 @@ static void test_run_texts(void)
     text_of_run(r, s, path, "\n[STOP] MON 145B: no ND-100 calling form", NULL);
     (void)snprintf(path, sizeof path, "%s/NONE.DOM", dir);
     text_of_run(r, s, path, "", ": ");
+    static const uint16_t PRIVILEGED[] = {0150401, 0153000}; /* IOF */
+    (void)snprintf(path, sizeof path, "%s/PRIV.BPUN", dir);
+    CHECK(write_bpun(path, PRIVILEGED, 2) == 0);
+    text_of_run(r, s, path, "\n[STOP] privileged instruction 150401B at P=001000B\n\n-- dump PRIV",
+                NULL);
+    static const uint16_t ILLEGAL[] = {0140177, 0153000};
+    (void)snprintf(path, sizeof path, "%s/ILLEG.BPUN", dir);
+    CHECK(write_bpun(path, ILLEGAL, 2) == 0);
+    text_of_run(r, s, path, "\n  ERROR 24 AT   1001; ILLEGAL INSTRUCTION\n\n-- dump ILLEG", NULL);
+    (void)snprintf(path, sizeof path, "%s/ECHO.BPUN", dir);
+    CHECK(write_bpun(path, ECHO_PROGRAM, sizeof ECHO_PROGRAM / sizeof ECHO_PROGRAM[0]) == 0);
+    sx_console_close(c); /* no key can come any more */
+    text_of_run(r, s, path, "the program waits for input and none can come", NULL);
     sx_session_destroy(r, s);
     sx_console_destroy(c);
     sx_runner_destroy(r);
-    procs_check_and_free(&procs, 4);
+    procs_check_and_free(&procs, 7);
     CHECK(sx_core_stop(k) == 0);
     sx_kernel_stop(k);
     remove_tree(dir);

@@ -73,10 +73,6 @@ for it (a VM console window kind, a start menu item, a task manager group).
   It does not set the stop flag: set the run's stop flag first, then the wait counter, then call it.
   The record stays until the program's thread has ended.
 
-- When the nd100x pin moves past the crash dumps, `run/run.c` handles the new endings
-  ND100_RUN_FAULT, ND100_RUN_INPUT_ENDED and ND100_RUN_WATCHPOINT, which were
-  ND100_RUN_MON_STOP until then (nd-lang, 2026-12-02).
-
 - nd500x inside nd100x is still built without its MON libraries (ND500X_WITH_NDMON=OFF);
   nd-lang to switch it on when the parent has a `mon` target.
 - One library call in nd100x (and nd500x) that sets up the machine exactly as `--shell` does,

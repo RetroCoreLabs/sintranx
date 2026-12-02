@@ -81,6 +81,13 @@ static void mon_handler(void *context, uint16_t mon_number)
     }
 }
 
+/* nd100_run's own ndmonlib steps (the dump's): on the kernel thread. */
+static int mon_enter(void *mon_host, int (*fn)(void *arg), void *arg)
+{
+    int res = -1;
+    return (sx_kernel_call((SxKernel *)mon_host, fn, arg, &res) == 0) ? res : -1;
+}
+
 static int poll_break_call(void *arg)
 {
     const MonJob *m = arg;
@@ -154,6 +161,35 @@ static void nd100_take_down(void *state)
     SDL_free(state);
 }
 
+/* How a run ended, and its text for the user. */
+static SxProgramEnd tell_end(const Nd100RunResult *res, char *msg, size_t msgn)
+{
+    const char *dump = (res->dump.name[0] != '\0') ? res->dump.name : res->dump.why;
+    const char *before = (res->dump.name[0] != '\0') ? "\n-- dump " : "\n-- no dump: ";
+    switch (res->end)
+    {
+    case ND100_RUN_ENDED:
+        return SX_END_ENDED;
+    case ND100_RUN_ABORTED:
+        (void)snprintf(msg, msgn, "aborted");
+        return SX_END_ABORTED;
+    case ND100_RUN_INPUT_ENDED:
+        (void)snprintf(msg, msgn, "the program waits for input and none can come");
+        return SX_END_MON_STOP;
+    case ND100_RUN_WATCHPOINT:
+        (void)snprintf(msg, msgn, "%s", res->text);
+        return SX_END_UNKNOWN;
+    case ND100_RUN_MON_STOP:
+    case ND100_RUN_FAULT:
+        (void)snprintf(msg, msgn, "%s%s%s%s", res->text, (dump[0] != '\0') ? before : "", dump,
+                       (dump[0] != '\0') ? " --\n" : "");
+        return (res->end == ND100_RUN_FAULT) ? SX_END_FAULT : SX_END_MON_STOP;
+    default:
+        (void)snprintf(msg, msgn, "the run ended in an unknown way (%d)", (int)res->end);
+        return SX_END_UNKNOWN;
+    }
+}
+
 static SxProgramEnd run_nd100(void *state, SxProgram *p, char *msg, size_t msgn)
 {
     Nd100 *n = state;
@@ -193,21 +229,10 @@ static SxProgramEnd run_nd100(void *state, SxProgram *p, char *msg, size_t msgn)
     req.mon_handler = mon_handler;
     req.mon_context = mj;
     req.mon_glue = &mj->glue; /* how the run ended is read from the glue our handler uses */
-    const Nd100RunEnd end = nd100_run_execute(&req, &n->results[p->place]);
-    switch (end)
-    {
-    case ND100_RUN_ENDED:
-        return SX_END_ENDED;
-    case ND100_RUN_ABORTED:
-        (void)snprintf(msg, msgn, "aborted");
-        return SX_END_ABORTED;
-    case ND100_RUN_MON_STOP:
-        (void)snprintf(msg, msgn, "%s", mj->glue.stop_text);
-        return SX_END_MON_STOP;
-    default:
-        (void)snprintf(msg, msgn, "the run ended in an unknown way (%d)", (int)end);
-        return SX_END_UNKNOWN;
-    }
+    req.mon_enter = mon_enter; /* the dump's steps */
+    req.mon_host = p->kernel;
+    (void)nd100_run_execute(&req, &n->results[p->place]);
+    return tell_end(&n->results[p->place], msg, msgn);
 }
 
 static const SxSubsystem SUBSYSTEM = {.name = "ND-100",

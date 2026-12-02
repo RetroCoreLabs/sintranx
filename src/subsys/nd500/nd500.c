@@ -157,6 +157,39 @@ static void *nd500_bring_up(SxKernel *k, char *why, size_t whyn)
     return n;
 }
 
+/* How a placed program's run ended, and its text for the user. */
+static SxProgramEnd tell_end(const Nd500RunResult *res, char *msg, size_t msgn)
+{
+    const char *dump = (res->dump.name[0] != '\0') ? res->dump.name : res->dump.why;
+    const char *before = (res->dump.name[0] != '\0') ? "\n-- dump " : "\n-- no dump: ";
+    switch (res->end)
+    {
+    case ND500_RUN_ENDED:
+        return SX_END_ENDED;
+    case ND500_RUN_ABORTED:
+        (void)snprintf(msg, msgn, "aborted");
+        return SX_END_ABORTED;
+    case ND500_RUN_INPUT_ENDED:
+        (void)snprintf(msg, msgn, "the program waits for input and none can come");
+        return SX_END_MON_STOP;
+    case ND500_RUN_MON_STOP:
+    case ND500_RUN_FAULT:
+    case ND500_RUN_FAULTS:
+    case ND500_RUN_STEP_LIMIT:
+        (void)snprintf(msg, msgn, "%s%s%s%s",
+                       (res->end == ND500_RUN_STEP_LIMIT) ? "the limit of instructions is reached"
+                       : (res->text[0] != '\0')           ? res->text
+                                                          : "the CPU stopped",
+                       (dump[0] != '\0') ? before : "", dump, (dump[0] != '\0') ? " --\n" : "");
+        return (res->end == ND500_RUN_MON_STOP)     ? SX_END_MON_STOP
+               : (res->end == ND500_RUN_STEP_LIMIT) ? SX_END_UNKNOWN
+                                                    : SX_END_FAULT;
+    default:
+        (void)snprintf(msg, msgn, "the run ended in an unknown way (%d)", (int)res->end);
+        return SX_END_UNKNOWN;
+    }
+}
+
 static SxProgramEnd run_nd500(void *state, SxProgram *p, char *msg, size_t msgn)
 {
     Place500 *m = ((Nd500 *)state)->places[p->place];
@@ -181,26 +214,12 @@ static SxProgramEnd run_nd500(void *state, SxProgram *p, char *msg, size_t msgn)
     req.mon_host = p->kernel;
     Nd500RunResult *res = &m->result;
     char why[512] = "";
-    const Nd500RunEnd end = nd500_run_program(&req, p->path, res, why, sizeof why);
-    switch (end)
+    if (nd500_run_program(&req, p->path, res, why, sizeof why) == ND500_RUN_PLACE_FAILED)
     {
-    case ND500_RUN_ENDED:
-        return SX_END_ENDED;
-    case ND500_RUN_ABORTED:
-        (void)snprintf(msg, msgn, "aborted");
-        return SX_END_ABORTED;
-    case ND500_RUN_PLACE_FAILED:
         (void)snprintf(msg, msgn, "%s: %s", p->path, why);
         return SX_END_NOT_LOADED;
-    case ND500_RUN_INPUT_ENDED:
-        (void)snprintf(msg, msgn, "the program waits for input and none can come");
-        return SX_END_MON_STOP;
-    default:
-        (void)snprintf(msg, msgn, "%s", (res->text[0] != '\0') ? res->text : "the CPU stopped");
-        return (end == ND500_RUN_MON_STOP) ? SX_END_MON_STOP
-               : (end == ND500_RUN_FAULT)  ? SX_END_FAULT
-                                           : SX_END_UNKNOWN;
     }
+    return tell_end(res, msg, msgn);
 }
 
 static const SxSubsystem SUBSYSTEM = {.name = "ND-500",
