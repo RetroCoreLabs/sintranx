@@ -73,8 +73,10 @@ version, written before the decisions above. Outstanding:
   record from ND memory (word addresses on the ND-100, byte addresses on the ND-500) and the
   175B YAML `calling:` block.
   Done by nd-lang 2026-12-02: the ND-100 host hook (ndmonlib e8c55be) and the lane-2
-  measurement; the wait of a call's own is in ndmonlib ce1fcb5 (`ndmon/mon_wait.h`, `mon_request_wait`;
-  nd100x/nd500x glue hashes to follow). Rules from nd-lang: read the queue counter in the same
+  measurement; the wait of a call's own is in ndmonlib ce1fcb5 (`ndmon/mon_wait.h`, `mon_request_wait`);
+  the glue is in nd500x d3f6bf8 (+ b1b0119) and nd100x ff3e311 (+ ec6d261), pushed; sintranx
+  moves its submodule pins to them in W4. nd100x ec6d261 also ends a program on an illegal
+  instruction with SINTRAN's "ERROR 24 ... ILLEGAL INSTRUCTION" line (ND100_RUN_MON_STOP). Rules from nd-lang: read the queue counter in the same
   locked look that found no event; to stop, set stop_flag FIRST, then change the counter and
   wake; pass mon_glue with mon_handler; on a retry use wait_left_ms as the new timeout. **ND-100 background
   programs must be able to do UI through 175B** (owner, 2026-12-02): a W4 test runs a
