@@ -3,8 +3,8 @@
 Outstanding work only; finished items are deleted. Owner's answers of 2026-12-02 are the
 source of every decision written as decided below.
 
-Next: step 2, the kernel gateway and the native call layer. Step 1 is in (sessions start as
-SYSTEM, `--user NAME`; `--password` refused by name until passwords are measured).
+Next: the window call (MON 175B) - step W1, the full design written from the research and the
+decisions below, shown to the owner before any code changes.
 
 ## What the owner asked for (2026-12-02)
 
@@ -40,38 +40,71 @@ SYSTEM, `--user NAME`; `--password` refused by name until passwords are measured
 | What a program owns (2026-12-02) | A sintranx process record per running program keeps everything it holds: memory, open files, windows, screen elements, event queue. When the program ends (normally, aborted or crashed) every one of them is released, and its windows close at once. |
 | Window call design (2026-12-02) | Research: src/docs/research/ui-model-research.md. Decided: text is passed by address and length, not inside the record; elements nest from the start (every element has a parent, a window or a container). Decided after a second round (src/docs/research/ui-model-research-2.md): one record layout for every program, native ones too - ND order, high byte first, 32-bit values as two words high word first; a buffer address is a word address from an ND-100 program and a byte address from an ND-500 one, lengths always in bytes. Every program may get a pixel area it draws into and shows (shared with no copy for native programs, copied for ND programs) plus a kept list of drawing steps sintranx redraws; fuller drawing calls later when needed; no direct graphics card use for now. sintranx edits text input fields itself and tells the program when the text changed or Enter was pressed. Elements use theme colour roles; exact colours are allowed where a program needs them, and drawing areas always take exact colours. GKS: src/docs/research/gks-support.md, gks-tests.md. |
 | GKS in the window call (2026-12-02) | src/docs/research/gks-in-the-window-call.md: what 175B must allow now so GKS fits later. Decided: segments and mouse-picking live in sintranx (it stores the shapes, redraws by itself, picks locally); Tektronix step 3 is written as the one shared drawing core. Numbers in drawing records (research/floats/, the same drawing run on the real ND-100, ND-500 and the host gave identical fixed-point numbers): fixed point only, never floats; two forms, 16-bit (1.0 = 16384) and 32-bit 16.16; a value too big for its form is refused with a named error, never clamped. The float-to-fixed conversion (rounding to nearest) lives in a graphics library per machine, with the record helpers, the drawing batch buffer and later the GKS layer: one description of every routine in sintranx, three builds - native in C (sintranx SDK), ND-100 and ND-500 as linkable ND library files (BRF / NRF) from one PLANC source, built with the real compilers - and one shared test program proving all three give the same records byte for byte. Segment names: as the GKS standard fixes it, the program chooses the name (CREATE SEGMENT takes it as its argument; FORTRAN binding GCRSG(SGNA)) and sintranx files it per program (taken from how GKS is documented, e.g. NCAR GKS; the ISO 7942 text itself is not read). |
-| GKS and Tektronix (2026-12-02) | Hunt for ND GKS first (ND 210753 GKS 2D for ND-500: the disc images not yet searched, disc labels, manuals ND-65.019.1 and ND-65.020.1); our own GKS waits until it is found or the owner decides otherwise. The terminal window learns Tektronix 4010/4014 graphics now, ported from RetroTerm, which already has it. If we write GKS calls of our own: FORTRAN first, the ISO set only; ND extras when the manual shows how ND defined them. |
+| GKS and Tektronix (2026-12-02) | Hunt for ND GKS first (ND 210753 GKS 2D for ND-500, manuals ND-65.019.1 and ND-65.020.1). Searched, not found: research/gks-hunt.md (what was covered; ndwiki and bitsavers lists still to be read by hand). GKS implementation waits (owner); only its fit in the window call is settled now. The terminal window learns Tektronix 4010/4014 graphics now, ported from RetroTerm, which already has it. If we write GKS calls of our own: FORTRAN first, the ISO set only; ND extras when the manual shows how ND defined them. |
 | Windows from other machines (2026-12-02) | Yes, later, on top: once local XMSG exists, a remote program's window requests arrive as XMSG messages and go through the same call and rights checks. |
 | System settings | A central configuration, like the control panel: one place that holds settings such as the backdrop, what a program window does when it ends, the default user. |
 
 ## Steps, in order
 
-### 2. The kernel gateway and the native call layer
+### W. The window call (MON 175B) - the main track
 
-- One queue of native calls in front of the kernel thread (the same thread MON calls use);
-  each call carries its caller's session. A native program never touches MonSystem, a
-  MonSession or the file table itself.
-- First calls, for the browser: list the users the caller may see; list a user's directories
-  and files; one file's details (user, name, type, version, size in bytes and pages, rights for
-  owner / friend / public, created and changed dates, the .xat side-file facts); start a
-  program file in a new terminal.
-- Every call answers from ndmonlib's file layer (`mon_file_table`, `mon_path`, `mon_xat`,
-  `mon_file_rights`) - no host file I/O in the native programs.
-- Open: a call that has no ndmonlib function yet (all users' files at once, dates) is added to
-  ndmonlib by nd-lang, measured where SINTRAN III has the same thing.
+What exists: `src/win/wincall` (one record, six function codes, ownership, limits, event
+queues, waits), the desktop showing program windows, the native "Window demo"; all a first
+version, written before the decisions above. Outstanding:
 
-### 3. Screen elements
+- **W1. The full design** - one document, from `research/ui-model-research.md`,
+  `ui-model-research-2.md`, `gks-in-the-window-call.md`, `floats/` and the decisions above:
+  the record header (function, size, version, status; 32-bit payload length), the version and
+  feature query (function 0), function code blocks per area (drawing 400-477, GKS 1400-1777
+  reserved), the record layout in ND byte order by word offsets, text by address and length,
+  handles with their kind, nested elements, the event record and the wait (timeout, kinds),
+  the drawing stream (its own opcode table, coordinate space, 16-bit and 16.16 fixed point,
+  colour kind + value, bundles), pixel areas, segments and picking in sintranx, limits per
+  program, refusal of unknown codes and bits. Shown to the owner before code changes.
+- **W2. Rebuild `wincall` to the design**, tests first; the six first functions moved into
+  their blocks; the window demo and its tests follow.
+- **W3. The process record** that owns a program's windows, elements, queues and pixel areas
+  (and later memory and files), freed when the program ends (decided above); owner numbers come
+  from it instead of the desktop's counter.
+- **W4. ND programs reach the call** - waits on nd-lang (agent started 2026-12-02): the
+  ndmonlib host hook for an ND-100 entry, confirmation that a host may `mon_register` 175B for
+  the ND-500, the name of the "wait requested" hook, and the lane-2 measurement of what 175B
+  does today (ND-100 background program, ND-500 CALLG). Then the copy-in/copy-out of the
+  record from ND memory (word addresses on the ND-100, byte addresses on the ND-500) and the
+  175B YAML `calling:` block.
+- **W5. The graphics library**, one description, three builds: native C (SDK), ND-100 and
+  ND-500 from one PLANC source with the real compilers; float-to-fixed rounding to nearest,
+  too-big values refused; record helpers; the drawing batch buffer. One shared test program
+  proves the three give the same records byte for byte.
+- **W6. First ND programs using windows**: the window demo in PLANC on the ND-100 and ND-500,
+  driven by tests (a click through the MCP server, ABORT while waiting).
+- **W7. The drawing core** shared with Tektronix (`plan-tektronix.md` step 3), then the
+  drawing stream and pixel areas on top of it.
+- **W8. Later, in stages** (research/ui-model-research.md section 6): more element kinds,
+  layout, text fields (sintranx edits), menus and dialogs, images, clipboard, GKS workstation
+  service, windows from other machines over XMSG.
+- **Kept in step:** every change to the call updates NDInsight
+  `Developer/MON/calls/175B_UserDef5.yaml` in the same piece of work. Two 175B commits there
+  are local; NDInsight is pushed only when the owner says so, after `git merge origin/main`.
 
-A small set in C on SDL3: a tree, a list with columns, a text panel, a scroll bar, buttons,
-selection and double-click. One theme record holds the colours, sizes and font, so the style
-guide can change them later in one place. Content kind in the window manager for a native
-program's window.
+### 2. The kernel gateway and the native call layer - what is left
 
-### 4. The file browser
+Built: the native door (`src/native/native.h`): users, files, rights, file details, every call
+a job on the kernel thread. Left: "start a program file" as a door call (the browser goes
+through the desktop today); the door's calls move under MON 175B's function codes (decided
+above) once W1 has the blocks.
 
-Tree of users and directories on the left, files in the middle, the info box on the right.
-Start menu row "File browser". Double-click on :BPUN / :PROG / :DOM / .snx starts it in a new
-terminal window that stays at the @ prompt afterwards.
+### 3. Screen elements - what is left
+
+Built: the theme record, a list with a title, a text panel. Left: a tree, a list with
+columns, a scroll bar; these become 175B element kinds in W8 rather than browser-only code.
+
+### 4. The file browser - what is left
+
+Built: users, files, the details box (owner, rights, size, pages, dates, times opened),
+double-click starts :PROG / :BPUN / :DOM in a new terminal. Left: users and directories as a
+tree; .snx files once step 6 exists; a test that the terminal stays at the @ prompt after the
+program ends.
 
 ### 5. One loader for every binary format
 
