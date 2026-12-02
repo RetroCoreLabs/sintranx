@@ -83,7 +83,7 @@ GPL), both git submodules in `src/external`, pinned and built with sintranx (`sr
 - The size of the client's window is taken and not used. That is the windows' own limit: a terminal
   is 80 x 25 (`SX_CONSOLE_COLS`, `SX_CONSOLE_ROWS` in `app/console.h`), a larger window has a larger
   font (`TERM_BASE_W`, `TERM_BASE_H` in `app/main.c`), the shell's lists are laid out for 80
-  columns (`COLS` in `shell/shell.c`), and no monitor call tells a program a size: programs get it
+  columns (`COLS` in `shell/shell.c`), and a search of ndmonlib by name found no monitor call that tells a program a size (not proof): programs get it
   from the terminal type. A client's window needs 80 x 25 for programs that use the whole screen.
 - National characters, the windows' own limit too. A typed character that is not ASCII gives no key
   (as `SDL_EVENT_TEXT_INPUT` in `app/main.c`), whole: no byte of its UTF-8 gets through. What a
