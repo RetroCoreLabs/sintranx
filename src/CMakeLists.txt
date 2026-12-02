@@ -88,6 +88,14 @@ add_library(sxnative STATIC native/native.c)
 target_include_directories(sxnative PUBLIC native)
 target_link_libraries(sxnative PUBLIC sxrun PRIVATE mon house_warnings)
 
+# Screen elements for native programs (ui/ui.h) and the file browser (apps/files.h).
+add_library(sxui STATIC ui/ui.c)
+target_include_directories(sxui PUBLIC ui)
+target_link_libraries(sxui PUBLIC sxdesktop SDL3::SDL3-static PRIVATE house_warnings)
+add_library(sxapps STATIC apps/files.c)
+target_include_directories(sxapps PUBLIC apps)
+target_link_libraries(sxapps PUBLIC sxui sxnative sxrun sxconsole PRIVATE house_warnings)
+
 add_library(sxmcp STATIC mcp/mcp.c)
 target_include_directories(sxmcp PUBLIC mcp)
 target_link_libraries(sxmcp PUBLIC sxconsole sxsystem sxrun PRIVATE cjson_objects house_warnings)
@@ -114,16 +122,16 @@ target_include_directories(sxdesktop PUBLIC desktop)
 target_link_libraries(sxdesktop PRIVATE house_warnings)
 
 add_executable(sintranx app/main.c)
-target_link_libraries(sintranx PRIVATE sxmcp sxcore sxkernel sxsystem sxdesktop sxshell sxconsole
+target_link_libraries(sintranx PRIVATE sxapps sxui sxnative sxmcp sxcore sxkernel sxsystem sxdesktop sxshell sxconsole
                       SDL3::SDL3-static ${SX_PLATFORM_LIBS} house_warnings)
 
 enable_testing()
-add_executable(sintranx_unit_tests tests/test_main.c tests/test_console.c tests/test_shell.c tests/test_wm.c tests/test_tasks.c tests/test_kernel.c tests/test_core.c tests/test_run.c tests/test_mcp.c tests/test_native.c)
-target_link_libraries(sintranx_unit_tests PRIVATE mon sxcore sxkernel sxsystem sxdesktop sxshell sxnative sxrun sxmcp sxconsole house_warnings)
+add_executable(sintranx_unit_tests tests/test_main.c tests/test_console.c tests/test_shell.c tests/test_wm.c tests/test_tasks.c tests/test_kernel.c tests/test_core.c tests/test_run.c tests/test_mcp.c tests/test_native.c tests/test_files.c)
+target_link_libraries(sintranx_unit_tests PRIVATE mon sxapps sxui sxcore sxkernel sxsystem sxdesktop sxshell sxnative sxrun sxmcp sxconsole house_warnings)
 
 # One ctest entry per suite (the runner's --suite), as nd100x registers one per test program,
 # so a failure names its suite. Label "unit".
-set(SX_SUITES console shell wm tasks kernel core run mcp native)
+set(SX_SUITES console shell wm tasks kernel core run mcp native files)
 # Test data (tests/data/README.md), handed to the tests by environment.
 set(SX_TEST_ENV "SX_TEST_DOM=${CMAKE_CURRENT_SOURCE_DIR}/tests/data/TRAP2.DOM")
 

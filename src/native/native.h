@@ -26,7 +26,9 @@
 #ifndef NATIVE_H
 #define NATIVE_H
 
+#include <stdbool.h>
 #include <stddef.h>
+#include <stdint.h>
 
 #include "run.h"
 
@@ -47,6 +49,34 @@ typedef struct
     char owner[SX_NATIVE_USER_MAX];
     unsigned tier;                 /* the caller's letters: the tier that applies to its user */
 } SxNativeRights;
+
+/** One fact about a file (ndmonlib MonFileFact), with its reason copied. */
+typedef enum
+{
+    SX_FACT_UNKNOWN = 0, /* the file layer does not hold it: why says the reason */
+    SX_FACT_KNOWN = 1,   /* value */
+    SX_FACT_NEVER = 2    /* a date SINTRAN III holds as 0 (never opened that way) */
+} SxFactState;
+
+typedef struct
+{
+    SxFactState state;
+    uint32_t value;
+    char why[120];
+} SxNativeFact;
+
+/** What SINTRAN III keeps about a file, as FILE-STATISTICS lists it (ndmonlib mon_file_info). */
+typedef struct
+{
+    uint32_t object_index;
+    uint32_t version;
+    SxNativeFact bytes;
+    SxNativeFact pages;
+    SxNativeFact created;      /* a packed ND date word: sx_native_date_text */
+    SxNativeFact last_read;
+    SxNativeFact last_written;
+    SxNativeFact times_opened;
+} SxNativeInfo;
 
 /** A native program's door: its session and the runner holding the kernel. */
 typedef struct SxNative SxNative;
@@ -103,5 +133,30 @@ int sx_native_files(SxNative *n, const char *user, SxNativeFile *out, size_t max
  */
 int sx_native_file_rights(SxNative *n, const char *user, const char *name_type,
                           SxNativeRights *out, char *why, size_t whyn);
+
+/**
+ * @brief What SINTRAN III keeps about one file: size, pages, dates, times opened. A fact the
+ *        file layer does not hold is SX_FACT_UNKNOWN with its reason; nothing is guessed.
+ * @param n The door.
+ * @param user The file's user.
+ * @param name_type NAME:TYPE in full.
+ * @param out Gets the facts.
+ * @param why Gets the reason on failure (no such user or file, no read access, ndmonlib's
+ *            own stop).
+ * @param whyn Size of why.
+ * @return 0, or -1.
+ */
+int sx_native_file_info(SxNative *n, const char *user, const char *name_type, SxNativeInfo *out,
+                        char *why, size_t whyn);
+
+/**
+ * @brief A fact as text: the value, a date as YYYY-MM-DD HH:MM:SS (date facts), "never", or
+ *        "unknown: <reason>".
+ * @param f The fact.
+ * @param is_date True for the three dates.
+ * @param out Gets the text.
+ * @param size Size of out.
+ */
+void sx_native_fact_text(const SxNativeFact *f, bool is_date, char *out, size_t size);
 
 #endif /* NATIVE_H */

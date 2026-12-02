@@ -23,6 +23,7 @@
 #include <SDL3/SDL_main.h>
 #include <stdio.h>
 
+#include "files.h"
 #include "console.h"
 #include "shell.h"
 #include "core.h"
@@ -34,6 +35,8 @@
 #define FONT_PX        8    /* SDL's debug font: 8 x 8 pixels at scale 1 */
 #define TERM_BASE_W    (SX_CONSOLE_COLS * FONT_PX)
 #define TERM_BASE_H    (SX_CONSOLE_ROWS * FONT_PX)
+#define FILES_BASE_W   960 /* the file browser's contents at scale 1, pixels */
+#define FILES_BASE_H   480
 #define TERM_DEF_SCALE 2.0f /* the default font size: 16 x 16 pixel cells */
 #define DESK_W 1600
 #define DESK_H 1000
@@ -47,6 +50,13 @@ typedef struct
     int task_id; /* its entry in the task list; -1 when it has none */
     SxSession *session; /* its SINTRAN session (run.h); NULL when programs cannot run */
 } Terminal;
+
+/* A file browser window: the program and its line in the task list. */
+typedef struct
+{
+    SxFiles *files;
+    int task_id;
+} FilesWin;
 
 /* Everything that runs, for the task manager (system/tasks.h). Made before any terminal and
  * freed after the last one. */
@@ -251,6 +261,10 @@ static void draw_window(SDL_Renderer *r, const SxWindow *win, bool front, bool b
     {
         draw_tasks(r, sx_wm_content_rect(win), win->scale);
     }
+    else if (win->kind == SX_CONTENT_FILES)
+    {
+        sx_files_draw(r, ((const FilesWin *)win->content)->files, sx_wm_content_rect(win));
+    }
     else if (win->kind == SX_CONTENT_TERMINAL)
     {
         SxRect inner = {win->frame.x + SX_WM_BORDER, win->frame.y + SX_WM_BORDER + SX_WM_TITLE_H,
@@ -323,8 +337,15 @@ static void close_window(SxWm *wm, int id)
         return;
     }
     Terminal *t = (win->kind == SX_CONTENT_TERMINAL) ? (Terminal *)win->content : NULL;
+    FilesWin *fw = (win->kind == SX_CONTENT_FILES) ? (FilesWin *)win->content : NULL;
     (void)sx_wm_close(wm, id);
     terminal_free(t);
+    if (fw != NULL)
+    {
+        sx_files_destroy(s_runner, fw->files);
+        (void)sx_tasks_remove(s_tasks, fw->task_id);
+        SDL_free(fw);
+    }
 }
 
 /* ---- desktop work asked for from other threads (the MCP server) ----
@@ -505,6 +526,50 @@ static void menu_new_terminal(SxWm *wm, int *next_number)
     }
 }
 
+/* The file browser, a native program, as the desktop's user (src/docs/plan-native-apps.md). */
+static void menu_file_browser(SxWm *wm, int *next_number)
+{
+    (void)next_number;
+    FilesWin *fw = SDL_calloc(1, sizeof *fw);
+    if (fw == NULL)
+    {
+        return;
+    }
+    fw->files = sx_files_create(s_runner);
+    if (fw->files == NULL)
+    {
+        SDL_Log("file browser: no SINTRAN core to ask");
+        SDL_free(fw);
+        return;
+    }
+    char title[SX_WM_TITLE_MAX + 1];
+    (void)snprintf(title, sizeof title, "Files - %s", sx_files_user(fw->files));
+    if (sx_wm_open(wm, title, SX_CONTENT_FILES, fw, FILES_BASE_W, FILES_BASE_H, 1.0f) < 0)
+    {
+        sx_files_destroy(s_runner, fw->files);
+        SDL_free(fw);
+        return;
+    }
+    fw->task_id = sx_tasks_add(s_tasks, SX_TASK_USER, title, sx_files_user(fw->files),
+                               "native program");
+}
+
+/* A program the file browser asked for: a new terminal that types its name. */
+static void start_in_terminal(SxWm *wm, int *next_number, const char *program)
+{
+    Terminal *t = terminal_open(wm, *next_number);
+    if (t == NULL)
+    {
+        return;
+    }
+    (*next_number)++;
+    for (const char *p = program; *p != '\0'; p++)
+    {
+        (void)sx_console_put_key(t->con, (uint16_t)(unsigned char)*p);
+    }
+    (void)sx_console_put_key(t->con, '\r');
+}
+
 static void menu_task_manager(SxWm *wm, int *next_number)
 {
     (void)next_number;
@@ -522,6 +587,7 @@ typedef struct
 
 static const MenuEntry MENU[] = {
     {"New terminal", menu_new_terminal},
+    {"File browser", menu_file_browser},
     {"Task manager", menu_task_manager},
 };
 #define MENU_COUNT (sizeof MENU / sizeof MENU[0])
@@ -537,6 +603,20 @@ static void mouse_down(SxWm *wm, int x, int y, int clicks, int *next_number)
     else if (hit.kind == SX_HIT_CLOSE)
     {
         close_window(wm, hit.window_id);
+    }
+    else if (hit.kind == SX_HIT_CONTENT)
+    {
+        SxWindow *win = sx_wm_find(wm, hit.window_id);
+        if (win != NULL && win->kind == SX_CONTENT_FILES)
+        {
+            SxFilesAction act;
+            sx_files_click(((FilesWin *)win->content)->files, sx_wm_content_rect(win), x, y,
+                           clicks, &act);
+            if (act.kind == SX_FILES_START_PROGRAM)
+            {
+                start_in_terminal(wm, next_number, act.program);
+            }
+        }
     }
 }
 
