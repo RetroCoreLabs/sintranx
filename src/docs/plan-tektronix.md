@@ -1,6 +1,6 @@
 # Plan: Tektronix 4010/4014 graphics in the terminal window
 
-**Next:** step 1, the GIN reply encoder and its tests.
+**Next:** parked (owner, 2026-12-02: the window call design comes first). Step 1 done; then step 2.
 
 Owner decision 2026-12-02: the sintranx terminal window learns Tektronix graphics, ported to C
 from RetroTerm (C#, MIT), which already has it (`src/RetroTerm.Core/Terminal/Graphics/` and
@@ -43,7 +43,10 @@ ENQ status; the text cursor moved to the last point when graph mode ends.
 
 1. GIN encoder/decoder: `src/app/tek_gin.[ch]`, `src/tests/test_tek.c`.
 2. Vector decoder: `src/app/tek_decode.[ch]` (all decoder tests).
-3. Pixel plane: `src/app/tek_plane.[ch]` (lines, patterns with phase, writing modes, clipping; exact pixels).
+3. The shared drawing core (owner, 2026-12-02): integer device pixels with clipping - lines with
+   dash patterns and phase, points, filled rectangles, polygons, circles, text, writing modes -
+   used by the Tektronix plane and later by the window call and GKS
+   (`research/gks-in-the-window-call.md`); exact pixels in tests.
 4. Plotter: `src/app/tek_plot.[ch]` (move/draw, point plot, incremental).
 5. Console hook: escape tracker, ESC FF / CAN / ETB / ENQ, cursor after graph mode, snapshot.
 6. GIN input: crosshair, the reply in place of a key.
