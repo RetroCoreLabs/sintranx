@@ -151,7 +151,8 @@ find_package(Python3 COMPONENTS Interpreter)
 if(Python3_Interpreter_FOUND)
     add_test(NAME mcp_app COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/test_mcp_app.py
                                   $<TARGET_FILE:sintranx> ${CMAKE_CURRENT_SOURCE_DIR}/tools)
-    set_tests_properties(mcp_app PROPERTIES LABELS run TIMEOUT 120 RUN_SERIAL TRUE)
+    set_tests_properties(mcp_app PROPERTIES LABELS run TIMEOUT 120 RUN_SERIAL TRUE
+                                             ENVIRONMENT PYTHONDONTWRITEBYTECODE=1)
 else()
     message(FATAL_ERROR "python3 is needed for the test mcp_app")
 endif()
