@@ -860,3 +860,30 @@ int sx_run_program(SxRunner *r, SxSession *s, SxProgKind kind, const char *path,
     SDL_UnlockMutex(s->result_lock);
     return rc;
 }
+
+typedef struct
+{
+    SxSession *s;
+    int (*fn)(void *arg);
+    void *arg;
+} ServedJob;
+
+static int served_call(void *arg)
+{
+    ServedJob *j = arg;
+    MonSession *before = mon_session_serve(&j->s->mon);
+    const int rc = j->fn(j->arg);
+    (void)mon_session_serve(before);
+    return rc;
+}
+
+int sx_session_kernel_call(SxRunner *r, SxSession *s, int (*fn)(void *arg), void *arg,
+                           int *result)
+{
+    if (r == NULL || s == NULL || fn == NULL)
+    {
+        return -1;
+    }
+    ServedJob j = {s, fn, arg};
+    return sx_kernel_call(r->kernel, served_call, &j, result);
+}

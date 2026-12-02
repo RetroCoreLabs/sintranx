@@ -211,4 +211,18 @@ void sx_session_result(SxSession *s, SxLineResult *out);
 int sx_run_program(SxRunner *r, SxSession *s, SxProgKind kind, const char *path,
                    const char *args, char *msg, size_t msgn);
 
+/**
+ * @brief Run fn on the kernel thread with session s served: ndmonlib's logged-in user, open
+ *        files and terminal are s's for the length of the call, so every rights check is made
+ *        as s's user. For callers outside run.c, such as the native call layer.
+ * @param r The runner.
+ * @param s The session to serve.
+ * @param fn The work; runs on the kernel thread, must not wait for input.
+ * @param arg Passed to fn.
+ * @param result Gets fn's return value (may be NULL).
+ * @return 0 when fn ran, -1 when it did not (bad arguments, kernel stopped).
+ */
+int sx_session_kernel_call(SxRunner *r, SxSession *s, int (*fn)(void *arg), void *arg,
+                           int *result);
+
 #endif

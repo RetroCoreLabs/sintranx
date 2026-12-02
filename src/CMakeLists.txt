@@ -83,6 +83,11 @@ target_link_libraries(sxrun PUBLIC sxconsole sxkernel PRIVATE nd100_run nd500_ru
 
 # The MCP server (mcp/mcp.h): TCP port 5800 on 127.0.0.1, MCP over HTTP; cJSON from ndmonlib's
 # submodule (target cjson_objects), the one copy in the program.
+# The door native programs have into the kernel (native/native.h).
+add_library(sxnative STATIC native/native.c)
+target_include_directories(sxnative PUBLIC native)
+target_link_libraries(sxnative PUBLIC sxrun PRIVATE mon house_warnings)
+
 add_library(sxmcp STATIC mcp/mcp.c)
 target_include_directories(sxmcp PUBLIC mcp)
 target_link_libraries(sxmcp PUBLIC sxconsole sxsystem sxrun PRIVATE cjson_objects house_warnings)
@@ -113,12 +118,12 @@ target_link_libraries(sintranx PRIVATE sxmcp sxcore sxkernel sxsystem sxdesktop 
                       SDL3::SDL3-static ${SX_PLATFORM_LIBS} house_warnings)
 
 enable_testing()
-add_executable(sintranx_unit_tests tests/test_main.c tests/test_console.c tests/test_shell.c tests/test_wm.c tests/test_tasks.c tests/test_kernel.c tests/test_core.c tests/test_run.c tests/test_mcp.c)
-target_link_libraries(sintranx_unit_tests PRIVATE mon sxcore sxkernel sxsystem sxdesktop sxshell sxrun sxmcp sxconsole house_warnings)
+add_executable(sintranx_unit_tests tests/test_main.c tests/test_console.c tests/test_shell.c tests/test_wm.c tests/test_tasks.c tests/test_kernel.c tests/test_core.c tests/test_run.c tests/test_mcp.c tests/test_native.c)
+target_link_libraries(sintranx_unit_tests PRIVATE mon sxcore sxkernel sxsystem sxdesktop sxshell sxnative sxrun sxmcp sxconsole house_warnings)
 
 # One ctest entry per suite (the runner's --suite), as nd100x registers one per test program,
 # so a failure names its suite. Label "unit".
-set(SX_SUITES console shell wm tasks kernel core run mcp)
+set(SX_SUITES console shell wm tasks kernel core run mcp native)
 # Test data (tests/data/README.md), handed to the tests by environment.
 set(SX_TEST_ENV "SX_TEST_DOM=${CMAKE_CURRENT_SOURCE_DIR}/tests/data/TRAP2.DOM")
 

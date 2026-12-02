@@ -130,5 +130,7 @@ nd100-compilers-shell-2026-11-30 section 23). Fixed in src/run/run.c: the read, 
 look-ahead a program sees give each byte with even parity (mon_even_parity); the shell's own
 prompt still reads the bytes as typed. Test nd100_key_parity ('C' read as 303B) failed before
 the change. Checked through the MCP server: QED takes text; NC-A06 and LINKER-B01 start and
-prompt, their typed input not yet checked with the parity console. Open: a custom escape
+prompt, their typed input not yet checked with the parity console. Checked by nd-lang on lane 2, the nd100x shell and a parity console: `.` alone does not end
+QED's text, CTRL-L (014B) does (manual ND-60.031.04); after it `1,$P` gives `?` everywhere, so
+the sintranx screen was right. Open: a custom escape
 character with odd parity (mon_is_escape_break compares the whole byte) is not measured.
