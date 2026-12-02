@@ -185,3 +185,9 @@ an editor and an ND program in another terminal, can have one file open for writ
 refuses a save when the file has changed since it was opened. Settled by: nd-lang measuring on
 lane 2 which opens by another user and another terminal of the same user are refused, with which
 code, and ndmonlib checking across sessions.
+
+## S18 - All terminal windows are terminal 1 and share one scratch file
+
+Read in the code 2026-12-02, not tried: run.c makes every session without setting a terminal
+number, so each has number 1 and `(SCRATCH)SCRATCH01:DATA`. Settled by: terminal numbers per
+session (plan-sessions.md, nd-lang request).

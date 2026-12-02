@@ -247,7 +247,7 @@ thread for the next due one. The queue's rules, which are ndmonlib's to keep:
 Until nd-lang's plan-many-cpus is built (its steps 9 and 15), one ND-100 and one ND-500 program run at a
 time. A service that goes on for ever on the ND-100 would leave every terminal with "waiting for the
 ND-100 machine". And a terminal at CAT-500's prompt would hold up a service for ever. A program cannot be
-set aside half way. So until then, unless the owner says otherwise (Q1):
+set aside half way. So until then, unless the owner says otherwise (Q1, section 10):
 
 - START=BOOT, INTERVAL and AT with an ND-100 or ND-500 program are refused by name: "needs several
   ND-100 programs at once, not in sintranx yet". They show in the services window as refused, not missing.
@@ -423,16 +423,15 @@ V0 to V2 need nothing that does not exist and touch no file of the editor's or t
 
 ## 10. Questions for the owner
 
-- **Q1.** Today only one ND-100 program and one ND-500 program can run at a time, so a service on either
-  that never ends makes every terminal user wait for it, for good. Until several can run at once: shall such services be
-  refused at boot, with the reason shown (they can be started by hand when the machine is free), and only native ones
-  start by themselves (recommended); or shall they start at boot anyway and the terminals wait? Needed at V7.
-- **Q2.** SINTRAN ran on one CPU; sintranx runs on many. Once several programs can run: shall an RT program
-  that is computing hold back the lower programs, as SINTRAN's rule will say, even when the host
-  has free CPUs (recommended as the faithful way: order as on the real machine, a looping service can stop
-  all users); or shall they run side by side, with priority only deciding who is served first by the kernel
-  (faster, nobody is held up, not as SINTRAN)? Needed at V12.
-
+- **Q1, answered (owner, 2026-12-02):** every ND-100 and every ND-500 program shall have its own CPU
+  instance: at least a system option to run every program, or selected ones, on a CPU of its own.
+  "a service will typically never end, it should shit there and do its things, answering xmsg or
+  timers or whatever". If one ND-100 CPU were shared instead, there would have to be scheduling
+  with each program's own copy of its 2 x 64 K words of memory and its registers. Built as CPUs of
+  their own: nd-lang plan-many-cpus. Today there is one ND-100 and one ND-500 machine for all, so
+  until then such a boot service is refused with the reason shown.
+- **Q2, answered (owner, 2026-12-02):** "we need a scheduler with prios". Read as: SINTRAN's rule, the
+  higher number wins, also when the host has free CPUs (the option recommended); not asked again.
 - **Q3.** A program of yours that runs with no terminal leaves a file open when it ends. In SINTRAN the file stays open,
   any other such program can go on using it, and it must be closed by hand (recommended for ND-100 and ND-500
   programs, as old programs rely on it); or it is closed at once when the program ends, as you decided
