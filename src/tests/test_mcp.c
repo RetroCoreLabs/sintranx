@@ -256,6 +256,13 @@ static int fake_quit(void *ctx)
     return 0;
 }
 
+static int fake_login(void *ctx, const char *user, const char *password, char *out, size_t outn)
+{
+    (void)ctx;
+    (void)snprintf(out, outn, "user %s, %zu characters", user, strlen(password));
+    return (strcmp(user, "GUEST") == 0) ? 0 : -1;
+}
+
 /* terminal_open, terminal_close and quit go to the program's host calls; without a host they
  * say they are not available. */
 static void test_mcp_desktop_tools(void)
@@ -273,7 +280,11 @@ static void test_mcp_desktop_tools(void)
     CHECK(strstr(out, "not available") != NULL);
 
     FakeDesk d = {0, 0, 0};
-    const SxMcpHost host = {fake_open, fake_close, fake_quit, &d};
+    const SxMcpHost host = {.open_terminal = fake_open,
+                            .close_terminal = fake_close,
+                            .quit = fake_quit,
+                            .login = fake_login,
+                            .ctx = &d};
     sx_mcp_set_host(m, &host);
     memset(out, 0, sizeof out);
     CHECK(post(fd, "/mcp",
@@ -281,6 +292,18 @@ static void test_mcp_desktop_tools(void)
                "\"terminal_open\",\"arguments\":{}}}",
                out, sizeof out) == 200);
     CHECK(strstr(out, "\"text\":\"10\"") != NULL && d.opened == 1);
+    memset(out, 0, sizeof out);
+    CHECK(post(fd, "/mcp",
+               "{\"jsonrpc\":\"2.0\",\"id\":7,\"method\":\"tools/call\",\"params\":{\"name\":"
+               "\"login\",\"arguments\":{\"user\":\"GUEST\",\"password\":\"abc\"}}}",
+               out, sizeof out) == 200);
+    CHECK(strstr(out, "user GUEST, 3 characters") != NULL && strstr(out, "isError") == NULL);
+    memset(out, 0, sizeof out);
+    CHECK(post(fd, "/mcp",
+               "{\"jsonrpc\":\"2.0\",\"id\":8,\"method\":\"tools/call\",\"params\":{\"name\":"
+               "\"lock\",\"arguments\":{}}}",
+               out, sizeof out) == 200);
+    CHECK(strstr(out, "lock is not available") != NULL && strstr(out, "isError") != NULL);
     memset(out, 0, sizeof out);
     CHECK(post(fd, "/mcp",
                "{\"jsonrpc\":\"2.0\",\"id\":3,\"method\":\"tools/call\",\"params\":{\"name\":"

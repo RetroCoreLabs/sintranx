@@ -10,6 +10,7 @@
 # test's own child and is ended by its handle at the end.
 
 import atexit
+import json
 import os
 import shutil
 import subprocess
@@ -30,6 +31,79 @@ def wait_for_port(proc):
             threading.Thread(target=proc.stderr.read, daemon=True).start()
             return port
     raise RuntimeError(f"sintranx ended early, code {proc.wait()}")
+
+
+def start(root, *options):
+    """sintranx on a root with its own MCP port: the process and the client."""
+    env = dict(os.environ, SDL_VIDEO_DRIVER="dummy", SDL_RENDER_DRIVER="software")
+    proc = subprocess.Popen([sys.argv[1], "--root", root, "--exit-after", "60000",
+                             "--mcp-port", "0", *options], env=env, text=True,
+                            stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
+    return proc, Sintranx(wait_for_port(proc))
+
+
+def refused(call, *args):
+    """What the tool says when it refuses; None when it does not refuse."""
+    try:
+        call(*args)
+        return None
+    except SintranxError as e:
+        return str(e)
+
+
+def make_root():
+    root = tempfile.mkdtemp(prefix="sxmcp")
+    atexit.register(shutil.rmtree, root, True)
+    with open(os.path.join(root, "USERS.JSON"), "w", encoding="ascii") as f:
+        json.dump({"users": [{"name": "SYSTEM", "directory_index": 0, "user_index": 0},
+                             {"name": "GUEST", "directory_index": 0, "user_index": 9}]}, f)
+    for user in ("SYSTEM", "GUEST"):
+        os.mkdir(os.path.join(root, user))
+    return root
+
+
+def login_lock_login():
+    """The log-in page: log in, lock, log in as another user, and the first one back."""
+    bad = []
+
+    def check(ok, what):
+        if not ok:
+            bad.append(what)
+
+    proc, sx = start(make_root(), "--login")
+    try:
+        check(sx.sessions() == [] and sx.terminals() == [], "somebody is logged in at --login")
+        check(refused(sx.open_terminal), "a terminal opened on the log-in page")
+        check("NOBODY" in (refused(sx.login, "NOBODY") or "").upper(), "NOBODY may log in")
+        check(refused(sx.lock), "lock with nobody logged in")
+        sx.login("system")
+        check(sx.sessions() == [(1, "SYSTEM", "desktop", "active")], f"1: {sx.sessions()}")
+        check(refused(sx.login, "GUEST"), "a second user on a desktop that is not locked")
+        sx.waitfor(1, "@", 10000)
+        sx.lock()
+        check(sx.sessions() == [(1, "SYSTEM", "desktop", "locked")], f"2: {sx.sessions()}")
+        check(refused(sx.open_terminal), "a terminal opened while locked")
+        sx.login("GUEST")
+        check(sx.sessions() == [(1, "SYSTEM", "desktop", "locked"),
+                                (2, "GUEST", "desktop", "active")], f"3: {sx.sessions()}")
+        check(sx.terminals() == [1, 2], f"terminals {sx.terminals()}")
+        sx.waitfor(2, "@", 10000)
+        # The locked session's terminal still runs.
+        out = sx.call("run", terminal=1, line="who-is-on", timeout_ms=10000)
+        check("WHO-IS-ON" in out, "the locked session's terminal does not answer")
+        sx.lock()
+        sx.login("SYSTEM")
+        check(sx.sessions() == [(1, "SYSTEM", "desktop", "active"),
+                                (2, "GUEST", "desktop", "locked")], f"4: {sx.sessions()}")
+        check(sx.terminals() == [1, 2], "SYSTEM got a new terminal when it came back")
+        sx.quit()
+        check(proc.wait(timeout=30) == 0, "exit code")
+    finally:
+        proc.kill()
+        proc.wait()
+    for what in bad:
+        print("login_lock_login: " + what)
+    return len(bad)
 
 
 def main():
@@ -95,6 +169,7 @@ def main():
     finally:
         proc.kill()
         proc.wait()
+    failures += login_lock_login()
     print("mcp_app: " + ("passed" if failures == 0 else f"{failures} failed"))
     return 1 if failures else 0
 

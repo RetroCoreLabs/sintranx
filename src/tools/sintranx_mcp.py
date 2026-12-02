@@ -83,6 +83,19 @@ class Sintranx:
     def close_terminal(self, terminal):
         self.call("terminal_close", terminal=terminal)
 
+    def sessions(self):
+        """The log-in sessions: a list of (number, user, kind, state)."""
+        rows = [line.split() for line in self.call("session_list").splitlines()]
+        return [(int(r[0]), r[1], r[2], r[3]) for r in rows]
+
+    def lock(self):
+        """Lock the desktop: the log-in page is shown."""
+        return self.call("lock")
+
+    def login(self, user, password=""):
+        """Log in on the log-in page. Raises SintranxError when refused."""
+        return self.call("login", user=user, password=password)
+
     def quit(self):
         """End sintranx."""
         self.call("quit")

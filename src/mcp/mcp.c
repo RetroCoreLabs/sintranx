@@ -248,6 +248,17 @@ static const ToolInfo TOOLS[] = {
      "{\"type\":\"object\",\"properties\":{\"terminal\":{\"type\":\"integer\"},"
      "\"line\":{\"type\":\"string\"},\"timeout_ms\":{\"type\":\"integer\"}},"
      "\"required\":[\"terminal\",\"line\"]}"},
+    {"session_list",
+     "The log-in sessions, one a line: number, user, kind (desktop, telnet, ssh), state (active, "
+     "locked, ending), and what is in it.",
+     "{\"type\":\"object\",\"properties\":{}}"},
+    {"lock", "Lock the desktop: the log-in page is shown, the session's programs run on.",
+     "{\"type\":\"object\",\"properties\":{}}"},
+    {"login",
+     "Log in on the log-in page: a user's locked session is shown again, another user gets a new "
+     "one.",
+     "{\"type\":\"object\",\"properties\":{\"user\":{\"type\":\"string\"},"
+     "\"password\":{\"type\":\"string\"}},\"required\":[\"user\"]}"},
     {"quit", "End sintranx.", "{\"type\":\"object\",\"properties\":{}}"},
 };
 
@@ -531,6 +542,44 @@ static cJSON *tool_desktop(SxMcp *m, const char *n, const cJSON *args)
     return text_result("quitting", false);
 }
 
+/* A string argument, "" when it is missing. */
+static const char *string_arg(const cJSON *args, const char *name)
+{
+    const cJSON *v = cJSON_GetObjectItemCaseSensitive(args, name);
+    return cJSON_IsString(v) ? v->valuestring : "";
+}
+
+/* The tools of the log-in sessions: done by the program (SxMcpHost). */
+static cJSON *tool_session(SxMcp *m, const char *n, const cJSON *args)
+{
+    SDL_LockMutex(m->lock);
+    const SxMcpHost host = m->host;
+    SDL_UnlockMutex(m->lock);
+    char text[4096];
+    (void)snprintf(text, sizeof text, "%s is not available", n);
+    int rc = -1;
+    if (strcmp(n, "session_list") == 0)
+    {
+        rc = (host.session_list != NULL) ? host.session_list(host.ctx, text, sizeof text) : -1;
+    }
+    else if (strcmp(n, "lock") == 0)
+    {
+        rc = (host.lock != NULL) ? host.lock(host.ctx, text, sizeof text) : -1;
+    }
+    else if (strcmp(n, "login") == 0)
+    {
+        rc = (host.login != NULL) ? host.login(host.ctx, string_arg(args, "user"),
+                                               string_arg(args, "password"), text, sizeof text)
+                                  : -1;
+    }
+    return text_result(text, rc != 0);
+}
+
+static bool is_session_tool(const char *n)
+{
+    return strcmp(n, "session_list") == 0 || strcmp(n, "lock") == 0 || strcmp(n, "login") == 0;
+}
+
 static cJSON *call_tool(SxMcp *m, const cJSON *params)
 {
     const cJSON *name = cJSON_GetObjectItemCaseSensitive(params, "name");
@@ -554,6 +603,10 @@ static cJSON *call_tool(SxMcp *m, const cJSON *params)
              strcmp(n, "quit") == 0)
     {
         res = tool_desktop(m, n, args);
+    }
+    else if (is_session_tool(n))
+    {
+        res = tool_session(m, n, args);
     }
     else if (strcmp(n, "run") == 0)
     {

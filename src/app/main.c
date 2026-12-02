@@ -36,6 +36,7 @@
 #include "mcp.h"
 #include "native_programs.h"
 #include "notice.h"
+#include "page.h"
 #include "proc.h"
 #include "reaper.h"
 #include "run.h"
@@ -78,6 +79,9 @@ static SxTasks *s_tasks;
 static SxLogins *s_logins;
 static uint32_t s_login;
 
+/* The log-in page, shown while s_login is 0 (login/page.h). */
+static SxPage s_page;
+
 /* Ends closed terminals, so this thread does not wait for what runs in them. */
 static SxReaper *s_reaper;
 
@@ -95,6 +99,10 @@ static SxProcTable *s_procs;
 /* The subsystems and the programs they run (subsys/program.h): the runner's, or one with the
  * native programs only when the SINTRAN core did not start. */
 static SxSubsystems *s_subsystems;
+
+/* The program window (MON 175B) that got the last mouse press, by desktop id, -1 none: it gets
+ * the moves and the release too, wherever the mouse is by then. */
+static int s_mouse_window = -1;
 
 /* The MCP server (mcp.h): scripts and tests drive the terminals from outside. NULL when port
  * 5800 was taken; the program then runs without it. */
@@ -385,6 +393,12 @@ static void draw_taskbar(SDL_Renderer *r, SxWm *wm)
 
 static void draw(SDL_Renderer *r, SxWm *wm, bool blink)
 {
+    if (s_login == 0)
+    {
+        sx_page_draw(r, &s_page, wm->desk_w, wm->desk_h, blink);
+        SDL_RenderPresent(r);
+        return;
+    }
     SDL_SetRenderDrawColor(r, 20, 60, 90, 255); /* desktop */
     SDL_RenderClear(r);
     const SxWindow *front = sx_wm_focused(wm);
@@ -428,13 +442,18 @@ typedef enum
 {
     UI_OPEN_TERMINAL,
     UI_CLOSE_TERMINAL,
-    UI_QUIT
+    UI_QUIT,
+    UI_LOCK,
+    UI_LOGIN
 } UiKind;
 
 typedef struct UiRequest
 {
     UiKind kind;
     int number;
+    const char *user; /* UI_LOGIN */
+    char *out;        /* gets the answer, or why it was refused; NULL: none */
+    size_t outn;
     int result;
     bool done;
     struct UiRequest *next;
@@ -447,9 +466,10 @@ static bool s_ui_closed;
 static Uint32 s_ui_event;  /* the SDL event type that wakes the loop */
 static bool s_quit;        /* UI thread only: a quit was asked for */
 
-static int ui_call(UiKind kind, int number)
+static int ui_send(UiRequest *request)
 {
-    UiRequest r = {kind, number, -1, false, NULL};
+    UiRequest *r = request;
+    r->result = -1;
     SDL_LockMutex(s_ui_lock);
     if (s_ui_closed)
     {
@@ -461,19 +481,189 @@ static int ui_call(UiKind kind, int number)
     {
         tail = &(*tail)->next;
     }
-    *tail = &r;
+    *tail = r;
     SDL_UnlockMutex(s_ui_lock);
     SDL_Event ev;
     SDL_zero(ev);
     ev.type = s_ui_event;
     (void)SDL_PushEvent(&ev);
     SDL_LockMutex(s_ui_lock);
-    while (!r.done)
+    while (!r->done)
     {
         SDL_WaitCondition(s_ui_done, s_ui_lock);
     }
     SDL_UnlockMutex(s_ui_lock);
-    return r.result;
+    return r->result;
+}
+
+static int ui_call(UiKind kind, int number)
+{
+    UiRequest r = {.kind = kind, .number = number};
+    return ui_send(&r);
+}
+
+/* ---- log in and lock (src/docs/plan-sessions.md sections 2 and 5) ---- */
+
+/* Show the log-in page: its heading and fields, and the users whose session is locked. */
+static void page_show(SxWm *wm)
+{
+    s_login = 0;
+    sx_wm_show_session(wm, 0);
+    s_mouse_window = -1;
+    sx_page_init(&s_page, "sintranx");
+    (void)sx_page_add_field(&s_page, "User", false);
+    (void)sx_page_add_button(&s_page, "Log in");
+    (void)sx_page_add_button(&s_page, "Shutdown");
+    (void)snprintf(s_page.notes[0], sizeof s_page.notes[0],
+                   "No passwords yet. Anybody can use any user name here.");
+    SxLoginInfo list[SX_LOGINS_MAX];
+    const size_t n = sx_logins_list(s_logins, list, SX_LOGINS_MAX);
+    for (size_t i = 0; i < n && s_page.locked_count < SX_PAGE_NAMES_MAX; i++)
+    {
+        if (list[i].kind == SX_LOGIN_DESKTOP && list[i].state == SX_LOGIN_LOCKED)
+        {
+            (void)snprintf(s_page.locked[s_page.locked_count], sizeof s_page.locked[0], "%s",
+                           list[i].user);
+            s_page.locked_count++;
+        }
+    }
+}
+
+/* A user name as SINTRAN has it: capitals. */
+static void capitals(char *out, size_t outn, const char *user)
+{
+    (void)snprintf(out, outn, "%s", user);
+    for (char *p = out; *p != '\0'; p++)
+    {
+        *p = (char)SDL_toupper((unsigned char)*p);
+    }
+}
+
+/* The desktop for a user who may log in: the locked session of his, or a new one with a
+ * terminal. Returns 0; -1 when refused (why says why). */
+static int desktop_enter(SxWm *wm, int *next_number, const char *user, char *why, size_t whyn)
+{
+    if (s_login != 0)
+    {
+        (void)snprintf(why, whyn, "%s is logged in on the desktop", login_user_name());
+        return -1;
+    }
+    if (s_runner == NULL)
+    {
+        (void)snprintf(why, whyn, "the SINTRAN core did not start, so nobody can log in");
+        return -1;
+    }
+    char name[SX_PAGE_TEXT_MAX + 1];
+    capitals(name, sizeof name, user);
+    if (sx_runner_check_user(s_runner, name, why, whyn) != 0)
+    {
+        return -1;
+    }
+    const uint32_t locked = sx_login_locked_of(s_logins, name);
+    if (locked != 0)
+    {
+        s_login = (sx_login_unlock(s_logins, locked) == 0) ? locked : 0;
+    }
+    else
+    {
+        s_login = sx_login_start(s_logins, name, SX_LOGIN_DESKTOP, why, whyn);
+    }
+    if (s_login == 0)
+    {
+        return -1;
+    }
+    sx_wm_show_session(wm, s_login);
+    if (locked == 0 && terminal_open(wm, *next_number) != NULL)
+    {
+        (*next_number)++;
+    }
+    return 0;
+}
+
+static int desktop_lock(SxWm *wm, char *why, size_t whyn)
+{
+    if (s_login == 0 || sx_login_lock(s_logins, s_login) != 0)
+    {
+        (void)snprintf(why, whyn, "nobody is logged in on the desktop");
+        return -1;
+    }
+    page_show(wm);
+    return 0;
+}
+
+/* A button of the log-in page was pressed. */
+static void page_press(SxWm *wm, int *next_number, int button)
+{
+    if (button == 0)
+    {
+        char why[256] = "";
+        char user[SX_PAGE_TEXT_MAX + 1];
+        (void)snprintf(user, sizeof user, "%s", s_page.fields[0].text);
+        if (desktop_enter(wm, next_number, user, why, sizeof why) != 0)
+        {
+            sx_page_set_error(&s_page, why);
+            sx_page_set_focus(&s_page, 0);
+        }
+    }
+    else if (button == 1)
+    {
+        sx_page_set_error(&s_page, SX_NOTICE_SHUTDOWN);
+    }
+}
+
+/* An event while the log-in page is shown. */
+static SxPageKey page_key(const SDL_KeyboardEvent *k)
+{
+    switch (k->key)
+    {
+    case SDLK_TAB:
+        return ((k->mod & SDL_KMOD_SHIFT) != 0) ? SX_PAGE_KEY_BACKTAB : SX_PAGE_KEY_TAB;
+    case SDLK_RETURN:
+    case SDLK_KP_ENTER:
+        return SX_PAGE_KEY_ENTER;
+    case SDLK_BACKSPACE:
+        return SX_PAGE_KEY_BACKSPACE;
+    case SDLK_DELETE:
+        return SX_PAGE_KEY_DELETE;
+    case SDLK_LEFT:
+        return SX_PAGE_KEY_LEFT;
+    case SDLK_RIGHT:
+        return SX_PAGE_KEY_RIGHT;
+    case SDLK_HOME:
+        return SX_PAGE_KEY_HOME;
+    case SDLK_END:
+        return SX_PAGE_KEY_END;
+    case SDLK_UP:
+        return SX_PAGE_KEY_UP;
+    case SDLK_DOWN:
+        return SX_PAGE_KEY_DOWN;
+    default:
+        return SX_PAGE_KEY_NONE;
+    }
+}
+
+static void page_event(const SDL_Event *ev, SxWm *wm, int *next_number)
+{
+    int button = -1;
+    switch (ev->type)
+    {
+    case SDL_EVENT_KEY_DOWN:
+        button = sx_page_key(&s_page, page_key(&ev->key));
+        break;
+    case SDL_EVENT_TEXT_INPUT:
+        button = sx_page_text(&s_page, ev->text.text);
+        break;
+    case SDL_EVENT_MOUSE_BUTTON_DOWN:
+        if (ev->button.button == SDL_BUTTON_LEFT)
+        {
+            button = sx_page_click(&s_page, wm->desk_w, wm->desk_h, (int)ev->button.x,
+                                   (int)ev->button.y);
+        }
+        break;
+    default:
+        break;
+    }
+    page_press(wm, next_number, button);
 }
 
 static int ui_run_one(SxWm *wm, int *next_number, const UiRequest *r)
@@ -481,7 +671,7 @@ static int ui_run_one(SxWm *wm, int *next_number, const UiRequest *r)
     switch (r->kind)
     {
     case UI_OPEN_TERMINAL:
-        if (terminal_open(wm, *next_number) == NULL)
+        if (s_login == 0 || terminal_open(wm, *next_number) == NULL)
         {
             return -1;
         }
@@ -500,6 +690,10 @@ static int ui_run_one(SxWm *wm, int *next_number, const UiRequest *r)
     case UI_QUIT:
         s_quit = true;
         return 0;
+    case UI_LOCK:
+        return desktop_lock(wm, r->out, r->outn);
+    case UI_LOGIN:
+        return desktop_enter(wm, next_number, r->user, r->out, r->outn);
     default:
         return -1;
     }
@@ -575,6 +769,42 @@ static int host_quit(void *ctx)
 {
     (void)ctx;
     return ui_call(UI_QUIT, 0);
+}
+
+static int host_session_list(void *ctx, char *out, size_t outn)
+{
+    (void)ctx;
+    static const char *const KINDS[] = {"desktop", "telnet", "ssh"};
+    static const char *const STATES[] = {"active", "locked", "ending"};
+    SxLoginInfo list[SX_LOGINS_MAX];
+    const size_t n = sx_logins_list(s_logins, list, SX_LOGINS_MAX);
+    size_t at = 0;
+    out[0] = '\0';
+    for (size_t i = 0; i < n && at < outn; i++)
+    {
+        const int w = snprintf(out + at, outn - at, "%u %s %s %s %u\n", (unsigned)list[i].number,
+                               list[i].user, KINDS[list[i].kind], STATES[list[i].state],
+                               list[i].held);
+        at += (w > 0) ? (size_t)w : 0u;
+    }
+    return 0;
+}
+
+static int host_lock(void *ctx, char *out, size_t outn)
+{
+    (void)ctx;
+    (void)snprintf(out, outn, "locked");
+    UiRequest r = {.kind = UI_LOCK, .out = out, .outn = outn};
+    return ui_send(&r);
+}
+
+static int host_login(void *ctx, const char *user, const char *password, char *out, size_t outn)
+{
+    (void)ctx;
+    (void)password; /* no password check yet (plan-sessions.md L9) */
+    (void)snprintf(out, outn, "logged in");
+    UiRequest r = {.kind = UI_LOGIN, .user = user, .out = out, .outn = outn};
+    return ui_send(&r);
 }
 
 static void send_key(SxWm *wm, uint16_t key)
@@ -829,10 +1059,6 @@ static void menu_up(SxWm *wm)
     }
     sx_wm_set_menu(wm, labels, MENU_COUNT, lines);
 }
-
-/* The program window (MON 175B) that got the last mouse press, by desktop id, -1 none: it gets
- * the moves and the release too, wherever the mouse is by then. */
-static int s_mouse_window = -1;
 
 /* The 175B bits for the keyboard's modifier keys. */
 static uint16_t win_modifiers(SDL_Keymod mod)
@@ -1098,6 +1324,22 @@ static bool handle_event(const SDL_Event *ev, SxWm *wm, int *next_number)
 {
     switch (ev->type)
     {
+    case SDL_EVENT_MOUSE_BUTTON_DOWN:
+    case SDL_EVENT_KEY_DOWN:
+    case SDL_EVENT_TEXT_INPUT:
+    case SDL_EVENT_MOUSE_MOTION:
+    case SDL_EVENT_MOUSE_WHEEL:
+        if (s_login == 0)
+        {
+            page_event(ev, wm, next_number);
+            return true;
+        }
+        break;
+    default:
+        break;
+    }
+    switch (ev->type)
+    {
     case SDL_EVENT_QUIT:
         return false;
     case SDL_EVENT_WINDOW_RESIZED:
@@ -1166,6 +1408,21 @@ static bool handle_event(const SDL_Event *ev, SxWm *wm, int *next_number)
     return true;
 }
 
+/* The start without the log-in page: the desktop of --user, or SYSTEM. Without a SINTRAN core the
+ * desktop is SYSTEM's and runs no SINTRAN programs. */
+static bool desktop_start(SxWm *wm, int *next_number, const char *user)
+{
+    char why[256] = "";
+    s_login = sx_login_start(s_logins, (user != NULL) ? user : "SYSTEM", SX_LOGIN_DESKTOP, why,
+                             sizeof why);
+    sx_wm_show_session(wm, s_login);
+    if (s_login != 0 && terminal_open(wm, *next_number) != NULL)
+    {
+        (*next_number)++;
+    }
+    return s_login != 0;
+}
+
 int main(int argc, char *argv[])
 {
     if (!SDL_Init(SDL_INIT_VIDEO))
@@ -1212,6 +1469,7 @@ int main(int argc, char *argv[])
     /* --user NAME [--password TEXT]: the desktop's user, the log-in shortcut until the log-in
      * screen exists (src/docs/plan-native-apps.md step 1). Without it: SYSTEM. */
     const char *login_user = NULL;
+    bool login_page = false; /* --login: start at the log-in page */
     const char *open_row = NULL; /* --open: a start menu row run at start */
     const char *login_password = NULL;
     uint16_t mcp_port = SX_MCP_PORT; /* --mcp-port N: another port; 0: any free one (tests) */
@@ -1242,6 +1500,10 @@ int main(int argc, char *argv[])
         {
             exit_after_ms = SDL_strtoull(argv[i + 1], NULL, 10);
         }
+    }
+    for (int i = 1; i < argc; i++)
+    {
+        login_page = login_page || (SDL_strcmp(argv[i], "--login") == 0);
     }
     const bool core_up = (kernel != NULL) && (sx_core_start(kernel, root) == 0);
     if (kernel != NULL && !core_up)
@@ -1276,12 +1538,6 @@ int main(int argc, char *argv[])
     }
     static SxWm wm;
     sx_wm_init(&wm, DESK_W, DESK_H);
-    if (login_ok)
-    {
-        s_login = sx_login_start(s_logins, (login_user != NULL) ? login_user : "SYSTEM",
-                                 SX_LOGIN_DESKTOP, why, sizeof why);
-        sx_wm_show_session(&wm, s_login);
-    }
     char mcp_why[256] = "";
     s_ui_lock = SDL_CreateMutex();
     s_ui_done = SDL_CreateCondition();
@@ -1289,7 +1545,12 @@ int main(int argc, char *argv[])
     s_mcp = (s_ui_lock != NULL && s_ui_done != NULL && s_ui_event != 0)
                 ? sx_mcp_start(mcp_port, s_tasks, mcp_why, sizeof mcp_why)
                 : NULL;
-    const SxMcpHost host = {host_open_terminal, host_close_terminal, host_quit, NULL};
+    const SxMcpHost host = {.open_terminal = host_open_terminal,
+                            .close_terminal = host_close_terminal,
+                            .quit = host_quit,
+                            .session_list = host_session_list,
+                            .lock = host_lock,
+                            .login = host_login};
     sx_mcp_set_host(s_mcp, &host);
     if (s_mcp == NULL)
     {
@@ -1313,11 +1574,12 @@ int main(int argc, char *argv[])
     clipboard_up();
     menu_up(&wm);
     int next_number = 1;
-    if (login_ok && terminal_open(&wm, next_number) != NULL)
+    page_show(&wm);
+    if (login_ok && !login_page)
     {
-        next_number++;
+        login_ok = desktop_start(&wm, &next_number, login_user);
     }
-    if (login_ok && open_row != NULL)
+    if (s_login != 0 && open_row != NULL)
     {
         size_t row = 0;
         while (row < MENU_COUNT && SDL_strcasecmp(MENU[row].label, open_row) != 0)

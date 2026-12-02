@@ -38,6 +38,11 @@ typedef struct
     int (*close_terminal)(void *ctx, int number); /* 0, or -1 when there is no such terminal */
     int (*quit)(void *ctx);                       /* 0: the program ends */
     void *ctx;
+    /* The log-in sessions (src/docs/plan-sessions.md). Each writes its answer, or why it was
+     * refused, into out, and returns 0 or -1. */
+    int (*session_list)(void *ctx, char *out, size_t outn);
+    int (*lock)(void *ctx, char *out, size_t outn);
+    int (*login)(void *ctx, const char *user, const char *password, char *out, size_t outn);
 } SxMcpHost;
 
 /**
