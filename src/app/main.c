@@ -763,6 +763,21 @@ static void program_release(SxWm *wm, int x, int y, Uint8 button)
     }
 }
 
+/* The wheel over a program window's content. */
+static void program_wheel(SxWm *wm, const SDL_MouseWheelEvent *e)
+{
+    const int x = (int)e->mouse_x;
+    const int y = (int)e->mouse_y;
+    const SxHit hit = sx_wm_hit(wm, x, y);
+    const SxWindow *win = (hit.kind == SX_HIT_CONTENT) ? sx_wm_find(wm, hit.window_id) : NULL;
+    const int steps = (e->direction == SDL_MOUSEWHEEL_FLIPPED) ? -e->integer_y : e->integer_y;
+    if (win != NULL && win->kind == SX_CONTENT_PROGRAM && steps != 0)
+    {
+        const SxRect rc = sx_wm_content_rect(win);
+        sx_win_wheel(s_win, (uint32_t)(uintptr_t)win->content, x - rc.x, y - rc.y, steps);
+    }
+}
+
 /* The 175B key code for a key without a character, 0 for none. */
 static uint16_t win_key(SDL_Keycode k)
 {
@@ -840,7 +855,8 @@ static void mouse_down(SxWm *wm, int x, int y, int clicks, int *next_number)
         if (win != NULL && win->kind == SX_CONTENT_PROGRAM)
         {
             const SxRect rc = sx_wm_content_rect(win);
-            sx_win_click(s_win, (uint32_t)(uintptr_t)win->content, x - rc.x, y - rc.y);
+            sx_win_click(s_win, (uint32_t)(uintptr_t)win->content, x - rc.x, y - rc.y, clicks,
+                         win_modifiers(SDL_GetModState()));
         }
         else if (win != NULL && win->kind == SX_CONTENT_FILES)
         {
@@ -933,6 +949,9 @@ static bool handle_event(const SDL_Event *ev, SxWm *wm, int *next_number)
         {
             program_move(wm, (int)ev->motion.x, (int)ev->motion.y, ev->motion.state);
         }
+        break;
+    case SDL_EVENT_MOUSE_WHEEL:
+        program_wheel(wm, &ev->wheel);
         break;
     case SDL_EVENT_MOUSE_BUTTON_UP:
         sx_wm_mouse_up(wm);

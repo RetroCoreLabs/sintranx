@@ -37,10 +37,12 @@ open for editing (LED UPDATE-FILE); a recovery copy that survives a crash (PED, 
 - Open with the caller's rights through ndmonlib's file layer (the same open check a MON call
   gets); reserve the file while it is open for editing, as LED UPDATE-FILE does; a refused open
   or reservation is shown with SINTRAN's own error text.
-- Read: bytes as the monitor calls give them - a flagged file (`"ndfs.parity": true` in its
-  .xat) has its parity stripped by the call, a raw file is read as it is (ndmonlib
-  `docs/parity.md`). The editor never strips or adds parity itself.
-- Save: written back through the same calls, so a flagged file keeps even parity. **To check
+- Read: bytes as the monitor calls give them: a flagged file (`"ndfs.parity": true` in its .xat)
+  is plain text on the host and the call **adds** even parity in bit 7, a raw file is read as it
+  is (ndmonlib `docs/parity.md`, `mon_file_table.h`). So the editor, like an ND program, takes bit
+  7 off what it reads and puts even parity on what it writes; a byte with odd parity written to a
+  flagged file takes the flag off the file.
+- Save: written back through the same calls, so a flagged file keeps its flag. **To check
   first:** how a monitor call makes a file shorter when the new text is shorter than the old
   (the SINTRAN way to set the end of file); measured on lane 2 by nd-lang if ndmonlib has no
   call for it yet. No host file I/O in the editor.

@@ -16,6 +16,7 @@
 #include <SDL3/SDL.h>
 
 #include "test.h"
+#include "ui.h"
 #include "wincall.h"
 #include "windemo.h"
 
@@ -204,7 +205,7 @@ static void test_query_hello(void)
     start(&p, SX_WIN_QUERY, SX_WB_QUERY_SIZE);
     CHECK(run(&p) == SX_WIN_OK);
     CHECK(sx_win_get16(at(&p, 16)) == 1 && sx_win_get16(at(&p, 18)) == 1);
-    CHECK(sx_win_get32(at(&p, 20)) == 7); /* windows, elements, timers */
+    CHECK(sx_win_get32(at(&p, 20)) == 0x1C7); /* windows, elements, timers, menus, texts, lists */
     CHECK(sx_win_get16(at(&p, 24)) == 16 && sx_win_get16(at(&p, 26)) == 256);
     CHECK(sx_win_get16(at(&p, 28)) == 64 && sx_win_get16(at(&p, 30)) == 4096);
     CHECK(sx_win_get32(at(&p, 32)) == 0); /* no drawing batches */
@@ -220,7 +221,7 @@ static void test_query_hello(void)
 /* The header's checks, each with its own error (design sections 4, 5 and 11). */
 static void test_header(void)
 {
-    static const uint16_t UNBUILT[] = {2, 0105, 0177, 0206, 0301, 0305, 0400, 0500, 01400, 0xFFFF};
+    static const uint16_t UNBUILT[] = {2, 0105, 0177, 0212, 0301, 0305, 0400, 0500, 01400, 0xFFFF};
     SxWinService *w = sx_win_create();
     Prog p;
     prog_init(&p, w, 1);
@@ -287,8 +288,8 @@ static void test_slice(void)
     sx_win_set_shown(w, win, 5);
 
     CHECK(wait_event(&p, 0, 0) == SX_WIN_NO_EVENT);
-    sx_win_click(w, win, 200, 150);       /* not on the button */
-    sx_win_click(w, win, 10 + 2, 60 + 3); /* on it */
+    sx_win_click(w, win, 200, 150, 1, 0);       /* not on the button */
+    sx_win_click(w, win, 10 + 2, 60 + 3, 1, 0); /* on it */
     CHECK(sx_win_wait(w, 7, 0, 0) == SX_WIN_OK);
     CHECK(wait_event(&p, 0, 0) == SX_WIN_OK);
     CHECK(sx_win_get16(event(&p) + SX_WE_KIND) == SX_WIN_EV_CLICK);
@@ -325,18 +326,18 @@ static void test_nested(void)
     const uint32_t inner = made(&p);
     CHECK(element(&p, SX_WIN_BUTTON, inner, 5, 5, "A long button") == SX_WIN_OK);
     const uint32_t button = made(&p);
-    sx_win_click(w, win, 5 + 1, 5 + 1); /* where it would be without the containers */
+    sx_win_click(w, win, 5 + 1, 5 + 1, 1, 0); /* where it would be without the containers */
     CHECK(wait_event(&p, 0, 0) == SX_WIN_NO_EVENT);
-    sx_win_click(w, win, 100 + 20 + 5 + 1, 50 + 10 + 5 + 4);
+    sx_win_click(w, win, 100 + 20 + 5 + 1, 50 + 10 + 5 + 4, 1, 0);
     CHECK(wait_event(&p, 0, 0) == SX_WIN_OK);
     CHECK(sx_win_get32(event(&p) + SX_WE_ELEMENT) == button);
     CHECK(sx_win_get16(event(&p) + SX_WE_X) == 1 && sx_win_get16(event(&p) + SX_WE_Y) == 4);
-    sx_win_click(w, win, 100 + 20 + 60, 50 + 10 + 5 + 4); /* right of the inner container */
+    sx_win_click(w, win, 100 + 20 + 60, 50 + 10 + 5 + 4, 1, 0); /* right of the inner container */
     CHECK(wait_event(&p, 0, 0) == SX_WIN_NO_EVENT);
     /* An element made later lies on top. */
     CHECK(element(&p, SX_WIN_BUTTON, win, 120, 60, "Top of the rest") == SX_WIN_OK);
     const uint32_t top = made(&p);
-    sx_win_click(w, win, 100 + 20 + 5 + 1, 50 + 10 + 5 + 4);
+    sx_win_click(w, win, 100 + 20 + 5 + 1, 50 + 10 + 5 + 4, 1, 0);
     CHECK(wait_event(&p, 0, 0) == SX_WIN_OK);
     CHECK(sx_win_get32(event(&p) + SX_WE_ELEMENT) == top);
     /* Only a window or a container holds others; a container has no text, no natural size. */
@@ -404,7 +405,8 @@ static void test_arguments(void)
     CHECK(run(&p) == SX_WIN_BAD_ARGUMENT && detail(&p) == SX_WB_OPEN_TITLE);
     CHECK(sx_win_count(w) == 0); /* nothing refused left a window */
     const uint32_t win = open_win(&p, "E");
-    CHECK(element(&p, 9, win, 0, 0, "x") == SX_WIN_BAD_ARGUMENT && detail(&p) == SX_WB_CREATE_KIND);
+    CHECK(element(&p, 10, win, 0, 0, "x") == SX_WIN_BAD_ARGUMENT);
+    CHECK(detail(&p) == SX_WB_CREATE_KIND);
     CHECK(element(&p, SX_WIN_LABEL, win, 400, 0, "x") == SX_WIN_BAD_ARGUMENT);
     CHECK(detail(&p) == SX_WB_CREATE_X);
     CHECK(element(&p, SX_WIN_LABEL, win, 0, -1, "x") == SX_WIN_BAD_ARGUMENT);
@@ -464,13 +466,13 @@ static void test_set_text(void)
     const uint32_t win = open_win(&p, "T");
     CHECK(element(&p, SX_WIN_BUTTON, win, 0, 0, "A") == SX_WIN_OK);
     const uint32_t b = made(&p);
-    sx_win_click(w, win, 150, 4);
+    sx_win_click(w, win, 150, 4, 1, 0);
     CHECK(wait_event(&p, 0, 0) == SX_WIN_NO_EVENT);
     CHECK(set_text(&p, b, "A much longer text") == SX_WIN_OK);
-    sx_win_click(w, win, 150, 4);
+    sx_win_click(w, win, 150, 4, 1, 0);
     CHECK(wait_event(&p, 0, 0) == SX_WIN_OK);
     CHECK(set_text(&p, b, "") == SX_WIN_OK);
-    sx_win_click(w, win, 150, 4);
+    sx_win_click(w, win, 150, 4, 1, 0);
     CHECK(wait_event(&p, 0, 0) == SX_WIN_NO_EVENT);
     sx_win_destroy(w);
 }
@@ -491,7 +493,7 @@ static void test_release_and_queue(void)
     sx_win_set_shown(w, a, 11);
     for (int i = 0; i < SX_WIN_QUEUE + 3; i++)
     {
-        sx_win_click(w, a, 2, 2);
+        sx_win_click(w, a, 2, 2, 1, 0);
     }
     CHECK(wait_event(&p, 0, 0) == SX_WIN_OK && sx_win_get16(event(&p) + SX_WE_LOST) == 3);
     CHECK(wait_event(&p, 0, 0) == SX_WIN_OK && sx_win_get16(event(&p) + SX_WE_LOST) == 0);
@@ -510,8 +512,8 @@ static void test_mask(void)
     prog_init(&p, w, 5);
     const uint32_t a = open_win(&p, "A");
     CHECK(element(&p, SX_WIN_BUTTON, a, 0, 0, "GO") == SX_WIN_OK);
-    sx_win_click(w, a, 2, 2);
-    sx_win_click(w, a, 3, 2);
+    sx_win_click(w, a, 2, 2, 1, 0);
+    sx_win_click(w, a, 3, 2, 1, 0);
     sx_win_close_box(w, a);
     const uint32_t close_only = 1u << SX_WIN_EV_CLOSE;
     CHECK(sx_win_wait(w, 5, close_only, 0) == SX_WIN_OK);
@@ -610,11 +612,11 @@ static void test_demo(void)
     WAIT_FOR(sx_win_count(w) == 4); /* the window, the label, two buttons */
     CHECK(sx_win_count(w) == 4);
     sx_win_set_shown(w, n.handle, 3);
-    sx_win_click(w, n.handle, SX_WINDEMO_CLICK_X + 2, SX_WINDEMO_CLICK_Y + 2);
-    sx_win_click(w, n.handle, SX_WINDEMO_CLICK_X + 2, SX_WINDEMO_CLICK_Y + 2);
+    sx_win_click(w, n.handle, SX_WINDEMO_CLICK_X + 2, SX_WINDEMO_CLICK_Y + 2, 1, 0);
+    sx_win_click(w, n.handle, SX_WINDEMO_CLICK_X + 2, SX_WINDEMO_CLICK_Y + 2, 1, 0);
     WAIT_FOR(sx_windemo_clicks(d) == 2);
     CHECK(sx_windemo_clicks(d) == 2);
-    sx_win_click(w, n.handle, SX_WINDEMO_CLOSE_X + 2, SX_WINDEMO_CLOSE_Y + 2);
+    sx_win_click(w, n.handle, SX_WINDEMO_CLOSE_X + 2, SX_WINDEMO_CLOSE_Y + 2, 1, 0);
     WAIT_FOR(!sx_windemo_running(d));
     CHECK(!sx_windemo_running(d));
     CHECK(sx_win_next_gone(w) == 3);
@@ -677,9 +679,9 @@ static void test_properties(void)
     CHECK(set_text(&p, b, "GO") == SX_WIN_OK);
     CHECK(prop(&p, SX_WIN_SET_PROPERTY, b, 5, 0) == SX_WIN_OK && get_prop(&p, b, 5) == natural);
     CHECK(prop(&p, SX_WIN_SET_PROPERTY, b, 3, 50) == SX_WIN_OK);
-    sx_win_click(w, win, 10 + 5 + 1, 10 + 5 + 1); /* where it was */
+    sx_win_click(w, win, 10 + 5 + 1, 10 + 5 + 1, 1, 0); /* where it was */
     CHECK(wait_event(&p, 0, 0) == SX_WIN_NO_EVENT);
-    sx_win_click(w, win, 10 + 50 + 1, 10 + 5 + 1);
+    sx_win_click(w, win, 10 + 50 + 1, 10 + 5 + 1, 1, 0);
     CHECK(wait_event(&p, 0, 0) == SX_WIN_OK);
     for (int number = 1; number <= 2; number++) /* hidden or disabled, itself or its container */
     {
@@ -687,10 +689,10 @@ static void test_properties(void)
         for (size_t i = 0; i < 2; i++)
         {
             CHECK(prop(&p, SX_WIN_SET_PROPERTY, which[i], number, 0) == SX_WIN_OK);
-            sx_win_click(w, win, 10 + 50 + 1, 10 + 5 + 1);
+            sx_win_click(w, win, 10 + 50 + 1, 10 + 5 + 1, 1, 0);
             CHECK(wait_event(&p, 0, 0) == SX_WIN_NO_EVENT);
             CHECK(prop(&p, SX_WIN_SET_PROPERTY, which[i], number, 1) == SX_WIN_OK);
-            sx_win_click(w, win, 10 + 50 + 1, 10 + 5 + 1);
+            sx_win_click(w, win, 10 + 50 + 1, 10 + 5 + 1, 1, 0);
             CHECK(wait_event(&p, 0, 0) == SX_WIN_OK);
         }
     }
@@ -929,7 +931,576 @@ static void test_timers(void)
     sx_win_destroy(w);
 }
 
+/* ---- menus, text elements and lists (design section 18) ---- */
+
+static uint32_t make(Prog *p, int kind, uint32_t parent, int x, int y, int w, int h,
+                     const char *text)
+{
+    fill_element(p, kind, parent, x, y, text);
+    sx_win_put16(at(p, SX_WB_CREATE_W), (uint16_t)w);
+    sx_win_put16(at(p, SX_WB_CREATE_H), (uint16_t)h);
+    return (run(p) == SX_WIN_OK) ? made(p) : 0;
+}
+
+static int set_prop(Prog *p, uint32_t h, int number, uint32_t value)
+{
+    return prop(p, SX_WIN_SET_PROPERTY, h, number, value);
+}
+
+static int replace(Prog *p, uint32_t h, uint32_t from, uint32_t to, const char *text)
+{
+    start(p, SX_WIN_REPLACE_TEXT, SX_WB_REPLACE_SIZE);
+    sx_win_put32(at(p, SX_WB_REPLACE_HANDLE), h);
+    sx_win_put32(at(p, SX_WB_REPLACE_START), from);
+    sx_win_put32(at(p, SX_WB_REPLACE_END), to);
+    sx_win_put32(at(p, SX_WB_REPLACE_TEXT), TEXT);
+    sx_win_put16(at(p, SX_WB_REPLACE_LEN), put_text(p, text));
+    return run(p);
+}
+
+static int read_text(Prog *p, uint32_t h, uint32_t from, int wanted)
+{
+    start(p, SX_WIN_READ_TEXT, SX_WB_READ_SIZE);
+    sx_win_put32(at(p, SX_WB_READ_HANDLE), h);
+    sx_win_put32(at(p, SX_WB_READ_START), from);
+    sx_win_put32(at(p, SX_WB_READ_TO), TEXT);
+    sx_win_put16(at(p, SX_WB_READ_WANTED), (uint16_t)wanted);
+    return run(p);
+}
+
+/* The element's whole text is `want`. */
+static bool text_is(Prog *p, uint32_t h, const char *want)
+{
+    const size_t n = strlen(want);
+    return read_text(p, h, 0, SX_WIN_TEXT_MAX) == SX_WIN_OK &&
+           sx_win_get16(at(p, SX_WB_READ_LEN)) == n && memcmp(&p->bytes[TEXT], want, n) == 0 &&
+           get_prop(p, h, SX_WIN_PROP_TEXT_LENGTH) == n;
+}
+
+static void type(Prog *p, uint32_t win, const char *s)
+{
+    for (; *s != '\0'; s++)
+    {
+        sx_win_key(p->w, win, 0, (uint16_t)(unsigned char)*s, 0);
+    }
+}
+
+static void key(Prog *p, uint32_t win, int code, unsigned mods)
+{
+    sx_win_key(p->w, win, (uint16_t)code, 0, (uint16_t)mods);
+}
+
+/* The next event's kind, 0 none; its value and element are in the block. */
+static unsigned next_kind(Prog *p)
+{
+    return (wait_event(p, 0, 0) == SX_WIN_OK) ? sx_win_get16(event(p) + SX_WE_KIND) : 0;
+}
+
+static uint32_t ev_value(Prog *p)
+{
+    return sx_win_get32(event(p) + SX_WE_VALUE);
+}
+
+static uint32_t ev_element(Prog *p)
+{
+    return sx_win_get32(event(p) + SX_WE_ELEMENT);
+}
+
+static void press(Prog *p, uint32_t win, int x, int y, int clicks, unsigned mods)
+{
+    sx_win_mouse(p->w, win, SX_WIN_EV_MOUSE_DOWN, x, y, (uint16_t)(SX_WIN_BUTTON_LEFT | mods));
+    sx_win_click(p->w, win, x, y, clicks, (uint16_t)mods);
+}
+
+static void release(Prog *p, uint32_t win, int x, int y)
+{
+    sx_win_mouse(p->w, win, SX_WIN_EV_MOUSE_UP, x, y, SX_WIN_BUTTON_LEFT);
+}
+
+static void test_menu(void)
+{
+    SxWinService *w = sx_win_create();
+    Prog p;
+    prog_init(&p, w, 1);
+    const uint32_t win = open_win(&p, "M");
+    const uint32_t under = make(&p, SX_WIN_BUTTON, win, 0, 30, 300, 100, "UNDER");
+    const uint32_t bar = make(&p, SX_WIN_MENU_BAR, win, 0, 0, 0, 0, "");
+    const uint32_t file = make(&p, SX_WIN_MENU, bar, 0, 0, 0, 0, "File");
+    const uint32_t edit = make(&p, SX_WIN_MENU, bar, 0, 0, 0, 0, "Edit");
+    const uint32_t open = make(&p, SX_WIN_MENU_ITEM, file, 0, 0, 0, 0, "Open");
+    const uint32_t save = make(&p, SX_WIN_MENU_ITEM, file, 0, 0, 0, 0, "Save");
+    const uint32_t find = make(&p, SX_WIN_MENU_ITEM, edit, 0, 0, 0, 0, "Find");
+    CHECK(under != 0 && bar != 0 && file != 0 && edit != 0 && open != 0 && save != 0 && find != 0);
+    const int row = (int)get_prop(&p, bar, SX_WIN_PROP_H);
+    CHECK(row > 0);
+    press(&p, win, 4, row + (row / 2), 1, 0); /* closed: the press is the button's */
+    release(&p, win, 4, row + (row / 2));
+    CHECK(next_kind(&p) == SX_WIN_EV_MOUSE_DOWN);
+    CHECK(next_kind(&p) == SX_WIN_EV_CLICK && ev_element(&p) == under);
+    CHECK(next_kind(&p) == SX_WIN_EV_MOUSE_UP);
+    press(&p, win, 4, 4, 1, 0); /* opens File: no event, nor its release */
+    release(&p, win, 4, 4);
+    CHECK(next_kind(&p) == 0);
+    press(&p, win, 4, row + row + 2, 1, 0); /* the second item */
+    release(&p, win, 4, row + row + 2);
+    CHECK(next_kind(&p) == SX_WIN_EV_CLICK && ev_element(&p) == save);
+    CHECK(next_kind(&p) == 0);
+    press(&p, win, 4, row + (row / 2), 1, 0); /* closed again */
+    CHECK(next_kind(&p) == SX_WIN_EV_MOUSE_DOWN && next_kind(&p) == SX_WIN_EV_CLICK);
+    release(&p, win, 4, row);
+    CHECK(next_kind(&p) == SX_WIN_EV_MOUSE_UP);
+    press(&p, win, 4, 4, 1, 0);
+    sx_win_key(w, win, 0, 'x', 0); /* taken while a menu is open */
+    sx_win_key(w, win, 0, 033, 0); /* ESC closes */
+    release(&p, win, 4, 4);
+    CHECK(next_kind(&p) == 0);
+    sx_win_key(w, win, 0, 033, 0);
+    CHECK(next_kind(&p) == SX_WIN_EV_KEY);
+    press(&p, win, 4, 4, 1, 0);
+    release(&p, win, 4, 4);
+    press(&p, win, 4, row + (4 * row), 1, 0); /* outside: only closes, also over the button */
+    release(&p, win, 4, row + (4 * row));
+    CHECK(next_kind(&p) == 0);
+    press(&p, win, 4, row + (row / 2), 1, 0);
+    CHECK(next_kind(&p) == SX_WIN_EV_MOUSE_DOWN && next_kind(&p) == SX_WIN_EV_CLICK);
+    CHECK(ev_element(&p) == under);
+    sx_win_destroy(w);
+}
+
+static void test_menu_rules(void)
+{
+    SxWinService *w = sx_win_create();
+    Prog p;
+    prog_init(&p, w, 1);
+    const uint32_t win = open_win(&p, "M");
+    const uint32_t box = make(&p, SX_WIN_CONTAINER, win, 0, 0, 50, 50, "");
+    CHECK(element(&p, SX_WIN_MENU_BAR, box, 0, 0, "") == SX_WIN_WRONG_KIND);
+    CHECK(element(&p, SX_WIN_MENU_BAR, win, 1, 0, "") == SX_WIN_BAD_ARGUMENT);
+    CHECK(detail(&p) == SX_WB_CREATE_X);
+    CHECK(element(&p, SX_WIN_MENU_BAR, win, 0, 0, "t") == SX_WIN_BAD_ARGUMENT);
+    const uint32_t bar = make(&p, SX_WIN_MENU_BAR, win, 0, 0, 0, 0, "");
+    CHECK(element(&p, SX_WIN_MENU_BAR, win, 0, 0, "") == SX_WIN_TOO_MANY && detail(&p) == 0);
+    CHECK(element(&p, SX_WIN_MENU, win, 0, 0, "F") == SX_WIN_WRONG_KIND);
+    const uint32_t menu = make(&p, SX_WIN_MENU, bar, 0, 0, 0, 0, "File");
+    CHECK(element(&p, SX_WIN_MENU_ITEM, bar, 0, 0, "i") == SX_WIN_WRONG_KIND);
+    CHECK(element(&p, SX_WIN_BUTTON, menu, 0, 0, "b") == SX_WIN_WRONG_KIND);
+    const uint32_t item = make(&p, SX_WIN_MENU_ITEM, menu, 0, 0, 0, 0, "Save");
+    CHECK(set_prop(&p, item, SX_WIN_PROP_X, 3) == SX_WIN_BAD_ARGUMENT);
+    CHECK(set_prop(&p, bar, SX_WIN_PROP_W, 3) == SX_WIN_BAD_ARGUMENT);
+    const int row = (int)get_prop(&p, bar, SX_WIN_PROP_H);
+    CHECK(set_prop(&p, item, SX_WIN_PROP_ENABLED, 0) == SX_WIN_OK);
+    press(&p, win, 4, 4, 1, 0);
+    press(&p, win, 4, row + 2, 1, 0); /* disabled: nothing, the menu stays */
+    CHECK(next_kind(&p) == 0);
+    CHECK(set_prop(&p, item, SX_WIN_PROP_ENABLED, 1) == SX_WIN_OK);
+    press(&p, win, 4, row + 2, 1, 0);
+    CHECK(next_kind(&p) == SX_WIN_EV_CLICK && ev_element(&p) == item);
+    CHECK(set_text(&p, item, "Save all") == SX_WIN_OK);
+    release(&p, win, 4, 4);
+    press(&p, win, 4, 4, 1, 0);
+    sx_win_focus(w, win); /* it had none: getting it does not close the menu */
+    sx_win_focus(w, 0);   /* the window lost the keyboard */
+    release(&p, win, 4, 4);
+    CHECK(next_kind(&p) == SX_WIN_EV_FOCUS_IN && next_kind(&p) == SX_WIN_EV_FOCUS_OUT);
+    press(&p, win, 4, row + 60, 1, 0);
+    CHECK(next_kind(&p) == SX_WIN_EV_MOUSE_DOWN && next_kind(&p) == 0); /* it was closed */
+    start(&p, SX_WIN_DESTROY_ELEMENT, SX_WB_DESTROY_SIZE);
+    sx_win_put32(at(&p, SX_WB_DESTROY_HANDLE), bar);
+    CHECK(run(&p) == SX_WIN_OK && sx_win_count(w) == 2); /* menu and item went too */
+    sx_win_destroy(w);
+}
+
+static void test_text_area(void)
+{
+    SxWinService *w = sx_win_create();
+    Prog p;
+    prog_init(&p, w, 1);
+    const uint32_t win = open_win(&p, "T");
+    CHECK(make(&p, SX_WIN_TEXT_AREA, win, 0, 0, 0, 100, "") == 0);
+    CHECK(detail(&p) == SX_WB_CREATE_W);
+    CHECK(make(&p, SX_WIN_TEXT_AREA, win, 0, 0, 100, 100, "x") == 0);
+    const uint32_t a = make(&p, SX_WIN_TEXT_AREA, win, 0, 0, 300, 100, "");
+    CHECK(a != 0 && set_prop(&p, a, SX_WIN_PROP_KEYBOARD, 1) == SX_WIN_OK);
+    type(&p, win, "one\rtwo\tx");
+    CHECK(text_is(&p, a, "one\ntwo\tx"));
+    CHECK(next_kind(&p) == SX_WIN_EV_TEXT && ev_element(&p) == a && ev_value(&p) == 9);
+    CHECK(next_kind(&p) == 0); /* only the latest, and no KEY event */
+    sx_win_key(w, win, 0, 010, 0);
+    sx_win_key(w, win, 0, 010, 0);
+    CHECK(text_is(&p, a, "one\ntwo"));
+    key(&p, win, SX_WIN_KEY_UP, 0);
+    type(&p, win, "!");
+    CHECK(text_is(&p, a, "one!\ntwo"));
+    key(&p, win, SX_WIN_KEY_HOME, 0);
+    key(&p, win, SX_WIN_KEY_DELETE, 0);
+    key(&p, win, SX_WIN_KEY_RIGHT, 0);
+    type(&p, win, "-");
+    CHECK(text_is(&p, a, "n-e!\ntwo"));
+    key(&p, win, SX_WIN_KEY_END, 0);
+    key(&p, win, SX_WIN_KEY_DELETE, 0); /* joins the lines */
+    CHECK(text_is(&p, a, "n-e!two"));
+    key(&p, win, SX_WIN_KEY_END, SX_WIN_MOD_CTRL);
+    CHECK(get_prop(&p, a, SX_WIN_PROP_SELECT_END) == 7);
+    key(&p, win, SX_WIN_KEY_HOME, SX_WIN_MOD_CTRL);
+    CHECK(get_prop(&p, a, SX_WIN_PROP_SELECT_END) == 0);
+    sx_win_key(w, win, 0, 010, 0); /* nothing before it */
+    key(&p, win, SX_WIN_KEY_LEFT, 0);
+    CHECK(text_is(&p, a, "n-e!two"));
+    sx_win_key(w, win, 0, 0xC5, 0); /* ISO 8859-1 */
+    CHECK(text_is(&p, a, "\xC5n-e!two"));
+    CHECK(next_kind(&p) == SX_WIN_EV_TEXT && next_kind(&p) == 0);
+    CHECK(set_prop(&p, a, SX_WIN_PROP_READ_ONLY, 1) == SX_WIN_OK);
+    type(&p, win, "zz\b\r");
+    key(&p, win, SX_WIN_KEY_DELETE, 0);
+    CHECK(text_is(&p, a, "\xC5n-e!two") && next_kind(&p) == 0); /* taken, nothing done */
+    sx_win_key(w, win, 0, 023, SX_WIN_MOD_CTRL);                /* Ctrl+S is the program's */
+    key(&p, win, SX_WIN_KEY_F1, 0);
+    CHECK(next_kind(&p) == SX_WIN_EV_KEY && next_kind(&p) == SX_WIN_EV_KEY);
+    sx_win_destroy(w);
+}
+
+static void test_text_range(void)
+{
+    SxWinService *w = sx_win_create();
+    Prog p;
+    prog_init(&p, w, 1);
+    const uint32_t win = open_win(&p, "T");
+    const uint32_t a = make(&p, SX_WIN_TEXT_AREA, win, 0, 0, 300, 100, "");
+    const uint32_t l = make(&p, SX_WIN_LABEL, win, 0, 100, 0, 0, "L");
+    CHECK(replace(&p, a, 0, 0, "hello\tworld\n") == SX_WIN_OK && next_kind(&p) == 0);
+    CHECK(set_prop(&p, a, SX_WIN_PROP_SELECT_START, 0) == SX_WIN_OK);
+    CHECK(set_prop(&p, a, SX_WIN_PROP_SELECT_END, 8) == SX_WIN_OK);
+    CHECK(replace(&p, a, 0, 5, "HI") == SX_WIN_OK && text_is(&p, a, "HI\tworld\n"));
+    CHECK(get_prop(&p, a, SX_WIN_PROP_SELECT_END) == 5); /* moved with its text */
+    CHECK(get_prop(&p, a, SX_WIN_PROP_SELECT_START) == 0);
+    CHECK(replace(&p, a, 4, 7, "") == SX_WIN_OK && text_is(&p, a, "HI\twd\n"));
+    CHECK(get_prop(&p, a, SX_WIN_PROP_SELECT_END) == 4); /* it was inside the piece */
+    CHECK(replace(&p, a, 0, 7, "x") == SX_WIN_BAD_ARGUMENT && detail(&p) == SX_WB_REPLACE_END);
+    CHECK(replace(&p, a, 3, 2, "x") == SX_WIN_BAD_ARGUMENT);
+    CHECK(replace(&p, a, 0, 0, "a\rb") == SX_WIN_BAD_ARGUMENT);
+    CHECK(detail(&p) == SX_WB_REPLACE_TEXT);
+    CHECK(replace(&p, l, 0, 0, "x") == SX_WIN_WRONG_KIND);
+    CHECK(text_is(&p, a, "HI\twd\n"));
+    CHECK(read_text(&p, a, 3, 2) == SX_WIN_OK && sx_win_get16(at(&p, SX_WB_READ_LEN)) == 2);
+    CHECK(memcmp(&p.bytes[TEXT], "wd", 2) == 0);
+    CHECK(read_text(&p, a, 5, 50) == SX_WIN_OK && sx_win_get16(at(&p, SX_WB_READ_LEN)) == 1);
+    CHECK(read_text(&p, a, 6, 50) == SX_WIN_OK && sx_win_get16(at(&p, SX_WB_READ_LEN)) == 0);
+    CHECK(read_text(&p, a, 7, 1) == SX_WIN_BAD_ARGUMENT && detail(&p) == SX_WB_READ_START);
+    CHECK(read_text(&p, l, 0, 1) == SX_WIN_WRONG_KIND);
+    start(&p, SX_WIN_READ_TEXT, SX_WB_READ_SIZE);
+    sx_win_put32(at(&p, SX_WB_READ_HANDLE), a);
+    sx_win_put32(at(&p, SX_WB_READ_TO), (uint32_t)sizeof p.bytes);
+    sx_win_put16(at(&p, SX_WB_READ_WANTED), 2);
+    CHECK(run(&p) == SX_WIN_BAD_ADDRESS && detail(&p) == SX_WB_READ_TO);
+    CHECK(set_text(&p, a, "x") == SX_WIN_WRONG_KIND); /* an area goes in pieces */
+    CHECK(set_prop(&p, a, SX_WIN_PROP_TEXT_LENGTH, 1) == SX_WIN_BAD_ARGUMENT);
+    CHECK(set_prop(&p, a, SX_WIN_PROP_SELECT_START, 7) == SX_WIN_BAD_ARGUMENT);
+    CHECK(set_prop(&p, a, SX_WIN_PROP_READ_ONLY, 2) == SX_WIN_BAD_ARGUMENT);
+    CHECK(prop(&p, SX_WIN_GET_PROPERTY, l, SX_WIN_PROP_READ_ONLY, 0) == SX_WIN_BAD_ARGUMENT);
+    sx_win_destroy(w);
+}
+
+static void test_text_select(void)
+{
+    SxWinService *w = sx_win_create();
+    Prog p;
+    prog_init(&p, w, 1);
+    const uint32_t win = open_win(&p, "T");
+    const uint32_t a = make(&p, SX_WIN_TEXT_AREA, win, 0, 0, 300, 100, "");
+    CHECK(set_prop(&p, a, SX_WIN_PROP_KEYBOARD, 1) == SX_WIN_OK);
+    type(&p, win, "abcdef\rxy\rlonger line");
+    key(&p, win, SX_WIN_KEY_HOME, SX_WIN_MOD_CTRL);
+    key(&p, win, SX_WIN_KEY_RIGHT, 0);
+    for (int i = 0; i < 3; i++)
+    {
+        key(&p, win, SX_WIN_KEY_RIGHT, SX_WIN_MOD_SHIFT);
+    }
+    CHECK(get_prop(&p, a, SX_WIN_PROP_SELECT_START) == 1);
+    CHECK(get_prop(&p, a, SX_WIN_PROP_SELECT_END) == 4);
+    type(&p, win, "-"); /* in place of the selection */
+    CHECK(text_is(&p, a, "a-ef\nxy\nlonger line"));
+    key(&p, win, SX_WIN_KEY_END, SX_WIN_MOD_SHIFT);
+    sx_win_key(w, win, 0, 010, 0);
+    CHECK(text_is(&p, a, "a-\nxy\nlonger line"));
+    key(&p, win, SX_WIN_KEY_END, SX_WIN_MOD_CTRL);
+    key(&p, win, SX_WIN_KEY_UP, 0); /* the short line: its end */
+    CHECK(get_prop(&p, a, SX_WIN_PROP_SELECT_END) == 5);
+    key(&p, win, SX_WIN_KEY_DOWN, 0); /* back to the column it came from */
+    CHECK(get_prop(&p, a, SX_WIN_PROP_SELECT_END) == 17);
+    key(&p, win, SX_WIN_KEY_HOME, SX_WIN_MOD_SHIFT); /* selected backwards */
+    CHECK(get_prop(&p, a, SX_WIN_PROP_SELECT_START) == 17);
+    CHECK(get_prop(&p, a, SX_WIN_PROP_SELECT_END) == 6);
+    key(&p, win, SX_WIN_KEY_LEFT, 0); /* a move without shift ends it, at its near end */
+    CHECK(get_prop(&p, a, SX_WIN_PROP_SELECT_END) == 6);
+    CHECK(get_prop(&p, a, SX_WIN_PROP_SELECT_START) == 6);
+    key(&p, win, SX_WIN_KEY_PAGE_UP, 0);
+    CHECK(get_prop(&p, a, SX_WIN_PROP_SELECT_END) == 0);
+    key(&p, win, SX_WIN_KEY_PAGE_DOWN, 0);
+    CHECK(get_prop(&p, a, SX_WIN_PROP_SELECT_END) == 6);
+    sx_win_destroy(w);
+}
+
+static void test_text_mouse(void)
+{
+    SxWinService *w = sx_win_create();
+    Prog p;
+    prog_init(&p, w, 1);
+    const uint32_t win = open_win(&p, "T");
+    const uint32_t a = make(&p, SX_WIN_TEXT_AREA, win, 10, 10, 300, 100, "");
+    const SxTheme *t = sx_ui_default_theme();
+    const int cw = sx_ui_char_w(t);
+    const int row = sx_ui_row_h(t);
+    const int x0 = 10 + t->pad;
+    CHECK(replace(&p, a, 0, 0, "abcdef\n\txyz\n3\n4\n5\n6\n7\n8\n9") == SX_WIN_OK);
+    press(&p, win, x0 + (2 * cw) + 1, 10 + 5, 1, 0);
+    CHECK(get_prop(&p, a, SX_WIN_PROP_SELECT_END) == 2);
+    CHECK(get_prop(&p, a, SX_WIN_PROP_KEYBOARD) == 1);
+    sx_win_mouse(w, win, SX_WIN_EV_MOUSE_MOVE, x0 + (4 * cw) + 1, 10 + 5, SX_WIN_BUTTON_LEFT);
+    CHECK(get_prop(&p, a, SX_WIN_PROP_SELECT_START) == 2);
+    CHECK(get_prop(&p, a, SX_WIN_PROP_SELECT_END) == 4);
+    release(&p, win, x0, 15);
+    sx_win_mouse(w, win, SX_WIN_EV_MOUSE_MOVE, x0, 10 + 5, 0); /* not held: nothing */
+    CHECK(get_prop(&p, a, SX_WIN_PROP_SELECT_END) == 4);
+    press(&p, win, x0 + (9 * cw) + 1, 10 + row + 5, 1, SX_WIN_MOD_SHIFT); /* after the x */
+    release(&p, win, x0, 15);
+    CHECK(get_prop(&p, a, SX_WIN_PROP_SELECT_START) == 2);
+    CHECK(get_prop(&p, a, SX_WIN_PROP_SELECT_END) == 9);
+    press(&p, win, x0 + 280, 10 + 5, 1, 0); /* right of the line: its end */
+    release(&p, win, x0, 15);
+    CHECK(get_prop(&p, a, SX_WIN_PROP_SELECT_END) == 6);
+    sx_win_wheel(w, win, 20, 20, -1); /* three lines on */
+    press(&p, win, x0, 10 + 5, 1, 0);
+    release(&p, win, x0, 15);
+    CHECK(get_prop(&p, a, SX_WIN_PROP_SELECT_END) == 14); /* line 4 */
+    sx_win_wheel(w, win, 20, 20, 50); /* not above the first */
+    press(&p, win, x0, 10 + 5, 1, 0);
+    CHECK(get_prop(&p, a, SX_WIN_PROP_SELECT_END) == 0);
+    sx_win_destroy(w);
+}
+
+static void test_text_limit(void)
+{
+    SxWinService *w = sx_win_create();
+    Prog p;
+    prog_init(&p, w, 1);
+    const uint32_t win = open_win(&p, "T");
+    const uint32_t a = make(&p, SX_WIN_TEXT_AREA, win, 0, 0, 300, 100, "");
+    char piece[SX_WIN_TEXT_MAX + 1];
+    memset(piece, 'a', SX_WIN_TEXT_MAX);
+    piece[SX_WIN_TEXT_MAX] = '\0';
+    for (uint32_t n = 0; n < SX_WIN_AREA_MAX; n += SX_WIN_TEXT_MAX)
+    {
+        CHECK(replace(&p, a, n, n, piece) == SX_WIN_OK);
+    }
+    CHECK(get_prop(&p, a, SX_WIN_PROP_TEXT_LENGTH) == SX_WIN_AREA_MAX);
+    CHECK(replace(&p, a, 0, 0, "b") == SX_WIN_TOO_MANY && detail(&p) == 0);
+    CHECK(set_prop(&p, a, SX_WIN_PROP_KEYBOARD, 1) == SX_WIN_OK);
+    type(&p, win, "b");
+    CHECK(get_prop(&p, a, SX_WIN_PROP_TEXT_LENGTH) == SX_WIN_AREA_MAX && next_kind(&p) == 0);
+    CHECK(replace(&p, a, 0, 1, "b") == SX_WIN_OK); /* the same length */
+    CHECK(read_text(&p, a, SX_WIN_AREA_MAX - 2, 9) == SX_WIN_OK);
+    CHECK(sx_win_get16(at(&p, SX_WB_READ_LEN)) == 2);
+    CHECK(replace(&p, a, 0, SX_WIN_AREA_MAX, "") == SX_WIN_OK && text_is(&p, a, ""));
+    sx_win_destroy(w);
+}
+
+static void test_text_field(void)
+{
+    SxWinService *w = sx_win_create();
+    Prog p;
+    prog_init(&p, w, 1);
+    const uint32_t win = open_win(&p, "T");
+    CHECK(make(&p, SX_WIN_TEXT_FIELD, win, 0, 0, 0, 0, "") == 0);
+    const uint32_t f = make(&p, SX_WIN_TEXT_FIELD, win, 0, 0, 100, 0, "NAME");
+    CHECK(f != 0 && text_is(&p, f, "NAME"));
+    CHECK(set_prop(&p, f, SX_WIN_PROP_KEYBOARD, 1) == SX_WIN_OK);
+    key(&p, win, SX_WIN_KEY_END, 0);
+    type(&p, win, ":SYMB");
+    CHECK(text_is(&p, f, "NAME:SYMB"));
+    CHECK(next_kind(&p) == SX_WIN_EV_TEXT && ev_value(&p) == 9);
+    type(&p, win, "\r");
+    CHECK(next_kind(&p) == SX_WIN_EV_ENTER && ev_element(&p) == f && ev_value(&p) == 9);
+    CHECK(next_kind(&p) == 0 && text_is(&p, f, "NAME:SYMB"));
+    CHECK(replace(&p, f, 0, 0, "a\nb") == SX_WIN_BAD_ARGUMENT);
+    CHECK(detail(&p) == SX_WB_REPLACE_TEXT);
+    CHECK(set_text(&p, f, "NEW") == SX_WIN_OK && text_is(&p, f, "NEW") && next_kind(&p) == 0);
+    start(&p, SX_WIN_GET_TEXT, SX_WB_GETTEXT_SIZE);
+    sx_win_put32(at(&p, SX_WB_GETTEXT_HANDLE), f);
+    sx_win_put32(at(&p, SX_WB_GETTEXT_TO), TEXT);
+    sx_win_put16(at(&p, SX_WB_GETTEXT_ROOM), 10);
+    CHECK(run(&p) == SX_WIN_OK && memcmp(&p.bytes[TEXT], "NEW", 3) == 0);
+    key(&p, win, SX_WIN_KEY_UP, 0); /* taken: one line */
+    CHECK(next_kind(&p) == 0);
+    sx_win_destroy(w);
+}
+
+static void test_keyboard(void)
+{
+    SxWinService *w = sx_win_create();
+    Prog p;
+    prog_init(&p, w, 1);
+    const uint32_t win = open_win(&p, "T");
+    sx_win_key(w, win, 0, 011, 0);
+    CHECK(next_kind(&p) == SX_WIN_EV_KEY); /* no element to go to: an ordinary key */
+    const uint32_t a = make(&p, SX_WIN_TEXT_FIELD, win, 0, 0, 100, 0, "");
+    const uint32_t b = make(&p, SX_WIN_TEXT_AREA, win, 0, 30, 100, 50, "");
+    const uint32_t c = make(&p, SX_WIN_LIST, win, 0, 90, 100, 50, "");
+    sx_win_key(w, win, 0, 'x', 0);
+    CHECK(next_kind(&p) == SX_WIN_EV_KEY); /* nobody has the keyboard yet */
+    sx_win_key(w, win, 0, 011, 0);
+    CHECK(get_prop(&p, a, SX_WIN_PROP_KEYBOARD) == 1);
+    sx_win_key(w, win, 0, 011, 0);
+    CHECK(get_prop(&p, a, SX_WIN_PROP_KEYBOARD) == 0);
+    CHECK(get_prop(&p, b, SX_WIN_PROP_KEYBOARD) == 1);
+    sx_win_key(w, win, 0, 011, 0); /* typed into the area */
+    CHECK(text_is(&p, b, "\t") && get_prop(&p, b, SX_WIN_PROP_KEYBOARD) == 1);
+    sx_win_key(w, win, 0, 011, SX_WIN_MOD_CTRL);
+    CHECK(get_prop(&p, c, SX_WIN_PROP_KEYBOARD) == 1);
+    sx_win_key(w, win, 0, 011, SX_WIN_MOD_SHIFT);
+    CHECK(get_prop(&p, b, SX_WIN_PROP_KEYBOARD) == 1);
+    CHECK(set_prop(&p, b, SX_WIN_PROP_ENABLED, 0) == SX_WIN_OK);
+    CHECK(get_prop(&p, b, SX_WIN_PROP_KEYBOARD) == 0);
+    CHECK(set_prop(&p, b, SX_WIN_PROP_KEYBOARD, 1) == SX_WIN_BAD_ARGUMENT); /* disabled */
+    CHECK(next_kind(&p) == SX_WIN_EV_TEXT && next_kind(&p) == 0);
+    sx_win_key(w, win, 0, 'x', 0);
+    CHECK(next_kind(&p) == SX_WIN_EV_KEY);
+    CHECK(set_prop(&p, a, SX_WIN_PROP_KEYBOARD, 1) == SX_WIN_OK);
+    CHECK(set_prop(&p, a, SX_WIN_PROP_KEYBOARD, 0) == SX_WIN_OK);
+    sx_win_key(w, win, 0, 'x', 0);
+    CHECK(next_kind(&p) == SX_WIN_EV_KEY && text_is(&p, a, ""));
+    sx_win_destroy(w);
+}
+
+static int insert_row(Prog *p, uint32_t l, uint32_t before, const char *text)
+{
+    start(p, SX_WIN_INSERT_ROW, SX_WB_ROW_SIZE);
+    sx_win_put32(at(p, SX_WB_ROW_HANDLE), l);
+    sx_win_put32(at(p, SX_WB_ROW_ROW), before);
+    sx_win_put32(at(p, SX_WB_ROW_TEXT), TEXT);
+    sx_win_put16(at(p, SX_WB_ROW_LEN), put_text(p, text));
+    return run(p);
+}
+
+static int remove_rows(Prog *p, uint32_t l, uint32_t first, uint32_t count)
+{
+    start(p, SX_WIN_REMOVE_ROWS, SX_WB_REMOVE_SIZE);
+    sx_win_put32(at(p, SX_WB_REMOVE_HANDLE), l);
+    sx_win_put32(at(p, SX_WB_REMOVE_FIRST), first);
+    sx_win_put32(at(p, SX_WB_REMOVE_COUNT), count);
+    return run(p);
+}
+
+static void test_list(void)
+{
+    SxWinService *w = sx_win_create();
+    Prog p;
+    prog_init(&p, w, 1);
+    const uint32_t win = open_win(&p, "T");
+    const int row = sx_ui_row_h(sx_ui_default_theme());
+    CHECK(make(&p, SX_WIN_LIST, win, 0, 0, 100, 0, "") == 0);
+    const uint32_t l = make(&p, SX_WIN_LIST, win, 0, 0, 100, 3 * row, "");
+    CHECK(get_prop(&p, l, SX_WIN_PROP_VALUE) == SX_WIN_NO_ROW);
+    for (uint32_t i = 0; i < 6; i++)
+    {
+        CHECK(insert_row(&p, l, i, "row") == SX_WIN_OK);
+    }
+    CHECK(insert_row(&p, l, 7, "row") == SX_WIN_BAD_ARGUMENT && detail(&p) == SX_WB_ROW_ROW);
+    CHECK(get_prop(&p, l, SX_WIN_PROP_ROWS) == 6 && next_kind(&p) == 0);
+    press(&p, win, 5, row + 2, 1, 0);
+    CHECK(next_kind(&p) == SX_WIN_EV_MOUSE_DOWN);
+    CHECK(next_kind(&p) == SX_WIN_EV_VALUE && ev_element(&p) == l && ev_value(&p) == 1);
+    press(&p, win, 5, row + 2, 2, 0);
+    CHECK(next_kind(&p) == SX_WIN_EV_MOUSE_DOWN);
+    CHECK(next_kind(&p) == SX_WIN_EV_ROW && ev_value(&p) == 1 && next_kind(&p) == 0);
+    key(&p, win, SX_WIN_KEY_END, 0);
+    CHECK(next_kind(&p) == SX_WIN_EV_VALUE && ev_value(&p) == 5);
+    key(&p, win, SX_WIN_KEY_DOWN, 0); /* none below: taken, no event */
+    CHECK(next_kind(&p) == 0);
+    press(&p, win, 5, 2, 1, 0); /* scrolled: the top row shown is row 3 */
+    CHECK(next_kind(&p) == SX_WIN_EV_MOUSE_DOWN);
+    CHECK(next_kind(&p) == SX_WIN_EV_VALUE && ev_value(&p) == 3);
+    type(&p, win, "\r");
+    CHECK(next_kind(&p) == SX_WIN_EV_ROW && ev_value(&p) == 3);
+    CHECK(insert_row(&p, l, 0, "new") == SX_WIN_OK && get_prop(&p, l, SX_WIN_PROP_VALUE) == 4);
+    CHECK(remove_rows(&p, l, 0, 2) == SX_WIN_OK && get_prop(&p, l, SX_WIN_PROP_VALUE) == 2);
+    CHECK(remove_rows(&p, l, 2, 1) == SX_WIN_OK);
+    CHECK(get_prop(&p, l, SX_WIN_PROP_VALUE) == SX_WIN_NO_ROW);
+    CHECK(remove_rows(&p, l, 3, 2) == SX_WIN_BAD_ARGUMENT && detail(&p) == SX_WB_REMOVE_COUNT);
+    CHECK(get_prop(&p, l, SX_WIN_PROP_ROWS) == 4);
+    CHECK(set_prop(&p, l, SX_WIN_PROP_VALUE, 4) == SX_WIN_BAD_ARGUMENT);
+    CHECK(set_prop(&p, l, SX_WIN_PROP_VALUE, 0) == SX_WIN_OK && next_kind(&p) == 0);
+    for (uint32_t i = 4; i < SX_WIN_ROWS_MAX; i++)
+    {
+        CHECK(insert_row(&p, l, i, "x") == SX_WIN_OK);
+    }
+    CHECK(insert_row(&p, l, 0, "x") == SX_WIN_TOO_MANY && detail(&p) == 0);
+    sx_win_destroy(w);
+}
+
+/* True when the pixel has a colour. */
+static bool pixel(SDL_Surface *on, int x, int y, SxColour c)
+{
+    Uint8 r = 0;
+    Uint8 g = 0;
+    Uint8 b = 0;
+    return SDL_ReadSurfacePixel(on, x, y, &r, &g, &b, NULL) && r == c.r && g == c.g && b == c.b;
+}
+
+/* What is drawn, on a surface in memory: the menu over the text, the selection, the chosen row
+ * and an element that reaches outside its container. */
+static void test_draw(void)
+{
+    SxWinService *w = sx_win_create();
+    Prog p;
+    prog_init(&p, w, 1);
+    const SxTheme *t = sx_ui_default_theme();
+    const int row = sx_ui_row_h(t);
+    const uint32_t win = open_win(&p, "D");
+    const uint32_t bar = make(&p, SX_WIN_MENU_BAR, win, 0, 0, 0, 0, "");
+    const uint32_t menu = make(&p, SX_WIN_MENU, bar, 0, 0, 0, 0, "File");
+    CHECK(make(&p, SX_WIN_MENU_ITEM, menu, 0, 0, 0, 0, "Open") != 0);
+    const uint32_t box = make(&p, SX_WIN_CONTAINER, win, 200, row, 100, 60, "");
+    const uint32_t a = make(&p, SX_WIN_TEXT_AREA, box, 0, 0, 180, 100, "");
+    const uint32_t l = make(&p, SX_WIN_LIST, win, 0, 100, 150, 2 * row, "");
+    CHECK(replace(&p, a, 0, 0, "ab\tcdefghijklmnopq\nx") == SX_WIN_OK);
+    CHECK(set_prop(&p, a, SX_WIN_PROP_SELECT_END, 2) == SX_WIN_OK);
+    CHECK(set_prop(&p, a, SX_WIN_PROP_SELECT_START, 0) == SX_WIN_OK);
+    CHECK(insert_row(&p, l, 0, "one") == SX_WIN_OK && insert_row(&p, l, 1, "two") == SX_WIN_OK);
+    CHECK(set_prop(&p, l, SX_WIN_PROP_VALUE, 1) == SX_WIN_OK);
+    SDL_Surface *on = SDL_CreateSurface(400, 200, SDL_PIXELFORMAT_RGBA32);
+    SDL_Renderer *r = SDL_CreateSoftwareRenderer(on);
+    CHECK(on != NULL && r != NULL);
+    const SxRect content = {0, 0, 400, 200};
+    sx_win_draw(r, w, win, content);
+    (void)SDL_FlushRenderer(r);
+    CHECK(pixel(on, 390, 2, t->heading));                      /* the bar */
+    CHECK(pixel(on, 10, row + 5, t->background));              /* no menu open */
+    CHECK(pixel(on, 200 + t->pad, row + row - 2, t->selected)); /* the selected text */
+    CHECK(pixel(on, 290, row + 40, t->panel));                 /* the area in its container */
+    CHECK(pixel(on, 305, row + 40, t->background));            /* cut by the container */
+    CHECK(pixel(on, 140, 100 + row + 10, t->selected));        /* the chosen row */
+    press(&p, win, 4, 4, 1, 0);
+    sx_win_draw(r, w, win, content);
+    (void)SDL_FlushRenderer(r);
+    CHECK(pixel(on, 2, 2, t->selected));        /* the open menu's title */
+    CHECK(pixel(on, 3, row + 2, t->heading));   /* its box, over what is below */
+    SDL_DestroyRenderer(r);
+    SDL_DestroySurface(on);
+    sx_win_destroy(w);
+}
+
 const TestCase wincall_tests[] = {
+    {"win_draw", test_draw},
+    {"win_menu", test_menu},
+    {"win_menu_rules", test_menu_rules},
+    {"win_text_area", test_text_area},
+    {"win_text_range", test_text_range},
+    {"win_text_select", test_text_select},
+    {"win_text_mouse", test_text_mouse},
+    {"win_text_limit", test_text_limit},
+    {"win_text_field", test_text_field},
+    {"win_keyboard", test_keyboard},
+    {"win_list", test_list},
     {"win_properties", test_properties},
     {"win_destroy_and_get_text", test_destroy_and_get_text},
     {"win_window_changes", test_window_changes},

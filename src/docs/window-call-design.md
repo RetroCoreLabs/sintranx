@@ -2,7 +2,7 @@
 
 **Status: confirmed by the owner (2026-12-02).** Built in `src/win/wincall` (W2, W2b) and `src/run/mon175` (W4, ND programs): the header and
 its checks and every function of blocks 0-377 except 301 GET-EVENT-DATA (no event built has data
-too big for its record); the element kinds label, button and container; events 1 to 10. Every
+too big for its record); the element kinds 1 to 9; events 1 to 14. Every
 other function answers BAD-FUNCTION; what is left is in `plan-native-apps.md`. Section 17 holds
 the details that had to be settled while building. Sources: the "Decided" rows of `plan-native-apps.md`, and
 `research/ui-model-research.md`, `ui-model-research-2.md`, `gks-in-the-window-call.md`,
@@ -84,7 +84,7 @@ shorter one (missing fields are taken as 0).
 |---|---|---|
 | 0-77 | general | 0 QUERY, 1 HELLO |
 | 100-177 | windows | 100 OPEN-WINDOW, 101 CLOSE-WINDOW, 102 SET-TITLE, 103 MOVE-RESIZE, 104 SHOW-HIDE |
-| 200-277 | elements | 200 CREATE-ELEMENT, 201 DESTROY-ELEMENT, 202 SET-PROPERTY, 203 GET-PROPERTY, 204 SET-TEXT, 205 GET-TEXT |
+| 200-277 | elements | 200 CREATE-ELEMENT, 201 DESTROY-ELEMENT, 202 SET-PROPERTY, 203 GET-PROPERTY, 204 SET-TEXT, 205 GET-TEXT, 206 REPLACE-TEXT, 207 READ-TEXT, 210 INSERT-ROW, 211 REMOVE-ROWS |
 | 300-377 | events and timers | 300 WAIT-EVENT, 301 GET-EVENT-DATA, 302 SET-TIMER, 303 CANCEL-TIMER, 304 FLUSH-EVENTS |
 | 400-477 | drawing core | 400 OPEN-DRAWING (an element kind), 401 SUBMIT-BATCH, 402 CLEAR, 403 QUERY-DRAWING |
 | 500-577 | pixel areas | 500 OPEN-PIXELS, 501 SHOW-PIXELS, 502 CLOSE-PIXELS |
@@ -109,7 +109,7 @@ code nobody has defined is refused (`BAD-FUNCTION`), never ignored.
 |---|---|---|
 | 16 | 2 | interface version (1) |
 | 18 | 2 | lowest layout version still accepted |
-| 20 | 4 | feature bits (bit 0 windows, 1 elements, 2 timers, 3 drawing, 4 pixel areas, 5 GKS; more later) |
+| 20 | 4 | feature bits (bit 0 windows, 1 elements, 2 timers, 3 drawing, 4 pixel areas, 5 GKS, 6 menus, 7 text elements, 8 lists; more later) |
 | 24 | 2 | windows each program may hold |
 | 26 | 2 | elements each program may hold |
 | 28 | 2 | events queued for one program |
@@ -157,7 +157,8 @@ be checked), and that setting decides how 7-bit text from ND programs shows.
 or height 0 = the element's natural size), text (address, length). Out: element handle.
 
 Element kinds, stage 1: 1 label, 2 button, 3 container (holds others, no look of its own);
-then in later stages text field, list, tree, check box, scroll area, menu, drawing area (400).
+stage 2: 4 menu bar, 5 menu, 6 menu item, 7 text area, 8 text field, 9 list (section 18); then in
+later stages tree, check box, scroll area, drawing area (400).
 
 **Properties** (202 SET-PROPERTY, 203 GET-PROPERTY): a property number (16) and a 32-bit value.
 Numbered so new properties need no new function:
@@ -173,12 +174,12 @@ Numbered so new properties need no new function:
 | 7 | text colour (colour field, section 10) |
 | 8 | background colour |
 | 9 | value (a check box, a list's chosen row) |
-| 100-177 | per element kind |
+| 100-177 (octal) | per element kind (section 18) |
 
 An unknown property number is refused.
 
-**Text fields** (a later kind): sintranx edits the text itself and sends one event when the
-text changed or Enter was pressed; the program reads the text with 205 GET-TEXT.
+**Text fields and areas:** sintranx edits the text itself and sends one event when the text
+changed, or (field) Enter was pressed; the program reads it with 205 GET-TEXT or 207 READ-TEXT.
 
 ## 9. Events and waiting
 
@@ -206,7 +207,8 @@ program ends the wait.
 
 Kinds: 1 click (a button), 2 close box, 3 key, 4 mouse down, 5 mouse up, 6 mouse move (merged:
 only the latest waits in the queue), 7 resize, 8 focus in, 9 focus out, 10 timer, 11 value
-changed, 12 text changed, 13 Enter in a text field. Later kinds are added at the end.
+changed (a list), 12 text changed, 13 Enter in a text field, 14 row chosen in a list. Later kinds
+are added at the end.
 
 Data too big for the record (a stroke's points, long text) is fetched with 301 GET-EVENT-DATA.
 GKS input maps onto this: request = a wait on one device, sample = read the current value,
@@ -285,7 +287,9 @@ bytes. Later the thin GKS library sits on top.
 ## 13. Limits (first values; QUERY reports them)
 
 16 windows, 256 elements, 64 queued events, 16 timers and 4 pixel areas per program; text up to
-4096 bytes; a batch up to 65536 bytes. Over a limit: `TOO-MANY`, named in `detail`.
+4096 bytes; a batch up to 65536 bytes. A text area holds up to 1048576 bytes, a text field 4096, a
+list 4096 rows; QUERY's block has no room for these three, so their `TOO-MANY` has detail 0.
+Over a limit: `TOO-MANY`, named in `detail`.
 
 ## 14. Remote programs, later
 
@@ -361,13 +365,13 @@ addresses are 32 bits, the rest 16 unless said):
   parent; what reaches outside the parent is not drawn and not clicked. Of overlapping
   elements the one made last is on top.
 - **Click:** x and y are in the button. The close box event has element 0.
-- **The mask** in WAIT-EVENT: bit n = event kind n. Bit 0 and bits over 13 are refused.
+- **The mask** in WAIT-EVENT: bit n = event kind n. Bit 0 and bits over 14 are refused.
 - **A program is made known** before its first call (`sx_win_add_program`; the process record in
   W3) and event times count from there. A call by a program not known, or released, answers
   WOKEN.
 - **Flags:** the maximise button without resizable: BAD-ARGUMENT. MOVE-RESIZE works on every
   window; only the user needs the resizable flag.
-- **Properties** 1 to 8, of elements only; 9 has no element kind yet. A refused value changes
+- **Properties** 1 to 8, of elements only; 9 is a list's chosen row (section 18). A refused value changes
   nothing. Hiding or disabling a container covers what is inside it. Width 0 makes the width
   natural again. Colour 0 is allowed as a background: none.
 - **Theme roles:** 1 background, 2 panel, 3 heading, 4 heading text, 5 text, 6 dim text,
@@ -388,3 +392,75 @@ addresses are 32 bits, the rest 16 unless said):
   the ND-500 may not be written, gives BAD-ADDRESS.
 - **A program being aborted** in its wait does not get an answer; one stopped by its process
   record gets WOKEN.
+
+## 18. Menus, text elements and lists
+
+Not confirmed by the owner one by one. Function codes and properties 100-177 are octal.
+
+| Function | Fields | Size |
+|---|---|---|
+| 206 REPLACE-TEXT | 16 element, 20 start (32), 24 end (32), 28 text address, 32 text length, 34 - | 36 |
+| 207 READ-TEXT | 16 element, 20 start (32), 24 address to write to, 28 bytes wanted, 30 bytes read (out) | 32 |
+| 210 INSERT-ROW | 16 list, 20 the row it becomes (32; the number of rows: last), 24 text address, 28 text length, 30 - | 32 |
+| 211 REMOVE-ROWS | 16 list, 20 first row (32), 24 how many (32) | 28 |
+
+**Menus.** A menu bar (4) has a window as parent, at most one each (a second: TOO-MANY, detail
+0); a menu (5) has a bar; a menu item (6) has a menu. x, y, width and height of all three must be
+0, and properties 3 to 6 of them cannot be set. A bar has no text; a menu and an item have some.
+The bar lies along the top of the content, over the other elements; property 6 of the bar is its
+height, and the program puts its other elements below that. Menus and items show in the order
+they were made. A left press on a menu opens it, a second one closes it; an open menu lies on top
+of everything and shows what fits in the window. A press on a working item closes the menu and
+gives CLICK with the item's handle; on an item that is disabled nothing happens. A press anywhere
+else in the content closes the menu and does nothing more. ESC closes it, and so does the window
+losing the keyboard. While a menu is open the window's keys go nowhere else. A press on the bar or
+on an open menu, or anywhere while a menu is open, gives no mouse events, nor its release.
+
+**Text elements.** Text area (7): several lines, a line ends with 12 octal, TAB 11 octal goes to
+the next column divisible by 8; no other control character. Text field (8): one line, no control
+character. Both need a width; an area also a height. An area is created with no text. 204 and 205
+work on a field, not an area. 206 replaces the bytes from start up to end (0 <= start <= end <=
+length, else BAD-ARGUMENT); 207 reads from start (<= length) as many as are there, at most the bytes
+wanted. Neither 204 nor 206 gives event 12; both work on a read-only text. A position behind the
+replaced piece moves with the text, one inside it goes to the end of the new text. Over the limit
+of section 13 a call is refused whole; a typed character that would go over it changes nothing.
+
+| Property (octal) | Of | |
+|---|---|---|
+| 9 (decimal) | list | chosen row from 0; -1 (FFFFFFFF hex) none |
+| 100 | text | length in bytes; cannot be set |
+| 101 | text | selection start: where the selection was begun |
+| 102 | text | selection end: where the cursor is; equal to 101 when nothing is selected; may be before it |
+| 103 | text | read only (0/1): the user cannot change it |
+| 104 | list | how many rows; cannot be set |
+| 105 | text, list | has the window's keyboard (0/1) |
+
+Setting a property that cannot be set, or a value out of range: BAD-ARGUMENT. Setting 102 scrolls
+the cursor into view. Background colour 0 is allowed.
+
+**Keyboard inside a window.** At most one text element or list has it: the one last pressed on, or
+set with property 105, or reached by TAB (shift TAB backwards), in the order they were made; TAB
+goes first to the first of them. In a text area that can be changed TAB is typed, and TAB with
+ctrl goes on. TAB in a window with none of these elements is an ordinary key. A hidden or disabled
+element does not get it and loses it.
+
+**Keys.** A key that the element with the keyboard takes gives no KEY event, even when it
+changes nothing; every other key gives KEY as before.
+- Text takes: characters 40 octal and up (with AltGr too), TAB as above, BACKSPACE (10 octal),
+  CR, DELETE, arrows, HOME, END, PAGE UP and DOWN. CR is a new line in an area and event 13 in a
+  field. Shift with a moving key selects; HOME and END with ctrl go to the whole text's ends.
+- A list takes: the arrows up and down, HOME, END, PAGE UP and DOWN (event 11 when the row
+  changes) and CR (event 14 when a row is chosen).
+- Control characters with ctrl (other than TAB) go to the program, so it can have Ctrl+S; the
+  clipboard and undo keys (Ctrl+X, C, V, Z) will be taken when those are built.
+
+**Mouse.** A left press in a text puts the cursor there (with shift it selects to there), dragging
+selects; a press on a list row chooses it, a double press also gives event 14. The wheel scrolls
+the text area or list under the mouse, three lines a step. Mouse events come as for other elements.
+
+**Events.** 11, 12 and 14 have the element; 11 and 14 the row in value, 12 and 13 the text's length
+in value. Of 11 and 12 only the latest an element waits. A change made by the program gives none.
+
+**Lists.** A list needs a width and a height and has no text of its own; a row is at most 4096
+bytes, shown in one line. Rows put in or taken out before the chosen row move it; taking the
+chosen row out leaves none chosen.

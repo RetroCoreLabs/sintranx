@@ -56,6 +56,8 @@
 #define SX_WIN_QUEUE         64   /* events waiting for one program */
 #define SX_WIN_TIMERS_EACH   16   /* timers one program may hold */
 #define SX_WIN_TEXT_MAX      4096 /* bytes in one text */
+#define SX_WIN_AREA_MAX      1048576 /* bytes in a text area */
+#define SX_WIN_ROWS_MAX      4096 /* rows in a list */
 #define SX_WIN_BLOCK_MAX     256  /* bytes in one request block */
 #define SX_WIN_MIN_SIZE      32   /* smallest window content, pixels */
 #define SX_WIN_MAX_SIZE      2000
@@ -76,6 +78,10 @@ typedef enum
     SX_WIN_GET_PROPERTY = 0203,
     SX_WIN_SET_TEXT = 0204,
     SX_WIN_GET_TEXT = 0205,
+    SX_WIN_REPLACE_TEXT = 0206,
+    SX_WIN_READ_TEXT = 0207,
+    SX_WIN_INSERT_ROW = 0210,
+    SX_WIN_REMOVE_ROWS = 0211,
     SX_WIN_WAIT_EVENT = 0300,
     SX_WIN_SET_TIMER = 0302,
     SX_WIN_CANCEL_TIMER = 0303,
@@ -175,6 +181,33 @@ enum
     SX_WB_GETTEXT_LEN = 26,    /* out */
     SX_WB_GETTEXT_SIZE = 28,
 
+    SX_WB_REPLACE_HANDLE = 16, /* 32 bits */
+    SX_WB_REPLACE_START = 20,  /* 32 bits */
+    SX_WB_REPLACE_END = 24,    /* 32 bits */
+    SX_WB_REPLACE_TEXT = 28,   /* 32 bits, an address */
+    SX_WB_REPLACE_LEN = 32,
+    SX_WB_REPLACE_RESERVED = 34,
+    SX_WB_REPLACE_SIZE = 36,
+
+    SX_WB_READ_HANDLE = 16, /* 32 bits */
+    SX_WB_READ_START = 20,  /* 32 bits */
+    SX_WB_READ_TO = 24,     /* 32 bits, an address */
+    SX_WB_READ_WANTED = 28,
+    SX_WB_READ_LEN = 30, /* out */
+    SX_WB_READ_SIZE = 32,
+
+    SX_WB_ROW_HANDLE = 16, /* 32 bits */
+    SX_WB_ROW_ROW = 20,    /* 32 bits */
+    SX_WB_ROW_TEXT = 24,   /* 32 bits, an address */
+    SX_WB_ROW_LEN = 28,
+    SX_WB_ROW_RESERVED = 30,
+    SX_WB_ROW_SIZE = 32,
+
+    SX_WB_REMOVE_HANDLE = 16, /* 32 bits */
+    SX_WB_REMOVE_FIRST = 20,  /* 32 bits */
+    SX_WB_REMOVE_COUNT = 24,  /* 32 bits */
+    SX_WB_REMOVE_SIZE = 28,
+
     SX_WB_TIMER_MS = 16,    /* 32 bits, 1 to 7FFFFFFF hex */
     SX_WB_TIMER_FLAGS = 20, /* SX_WIN_TIMER_REPEAT */
     SX_WB_TIMER_RESERVED = 22,
@@ -230,7 +263,7 @@ enum
     SX_WE_SIZE = 32
 };
 
-/** Event kinds that are built; the design numbers 1 to 13. x and y are in the element named,
+/** Event kinds that are built; the design numbers 1 to 14. x and y are in the element named,
  *  or in the window's content when element is 0. */
 typedef enum
 {
@@ -243,9 +276,13 @@ typedef enum
     SX_WIN_EV_RESIZE = 7,     /* x, y: the content's new width and height; only the latest waits */
     SX_WIN_EV_FOCUS_IN = 8,
     SX_WIN_EV_FOCUS_OUT = 9,
-    SX_WIN_EV_TIMER = 10 /* value: the timer's handle; at most one a timer waits */
+    SX_WIN_EV_TIMER = 10, /* value: the timer's handle; at most one a timer waits */
+    SX_WIN_EV_VALUE = 11, /* a list's chosen row changed; value: the row */
+    SX_WIN_EV_TEXT = 12,  /* a text changed; value: its length */
+    SX_WIN_EV_ENTER = 13, /* Enter in a text field; value: its length */
+    SX_WIN_EV_ROW = 14    /* a row chosen: double press or Enter; value: the row */
 } SxWinEventKind;
-#define SX_WIN_EV_LAST 13
+#define SX_WIN_EV_LAST 14
 
 /** Key codes; a key that has a character has key code 0 and the character instead. */
 typedef enum
@@ -281,7 +318,14 @@ typedef enum
     SX_WIN_PROP_W = 5, /* 0: natural again */
     SX_WIN_PROP_H = 6,
     SX_WIN_PROP_TEXT_COLOUR = 7,
-    SX_WIN_PROP_BACKGROUND = 8 /* 0: none */
+    SX_WIN_PROP_BACKGROUND = 8, /* 0: none */
+    SX_WIN_PROP_VALUE = 9,      /* a list's chosen row; SX_WIN_NO_ROW none */
+    SX_WIN_PROP_TEXT_LENGTH = 0100,
+    SX_WIN_PROP_SELECT_START = 0101,
+    SX_WIN_PROP_SELECT_END = 0102, /* the cursor */
+    SX_WIN_PROP_READ_ONLY = 0103,
+    SX_WIN_PROP_ROWS = 0104,
+    SX_WIN_PROP_KEYBOARD = 0105
 } SxWinProperty;
 
 /* A colour field: kind in the high byte, value below (design section 10). */
@@ -302,12 +346,20 @@ typedef enum
     SX_WIN_ROLE_LINE = 9
 } SxWinRole;
 
-/** Element kinds (design section 8, stage 1). */
+#define SX_WIN_NO_ROW 0xFFFFFFFFu
+
+/** Element kinds (design sections 8 and 18). */
 typedef enum
 {
     SX_WIN_LABEL = 1,
     SX_WIN_BUTTON = 2,
-    SX_WIN_CONTAINER = 3
+    SX_WIN_CONTAINER = 3,
+    SX_WIN_MENU_BAR = 4,
+    SX_WIN_MENU = 5,
+    SX_WIN_MENU_ITEM = 6,
+    SX_WIN_TEXT_AREA = 7,
+    SX_WIN_TEXT_FIELD = 8,
+    SX_WIN_LIST = 9
 } SxWinElementKind;
 
 /** Handle kinds: the high byte of a handle (design section 7). */
@@ -328,6 +380,9 @@ typedef enum
 #define SX_WIN_FEATURE_WINDOWS  0x0001u
 #define SX_WIN_FEATURE_ELEMENTS 0x0002u
 #define SX_WIN_FEATURE_TIMERS   0x0004u
+#define SX_WIN_FEATURE_MENUS    0x0040u
+#define SX_WIN_FEATURE_TEXT     0x0080u
+#define SX_WIN_FEATURE_LISTS    0x0100u
 
 #define SX_WIN_TIMER_REPEAT 0x0001u /* SET-TIMER flag */
 
@@ -525,8 +580,17 @@ void sx_win_key(SxWinService *w, uint32_t window, uint16_t key, uint16_t charact
 void sx_win_mouse(SxWinService *w, uint32_t window, SxWinEventKind kind, int x, int y,
                   uint16_t buttons);
 
-/** @brief A click in a program window's content at x, y: an event if on a button. */
-void sx_win_click(SxWinService *w, uint32_t window, int x, int y);
+/**
+ * @brief A left press in a program window's content at x, y, after its sx_win_mouse: a button
+ *        or menu item gives CLICK, a text or list is worked by it (design section 18).
+ * @param clicks 2 for the second press of a double press.
+ * @param modifiers SX_WIN_MOD_ bits.
+ */
+void sx_win_click(SxWinService *w, uint32_t window, int x, int y, int clicks,
+                  uint16_t modifiers);
+
+/** @brief The mouse wheel over a program window's content; steps above 0: away from the user. */
+void sx_win_wheel(SxWinService *w, uint32_t window, int x, int y, int steps);
 
 /** @brief The close box of a program window was clicked: a CLOSE event for its program. */
 void sx_win_close_box(SxWinService *w, uint32_t window);

@@ -12,6 +12,8 @@
 
 #include <string.h>
 
+#include "rowlist.h"
+#include "textedit.h"
 #include "ui.h"
 
 /* A handle: kind (8 bits) | generation (8 bits, never 0) | slot (16 bits), design section 7. */
@@ -44,7 +46,13 @@ typedef enum
     OBJ_WINDOW,
     OBJ_LABEL,
     OBJ_BUTTON,
-    OBJ_CONTAINER
+    OBJ_CONTAINER,
+    OBJ_MENU_BAR,
+    OBJ_MENU,
+    OBJ_MENU_ITEM,
+    OBJ_TEXT_AREA,
+    OBJ_TEXT_FIELD,
+    OBJ_LIST
 } ObjKind;
 
 /* A window's state on the desktop. */
@@ -77,6 +85,10 @@ typedef struct
     uint16_t flags;  /* a window: SX_WIN_FLAG_ */
     uint8_t *text;   /* ISO 8859-1, no end zero; owned here; NULL when empty */
     size_t text_len;
+    SxText *edit;    /* a text area or field; owned here */
+    SxRows *rows;    /* a list; owned here */
+    uint32_t keyboard; /* a window: the element with its keyboard, 0 none */
+    uint32_t menu;     /* a window: the open menu, 0 none */
     int wm_id;       /* a window: WM_NEW, WM_PENDING or the desktop's id */
 } Obj;
 
@@ -127,6 +139,8 @@ struct SxWinService
     int screen_w;
     int screen_h;
     uint32_t focus; /* the window with the keyboard, 0 none */
+    uint32_t drag;  /* the text being selected with the mouse, 0 none */
+    bool mouse_taken; /* the press was a menu's: no mouse events until the next one */
 };
 
 /* One call while it runs: the block's bytes, its text copied in, and the detail to answer. */
@@ -137,7 +151,8 @@ typedef struct
     size_t text_len;
     uint16_t detail;
     SxWinWait wait;
-    size_t out_len; /* GET-TEXT: bytes of text to write out */
+    size_t out_len; /* GET-TEXT, READ-TEXT: bytes of text to write out */
+    unsigned out_at; /* the block offset of the address they go to */
 } Call;
 
 /* ---- memory ---- */
@@ -203,6 +218,8 @@ void sx_win_destroy(SxWinService *w)
     for (size_t i = 1; i < OBJECTS; i++)
     {
         SDL_free(w->obj[i].text);
+        sx_text_destroy(w->obj[i].edit);
+        sx_rows_destroy(w->obj[i].rows);
     }
     if (w->changed != NULL)
     {
@@ -316,15 +333,18 @@ static void push_event(SxWinService *w, uint32_t owner, const Event *ev)
     SDL_BroadcastCondition(w->changed);
 }
 
-/* An event of which only the latest waits: an older one of the same kind, window and value
- * is taken out first. */
+/* An event of which only the latest waits: an older one of the same kind, window and value (of
+ * the same element, for an element's value or text) is taken out first. */
 static void push_latest(SxWinService *w, uint32_t owner, const Event *ev)
 {
     Owner *o = owner_of(w, owner);
     for (size_t i = 0; o != NULL && i < o->count; i++)
     {
         const Event *q = &o->queue[i];
-        if (q->kind == ev->kind && q->window == ev->window && q->value == ev->value)
+        const bool same = (ev->element != 0 && ev->kind != SX_WIN_EV_MOUSE_MOVE)
+                              ? (q->element == ev->element)
+                              : (q->value == ev->value);
+        if (q->kind == ev->kind && q->window == ev->window && same)
         {
             o->count--;
             memmove(&o->queue[i], &o->queue[i + 1], (o->count - i) * sizeof o->queue[0]);
@@ -404,6 +424,10 @@ static void free_slot(SxWinService *w, size_t slot)
     SDL_free(o->text);
     o->text = NULL;
     o->text_len = 0;
+    sx_text_destroy(o->edit);
+    o->edit = NULL;
+    sx_rows_destroy(o->rows);
+    o->rows = NULL;
     o->kind = OBJ_FREE;
 }
 
@@ -480,6 +504,111 @@ static void take_text(Obj *o, Call *c)
     c->text = NULL;
 }
 
+static bool is_menu_part(const Obj *o)
+{
+    return o->kind == OBJ_MENU_BAR || o->kind == OBJ_MENU || o->kind == OBJ_MENU_ITEM;
+}
+
+/* An element that can have the window's keyboard. */
+static bool takes_keys(const Obj *o)
+{
+    return o->edit != NULL || o->rows != NULL;
+}
+
+/* Not shown (or, for disabled, not working) because it or a container around it is not. */
+static bool is_hidden(const SxWinService *w, const Obj *o)
+{
+    for (; o->kind != OBJ_WINDOW; o = &w->obj[o->parent])
+    {
+        if (o->hidden)
+        {
+            return true;
+        }
+    }
+    return false;
+}
+
+static bool is_disabled(const SxWinService *w, const Obj *o)
+{
+    for (; o->kind != OBJ_WINDOW; o = &w->obj[o->parent])
+    {
+        if (o->disabled)
+        {
+            return true;
+        }
+    }
+    return false;
+}
+
+/* The element with a window's keyboard, or NULL; one that went, or is hidden or disabled,
+ * loses it. */
+static Obj *keyboard_of(SxWinService *w, Obj *win)
+{
+    Obj *o = find_any(w, win->keyboard);
+    if (o == NULL || is_hidden(w, o) || is_disabled(w, o))
+    {
+        win->keyboard = 0;
+        return NULL;
+    }
+    return o;
+}
+
+/* A window's open menu, or NULL; one that went, or is hidden or disabled, is closed. */
+static Obj *menu_of(SxWinService *w, Obj *win)
+{
+    Obj *o = find_any(w, win->menu);
+    if (o == NULL || is_hidden(w, o) || is_disabled(w, o))
+    {
+        win->menu = 0;
+        return NULL;
+    }
+    return o;
+}
+
+/* How many characters across and lines down a text or list shows. */
+static size_t cells_across(const Obj *o)
+{
+    const SxTheme *t = sx_ui_default_theme();
+    const int n = (o->w - (2 * t->pad)) / sx_ui_char_w(t);
+    return (n > 1) ? (size_t)n : 1;
+}
+
+static size_t lines_down(const Obj *o)
+{
+    const int n = o->h / sx_ui_row_h(sx_ui_default_theme());
+    return (n > 1) ? (size_t)n : 1;
+}
+
+/* An event of an element. */
+static void push_element(SxWinService *w, const Obj *o, uint16_t kind, uint32_t value)
+{
+    Event ev;
+    memset(&ev, 0, sizeof ev);
+    ev.kind = kind;
+    ev.window = handle_of(w, o->window);
+    ev.element = handle_of(w, (size_t)(o - w->obj));
+    ev.value = value;
+    if (kind == SX_WIN_EV_VALUE || kind == SX_WIN_EV_TEXT)
+    {
+        push_latest(w, o->owner, &ev);
+    }
+    else
+    {
+        push_event(w, o->owner, &ev);
+    }
+}
+
+/* The user's choice of a row. */
+static void choose_row(SxWinService *w, Obj *o, int row)
+{
+    const bool changed = (row != o->rows->chosen);
+    sx_rows_choose(o->rows, row, lines_down(o));
+    if (changed && row >= 0)
+    {
+        push_element(w, o, SX_WIN_EV_VALUE, (uint32_t)row);
+    }
+}
+
 static int natural_width(const Obj *o)
 {
     const SxTheme *t = sx_ui_default_theme();
@@ -490,7 +619,9 @@ static int query(const SxWinService *w, Call *c)
 {
     sx_win_put16(&c->b[SX_WB_QUERY_VERSION], SX_WIN_VERSION);
     sx_win_put16(&c->b[SX_WB_QUERY_LOWEST], SX_WIN_VERSION);
-    sx_win_put32(&c->b[SX_WB_QUERY_FEATURES], SX_WIN_FEATURE_WINDOWS | SX_WIN_FEATURE_ELEMENTS | SX_WIN_FEATURE_TIMERS);
+    sx_win_put32(&c->b[SX_WB_QUERY_FEATURES],
+                 SX_WIN_FEATURE_WINDOWS | SX_WIN_FEATURE_ELEMENTS | SX_WIN_FEATURE_TIMERS |
+                     SX_WIN_FEATURE_MENUS | SX_WIN_FEATURE_TEXT | SX_WIN_FEATURE_LISTS);
     sx_win_put16(&c->b[SX_WB_QUERY_WINDOWS], SX_WIN_WINDOWS_EACH);
     sx_win_put16(&c->b[SX_WB_QUERY_ELEMENTS], SX_WIN_ELEMENTS_EACH);
     sx_win_put16(&c->b[SX_WB_QUERY_EVENTS], SX_WIN_QUEUE);
@@ -576,6 +707,54 @@ static int close_window(SxWinService *w, uint32_t owner, Call *c)
     return SX_WIN_OK;
 }
 
+/* The parents an element kind may have. */
+static bool parent_fits(ObjKind kind, ObjKind parent)
+{
+    switch (kind)
+    {
+    case OBJ_MENU_BAR:
+        return parent == OBJ_WINDOW;
+    case OBJ_MENU:
+        return parent == OBJ_MENU_BAR;
+    case OBJ_MENU_ITEM:
+        return parent == OBJ_MENU;
+    default:
+        return parent == OBJ_WINDOW || parent == OBJ_CONTAINER;
+    }
+}
+
+/* Kinds whose width (height) follows the text when it is given as 0. */
+static bool natural_wide(ObjKind kind)
+{
+    return kind == OBJ_LABEL || kind == OBJ_BUTTON;
+}
+
+static bool natural_high(ObjKind kind)
+{
+    return natural_wide(kind) || kind == OBJ_TEXT_FIELD;
+}
+
+static bool without_text(ObjKind kind)
+{
+    return kind == OBJ_CONTAINER || kind == OBJ_MENU_BAR || kind == OBJ_TEXT_AREA ||
+           kind == OBJ_LIST;
+}
+
+/* A part of a menu has no place or size of its own. */
+static int check_menu_part(Call *c)
+{
+    static const unsigned ZERO[] = {SX_WB_CREATE_X, SX_WB_CREATE_Y, SX_WB_CREATE_W,
+                                    SX_WB_CREATE_H};
+    for (size_t i = 0; i < sizeof ZERO / sizeof ZERO[0]; i++)
+    {
+        if (sx_win_get16(&c->b[ZERO[i]]) != 0)
+        {
+            return refuse(c, ZERO[i], SX_WIN_BAD_ARGUMENT);
+        }
+    }
+    return SX_WIN_OK;
+}
+
 /* CREATE-ELEMENT's own fields, against its parent. */
 static int check_element(Call *c, ObjKind kind, const Obj *parent)
 {
@@ -584,7 +763,14 @@ static int check_element(Call *c, ObjKind kind, const Obj *parent)
     const int y = sx_win_get16s(&b[SX_WB_CREATE_Y]);
     const int width = sx_win_get16s(&b[SX_WB_CREATE_W]);
     const int height = sx_win_get16s(&b[SX_WB_CREATE_H]);
-    const int least = (kind == OBJ_CONTAINER) ? 1 : 0; /* a container has no natural size */
+    if (without_text(kind) && c->text_len != 0)
+    {
+        return refuse(c, SX_WB_CREATE_TEXT_LEN, SX_WIN_BAD_ARGUMENT);
+    }
+    if (kind == OBJ_MENU_BAR || kind == OBJ_MENU || kind == OBJ_MENU_ITEM)
+    {
+        return check_menu_part(c);
+    }
     if (x < 0 || x >= parent->w)
     {
         return refuse(c, SX_WB_CREATE_X, SX_WIN_BAD_ARGUMENT);
@@ -593,24 +779,94 @@ static int check_element(Call *c, ObjKind kind, const Obj *parent)
     {
         return refuse(c, SX_WB_CREATE_Y, SX_WIN_BAD_ARGUMENT);
     }
-    if (kind == OBJ_CONTAINER && c->text_len != 0)
-    {
-        return refuse(c, SX_WB_CREATE_TEXT_LEN, SX_WIN_BAD_ARGUMENT);
-    }
-    if (width < least || width > SX_WIN_MAX_SIZE)
+    if (width < (natural_wide(kind) ? 0 : 1) || width > SX_WIN_MAX_SIZE)
     {
         return refuse(c, SX_WB_CREATE_W, SX_WIN_BAD_ARGUMENT);
     }
-    if (height < least || height > SX_WIN_MAX_SIZE)
+    if (height < (natural_high(kind) ? 0 : 1) || height > SX_WIN_MAX_SIZE)
     {
         return refuse(c, SX_WB_CREATE_H, SX_WIN_BAD_ARGUMENT);
     }
     return SX_WIN_OK;
 }
 
+static bool has_bar(const SxWinService *w, size_t window)
+{
+    for (size_t i = 1; i < OBJECTS; i++)
+    {
+        if (w->obj[i].kind == OBJ_MENU_BAR && w->obj[i].window == window)
+        {
+            return true;
+        }
+    }
+    return false;
+}
+
+/* The element takes the call's text: as what is edited, or as what is shown. false: out of
+ * memory. */
+static bool give_text(Obj *o, Call *c)
+{
+    if (o->edit == NULL)
+    {
+        take_text(o, c);
+        return true;
+    }
+    return sx_text_replace(o->edit, 0, o->edit->len, c->text, c->text_len) == 0;
+}
+
+/* A new element's contents, colours and size. false: out of memory. */
+static bool fill_element(Obj *o, Call *c)
+{
+    uint32_t text = SX_WIN_ROLE_TEXT;
+    uint32_t back = 0;
+    switch (o->kind)
+    {
+    case OBJ_BUTTON:
+    case OBJ_MENU_BAR:
+    case OBJ_MENU:
+    case OBJ_MENU_ITEM:
+        text = SX_WIN_ROLE_HEADING_TEXT;
+        back = SX_WIN_ROLE_HEADING;
+        break;
+    case OBJ_TEXT_AREA:
+    case OBJ_TEXT_FIELD:
+        o->edit = sx_text_create((o->kind == OBJ_TEXT_AREA) ? SX_WIN_AREA_MAX : SX_WIN_TEXT_MAX,
+                                 o->kind == OBJ_TEXT_AREA);
+        back = SX_WIN_ROLE_PANEL;
+        break;
+    case OBJ_LIST:
+        o->rows = sx_rows_create();
+        back = SX_WIN_ROLE_PANEL;
+        break;
+    default:
+        break;
+    }
+    const bool edits = (o->kind == OBJ_TEXT_AREA || o->kind == OBJ_TEXT_FIELD);
+    if ((edits && o->edit == NULL) || (o->kind == OBJ_LIST && o->rows == NULL) ||
+        !give_text(o, c))
+    {
+        return false;
+    }
+    o->text_colour = SX_WIN_COLOUR_ROLE | text;
+    o->background = (back != 0) ? (SX_WIN_COLOUR_ROLE | back) : 0;
+    if (o->w == 0 && natural_wide(o->kind))
+    {
+        o->natural_w = true;
+        o->w = natural_width(o);
+    }
+    if (o->h == 0)
+    {
+        o->h = sx_ui_row_h(sx_ui_default_theme());
+    }
+    return true;
+}
+
 static int create_element(SxWinService *w, uint32_t owner, Call *c)
 {
-    static const ObjKind KINDS[] = {OBJ_FREE, OBJ_LABEL, OBJ_BUTTON, OBJ_CONTAINER};
+    static const ObjKind KINDS[] = {OBJ_FREE,     OBJ_LABEL,     OBJ_BUTTON,
+                                    OBJ_CONTAINER, OBJ_MENU_BAR,  OBJ_MENU,
+                                    OBJ_MENU_ITEM, OBJ_TEXT_AREA, OBJ_TEXT_FIELD,
+                                    OBJ_LIST};
     const uint16_t kind = sx_win_get16(&c->b[SX_WB_CREATE_KIND]);
     const uint32_t parent_handle = sx_win_get32(&c->b[SX_WB_CREATE_PARENT]);
     if (sx_win_get16(&c->b[SX_WB_CREATE_RESERVED]) != 0)
@@ -621,7 +877,7 @@ static int create_element(SxWinService *w, uint32_t owner, Call *c)
     {
         return refuse(c, SX_WB_CREATE_RESERVED2, SX_WIN_RESERVED_NOT_ZERO);
     }
-    if (kind < SX_WIN_LABEL || kind > SX_WIN_CONTAINER)
+    if (kind < SX_WIN_LABEL || kind > SX_WIN_LIST)
     {
         return refuse(c, SX_WB_CREATE_KIND, SX_WIN_BAD_ARGUMENT);
     }
@@ -630,7 +886,7 @@ static int create_element(SxWinService *w, uint32_t owner, Call *c)
     {
         return refuse(c, SX_WB_CREATE_PARENT, SX_WIN_NO_SUCH_HANDLE);
     }
-    if (parent->kind != OBJ_WINDOW && parent->kind != OBJ_CONTAINER)
+    if (!parent_fits(KINDS[kind], parent->kind))
     {
         return refuse(c, SX_WB_CREATE_PARENT, SX_WIN_WRONG_KIND);
     }
@@ -638,6 +894,10 @@ static int create_element(SxWinService *w, uint32_t owner, Call *c)
     if (st != SX_WIN_OK)
     {
         return st;
+    }
+    if (KINDS[kind] == OBJ_MENU_BAR && has_bar(w, parent_handle & SLOT_MASK))
+    {
+        return SX_WIN_TOO_MANY;
     }
     const size_t slot = (count_owned(w, owner, false) < SX_WIN_ELEMENTS_EACH) ? take_slot(w) : 0;
     if (slot == 0)
@@ -653,18 +913,10 @@ static int create_element(SxWinService *w, uint32_t owner, Call *c)
     o->y = sx_win_get16s(&c->b[SX_WB_CREATE_Y]);
     o->w = sx_win_get16s(&c->b[SX_WB_CREATE_W]);
     o->h = sx_win_get16s(&c->b[SX_WB_CREATE_H]);
-    take_text(o, c);
-    o->text_colour = SX_WIN_COLOUR_ROLE |
-                     ((o->kind == OBJ_BUTTON) ? SX_WIN_ROLE_HEADING_TEXT : SX_WIN_ROLE_TEXT);
-    o->background = (o->kind == OBJ_BUTTON) ? (SX_WIN_COLOUR_ROLE | SX_WIN_ROLE_HEADING) : 0;
-    if (o->w == 0)
+    if (!fill_element(o, c))
     {
-        o->natural_w = true;
-        o->w = natural_width(o);
-    }
-    if (o->h == 0)
-    {
-        o->h = sx_ui_row_h(sx_ui_default_theme());
+        free_slot(w, slot);
+        return SX_WIN_TOO_MANY; /* out of memory */
     }
     sx_win_put32(&c->b[SX_WB_CREATE_HANDLE], handle_of(w, slot));
     return SX_WIN_OK;
@@ -681,11 +933,14 @@ static int set_text(SxWinService *w, uint32_t owner, Call *c)
     {
         return refuse(c, SX_WB_SETTEXT_HANDLE, SX_WIN_NO_SUCH_HANDLE);
     }
-    if (o->kind != OBJ_LABEL && o->kind != OBJ_BUTTON)
+    if (o->kind == OBJ_WINDOW || without_text(o->kind))
     {
         return refuse(c, SX_WB_SETTEXT_HANDLE, SX_WIN_WRONG_KIND);
     }
-    take_text(o, c);
+    if (!give_text(o, c))
+    {
+        return SX_WIN_TOO_MANY; /* out of memory */
+    }
     if (o->natural_w)
     {
         o->w = natural_width(o);
@@ -796,11 +1051,112 @@ static bool colour_ok(uint32_t v)
             role <= SX_WIN_ROLE_LINE);
 }
 
+/* True when an element has the property. */
+static bool has_property(const Obj *o, uint16_t number)
+{
+    switch (number)
+    {
+    case SX_WIN_PROP_VALUE:
+    case SX_WIN_PROP_ROWS:
+        return o->rows != NULL;
+    case SX_WIN_PROP_TEXT_LENGTH:
+    case SX_WIN_PROP_SELECT_START:
+    case SX_WIN_PROP_SELECT_END:
+    case SX_WIN_PROP_READ_ONLY:
+        return o->edit != NULL;
+    case SX_WIN_PROP_KEYBOARD:
+        return takes_keys(o);
+    default:
+        return number >= SX_WIN_PROP_VISIBLE && number <= SX_WIN_PROP_BACKGROUND;
+    }
+}
+
+/* Give an element its window's keyboard, or take it away; false: it cannot have it now. */
+static bool put_keyboard(SxWinService *w, Obj *o, uint32_t v)
+{
+    Obj *win = &w->obj[o->window];
+    const uint32_t handle = handle_of(w, (size_t)(o - w->obj));
+    if (v > 1 || (v == 1 && (is_hidden(w, o) || is_disabled(w, o))))
+    {
+        return false;
+    }
+    if (v == 1)
+    {
+        win->keyboard = handle;
+    }
+    else if (win->keyboard == handle)
+    {
+        win->keyboard = 0;
+    }
+    return true;
+}
+
+/* Check and put one of a text's or list's own properties. */
+static bool put_own(SxWinService *w, Obj *o, uint16_t number, uint32_t v)
+{
+    switch (number)
+    {
+    case SX_WIN_PROP_VALUE:
+        if (v != SX_WIN_NO_ROW && v >= o->rows->count)
+        {
+            return false;
+        }
+        sx_rows_choose(o->rows, (v == SX_WIN_NO_ROW) ? -1 : (int)v, lines_down(o));
+        return true;
+    case SX_WIN_PROP_SELECT_START:
+    case SX_WIN_PROP_SELECT_END:
+        if (v > o->edit->len)
+        {
+            return false;
+        }
+        o->edit->wanting = false;
+        if (number == SX_WIN_PROP_SELECT_START)
+        {
+            o->edit->start = v;
+            return true;
+        }
+        o->edit->caret = v;
+        sx_text_follow(o->edit, cells_across(o), lines_down(o));
+        return true;
+    case SX_WIN_PROP_READ_ONLY:
+        if (v > 1)
+        {
+            return false;
+        }
+        o->edit->read_only = (v == 1);
+        return true;
+    case SX_WIN_PROP_KEYBOARD:
+        return put_keyboard(w, o, v);
+    default:
+        return false; /* it cannot be set */
+    }
+}
+
+static uint32_t own_of(SxWinService *w, const Obj *o, uint16_t number)
+{
+    switch (number)
+    {
+    case SX_WIN_PROP_VALUE:
+        return (o->rows->chosen < 0) ? SX_WIN_NO_ROW : (uint32_t)o->rows->chosen;
+    case SX_WIN_PROP_ROWS:
+        return (uint32_t)o->rows->count;
+    case SX_WIN_PROP_TEXT_LENGTH:
+        return (uint32_t)o->edit->len;
+    case SX_WIN_PROP_SELECT_START:
+        return (uint32_t)o->edit->start;
+    case SX_WIN_PROP_SELECT_END:
+        return (uint32_t)o->edit->caret;
+    case SX_WIN_PROP_READ_ONLY:
+        return o->edit->read_only ? 1 : 0;
+    default: /* SX_WIN_PROP_KEYBOARD */
+        return (keyboard_of(w, &w->obj[o->window]) == o) ? 1 : 0;
+    }
+}
+
 /* Check and put one property; false: the value is out of range for this element. */
 static bool put_property(const SxWinService *w, Obj *o, uint16_t number, uint32_t v)
 {
     const Obj *parent = &w->obj[o->parent];
-    const bool sizes_itself = (o->kind != OBJ_CONTAINER); /* has a natural size */
     switch (number)
     {
     case SX_WIN_PROP_VISIBLE:
@@ -816,7 +1172,7 @@ static bool put_property(const SxWinService *w, Obj *o, uint16_t number, uint32_
         o->y = (v < (uint32_t)parent->h) ? (int)v : o->y;
         return v < (uint32_t)parent->h;
     case SX_WIN_PROP_W:
-        if (v > SX_WIN_MAX_SIZE || (v == 0 && !sizes_itself))
+        if (v > SX_WIN_MAX_SIZE || (v == 0 && !natural_wide(o->kind)))
         {
             return false;
         }
@@ -824,7 +1180,7 @@ static bool put_property(const SxWinService *w, Obj *o, uint16_t number, uint32_
         o->w = (v == 0) ? natural_width(o) : (int)v;
         return true;
     case SX_WIN_PROP_H:
-        if (v > SX_WIN_MAX_SIZE || (v == 0 && !sizes_itself))
+        if (v > SX_WIN_MAX_SIZE || (v == 0 && !natural_high(o->kind)))
         {
             return false;
         }
@@ -878,24 +1234,47 @@ static int property(SxWinService *w, uint32_t owner, Call *c, bool put)
     {
         return st;
     }
-    if (number < SX_WIN_PROP_VISIBLE || number > SX_WIN_PROP_BACKGROUND)
+    if (!has_property(o, number))
     {
         return refuse(c, SX_WB_PROP_NUMBER, SX_WIN_BAD_ARGUMENT);
     }
     if (!put)
     {
-        sx_win_put32(&c->b[SX_WB_PROP_VALUE], property_of(o, number));
+        sx_win_put32(&c->b[SX_WB_PROP_VALUE], (number > SX_WIN_PROP_BACKGROUND)
+                                                  ? own_of(w, o, number)
+                                                  : property_of(o, number));
         return SX_WIN_OK;
     }
     if ((number == SX_WIN_PROP_VISIBLE || number == SX_WIN_PROP_ENABLED) && value > 1)
     {
         return refuse(c, SX_WB_PROP_VALUE, SX_WIN_BAD_ARGUMENT);
     }
-    return put_property(w, o, number, value) ? SX_WIN_OK
-                                             : refuse(c, SX_WB_PROP_VALUE, SX_WIN_BAD_ARGUMENT);
+    const bool placed = number >= SX_WIN_PROP_X && number <= SX_WIN_PROP_H;
+    bool ok = !(placed && is_menu_part(o));
+    if (ok)
+    {
+        ok = (number > SX_WIN_PROP_BACKGROUND) ? put_own(w, o, number, value)
+                                               : put_property(w, o, number, value);
+    }
+    (void)keyboard_of(w, &w->obj[o->window]); /* hidden or disabled: it loses the keyboard */
+    (void)menu_of(w, &w->obj[o->window]);
+    return ok ? SX_WIN_OK : refuse(c, SX_WB_PROP_VALUE, SX_WIN_BAD_ARGUMENT);
 }
 
 /* The text is copied into the call here and written to the program's memory after the lock. */
+static int give_out(Call *c, const uint8_t *text, size_t length, unsigned to)
+{
+    c->text = SDL_malloc(length);
+    if (c->text == NULL)
+    {
+        return SX_WIN_TOO_MANY;
+    }
+    memcpy(c->text, text, length);
+    c->out_len = length;
+    c->out_at = to;
+    return SX_WIN_OK;
+}
+
 static int get_text(SxWinService *w, uint32_t owner, Call *c)
 {
     const size_t room = sx_win_get16(&c->b[SX_WB_GETTEXT_ROOM]);
@@ -905,26 +1284,138 @@ static int get_text(SxWinService *w, uint32_t owner, Call *c)
     {
         return st;
     }
-    if (o->kind != OBJ_LABEL && o->kind != OBJ_BUTTON)
+    if (without_text(o->kind))
     {
         return refuse(c, SX_WB_GETTEXT_HANDLE, SX_WIN_WRONG_KIND);
     }
-    sx_win_put16(&c->b[SX_WB_GETTEXT_LEN], (uint16_t)o->text_len);
-    if (room == 0 || o->text_len == 0)
+    const uint8_t *text = (o->edit != NULL) ? o->edit->b : o->text;
+    const size_t length = (o->edit != NULL) ? o->edit->len : o->text_len;
+    sx_win_put16(&c->b[SX_WB_GETTEXT_LEN], (uint16_t)length);
+    if (room == 0 || length == 0)
     {
         return SX_WIN_OK;
     }
-    if (room < o->text_len)
+    if (room < length)
     {
         return refuse(c, SX_WB_GETTEXT_ROOM, SX_WIN_BAD_ARGUMENT); /* never cut */
     }
-    c->text = SDL_malloc(o->text_len);
-    if (c->text == NULL)
+    return give_out(c, text, length, SX_WB_GETTEXT_TO);
+}
+
+static int replace_text(SxWinService *w, uint32_t owner, Call *c)
+{
+    const uint32_t from = sx_win_get32(&c->b[SX_WB_REPLACE_START]);
+    const uint32_t to = sx_win_get32(&c->b[SX_WB_REPLACE_END]);
+    int st = SX_WIN_OK;
+    if (sx_win_get16(&c->b[SX_WB_REPLACE_RESERVED]) != 0)
+    {
+        return refuse(c, SX_WB_REPLACE_RESERVED, SX_WIN_RESERVED_NOT_ZERO);
+    }
+    Obj *o = named(w, owner, c, SX_WB_REPLACE_HANDLE, false, &st);
+    if (o == NULL)
+    {
+        return st;
+    }
+    if (o->edit == NULL)
+    {
+        return refuse(c, SX_WB_REPLACE_HANDLE, SX_WIN_WRONG_KIND);
+    }
+    if (from > to || to > o->edit->len)
+    {
+        return refuse(c, (from > to) ? SX_WB_REPLACE_START : SX_WB_REPLACE_END,
+                      SX_WIN_BAD_ARGUMENT);
+    }
+    for (size_t i = 0; i < c->text_len && !o->edit->many; i++)
+    {
+        if (c->text[i] < 040)
+        {
+            return refuse(c, SX_WB_REPLACE_TEXT, SX_WIN_BAD_ARGUMENT); /* one line */
+        }
+    }
+    return (sx_text_replace(o->edit, from, to, c->text, c->text_len) == 0) ? SX_WIN_OK
+                                                                           : SX_WIN_TOO_MANY;
+}
+
+static int read_text(SxWinService *w, uint32_t owner, Call *c)
+{
+    const uint32_t from = sx_win_get32(&c->b[SX_WB_READ_START]);
+    const size_t wanted = sx_win_get16(&c->b[SX_WB_READ_WANTED]);
+    int st = SX_WIN_OK;
+    const Obj *o = named(w, owner, c, SX_WB_READ_HANDLE, false, &st);
+    if (o == NULL)
+    {
+        return st;
+    }
+    if (o->edit == NULL)
+    {
+        return refuse(c, SX_WB_READ_HANDLE, SX_WIN_WRONG_KIND);
+    }
+    if (from > o->edit->len)
+    {
+        return refuse(c, SX_WB_READ_START, SX_WIN_BAD_ARGUMENT);
+    }
+    const size_t n = SDL_min(wanted, o->edit->len - from);
+    sx_win_put16(&c->b[SX_WB_READ_LEN], (uint16_t)n);
+    return (n == 0) ? SX_WIN_OK : give_out(c, o->edit->b + from, n, SX_WB_READ_TO);
+}
+
+/* The caller's list named at 16; NULL with *st set when refused. */
+static Obj *named_list(SxWinService *w, uint32_t owner, Call *c, int *st)
+{
+    Obj *o = named(w, owner, c, SX_WB_ROW_HANDLE, false, st);
+    if (o != NULL && o->rows == NULL)
+    {
+        *st = refuse(c, SX_WB_ROW_HANDLE, SX_WIN_WRONG_KIND);
+        return NULL;
+    }
+    return o;
+}
+
+static int insert_row(SxWinService *w, uint32_t owner, Call *c)
+{
+    const uint32_t at = sx_win_get32(&c->b[SX_WB_ROW_ROW]);
+    int st = SX_WIN_OK;
+    if (sx_win_get16(&c->b[SX_WB_ROW_RESERVED]) != 0)
+    {
+        return refuse(c, SX_WB_ROW_RESERVED, SX_WIN_RESERVED_NOT_ZERO);
+    }
+    Obj *o = named_list(w, owner, c, &st);
+    if (o == NULL)
+    {
+        return st;
+    }
+    if (at > o->rows->count)
+    {
+        return refuse(c, SX_WB_ROW_ROW, SX_WIN_BAD_ARGUMENT);
+    }
+    if (o->rows->count == SX_WIN_ROWS_MAX ||
+        sx_rows_insert(o->rows, at, c->text, c->text_len) != 0)
     {
         return SX_WIN_TOO_MANY;
     }
-    memcpy(c->text, o->text, o->text_len);
-    c->out_len = o->text_len;
+    c->text = NULL; /* the row's now */
+    return SX_WIN_OK;
+}
+
+static int remove_rows(SxWinService *w, uint32_t owner, Call *c)
+{
+    const uint32_t first = sx_win_get32(&c->b[SX_WB_REMOVE_FIRST]);
+    const uint32_t count = sx_win_get32(&c->b[SX_WB_REMOVE_COUNT]);
+    int st = SX_WIN_OK;
+    Obj *o = named_list(w, owner, c, &st);
+    if (o == NULL)
+    {
+        return st;
+    }
+    if (first > o->rows->count)
+    {
+        return refuse(c, SX_WB_REMOVE_FIRST, SX_WIN_BAD_ARGUMENT);
+    }
+    if (count > o->rows->count - first)
+    {
+        return refuse(c, SX_WB_REMOVE_COUNT, SX_WIN_BAD_ARGUMENT);
+    }
+    sx_rows_remove(o->rows, first, count);
     return SX_WIN_OK;
 }
 
@@ -1078,6 +1569,14 @@ static int run_call(SxWinService *w, uint32_t owner, Call *c)
         return property(w, owner, c, false);
     case SX_WIN_GET_TEXT:
         return get_text(w, owner, c);
+    case SX_WIN_REPLACE_TEXT:
+        return replace_text(w, owner, c);
+    case SX_WIN_READ_TEXT:
+        return read_text(w, owner, c);
+    case SX_WIN_INSERT_ROW:
+        return insert_row(w, owner, c);
+    case SX_WIN_REMOVE_ROWS:
+        return remove_rows(w, owner, c);
     case SX_WIN_SET_TIMER:
         return set_timer(o, c);
     case SX_WIN_CANCEL_TIMER:
@@ -1117,6 +1616,10 @@ static const Layout LAYOUTS[] = {
     {SX_WIN_SET_PROPERTY, SX_WB_PROP_SIZE, 0},
     {SX_WIN_GET_PROPERTY, SX_WB_PROP_SIZE, 0},
     {SX_WIN_GET_TEXT, SX_WB_GETTEXT_SIZE, 0},
+    {SX_WIN_REPLACE_TEXT, SX_WB_REPLACE_SIZE, SX_WB_REPLACE_TEXT},
+    {SX_WIN_READ_TEXT, SX_WB_READ_SIZE, 0},
+    {SX_WIN_INSERT_ROW, SX_WB_ROW_SIZE, SX_WB_ROW_TEXT},
+    {SX_WIN_REMOVE_ROWS, SX_WB_REMOVE_SIZE, 0},
     {SX_WIN_SET_TIMER, SX_WB_TIMER_SIZE, 0},
     {SX_WIN_CANCEL_TIMER, SX_WB_CANCEL_SIZE, 0},
     {SX_WIN_FLUSH_EVENTS, SX_WB_FLUSH_SIZE, 0},
@@ -1175,7 +1678,8 @@ static int check_header(Call *c, const SxWinMemory *mem, uint32_t block, const L
     return mem->write(mem->context, block, l->size, c->b) ? SX_WIN_OK : SX_WIN_BAD_ADDRESS;
 }
 
-/* Copy the text in. ISO 8859-1 has no characters at 0-37, 177 and 200-237 octal. */
+/* Copy the text in. ISO 8859-1 has no characters at 0-37, 177 and 200-237 octal; TAB and the
+ * line end may come in REPLACE-TEXT. */
 static int copy_text(Call *c, const SxWinMemory *mem, unsigned offset)
 {
     const uint32_t address = sx_win_get32(&c->b[offset]);
@@ -1198,9 +1702,11 @@ static int copy_text(Call *c, const SxWinMemory *mem, unsigned offset)
     {
         return refuse(c, offset, SX_WIN_BAD_ADDRESS);
     }
+    const bool lines = sx_win_get16(&c->b[SX_WB_FUNCTION]) == SX_WIN_REPLACE_TEXT;
     for (size_t i = 0; i < length; i++)
     {
-        if ((c->text[i] & 0x7Fu) < 0x20u || c->text[i] == 0x7Fu)
+        const bool allowed = lines && (c->text[i] == 011 || c->text[i] == 012);
+        if (((c->text[i] & 0x7Fu) < 0x20u || c->text[i] == 0x7Fu) && !allowed)
         {
             return refuse(c, offset, SX_WIN_BAD_ARGUMENT);
         }
@@ -1234,9 +1740,9 @@ int sx_win_call(SxWinService *w, uint32_t owner, const SxWinMemory *mem, uint32_
         SDL_UnlockMutex(w->lock);
     }
     if (st == SX_WIN_OK && c.out_len > 0 &&
-        !mem->write(mem->context, sx_win_get32(&c.b[SX_WB_GETTEXT_TO]), c.out_len, c.text))
+        !mem->write(mem->context, sx_win_get32(&c.b[c.out_at]), c.out_len, c.text))
     {
-        st = refuse(&c, SX_WB_GETTEXT_TO, SX_WIN_BAD_ADDRESS);
+        st = refuse(&c, c.out_at, SX_WIN_BAD_ADDRESS);
     }
     SDL_free(c.text); /* not taken by an object */
     if (st == SX_WIN_MUST_WAIT)
@@ -1578,11 +2084,93 @@ void sx_win_focus(SxWinService *w, uint32_t window)
     SDL_LockMutex(w->lock);
     if (w->focus != window)
     {
+        Obj *left = window_any(w, w->focus);
+        if (left != NULL)
+        {
+            left->menu = 0;
+        }
         push_focus(w, w->focus, SX_WIN_EV_FOCUS_OUT);
         push_focus(w, window, SX_WIN_EV_FOCUS_IN);
         w->focus = window;
     }
     SDL_UnlockMutex(w->lock);
+}
+
+/* TAB: the next (or the one before) of the elements that can have the keyboard, in the order
+ * they were made, from the one that has it. false: there is none. */
+static bool next_keyboard(SxWinService *w, Obj *win, bool back)
+{
+    const Obj *now = keyboard_of(w, win);
+    const Obj *next = NULL; /* the nearest in the direction */
+    const Obj *end = NULL;  /* the first of all; going back, the last */
+    for (size_t i = 1; i < OBJECTS; i++)
+    {
+        const Obj *o = &w->obj[i];
+        if (o->kind == OBJ_FREE || !takes_keys(o) || &w->obj[o->window] != win ||
+            is_hidden(w, o) || is_disabled(w, o))
+        {
+            continue;
+        }
+        if (end == NULL || (o->order < end->order) != back)
+        {
+            end = o;
+        }
+        if (now != NULL && o != now && (o->order > now->order) != back &&
+            (next == NULL || (o->order < next->order) != back))
+        {
+            next = o;
+        }
+    }
+    next = (next != NULL) ? next : end;
+    if (next == NULL)
+    {
+        return false;
+    }
+    win->keyboard = handle_of(w, (size_t)(next - w->obj));
+    return true;
+}
+
+/* A key for the element with the keyboard; false: the program's. */
+static bool element_key(SxWinService *w, Obj *win, uint16_t key, uint16_t character,
+                        uint16_t modifiers)
+{
+    Obj *o = keyboard_of(w, win);
+    const bool typed = o != NULL && o->edit != NULL && o->edit->many && !o->edit->read_only &&
+                       (modifiers & (SX_WIN_MOD_CTRL | SX_WIN_MOD_SHIFT)) == 0;
+    if (key == 0 && character == 011 && !typed)
+    {
+        return next_keyboard(w, win, (modifiers & SX_WIN_MOD_SHIFT) != 0);
+    }
+    if (o == NULL)
+    {
+        return false;
+    }
+    if (o->rows != NULL)
+    {
+        const int to = (key != 0) ? sx_rows_key(o->rows, key, lines_down(o)) : -2;
+        if (to != -2)
+        {
+            choose_row(w, o, to);
+            return true;
+        }
+        if (key == 0 && character == 015 && (modifiers & SX_WIN_MOD_CTRL) == 0)
+        {
+            if (o->rows->chosen >= 0)
+            {
+                push_element(w, o, SX_WIN_EV_ROW, (uint32_t)o->rows->chosen);
+            }
+            return true;
+        }
+        return false;
+    }
+    const SxTextKey got =
+        sx_text_key(o->edit, key, character, modifiers, cells_across(o), lines_down(o));
+    if (got == SX_TEXT_CHANGED || got == SX_TEXT_ENTER)
+    {
+        push_element(w, o, (got == SX_TEXT_CHANGED) ? SX_WIN_EV_TEXT : SX_WIN_EV_ENTER,
+                     (uint32_t)o->edit->len);
+    }
+    return got != SX_TEXT_NOT_TAKEN;
 }
 
 void sx_win_key(SxWinService *w, uint32_t window, uint16_t key, uint16_t character,
@@ -1593,8 +2181,13 @@ void sx_win_key(SxWinService *w, uint32_t window, uint16_t key, uint16_t charact
         return;
     }
     SDL_LockMutex(w->lock);
-    const Obj *o = window_any(w, window);
-    if (o != NULL)
+    Obj *o = window_any(w, window);
+    const bool menu = (o != NULL && menu_of(w, o) != NULL);
+    if (menu && key == 0 && character == 033)
+    {
+        o->menu = 0;
+    }
+    if (o != NULL && !menu && !element_key(w, o, key, character, modifiers))
     {
         Event ev;
         memset(&ev, 0, sizeof ev);
@@ -1643,31 +2236,6 @@ static void place_of(const SxWinService *w, const Obj *o, SxRect *place, SxRect 
     *shown = s;
 }
 
-/* Not shown (or, for disabled, not working) because it or a container around it is not. */
-static bool is_hidden(const SxWinService *w, const Obj *o)
-{
-    for (; o->kind != OBJ_WINDOW; o = &w->obj[o->parent])
-    {
-        if (o->hidden)
-        {
-            return true;
-        }
-    }
-    return false;
-}
-
-static bool is_disabled(const SxWinService *w, const Obj *o)
-{
-    for (; o->kind != OBJ_WINDOW; o = &w->obj[o->parent])
-    {
-        if (o->disabled)
-        {
-            return true;
-        }
-    }
-    return false;
-}
-
 /* The slot of the top shown element at x, y of a window's content (lock held), 0 when none;
  * *place gets where it is. buttons: only buttons that work. */
 static size_t element_at(const SxWinService *w, uint32_t window, int x, int y, bool buttons,
@@ -1677,7 +2245,8 @@ static size_t element_at(const SxWinService *w, uint32_t window, int x, int y, b
     for (size_t i = 1; i < OBJECTS; i++)
     {
         const Obj *o = &w->obj[i];
-        if (o->kind == OBJ_FREE || o->kind == OBJ_WINDOW || o->window != (window & SLOT_MASK) ||
+        if (o->kind == OBJ_FREE || o->kind == OBJ_WINDOW || is_menu_part(o) ||
+            o->window != (window & SLOT_MASK) ||
             (top != 0 && o->order < w->obj[top].order) ||
             (buttons && (o->kind != OBJ_BUTTON || is_disabled(w, o))) || is_hidden(w, o))
         {
@@ -1695,6 +2264,188 @@ static size_t element_at(const SxWinService *w, uint32_t window, int x, int y, b
     return top;
 }
 
+/* ---- menus (lock held) ---- */
+
+/* The shown parts of a menu bar or menu, in the order they were made. */
+static size_t parts_of(const SxWinService *w, const Obj *parent, const Obj *list[])
+{
+    const size_t slot = (size_t)(parent - w->obj);
+    size_t n = 0;
+    for (size_t i = 1; i < OBJECTS && n < SX_WIN_ELEMENTS_EACH; i++)
+    {
+        const Obj *o = &w->obj[i];
+        if ((o->kind == OBJ_MENU || o->kind == OBJ_MENU_ITEM) && o->parent == slot && !o->hidden)
+        {
+            size_t k = n++;
+            while (k > 0 && list[k - 1]->order > o->order)
+            {
+                list[k] = list[k - 1];
+                k--;
+            }
+            list[k] = o;
+        }
+    }
+    return n;
+}
+
+/* A window's shown menu bar, or NULL. */
+static const Obj *bar_of(const SxWinService *w, const Obj *win)
+{
+    for (size_t i = 1; i < OBJECTS; i++)
+    {
+        const Obj *o = &w->obj[i];
+        if (o->kind == OBJ_MENU_BAR && &w->obj[o->window] == win && !o->hidden)
+        {
+            return o;
+        }
+    }
+    return NULL;
+}
+
+/* A menu's title in the window's content; w 0 when it is not shown. */
+static SxRect title_rect(const SxWinService *w, const Obj *menu)
+{
+    const Obj *list[SX_WIN_ELEMENTS_EACH];
+    const Obj *bar = &w->obj[menu->parent];
+    const size_t n = parts_of(w, bar, list);
+    SxRect r = {0, 0, 0, bar->h};
+    for (size_t i = 0; i < n; i++)
+    {
+        r.w = natural_width(list[i]);
+        if (list[i] == menu)
+        {
+            return r;
+        }
+        r.x += r.w;
+    }
+    r.w = 0;
+    return r;
+}
+
+/* The box of an open menu: below its title, moved left when it would pass the window's edge. */
+static SxRect popup_rect(const SxWinService *w, const Obj *win, const Obj *menu)
+{
+    const Obj *list[SX_WIN_ELEMENTS_EACH];
+    const size_t n = parts_of(w, menu, list);
+    const SxRect title = title_rect(w, menu);
+    SxRect r = {title.x, title.h, 0, (int)n * sx_ui_row_h(sx_ui_default_theme())};
+    for (size_t i = 0; i < n; i++)
+    {
+        r.w = SDL_max(r.w, natural_width(list[i]));
+    }
+    r.x = SDL_max(0, SDL_min(r.x, win->w - r.w));
+    return r;
+}
+
+static bool inside(SxRect r, int x, int y)
+{
+    return x >= r.x && x < r.x + r.w && y >= r.y && y < r.y + r.h;
+}
+
+/* The press is a menu's: on the bar, or anywhere while a menu is open. */
+static bool menu_takes(SxWinService *w, Obj *win, int y)
+{
+    const Obj *bar = bar_of(w, win);
+    return menu_of(w, win) != NULL || (bar != NULL && y >= 0 && y < bar->h);
+}
+
+/* A left press that a menu takes. */
+static void menu_press(SxWinService *w, Obj *win, int x, int y)
+{
+    const Obj *list[SX_WIN_ELEMENTS_EACH];
+    const Obj *open = menu_of(w, win);
+    const Obj *bar = bar_of(w, win);
+    const size_t titles = (bar != NULL && y < bar->h) ? parts_of(w, bar, list) : 0;
+    for (size_t i = 0; i < titles; i++)
+    {
+        if (inside(title_rect(w, list[i]), x, y))
+        {
+            const bool opens = (list[i] != open && !is_disabled(w, list[i]));
+            win->menu = opens ? handle_of(w, (size_t)(list[i] - w->obj)) : 0;
+            return;
+        }
+    }
+    if (open != NULL && inside(popup_rect(w, win, open), x, y))
+    {
+        const SxRect box = popup_rect(w, win, open);
+        const int row_h = sx_ui_row_h(sx_ui_default_theme());
+        (void)parts_of(w, open, list);
+        const Obj *item = list[(y - box.y) / row_h];
+        if (is_disabled(w, item))
+        {
+            return;
+        }
+        Event ev;
+        memset(&ev, 0, sizeof ev);
+        ev.kind = SX_WIN_EV_CLICK;
+        ev.window = handle_of(w, (size_t)(win - w->obj));
+        ev.element = handle_of(w, (size_t)(item - w->obj));
+        ev.x = x - box.x;
+        ev.y = (y - box.y) % row_h;
+        push_event(w, win->owner, &ev);
+    }
+    win->menu = 0;
+}
+
+/* The character cell of a text at x, y of the window's content. */
+static void point_text(const SxWinService *w, Obj *o, int x, int y, bool extend)
+{
+    const SxTheme *t = sx_ui_default_theme();
+    const int cw = sx_ui_char_w(t);
+    SxRect place;
+    SxRect shown;
+    place_of(w, o, &place, &shown);
+    const int px = x - place.x - t->pad + (cw / 2);
+    const int py = y - place.y;
+    const int row_h = sx_ui_row_h(t);
+    sx_text_point(o->edit, (px < 0) ? -1 : (px / cw), (py < 0) ? -1 : (py / row_h), extend,
+                  cells_across(o), lines_down(o));
+}
+
+/* A left press on a text or list. */
+static void element_press(SxWinService *w, Obj *win, Obj *o, int x, int y, int clicks,
+                          uint16_t modifiers)
+{
+    SxRect place;
+    SxRect shown;
+    place_of(w, o, &place, &shown);
+    const uint32_t handle = handle_of(w, (size_t)(o - w->obj));
+    win->keyboard = handle;
+    if (o->edit != NULL)
+    {
+        w->drag = handle;
+        point_text(w, o, x, y, (modifiers & SX_WIN_MOD_SHIFT) != 0);
+        return;
+    }
+    const size_t row =
+        o->rows->top + (size_t)((y - place.y) / sx_ui_row_h(sx_ui_default_theme()));
+    if (row < o->rows->count)
+    {
+        choose_row(w, o, (int)row);
+        if (clicks == 2)
+        {
+            push_element(w, o, SX_WIN_EV_ROW, (uint32_t)row);
+        }
+    }
+}
+
+/* The mouse's part in selecting text: dragging with the left button goes on, letting go ends
+ * it. */
+static void drag_text(SxWinService *w, uint32_t window, SxWinEventKind kind, int x, int y,
+                      uint16_t buttons)
+{
+    Obj *o = find_any(w, w->drag);
+    if (o == NULL || kind == SX_WIN_EV_MOUSE_UP)
+    {
+        w->drag = 0;
+    }
+    else if (kind == SX_WIN_EV_MOUSE_MOVE && (buttons & SX_WIN_BUTTON_LEFT) != 0 &&
+             o->window == (window & SLOT_MASK))
+    {
+        point_text(w, o, x, y, true);
+    }
+}
+
 void sx_win_mouse(SxWinService *w, uint32_t window, SxWinEventKind kind, int x, int y,
                   uint16_t buttons)
 {
@@ -1703,10 +2454,15 @@ void sx_win_mouse(SxWinService *w, uint32_t window, SxWinEventKind kind, int x, 
         return;
     }
     SDL_LockMutex(w->lock);
-    const Obj *win = window_any(w, window);
-    if (win != NULL)
+    Obj *win = window_any(w, window);
+    if (win != NULL && kind == SX_WIN_EV_MOUSE_DOWN)
+    {
+        w->mouse_taken = menu_takes(w, win, y);
+    }
+    if (win != NULL && !w->mouse_taken)
     {
         SxRect place = {0, 0, 0, 0};
+        drag_text(w, window, kind, x, y, buttons);
         const size_t top = element_at(w, window, x, y, false, &place);
         Event ev;
         memset(&ev, 0, sizeof ev);
@@ -1725,18 +2481,39 @@ void sx_win_mouse(SxWinService *w, uint32_t window, SxWinEventKind kind, int x, 
             push_event(w, win->owner, &ev);
         }
     }
+    if (kind == SX_WIN_EV_MOUSE_UP)
+    {
+        w->mouse_taken = false;
+    }
     SDL_UnlockMutex(w->lock);
 }
 
-void sx_win_click(SxWinService *w, uint32_t window, int x, int y)
+void sx_win_click(SxWinService *w, uint32_t window, int x, int y, int clicks,
+                  uint16_t modifiers)
 {
     if (w == NULL)
     {
         return;
     }
     SDL_LockMutex(w->lock);
-    const Obj *win = window_any(w, window);
+    Obj *win = window_any(w, window);
     SxRect place = {0, 0, 0, 0};
+    if (win != NULL && menu_takes(w, win, y))
+    {
+        menu_press(w, win, x, y);
+        SDL_UnlockMutex(w->lock);
+        return;
+    }
+    const size_t any = (win != NULL) ? element_at(w, window, x, y, false, &place) : 0;
+    if (any != 0 && takes_keys(&w->obj[any]))
+    {
+        if (!is_disabled(w, &w->obj[any]))
+        {
+            element_press(w, win, &w->obj[any], x, y, clicks, modifiers);
+        }
+        SDL_UnlockMutex(w->lock);
+        return;
+    }
     const size_t top = (win != NULL) ? element_at(w, window, x, y, true, &place) : 0;
     if (top != 0)
     {
@@ -1748,6 +2525,30 @@ void sx_win_click(SxWinService *w, uint32_t window, int x, int y)
         ev.x = x - place.x;
         ev.y = y - place.y;
         push_event(w, win->owner, &ev);
+    }
+    SDL_UnlockMutex(w->lock);
+}
+
+void sx_win_wheel(SxWinService *w, uint32_t window, int x, int y, int steps)
+{
+    if (w == NULL)
+    {
+        return;
+    }
+    SDL_LockMutex(w->lock);
+    Obj *win = window_any(w, window);
+    SxRect place = {0, 0, 0, 0};
+    const size_t top =
+        (win != NULL && menu_of(w, win) == NULL) ? element_at(w, window, x, y, false, &place) : 0;
+    const int lines = -3 * SDL_clamp(steps, -1000, 1000);
+    Obj *o = &w->obj[top];
+    if (top != 0 && o->edit != NULL)
+    {
+        sx_text_scroll(o->edit, lines, lines_down(o));
+    }
+    else if (top != 0 && o->rows != NULL)
+    {
+        sx_rows_scroll(o->rows, lines, lines_down(o));
     }
     SDL_UnlockMutex(w->lock);
 }
@@ -1802,30 +2603,212 @@ static SxColour colour_of(uint32_t v)
     }
 }
 
+/* Fill the part of a rectangle that shows. */
+static void fill_cut(SDL_Renderer *r, SxRect shown, SxRect rc, SxColour c)
+{
+    const SxRect body = cut(shown, rc);
+    if (body.w > 0 && body.h > 0)
+    {
+        sx_ui_fill(r, body, c);
+    }
+}
+
+/* Characters in cells from x, y: those whose whole cell shows. */
+static void draw_cells(SDL_Renderer *r, SxRect shown, int x, int y, SxColour c,
+                       const uint8_t *text, size_t n)
+{
+    const SxTheme *t = sx_ui_default_theme();
+    const int cw = sx_ui_char_w(t);
+    if (y < shown.y || y + (8 * t->scale) > shown.y + shown.h)
+    {
+        return;
+    }
+    while (n > 0 && x < shown.x)
+    {
+        text++;
+        n--;
+        x += cw;
+    }
+    const int room = (shown.x + shown.w - x) / cw;
+    char line[256]; /* what sx_ui_text takes */
+    if (room > 0)
+    {
+        to_utf8(line, sizeof line, text, n, (size_t)room);
+        sx_ui_text(r, t, x, y, c, line, 0);
+    }
+}
+
+/* One line of a text: the selection's cells, the characters, the cursor. */
+static void draw_line(SDL_Renderer *r, const Obj *o, SxRect place, SxRect shown, size_t line,
+                      size_t at, SxColour colour, bool cursor)
+{
+    const SxTheme *t = sx_ui_default_theme();
+    const SxText *e = o->edit;
+    const int cw = sx_ui_char_w(t);
+    const int y = place.y + ((int)line * sx_ui_row_h(t));
+    const size_t cols = SDL_min(cells_across(o), (size_t)125);
+    const size_t from = SDL_min(e->start, e->caret);
+    const size_t to = SDL_max(e->start, e->caret);
+    const size_t end = sx_text_line_end(e, at);
+    uint8_t cells[125];
+    size_t col = 0;
+    size_t shown_cells = 0;
+    for (size_t p = at; p <= end && col <= e->left + cols; p++)
+    {
+        const bool tab = (p < end && e->b[p] == 011);
+        const size_t next = tab ? (((col / SX_TEXT_TAB) + 1) * SX_TEXT_TAB) : (col + 1);
+        if (p == e->caret && cursor && col >= e->left)
+        {
+            const SxRect bar = {place.x + t->pad + ((int)(col - e->left) * cw), y, t->scale,
+                                sx_ui_row_h(t)};
+            fill_cut(r, shown, bar, colour);
+        }
+        for (size_t k = col; k < next && p < end; k++)
+        {
+            if (k >= e->left && k < e->left + cols)
+            {
+                const SxRect cell = {place.x + t->pad + ((int)(k - e->left) * cw), y, cw,
+                                     sx_ui_row_h(t)};
+                if (p >= from && p < to)
+                {
+                    fill_cut(r, shown, cell, t->selected);
+                }
+                cells[k - e->left] = tab ? (uint8_t)' ' : e->b[p];
+                shown_cells = k - e->left + 1;
+            }
+        }
+        col = next;
+    }
+    draw_cells(r, shown, place.x + t->pad, y + (t->pad / 2), colour, cells, shown_cells);
+}
+
+static void draw_edit(SDL_Renderer *r, const Obj *o, SxRect place, SxRect shown, SxColour colour,
+                      bool cursor)
+{
+    size_t at = 0;
+    for (size_t line = 0; line < lines_down(o); line++)
+    {
+        if (!sx_text_line(o->edit, o->edit->top + line, &at))
+        {
+            return;
+        }
+        draw_line(r, o, place, shown, line, at, colour, cursor);
+    }
+}
+
+static void draw_rows(SDL_Renderer *r, const Obj *o, SxRect place, SxRect shown, SxColour colour)
+{
+    const SxTheme *t = sx_ui_default_theme();
+    for (size_t i = 0; i < lines_down(o) && o->rows->top + i < o->rows->count; i++)
+    {
+        const SxRow *row = &o->rows->rows[o->rows->top + i];
+        const SxRect rc = {place.x, place.y + ((int)i * sx_ui_row_h(t)), place.w,
+                           sx_ui_row_h(t)};
+        const bool chosen = (o->rows->top + i == (size_t)o->rows->chosen && o->rows->chosen >= 0);
+        if (chosen)
+        {
+            fill_cut(r, shown, rc, t->selected);
+        }
+        draw_cells(r, shown, rc.x + t->pad, rc.y + (t->pad / 2),
+                   chosen ? t->selected_text : colour, row->text, row->len);
+    }
+}
+
+/* A line around an element. */
+static void draw_frame(SDL_Renderer *r, SxRect place, SxRect shown, SxColour c)
+{
+    const SxRect sides[] = {{place.x, place.y, place.w, 1},
+                            {place.x, place.y + place.h - 1, place.w, 1},
+                            {place.x, place.y, 1, place.h},
+                            {place.x + place.w - 1, place.y, 1, place.h}};
+    for (size_t i = 0; i < sizeof sides / sizeof sides[0]; i++)
+    {
+        fill_cut(r, shown, sides[i], c);
+    }
+}
+
 /* One element. Text shows as many whole characters as fit the part that shows. */
-static void draw_element(SDL_Renderer *r, const SxWinService *w, const Obj *o, SxRect content)
+static void draw_element(SDL_Renderer *r, SxWinService *w, const Obj *o, SxRect content)
 {
     const SxTheme *t = sx_ui_default_theme();
     SxRect place;
     SxRect shown;
     place_of(w, o, &place, &shown);
-    const int left = (o->kind == OBJ_BUTTON) ? t->pad : 0;
-    const int top = t->pad / 2;
-    const int text_h = 8 * t->scale;
+    place.x += content.x;
+    place.y += content.y;
+    shown.x += content.x;
+    shown.y += content.y;
     if (o->background != 0)
     {
-        const SxRect body = {content.x + shown.x, content.y + shown.y, shown.w, shown.h};
-        sx_ui_fill(r, body, colour_of(o->background));
+        fill_cut(r, shown, shown, colour_of(o->background));
     }
-    const int room = shown.x + shown.w - (place.x + left);
-    if (room < sx_ui_char_w(t) || place.y + top + text_h > shown.y + shown.h)
+    const SxColour colour = is_disabled(w, o) ? t->dim_text : colour_of(o->text_colour);
+    if (!takes_keys(o))
+    {
+        const int left = (o->kind == OBJ_BUTTON) ? t->pad : 0;
+        draw_cells(r, shown, place.x + left, place.y + (t->pad / 2), colour, o->text,
+                   o->text_len);
+        return;
+    }
+    Obj *win = &w->obj[o->window];
+    const bool keys = (keyboard_of(w, win) == o && w->focus == handle_of(w, o->window));
+    if (o->edit != NULL)
+    {
+        draw_edit(r, o, place, shown, colour, keys);
+    }
+    else
+    {
+        draw_rows(r, o, place, shown, colour);
+    }
+    draw_frame(r, place, shown, keys ? t->selected : t->line);
+}
+
+/* A menu title or item in its rectangle. */
+static void draw_part(SDL_Renderer *r, const SxWinService *w, const Obj *o, SxRect rc,
+                      SxRect content, bool open)
+{
+    const SxTheme *t = sx_ui_default_theme();
+    const SxRect at = {content.x + rc.x, content.y + rc.y, rc.w, rc.h};
+    const SxColour back = (o->background != 0) ? colour_of(o->background) : t->panel;
+    fill_cut(r, content, at, open ? t->selected : back);
+    draw_cells(r, content, at.x + t->pad, at.y + (t->pad / 2),
+               is_disabled(w, o) ? t->dim_text : colour_of(o->text_colour), o->text, o->text_len);
+}
+
+/* The menu bar and the open menu, over everything else. */
+static void draw_menus(SDL_Renderer *r, SxWinService *w, Obj *win, SxRect content)
+{
+    const Obj *list[SX_WIN_ELEMENTS_EACH];
+    const Obj *bar = bar_of(w, win);
+    if (bar == NULL)
     {
         return;
     }
-    char line[256]; /* what sx_ui_text takes */
-    to_utf8(line, sizeof line, o->text, o->text_len, (size_t)(room / sx_ui_char_w(t)));
-    sx_ui_text(r, t, content.x + place.x + left, content.y + place.y + top,
-               is_disabled(w, o) ? t->dim_text : colour_of(o->text_colour), line, 0);
+    const Obj *open = menu_of(w, win);
+    const SxRect all = {content.x, content.y, content.w, bar->h};
+    if (bar->background != 0)
+    {
+        fill_cut(r, content, all, colour_of(bar->background));
+    }
+    const size_t titles = parts_of(w, bar, list);
+    for (size_t i = 0; i < titles; i++)
+    {
+        draw_part(r, w, list[i], title_rect(w, list[i]), content, list[i] == open);
+    }
+    if (open == NULL)
+    {
+        return;
+    }
+    const SxRect box = popup_rect(w, win, open);
+    const size_t items = parts_of(w, open, list);
+    const int row_h = sx_ui_row_h(sx_ui_default_theme());
+    for (size_t i = 0; i < items; i++)
+    {
+        const SxRect rc = {box.x, box.y + ((int)i * row_h), box.w, row_h};
+        draw_part(r, w, list[i], rc, content, false);
+    }
+    const SxRect frame = {content.x + box.x, content.y + box.y, box.w, box.h};
+    draw_frame(r, frame, content, sx_ui_default_theme()->line);
 }
 
 void sx_win_draw(SDL_Renderer *r, SxWinService *w, uint32_t window, SxRect content)
@@ -1842,7 +2825,7 @@ void sx_win_draw(SDL_Renderer *r, SxWinService *w, uint32_t window, SxRect conte
     for (size_t i = 1; i < OBJECTS && window_any(w, window) != NULL; i++)
     {
         const Obj *o = &w->obj[i];
-        if (o->kind != OBJ_FREE && o->kind != OBJ_WINDOW &&
+        if (o->kind != OBJ_FREE && o->kind != OBJ_WINDOW && !is_menu_part(o) &&
             o->window == (window & SLOT_MASK) && n < SX_WIN_ELEMENTS_EACH && !is_hidden(w, o))
         {
             size_t k = n++;
@@ -1857,6 +2840,10 @@ void sx_win_draw(SDL_Renderer *r, SxWinService *w, uint32_t window, SxRect conte
     for (size_t i = 0; i < n; i++)
     {
         draw_element(r, w, list[i], content);
+    }
+    if (window_any(w, window) != NULL)
+    {
+        draw_menus(r, w, window_any(w, window), content);
     }
     SDL_UnlockMutex(w->lock);
 }

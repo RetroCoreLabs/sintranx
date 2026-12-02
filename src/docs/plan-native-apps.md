@@ -64,9 +64,10 @@ knows that number). Outstanding:
   driven by tests (a click through the MCP server, ABORT while waiting).
 - **W7. The drawing core** shared with Tektronix (`plan-tektronix.md` step 3), then the
   drawing stream and pixel areas on top of it.
-- **W8. Later, in stages** (research/ui-model-research.md section 6): more element kinds,
-  layout, text fields (sintranx edits; events 11 to 13), 301 GET-EVENT-DATA when the first event
-  has data too big for its record, menus and dialogs, images, clipboard, GKS workstation
+- **W8. Later, in stages** (research/ui-model-research.md section 6): more element kinds (tree,
+  check box, scroll bar), layout, 301 GET-EVENT-DATA when the first event
+  has data too big for its record, dialogs (built of the parts of section 18 by the program, until
+  a need shows), keys in an open menu, images, clipboard, GKS workstation
   service, windows from other machines over XMSG.
 - **W9. After VM support exists** (whole SINTRAN III systems booted in nd100x/nd500x inside
   sintranx): programs inside a VM must

@@ -361,7 +361,7 @@ static char run_window_program(SxProgKind kind, const char *dom, const uint16_t 
     {
         if (what == WIN_CLICK)
         {
-            sx_win_click(procs.w, n.handle, 12, 12); /* no button yet: nothing happens */
+            sx_win_click(procs.w, n.handle, 12, 12, 1, 0); /* no button yet: nothing happens */
         }
         else if (sx_win_count(procs.w) == 2) /* the button is made; its wait is next */
         {
