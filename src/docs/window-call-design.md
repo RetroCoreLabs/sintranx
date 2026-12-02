@@ -38,6 +38,13 @@ e8c55be), so the background program is not stopped. Measured on lane 2 (nd-lang
 that calls 175B with "ILLEGAL MONITOR CALL"; inside a booted SINTRAN (W9) the patch must
 therefore cover background programs, not only RT programs.
 
+**ND-500 programs use the call the same way** (owner, 2026-12-02), every program started from a
+terminal included. In sintranx 175B is registered with ndmonlib's `mon_register` (confirmed by
+nd-lang to replace the stub when the status is VALIDATED). Measured on lane 2: the real SINTRAN
+gives an ND-500 program that calls 175B directly with CALLG the error return, code 1013B, and
+the program goes on; the MONITOR_CALL route was not tried. Inside a booted SINTRAN (W9) the
+call must therefore reach sintranx from ND-500 programs too.
+
 The call copies the block in, checks it, does the job, and copies the outputs back into the
 same block. The return: the status word in the block, and on the ND-100 also in A
 **(decided)**. sintranx never keeps a pointer into a program's memory after a call.

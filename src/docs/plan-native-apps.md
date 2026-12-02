@@ -76,6 +76,8 @@ version, written before the decisions above. Outstanding:
   measurement; the wait of a call's own is being built by nd-lang. **ND-100 background
   programs must be able to do UI through 175B** (owner, 2026-12-02): a W4 test runs a
   background program (started from a terminal) that opens a window, gets a click and closes.
+  **The same for ND-500 programs** (owner, 2026-12-02): 175B registered with `mon_register`,
+  and the same test as an ND-500 program started from a terminal.
 - **W5. The graphics library**, one description, three builds: native C (SDK), ND-100 and
   ND-500 from one PLANC source with the real compilers; float-to-fixed rounding to nearest,
   too-big values refused; record helpers; the drawing batch buffer. One shared test program
