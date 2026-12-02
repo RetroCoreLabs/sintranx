@@ -17,6 +17,7 @@
 #ifndef SX_MON175_H
 #define SX_MON175_H
 
+#include <stdbool.h>
 #include <stdint.h>
 
 #include "subsys.h"
@@ -30,6 +31,7 @@ typedef struct
     SxWinService *w;
     uint32_t owner;         /* its number (proc.h) */
     const SxSubsystem *sub; /* its subsystem: how its memory is reached */
+    bool line; /* its terminal is a network line: there is no desktop to open a window on */
     volatile int *stop; /* not 0: the run is being ended, its wait is not to be made again */
 } SxMon175Caller;
 

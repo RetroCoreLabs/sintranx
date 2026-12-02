@@ -62,6 +62,9 @@ static void redraw(SxConsole *con, const SxEditor *ed, size_t *drawn_len)
  * so it can never be the short form of a SINTRAN command. */
 #define EXIT_WORD "EXIT"
 
+/* SINTRAN III's command that ends a network line's session. */
+#define LOGOUT_COMMAND "LOGOUT"
+
 static void show_candidates(SxConsole *con, const SxEditor *ed)
 {
     size_t width = 0;
@@ -287,14 +290,15 @@ static void run_command(SxConsole *con, SxRunner *runner, SxSession *session,
     }
 }
 
-static void run_line(SxConsole *con, SxRunner *runner, SxSession *session, const char *line)
+/* Returns true when the line logged out: a network line's session is over then. */
+static bool run_line(SxConsole *con, SxRunner *runner, SxSession *session, const char *line)
 {
     char word[SX_EDIT_MAX + 1];
     char msg[SX_EDIT_MAX + 128];
     command_word(line, word, sizeof word);
     if (word[0] == '\0')
     {
-        return;
+        return false;
     }
     int idx = sx_command_lookup(word, g_sx_command_names, g_sx_command_count);
     if (idx == SX_LOOKUP_AMBIGUOUS)
@@ -305,6 +309,12 @@ static void run_line(SxConsole *con, SxRunner *runner, SxSession *session, const
         {
             put_text(con, "AMBIGUOUS COMMAND\r\n");
         }
+    }
+    else if (idx != SX_LOOKUP_NONE && sx_session_is_line(session) &&
+             strcmp(g_sx_command_names[idx], LOGOUT_COMMAND) == 0)
+    {
+        sx_session_say_logout(session);
+        return true;
     }
     else if (idx == SX_LOOKUP_NONE && run_program(con, runner, session, word, line))
     {
@@ -319,6 +329,7 @@ static void run_line(SxConsole *con, SxRunner *runner, SxSession *session, const
     {
         run_command(con, runner, session, g_sx_command_names[idx], line);
     }
+    return false;
 }
 
 int sx_shell_run(SxConsole *con, SxRunner *runner, SxSession *session)
@@ -365,7 +376,12 @@ int sx_shell_run(SxConsole *con, SxRunner *runner, SxSession *session)
             sx_session_line_done(session); /* NULL session: nothing */
             return 1;
         }
-        run_line(con, runner, session, ed.text);
+        sx_session_wait_room(session);
+        const bool out = run_line(con, runner, session, ed.text);
         sx_session_line_done(session);
+        if (out)
+        {
+            return 1;
+        }
     }
 }

@@ -61,6 +61,10 @@ typedef struct
     uint32_t session;       /* its log-in session (session.h); 0: none */
     volatile int stop;      /* not 0: the program is to end */
     unsigned place;         /* the machine it has: 0 .. places-1 */
+    void (*room)(void *ctx, const volatile int *stop); /* NULL, or called on its thread before each
+                                                        * monitor call: its terminal's line may be
+                                                        * behind (run.h sx_session_set_line) */
+    void *room_ctx;
 
     /* Set by the start, may be changed by the subsystem's prepare; then as they are. */
     char name[SX_PROC_NAME_MAX + 1]; /* for its record */

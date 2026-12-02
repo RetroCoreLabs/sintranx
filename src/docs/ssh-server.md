@@ -1,0 +1,85 @@
+# The ssh server
+
+sintranx can be reached with any ssh client: `ssh USER@host -p 2222` gives a SINTRAN terminal of its
+own in the running sintranx. The server is part of sintranx (`src/net`), started and stopped with it.
+It is off unless asked for.
+
+## Start it and reach it
+
+```
+build/sintranx --root <root> --ssh                          port 2222, this machine only
+build/sintranx --root <root> --ssh --ssh-port 2022          another port
+build/sintranx --root <root> --ssh --ssh-address 0.0.0.0    reachable from the network
+ssh SYSTEM@localhost -p 2222
+```
+
+`--ssh-port` and `--ssh-address` switch it on too. The log says where it listens and the host key's
+fingerprint; the client shows the same fingerprint at the first connection. When the port is taken
+the log says so and there is no ssh server: no other port is tried.
+
+Or as a setting, read once at the start when no ssh option is given: the SINTRAN file
+`(SYSTEM)SSH:SXCF`, on the host `SYSTEM/SSH.SXCF` in the root:
+
+```
+ON=YES
+PORT=2222
+ADDRESS=127.0.0.1
+```
+
+The file is refused as a whole, with the reason in the log, for a line it cannot have, and when a
+user other than SYSTEM may write, append to or delete it.
+
+On WSL a client on Windows reaches it at localhost too (a connection was tried). Another machine on the
+network reaches it only when Windows hands the port on. Not tried here: `netsh interface portproxy
+add v4tov4 listenport=2222 listenaddress=0.0.0.0 connectport=2222 connectaddress=<WSL's address>`
+as administrator, sintranx started with --ssh-address 0.0.0.0, and a rule in the Windows firewall for the port. sintranx changes neither.
+
+## What a log-in is
+
+- The password is checked by sintranx's own user list. A log-in session of kind ssh is made; the
+  desktop's Logout and Lock do not touch it. Its terminal and programs have their lines in the
+  task list, with the session.
+- The terminal runs the same shell as a window, with ND-100 and ND-500 programs, and has a terminal
+  number of its own, as every window, so a scratch file of its own. Programs that open windows (MON 175B)
+  are refused by name.
+- The terminal type is 6 (VT100) for the xterm family and 0 for others.
+- ESCAPE is the ESC key. `LOGOUT` ends the connection, with SINTRAN's log-out text. A line that drops
+  ends the program running and gives back what the session holds (`mon_session_end`); what was typed
+  ahead is not carried out.
+
+## Security
+
+| Subject | What is done |
+|---|---|
+| Host key | Ed25519, made at the first start in `$XDG_CONFIG_HOME/sintranx` (else `~/.config/sintranx`), mode 0600; one that others may read is refused |
+| Key exchange | ML-KEM 768 with X25519, sntrup761 with X25519, Curve25519 |
+| Ciphers, MACs | ChaCha20-Poly1305, AES-256-GCM, AES-128-GCM; HMAC SHA-2 encrypt-then-MAC |
+| Log-in | Password only. A user without a password, and one with only the 16-bit SINTRAN word, is refused; the log says why |
+| What the client sees | The same refusal for a wrong name, a wrong password and a user without one |
+| Guessing | A delay that grows to 10 s per address and per user; 3 tries a connection; 60 s to log in |
+| Many connections | At most 4 not logged in from one address, 8 in all; 32 connections in all |
+| Offered | One shell in a session. Not: commands, sftp, port, agent or X11 forwarding. No host shell is reachable |
+| Log | Log-ins, refusals, ends, with address and user. No password, no unknown user name, no terminal text |
+| Kernel thread | Never waits for a client: text waits in a buffer of 1 MiB. Over 64 KiB the program waits on its own thread before its next MON call; a full buffer hangs the line up |
+
+## The libraries
+
+libssh 0.12.2 (LGPL-2.1-or-later) on Mbed TLS 3.6.8 (Apache-2.0 or GPL-2.0-or-later; taken under the
+GPL), both git submodules in `src/external`, pinned and built with sintranx (`src/cmake/ssh.cmake`).
+`-DSX_SSH=OFF` builds without them. sintranx is GPL-2.0-only, which decides most of it:
+
+| Library | Why, or why not |
+|---|---|
+| libssh | Has the server side, maintained, with the security fixes of 2026 ([0.12.2](https://www.libssh.org/?p=999)) |
+| libssh with OpenSSL 3 | Apache-2.0 only: not compatible with GPL-2.0-only |
+| Mbed TLS 3.6 | Long-term branch ([releases](https://github.com/Mbed-TLS/mbedtls/releases)), given support to March 2027 |
+| libssh2 | Client side only |
+| wolfSSH | GPL-3 |
+| Dropbear | A program, not a library |
+
+## Not there
+
+- Public keys: passwords only.
+- The terminal is 80 x 25 whatever the client's window is; a change of its size is taken and ignored.
+- Only 7-bit characters are passed on, as in the windows. A national character is not converted.
+- `WHO-IS-ON`, and other commands the shell does not have in a window either.

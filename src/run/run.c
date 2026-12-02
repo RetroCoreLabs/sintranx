@@ -45,6 +45,8 @@ struct SxSession
     size_t peek_seen;    /* keys waiting at the last peek_waiting (wait_for_new_input) */
     SDL_AtomicInt abort;   /* sx_session_abort during the line */
     SDL_AtomicInt reading; /* its program's thread waits for a key */
+    void (*room)(void *ctx, const volatile int *stop); /* sx_session_set_line; NULL: a window */
+    void *room_ctx;
     SxMon175Caller caller; /* the program running; owner 0: none. Under result_lock */
 
     /* The line results (sx_session_line_done / sx_session_result), under result_lock: the
@@ -362,6 +364,50 @@ static int session_end_call(void *arg)
     return 0;
 }
 
+void sx_session_set_line(SxSession *s, void (*room)(void *ctx, const volatile int *stop),
+                         void *ctx)
+{
+    if (s != NULL)
+    {
+        s->room = room;
+        s->room_ctx = ctx;
+    }
+}
+
+void sx_session_wait_room(SxSession *s)
+{
+    static const volatile int never = 0; /* the line's own end ends the wait */
+    if (s != NULL && s->room != NULL)
+    {
+        s->room(s->room_ctx, &never);
+    }
+}
+
+bool sx_session_is_line(const SxSession *s)
+{
+    return s != NULL && s->room != NULL;
+}
+
+void sx_session_say_logout(SxSession *s)
+{
+    if (s == NULL)
+    {
+        return;
+    }
+    static const char *const MONTHS[12] = {"JANUARY",   "FEBRUARY", "MARCH",    "APRIL",
+                                           "MAY",       "JUNE",     "JULY",     "AUGUST",
+                                           "SEPTEMBER", "OCTOBER",  "NOVEMBER", "DECEMBER"};
+    struct tm t;
+    char text[96];
+    if (mon_date_host_to_sintran(time(NULL), &t) == NULL || t.tm_mon < 0 || t.tm_mon > 11)
+    {
+        return;
+    }
+    (void)snprintf(text, sizeof text, " %02d.%02d.%02d     %2d %s   %d\r\n--EXIT--\r\n", t.tm_hour,
+                   t.tm_min, t.tm_sec, t.tm_mday, MONTHS[t.tm_mon], t.tm_year + 1900);
+    (void)sx_console_write(s->con, text, strlen(text));
+}
+
 void sx_session_destroy(SxRunner *r, SxSession *s)
 {
     if (s == NULL)
@@ -614,6 +660,9 @@ static void program_known(void *host, SxProgram *p)
         s->caller.owner = p->number;
         s->caller.sub = sx_subsystems_for(s->runner->subsystems, p->path, NULL);
         s->caller.stop = &p->stop;
+        s->caller.line = (s->room != NULL);
+        p->room = s->room;
+        p->room_ctx = s->room_ctx;
         if (SDL_GetAtomicInt(&s->abort) != 0)
         {
             p->stop = 1; /* aborted before its number was known */

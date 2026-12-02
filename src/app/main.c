@@ -43,6 +43,7 @@
 #include "reaper.h"
 #include "run.h"
 #include "session.h"
+#include "ssh.h"
 #include "tasks.h"
 #include "wm.h"
 
@@ -2056,6 +2057,8 @@ int main(int argc, char *argv[])
     {
         SDL_Log("native programs cannot be started");
     }
+    const SxSshHost ssh_host = {.runner = s_runner, .tasks = s_tasks, .logins = s_logins};
+    SxSsh *ssh = sx_ssh_begin(argc, argv, &ssh_host); /* NULL: not asked for, or it said why */
     machine_lines_add();
     sx_win_set_screen(s_win, DESK_W, DESK_H);
     clipboard_up();
@@ -2126,6 +2129,7 @@ int main(int argc, char *argv[])
         }
     }
 
+    sx_ssh_stop(ssh);
     ui_close_queue();
     if (s_check.thread != NULL)
     {

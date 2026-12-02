@@ -1,6 +1,6 @@
 # sintranx plan
 
-Next: native programs, log-in, the file browser and system settings (owner, 2026-12-02):
+Next: native programs, the file browser and system settings (owner, 2026-12-02):
 [plan-native-apps.md](plan-native-apps.md), step 1. The basic commands from nd-lang are in.
 
 Outstanding work only; finished items are deleted. The overall plan and its background are in
@@ -12,8 +12,8 @@ nd-lang `docs/plan-modern-sintran.md`.
   itself to `system/tasks.h` when it starts: the kernel thread, the file system, COSMOS, XMSG,
   RT programs. The program a terminal runs replaces "shell" in its row. A list longer than
   25 rows needs scrolling.
-- **Remote users**: users who log in over SSH or telnet appear in the task manager with their
-  sessions and programs, like the local windows.
+- **Remote users**: ssh is there ([ssh-server.md](ssh-server.md)); left: telnet, public keys, a
+  terminal of the client's window size, national characters.
 - Ideas, to be refined as the system grows (owner, 2026-12-01).
 
 ## Terminal emulation (after the editor and graphics; owner, 2026-12-02)

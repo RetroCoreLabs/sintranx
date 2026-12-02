@@ -60,6 +60,12 @@ add_subdirectory(external/ndmonlib EXCLUDE_FROM_ALL)
 set(DEBUGGER_ENABLED OFF CACHE BOOL "" FORCE)
 add_subdirectory(external/nd100x EXCLUDE_FROM_ALL)
 
+# The ssh server (src/net, src/docs/ssh-server.md). A browser build has no listening sockets.
+option(SX_SSH "Build the ssh server (libssh and Mbed TLS from their submodules)" ON)
+if(SX_SSH AND NOT PLATFORM_WASM)
+    include(${CMAKE_CURRENT_SOURCE_DIR}/cmake/ssh.cmake)
+endif()
+
 # The text grid of a console window. It uses only SDL's mutex and condition, never video, so
 # the unit tests run without a display.
 add_library(sxconsole STATIC app/console.c)
@@ -151,6 +157,17 @@ add_library(sxshell STATIC shell/line_editor.c shell/command_lookup.c shell/shel
 target_include_directories(sxshell PUBLIC shell)
 target_link_libraries(sxshell PUBLIC sxconsole sxrun PRIVATE house_warnings)
 
+# Terminals over the network: the ssh server, or only the answer that it is not built in.
+if(TARGET sx_libssh)
+    add_library(sxnet STATIC net/line.c net/ssh.c net/ssh_begin.c net/ssh_guard.c net/ssh_key.c
+        net/ssh_setting.c net/xterm_keys.c)
+    target_link_libraries(sxnet PRIVATE sx_libssh mon)
+else()
+    add_library(sxnet STATIC net/ssh_none.c)
+endif()
+target_include_directories(sxnet PUBLIC net)
+target_link_libraries(sxnet PUBLIC sxrun sxsession sxsystem PRIVATE sxshell house_warnings)
+
 # The desktop's window manager: where windows are, front-to-back order, hit testing. No SDL.
 # The log-in sessions (session/session.h).
 add_library(sxsession STATIC session/session.c session/reaper.c)
@@ -174,7 +191,7 @@ target_include_directories(sxdesktop PUBLIC desktop)
 target_link_libraries(sxdesktop PRIVATE house_warnings)
 
 add_executable(sintranx app/main.c)
-target_link_libraries(sintranx PRIVATE sxproc sxwin sxapps sxui sxnative sxmcp sxcore sxkernel sxsystem sxdesktop sxshell sxconsole
+target_link_libraries(sintranx PRIVATE sxnet sxproc sxwin sxapps sxui sxnative sxmcp sxcore sxkernel sxsystem sxdesktop sxshell sxconsole
                       SDL3::SDL3-static ${SX_PLATFORM_LIBS} house_warnings)
 target_link_libraries(sintranx PRIVATE sxlogin)
 
@@ -182,9 +199,18 @@ enable_testing()
 add_executable(sintranx_unit_tests tests/test_main.c tests/test_console.c tests/test_shell.c tests/test_wm.c tests/test_tasks.c tests/test_kernel.c tests/test_core.c tests/test_run.c tests/test_mcp.c tests/test_native.c tests/test_files.c tests/test_wincall.c tests/test_proc.c tests/test_tek.c tests/test_editor.c tests/test_subsys.c tests/test_session.c tests/test_page.c tests/test_logout.c tests/test_password.c)
 target_link_libraries(sintranx_unit_tests PRIVATE mon sxlogin sxsubsys sxtek sxproc sxwin sxapps sxui sxcore sxkernel sxsystem sxdesktop sxshell sxnative sxrun sxmcp sxconsole house_warnings)
 
+if(TARGET sx_libssh)
+    target_sources(sintranx_unit_tests PRIVATE tests/test_ssh.c)
+    target_compile_definitions(sintranx_unit_tests PRIVATE SX_HAVE_SSH)
+    target_link_libraries(sintranx_unit_tests PRIVATE sxnet)
+endif()
+
 # One ctest entry per suite (the runner's --suite), as nd100x registers one per test program,
 # so a failure names its suite. Label "unit".
 set(SX_SUITES console shell wm tasks kernel core run mcp native files wincall proc tek editor subsys session page logout password)
+if(TARGET sx_libssh)
+    list(APPEND SX_SUITES ssh)
+endif()
 # Test data (tests/data/README.md), handed to the tests by environment.
 set(SX_TEST_ENV "SX_TEST_SRC=${CMAKE_CURRENT_SOURCE_DIR}"
     "SX_TEST_DOM=${CMAKE_CURRENT_SOURCE_DIR}/tests/data/TRAP2.DOM"
@@ -220,6 +246,12 @@ if(Python3_Interpreter_FOUND)
                                   $<TARGET_FILE:sintranx> ${CMAKE_CURRENT_SOURCE_DIR}/tools)
     set_tests_properties(mcp_app PROPERTIES LABELS run TIMEOUT 120 RUN_SERIAL TRUE
                                              ENVIRONMENT PYTHONDONTWRITEBYTECODE=1)
+    if(TARGET sx_libssh)
+        add_test(NAME ssh_app COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/test_ssh_app.py
+                                      $<TARGET_FILE:sintranx> ${CMAKE_CURRENT_SOURCE_DIR}/tests/data/TRAP2.DOM)
+        set_tests_properties(ssh_app PROPERTIES LABELS run TIMEOUT 120 RUN_SERIAL TRUE SKIP_RETURN_CODE 77
+                                                 ENVIRONMENT PYTHONDONTWRITEBYTECODE=1)
+    endif()
 else()
     message(FATAL_ERROR "python3 is needed for the test mcp_app")
 endif()

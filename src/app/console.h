@@ -70,6 +70,19 @@ void sx_console_destroy(SxConsole *c);
 int sx_console_write(SxConsole *c, const char *text, size_t len);
 
 /**
+ * @brief Give every text written from now on to fn too, before it is on the grid.
+ *
+ * For a terminal that is not a window (net/line.h). fn is called on the writer's thread, often
+ * the kernel thread, with the console's lock held: it may not wait and may not call this file.
+ *
+ * @param c   The console; NULL does nothing.
+ * @param fn  Gets the bytes as written; NULL: nobody.
+ * @param ctx Passed to fn.
+ */
+void sx_console_set_output(SxConsole *c, void (*fn)(void *ctx, const char *text, size_t len),
+                           void *ctx);
+
+/**
  * @brief A key typed in the window: add it to the keys waiting to be read.
  * @param c   The console.
  * @param key The byte the key sends (0..255), or one of the SX_KEY_ codes.

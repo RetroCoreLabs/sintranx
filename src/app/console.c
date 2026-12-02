@@ -33,6 +33,8 @@ struct SxConsole
     size_t count;
     bool closed;
     bool bytes_only; /* sx_console_set_bytes_only */
+    void (*output)(void *ctx, const char *text, size_t len); /* sx_console_set_output */
+    void *output_ctx;
 };
 
 SxConsole *sx_console_create(void)
@@ -103,6 +105,10 @@ int sx_console_write(SxConsole *c, const char *text, size_t len)
         return -1;
     }
     SDL_LockMutex(c->lock);
+    if (c->output != NULL && len > 0)
+    {
+        c->output(c->output_ctx, text, len);
+    }
     for (size_t i = 0; i < len; i++)
     {
         uint8_t ch = (uint8_t)((uint8_t)text[i] & 0x7Fu); /* drop the parity bit */
@@ -141,6 +147,19 @@ int sx_console_write(SxConsole *c, const char *text, size_t len)
     SDL_BroadcastCondition(c->grid_changed);
     SDL_UnlockMutex(c->lock);
     return 0;
+}
+
+void sx_console_set_output(SxConsole *c, void (*fn)(void *ctx, const char *text, size_t len),
+                           void *ctx)
+{
+    if (c == NULL)
+    {
+        return;
+    }
+    SDL_LockMutex(c->lock);
+    c->output = fn;
+    c->output_ctx = ctx;
+    SDL_UnlockMutex(c->lock);
 }
 
 int sx_console_put_key(SxConsole *c, uint16_t key)

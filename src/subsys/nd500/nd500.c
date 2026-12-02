@@ -28,6 +28,7 @@ typedef struct
 {
     SxKernel *kernel;
     Nd500MonGlue glue;
+    const SxProgram *program;
     Nd500Cpu *cpu;
     const Nd500MonCall *call;
     uint32_t *out_resolved;
@@ -51,6 +52,10 @@ static int mon500_handler(void *context, Nd500Cpu *cpu, const Nd500MonCall *call
     m->cpu = cpu;
     m->call = call;
     m->out_resolved = out_resolved;
+    if (m->program->room != NULL)
+    {
+        m->program->room(m->program->room_ctx, &m->program->stop);
+    }
     if (sx_kernel_call(m->kernel, mon500_call, m, NULL) != 0)
     {
         (void)snprintf(m->glue.stop_text, sizeof m->glue.stop_text,
@@ -158,6 +163,7 @@ static SxProgramEnd run_nd500(void *state, SxProgram *p, char *msg, size_t msgn)
     Mon500Job *mj = &m->job;
     memset(mj, 0, sizeof *mj);
     mj->kernel = p->kernel;
+    mj->program = p;
     mj->glue.session = p->mon;
     mj->glue.collect_stop = 1;
     Nd500RunRequest req;

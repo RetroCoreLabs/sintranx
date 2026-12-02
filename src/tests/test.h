@@ -47,6 +47,7 @@ extern const TestCase proc_tests[];
 extern const TestCase tek_tests[];
 extern const TestCase editor_tests[];
 extern const TestCase subsys_tests[];
+extern const TestCase ssh_tests[];
 extern const TestCase session_tests[];
 extern const TestCase page_tests[];
 extern const TestCase logout_tests[];

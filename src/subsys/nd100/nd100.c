@@ -23,6 +23,7 @@
 
 #include <SDL3/SDL.h>
 
+#include "mon_file_table.h"
 #include "mon_session.h"
 #include "nd100_run.h"
 #include "nd100_window.h"
@@ -52,7 +53,9 @@ typedef struct
 {
     SxKernel *kernel;
     Nd100MonGlue glue;
+    SxProgram *program;
     uint16_t mon;
+    unsigned slices; /* of 5000 instructions, since ESCAPE was looked for */
 } MonJob;
 
 static int mon_call(void *arg)
@@ -67,10 +70,41 @@ static void mon_handler(void *context, uint16_t mon_number)
 {
     MonJob *m = context;
     m->mon = mon_number;
+    if (m->program->room != NULL)
+    {
+        m->program->room(m->program->room_ctx, &m->program->stop);
+    }
     if (sx_kernel_call(m->kernel, mon_call, m, NULL) != 0)
     {
         (void)snprintf(m->glue.stop_text, sizeof m->glue.stop_text,
                        "MON %oB: the kernel thread is stopping\n", (unsigned)mon_number);
+    }
+}
+
+static int poll_break_call(void *arg)
+{
+    const MonJob *m = arg;
+    MonSession *before = mon_session_serve(m->program->mon);
+    const int brk = mon_console_poll_user_break();
+    (void)mon_session_serve(before);
+    return brk;
+}
+
+/* Between slices, on the terminal thread: a program that asks for no input is ended by ESCAPE
+ * too. As often as nd500x's run library looks (16384 instructions), or a little less. */
+#define BREAK_SLICES 4u
+static void poll_break(void *host)
+{
+    MonJob *m = host;
+    if (++m->slices < BREAK_SLICES)
+    {
+        return;
+    }
+    m->slices = 0;
+    int brk = 0;
+    if (sx_kernel_call(m->kernel, poll_break_call, m, &brk) == 0 && brk != 0)
+    {
+        m->program->stop = 1;
     }
 }
 
@@ -147,12 +181,15 @@ static SxProgramEnd run_nd100(void *state, SxProgram *p, char *msg, size_t msgn)
     MonJob *mj = &n->jobs[p->place];
     memset(mj, 0, sizeof *mj);
     mj->kernel = p->kernel;
+    mj->program = p;
     mj->glue.session = p->mon;
     mj->glue.collect_stop = 1;
     Nd100RunRequest req;
     memset(&req, 0, sizeof req);
     req.session = p->mon;
     req.stop_flag = &p->stop;
+    req.tick = poll_break;
+    req.host = mj;
     req.mon_handler = mon_handler;
     req.mon_context = mj;
     req.mon_glue = &mj->glue; /* how the run ended is read from the glue our handler uses */

@@ -1,0 +1,120 @@
+#!/usr/bin/env python3
+"""test_ssh_app.py - the real program with --ssh: log in with a password of USERS.JSON, list files,
+run an ND-100 and an ND-500 program, log out.
+
+SPDX-License-Identifier: GPL-2.0-only
+Copyright (C) 2026 RetroCore Labs
+
+Usage: test_ssh_app.py <sintranx> <TRAP2.DOM>. No ssh client: said by name, code 77 (not run).
+"""
+import hashlib
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+
+import test_ssh_client as client
+
+NOT_RUN = 77
+PASSWORD = "Remote-9"
+
+
+def password_value(text):
+    """USERS.JSON's "password" (ndmonlib mon_password.h): letters count as capitals."""
+    salt = os.urandom(16)
+    count = 600000
+    h = hashlib.pbkdf2_hmac("sha256", text.upper().encode("ascii"), salt, count)
+    return "pbkdf2-sha256:%d:%s:%s" % (count, salt.hex(), h.hex())
+
+
+def bpun(words):
+    """A :BPUN that starts by itself at 1000B (test_ssh.c write_bpun)."""
+    data = b"".join(w.to_bytes(2, "big") for w in words)
+    return (b"\r\n001000/000000\r\n000000\r\n000001!" + (0o1000).to_bytes(2, "big")
+            + len(words).to_bytes(2, "big") + data + (sum(words) & 0xFFFF).to_bytes(2, "big")
+            + b"\0\0")
+
+
+def fill(root, dom):
+    users = [{"name": "SYSTEM", "directory_index": 0, "user_index": 0},
+             {"name": "LANE1", "directory_index": 0, "user_index": 1,
+              "password": password_value(PASSWORD)},
+             {"name": "NOPASS", "directory_index": 0, "user_index": 2}]
+    with open(os.path.join(root, "USERS.JSON"), "w", encoding="ascii") as f:
+        json.dump({"users": users}, f)
+    for user in ("SYSTEM", "LANE1", "NOPASS"):
+        os.mkdir(os.path.join(root, user))
+    with open(os.path.join(root, "LANE1", "OWN.DATA"), "w", encoding="ascii") as f:
+        f.write("x")
+    with open(os.path.join(root, "SYSTEM", "OK.BPUN"), "wb") as f:
+        f.write(bpun([0o171001, 0o170400 | ord("O"), 0o153002, 0o170400, 0o170400 | ord("K"),
+                      0o153002, 0o170400, 0o153000]))
+    shutil.copy(dom, os.path.join(root, "SYSTEM", "TRAP2.DOM"))
+    # The setting, not an option, switches ssh on.
+    with open(os.path.join(root, "SYSTEM", "SSH.SXCF"), "w", encoding="ascii") as f:
+        f.write("ON=YES\nPORT=%d\n" % free_port())
+
+
+def free_port():
+    with client.socket.create_server(("127.0.0.1", 0)) as s:
+        return s.getsockname()[1]
+
+
+def talk():
+    for user, text in (("LANE1", "wrong"), ("NOPASS", ""), ("NOPASS", "x"), ("NOBODY", "x")):
+        code, out, err = client.refused(user, text)
+        client.check(code == 255 and out == "" and "Permission denied" in err, "refused " + user)
+    s = client.logged_in("lane1", PASSWORD)
+    s.send("LIST-FILES ,TERMINAL\r")
+    client.check(s.wait("OWN:DATA") is not None, "LIST-FILES")
+    s.send("OK:BPUN\r")
+    client.check(s.wait("OK\r\n") is not None, "an ND-100 program")
+    s.send("TRAP2:DOM\r")
+    client.check(s.wait("START AFTER   2147483647") is not None, "an ND-500 program")
+    client.log_out(s)
+    print(s.text)
+
+
+def main():
+    if shutil.which("ssh") is None:
+        print("NOT RUN: no ssh client")
+        return NOT_RUN
+    with tempfile.TemporaryDirectory(prefix="sxssha") as top:
+        root = os.path.join(top, "root")
+        os.mkdir(root)
+        fill(root, sys.argv[2])
+        env = dict(os.environ, SDL_VIDEO_DRIVER="dummy", SDL_RENDER_DRIVER="software",
+                   XDG_CONFIG_HOME=top)
+        app = subprocess.Popen([sys.argv[1], "--root", root, "--mcp-port", "0"], env=env,
+                               stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                               stderr=subprocess.PIPE, text=True)
+        try:
+            port = None
+            for line in app.stderr:
+                m = re.search(r"ssh: listening on 127\.0\.0\.1 port (\d+), host key SHA256:", line)
+                if m:
+                    port = int(m.group(1))
+                    break
+            client.check(port is not None, "the program listens")
+            if port is not None:
+                client.PORT = port
+                client.DIR = top
+                # What it writes from here on is read, so that it never waits for a full pipe.
+                rest = client.drain(app.stderr)
+                talk()
+                app.terminate()
+                app.wait(30)
+                text = rest()
+                client.check(PASSWORD not in text and "wrong password" in text, "the log")
+        finally:
+            if app.poll() is None:
+                app.kill()
+            app.wait()
+    return 1 if client.FAILED else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

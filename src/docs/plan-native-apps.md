@@ -130,11 +130,6 @@ header), and hand it to nd100x, nd500x or the native loader.
 To be designed; the questions that decide it are below. Whatever the format, it carries a mark
 and a version, the entry point, and what the program needs from the kernel.
 
-### 7. The log-in screen
-
-User name and password in the middle of the screen, a warm colourful backdrop; replaces the
-command-line shortcut as the normal way in. Telnet/ssh users get the same identity model.
-
 ### 8. System settings
 
 One settings store (where: open - a file under the SINTRAN root is the first candidate) and a
@@ -173,7 +168,7 @@ Each built on SINTRAN III's own model. Order after the steps above, roughly as l
 7. **Batch and timed jobs:** SINTRAN's batch queue and the RT time queue, not a new scheduler.
 8. **Scripts:** the SINTRAN command language and mode files, extended as XCOM did (measure XCOM
    first).
-9. **Remote log-in:** telnet, then ssh; each line a terminal with its own session and log-in;
+9. **Remote log-in:** ssh is there (ssh-server.md), telnet is left; each line a terminal with its own session and log-in;
    what SINTRAN does with a hung-up user's programs is to be measured.
 10. **Printing:** a print server as an RT program over SINTRAN spool queues; out to PDF, a host
     printer or a VM's line printer.

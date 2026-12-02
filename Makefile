@@ -125,7 +125,7 @@ docs-check: ## The documentation checker (house standard)
 	python3 $(SRC)/tools/check-docs.py .
 
 format: ## clang-format every sintranx source file (not the submodules)
-	find $(SRC)/app $(SRC)/core $(SRC)/desktop $(SRC)/kernel $(SRC)/run $(SRC)/shell \
+	find $(SRC)/app $(SRC)/core $(SRC)/desktop $(SRC)/kernel $(SRC)/net $(SRC)/run $(SRC)/shell \
 		$(SRC)/system $(SRC)/tests -name '*.[ch]' -exec clang-format -i {} +
 
 clean: ## Remove the build folders this Makefile makes

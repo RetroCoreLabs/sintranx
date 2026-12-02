@@ -101,6 +101,30 @@ SxSubsystems *sx_runner_subsystems(SxRunner *r);
 SxSession *sx_session_create(SxRunner *r, SxConsole *con, const char *user, uint32_t login);
 
 /**
+ * @brief The session's terminal is at the other end of a network line (net/line.h), not a
+ *        window. LOGOUT at @ ends it, programs may not make the window call (MON 175B), and a
+ *        program waits in room before each monitor call. Before the first program runs.
+ * @param s    The session; NULL does nothing.
+ * @param room Returns when the line can take text, or *stop is not 0. On the program's thread.
+ * @param ctx  Passed to room; it must outlive the session.
+ */
+void sx_session_set_line(SxSession *s, void (*room)(void *ctx, const volatile int *stop),
+                         void *ctx);
+
+/** @brief Wait, on the shell's thread, until a line can take text; a window always can. */
+void sx_session_wait_room(SxSession *s);
+
+/** @brief Was sx_session_set_line called? false when s is NULL. */
+bool sx_session_is_line(const SxSession *s);
+
+/**
+ * @brief Write SINTRAN III's log-out text on the session's terminal: the time, --EXIT-- (as
+ *        measured: nd-lang docs/measurements/log-in-out-2026-12-02.md section 3).
+ * @param s The session; NULL does nothing.
+ */
+void sx_session_say_logout(SxSession *s);
+
+/**
  * @brief Free a session. No program may be running in it.
  * @param r The runner.
  * @param s The session; NULL does nothing.

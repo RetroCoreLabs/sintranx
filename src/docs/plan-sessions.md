@@ -52,7 +52,7 @@ are closed at log-out (ND-60.132.03 line 2994).
 |---|---|
 | Closing a 175B window | CLOSE event; the program decides. |
 | Ending sintranx | window close, MCP `quit`, `--exit-after`: the loop ends, demos are stopped and joined, windows closed one by one with the joins above. Nobody is asked. |
-| Remote users | None: no telnet or ssh exists. |
+| Remote users | ssh ([ssh-server.md](ssh-server.md)): a log-in session of kind ssh each. No telnet. |
 
 ## Design
 
@@ -64,7 +64,7 @@ New module `src/session/session.h`, a table with one lock, like `proc`:
 |---|---|
 | number | from 1, never given twice; 0 is "sintranx itself" |
 | user | as USERS.JSON spells it |
-| kind | desktop, telnet, ssh (the last two reserved until remote log-in exists) |
+| kind | desktop, telnet, ssh (telnet reserved until it exists) |
 | state | active, locked, ending |
 | started | time of the log-in |
 

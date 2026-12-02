@@ -32,6 +32,9 @@ static const Suite SUITES[] = {
     {"console", CONSOLE_TESTS}, {"shell", SHELL_TESTS},   {"wm", WM_TESTS},
     {"tasks", TASKS_TESTS},     {"kernel", KERNEL_TESTS}, {"core", CORE_TESTS},
     {"run", RUN_TESTS}, {"mcp", MCP_TESTS}, {"native", NATIVE_TESTS}, {"files", FILES_TESTS}, {"wincall", WINCALL_TESTS}, {"proc", PROC_TESTS}, {"tek", TEK_TESTS}, {"editor", EDITOR_TESTS},
+#ifdef SX_HAVE_SSH
+    {"ssh", ssh_tests},
+#endif
     {"subsys", SUBSYS_TESTS},   {"session", SESSION_TESTS}, {"page", PAGE_TESTS},
     {"logout", LOGOUT_TESTS},   {"password", PASSWORD_TESTS},
     {"gfx", gfx_tests},

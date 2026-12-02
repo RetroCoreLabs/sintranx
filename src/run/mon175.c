@@ -49,6 +49,12 @@ static int carry_out(MonContext *ctx, void *call, uint32_t block)
         mon_request_halt(ctx, "175B: this program has no process record for the window call");
         return SX_WIN_MUST_WAIT;
     }
+    if (caller->line)
+    {
+        mon_request_halt(ctx, "175B: this program opens windows; it can only run on the desktop, "
+                              "not on a terminal line");
+        return SX_WIN_MUST_WAIT;
+    }
     const SxWinMemory mem = caller->sub->window_memory(call);
     SxWinWait wait = {0, 0, -1};
     const int st = sx_win_call(caller->w, caller->owner, &mem, block, &wait);
