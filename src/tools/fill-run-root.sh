@@ -81,4 +81,19 @@ if [ -d "$ND500_DOMS" ]; then
 else
     echo "fill-run-root: ND500_DOMS ($ND500_DOMS) is not a folder: only TRAP2.DOM"
 fi
+
+# Files the programs read when they start: terminal tables (:VTM, e.g. DDBTABLES-E:VTM), error
+# texts (:ERR, UE-ERMSG-EN-C06:ERR) and the linker's own :INIT and :HELP. Without them
+# LINKER-B01 says 'DDBTABLES ... :VTM' FILE DOES NOT EXIST and has no help, unlike the nd500x
+# shell, whose SYSTEM folder holds them (ND500_SUPPORT, default ~/ND500USERS/SYSTEM).
+ND500_SUPPORT=${ND500_SUPPORT:-$HOME/ND500USERS/SYSTEM}
+if [ -d "$ND500_SUPPORT" ]; then
+    for f in "$ND500_SUPPORT"/*.VTM "$ND500_SUPPORT"/*.ERR "$ND500_SUPPORT"/*.INIT \
+             "$ND500_SUPPORT"/*.HELP; do
+        [ -e "$f" ] || continue
+        [ -e "$DEST/$(basename "$f")" ] || cp "$f" "$DEST/"
+    done
+else
+    echo "fill-run-root: ND500_SUPPORT ($ND500_SUPPORT) is not a folder: no terminal tables"
+fi
 echo "fill-run-root: programs in $DEST: $(ls "$DEST" | grep -ciE '\.(prog|bpun|dom)$')"
