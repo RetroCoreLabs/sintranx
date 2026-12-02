@@ -109,6 +109,11 @@ version, written before the decisions above. Outstanding:
   `Developer/MON/calls/175B_UserDef5.yaml` in the same piece of work. Two 175B commits there
   are local; NDInsight is pushed only when the owner says so, after `git merge origin/main`.
 
+### E. A text editor (native)
+
+Its own plan: `plan-editor.md` (owner, 2026-12-02): Notepad-like, menus, files through the
+monitor calls with parity, ISO 8859-1 on screen, cut and paste.
+
 ### 2. The kernel gateway and the native call layer - what is left
 
 Built: the native door (`src/native/native.h`): users, files, rights, file details, every call

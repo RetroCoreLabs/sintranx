@@ -139,7 +139,8 @@ with `TOO-OLD` when sintranx is older. A program that skips HELLO still works.
 (ND's VTM library is row first; this is not).
 
 **100 OPEN-WINDOW** in: width (16), height (16), flags (16: bit 0 resizable, bit 1 no close
-box), title text (address 32 at offset 24, length 16 at 28). Out: window handle (32 at 32).
+box, bit 2 maximise button, bit 3 minimise button - both asked
+for by the owner for the editor, 2026-12-02; maximise also needs resizable), title text (address 32 at offset 24, length 16 at 28). Out: window handle (32 at 32).
 
 **Text** is always an address and a length in bytes, checked against the program's own memory,
 copied in, never kept as an address. **Character set: 8-bit ISO 8859-1** (owner, 2026-12-02),
