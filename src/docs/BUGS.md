@@ -191,3 +191,14 @@ code, and ndmonlib checking across sessions.
 Read in the code 2026-12-02, not tried: run.c makes every session without setting a terminal
 number, so each has number 1 and `(SCRATCH)SCRATCH01:DATA`. Settled by: terminal numbers per
 session (plan-sessions.md, nd-lang request).
+
+## S19 - A native program file (.SNX) is not run
+
+What is in one is not designed (plan-native-apps.md, question 1). The native subsystem claims the
+type and refuses: "native files: not in sintranx yet" (test `subsys_native`). Settled by: the answer
+to that question, then the loader in `src/subsys/native`.
+
+## S20 - Lock, Logout and Shutdown in the start menu are refused
+
+Each opens a box that says why (`src/apps/notice.h`, test `editor_notice`). Settled by: plan-sessions.md
+L7 and L9 (Lock), L6 (Logout), L8 (Shutdown).

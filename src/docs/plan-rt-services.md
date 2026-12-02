@@ -2,7 +2,7 @@
 
 Outstanding work only; finished items are deleted. Owner's request of 2026-12-02.
 
-**Next:** V0 (a service record is read and checked). V3 and later wait for S1 to S6 and L1 of
+**Next:** V0 (a service record is read and checked). V3 and later wait for L1 of
 `plan-sessions.md`.
 
 Marks: **(inference)** was not seen directly. **[not found: ...]** is a SINTRAN III
@@ -136,8 +136,7 @@ thread costs little (inference).
 
 **One way in and out.** Start: `sx_program_start` with session 0. Stop: `sx_program_stop(number)`. End:
 how it ended, from the subsystem, as a value and not as text: ended itself, stopped by a monitor
-call, fault, aborted, not loaded. `sx_run_program` gives -1 and a text today, so this is asked of step S1 of
-`plan-sessions.md`. The manager does not test the kind of machine anywhere.
+call, fault, aborted, not loaded. The value is there (`SxProgramEnd`, subsys.h). The manager does not test the kind of machine anywhere.
 
 ### States
 
@@ -407,7 +406,7 @@ S up to half a day, M one to two days (guesses). Each ends with all tests green.
 | V0 | Record: read, check, write, rights; states, order, rings, restart rules, with a fake clock and fake programs | M | `unit_services`: every refusal by name; the ring; a record a friend may write is refused; a 4th bad end gives failed; the rules table row by row | |
 | V1 | Service thread and queue, with fake programs | M | two threads ask at once; a program that never ends does not hold the thread; stop order is the reverse of the start order | V0 |
 | V2 | Output with no terminal: a console that writes to a SINTRAN file; a read stops by name | S | in `unit_services`: text in the file with the limit and the old copy; a read ends the program with the text | V0 |
-| V3 | Real start and stop through `sx_program_start/stop`, with a native test service | M | `test_services`: record, start, running, list in the RT group with session 0, stop, abort, restart; how it ended is a value | S1, S5, S6, L1 |
+| V3 | Real start and stop through `sx_program_start/stop`, with a native test service | M | `test_services`: record, start, running, list in the RT group with session 0, stop, abort, restart; how it ended is a value | L1 |
 | V4 | Boot start, `--no-services`, Shutdown order | M | app test: two services with AFTER start in order; one that does not end is named and Shutdown ends in time; the log-in screen is up although one hangs | V3, L8 |
 | V5 | Not touched by Logout and Lock | S | app test: a service of session 0 runs through both | V3, L6, L7 |
 | V6 | MCP tools; the log lines; the services window | M | `test_mcp_app`: start, stop and list; a user not allowed by section 6 is refused | V3; window: its own piece of work after the editor |

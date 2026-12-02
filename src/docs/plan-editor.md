@@ -3,7 +3,7 @@
 Outstanding work only; finished items are deleted.
 
 **Next:** E4, cut, copy, paste and undo with the host's clipboard (owner, 2026-12-02: the Windows, Linux
-or Mac clipboard), after plan-sessions.md S0 to S6, which changes the same files.
+or Mac clipboard).
 
 ## What the owner asked for (2026-12-02)
 
