@@ -324,6 +324,11 @@ static const uint16_t OK_PROGRAM[] = {0171001, 0170400 | 'O', 0153002, 0170400,
 /* Prints ?, reads a byte, writes it, ends. */
 static const uint16_t ECHO_PROGRAM[] = {0171001, 0170400 | '?', 0153002, 0170400, 0171001, 0153001,
                                         0170400, 0171001,       0153002, 0170400, 0153000};
+/* Writes [\]{|} and a [ with the parity bit set, ends. */
+#define PUT(c) 0171001, 0170400 | (c), 0153002, 0170400
+static const uint16_t TEXT_PROGRAM[] = {PUT('['), PUT('\\'),      PUT(']'), PUT('{'),
+                                        PUT('|'), PUT('}'), 0171001, 044004, 0153002,
+                                        0170400,  0153000,  0333};
 /* Writes X for ever: SAT 1, SAA 'X', MON 2, SAA 0, JMP *-4. */
 static const uint16_t FLOOD_PROGRAM[] = {0171001, 0170400 | 'X', 0153002, 0170400, 0124000 | 0374};
 
@@ -346,6 +351,7 @@ static void fill_root(const char *dir)
     (void)snprintf(sub, sizeof sub, "%s/SYSTEM", dir);
     CHECK(write_bpun(sub, "OK.BPUN", OK_PROGRAM, sizeof OK_PROGRAM / 2) == 0);
     CHECK(write_bpun(sub, "ECHO.BPUN", ECHO_PROGRAM, sizeof ECHO_PROGRAM / 2) == 0);
+    CHECK(write_bpun(sub, "TEXT.BPUN", TEXT_PROGRAM, sizeof TEXT_PROGRAM / 2) == 0);
     CHECK(write_bpun(sub, "FLOOD.BPUN", FLOOD_PROGRAM, sizeof FLOOD_PROGRAM / 2) == 0);
     CHECK(copy_file(getenv("SX_TEST_DOM"), sub, "TRAP2.DOM") == 0);
     CHECK(copy_file(getenv("SX_TEST_WINDOW_DOM"), sub, "WINDOW.DOM") == 0);

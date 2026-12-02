@@ -55,9 +55,11 @@ def environment(password):
 class Session:
     """An ssh client in a pseudo terminal."""
 
-    def __init__(self, user, password):
+    def __init__(self, user, password, size=None):
         self.pid, self.fd = pty.fork()
         if self.pid == 0:
+            if size is not None:
+                fcntl.ioctl(0, termios.TIOCSWINSZ, struct.pack("HHHH", *size, 0, 0))
             os.execvpe("ssh", options(user), environment(password))
         self.text = ""
         self.at = 0
@@ -181,6 +183,39 @@ def test_session():
     log_out(s)
 
 
+def test_characters():
+    """The windows' rule (app/main.c, SDL_EVENT_TEXT_INPUT): a character that is not ASCII gives no
+    key; what a program writes is 7-bit, whatever its parity."""
+    s = logged_in("LANE1", "secret1")
+    s.send("W\xc3\xa5HO-IS\xe2\x82\xac-ON\xf0\x9f\x98\x80\r")  # a-ring, euro sign, a face
+    check(s.wait("WHO-IS-ON: not in sintranx yet") is not None, "a line with such characters")
+    s.send("ECHO:BPUN\r")
+    check(s.wait(r"\?") is not None, "the program asks")
+    s.send("\xc3")  # one character in two pieces
+    s.send("\xb8q")
+    check(s.wait("q") is not None, "the program reads the key after it")
+    s.send("TEXT:BPUN\r")
+    check(s.wait(r"TEXT:BPUN\r\n\[\\\]\{\|\}\[") is not None, "the bytes of national characters")
+    log_out(s)
+    check(s.text.isascii(), "7-bit text only, which is UTF-8 too")
+
+
+def test_size():
+    """The shell's rows are 80 characters wide whatever the client's window is."""
+    lists = []
+    s = Session("LANE1", "secret1", (24, 40))
+    for rows, cols in ((24, 40), (60, 200)):
+        s.size(rows, cols)
+        check(s.wait("@") is not None, "a prompt")
+        s.send("LIST\t\t")
+        m = s.wait(r"\r\n(LIST[^@]*LIST-ALL-OPEN-FILES\r\n)")
+        lists.append(m.group(1) if m else None)
+        s.send("\x7f" * 4 + "\r")
+    check(lists[0] is not None and lists[0] == lists[1], "the same list: " + repr(lists))
+    s.send("LOGOUT\r")
+    check(s.wait("--EXIT--") is not None and s.ended() == 0, "log out")
+
+
 def test_two():
     a = logged_in("LANE1", "secret1")
     b = logged_in("LANE1", "secret1")
@@ -269,7 +304,7 @@ def main():
     global PORT, DIR
     PORT = int(sys.argv[1])
     DIR = sys.argv[2]
-    for t in (test_refusals, test_session, test_only_a_shell, test_two, test_slow_reader,
+    for t in (test_refusals, test_session, test_characters, test_size, test_only_a_shell, test_two, test_slow_reader,
               test_many_connections, test_no_terminal):
         start = time.monotonic()
         t()
