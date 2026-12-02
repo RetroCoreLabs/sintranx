@@ -365,8 +365,6 @@ console and commands. Tests keep it so: `subsys_nd100_includes`, `subsys_nd500_i
 | `find_caller`, `SxMon175Caller` | 8439376 | the window call's handlers need the program of the session being served; find by the console, as run.c owns the session |
 
 The door, the process table, the window call service, the terminal session and the runner stay.
-`sx_program_find` and `sx_program_kind` (`run/program_find.h`) are used only by tests; removing them
-is the owner's decision.
 
 ### What is left of the target
 

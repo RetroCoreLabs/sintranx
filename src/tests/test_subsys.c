@@ -411,7 +411,7 @@ static void test_nd500_includes(void)
     check_includes("external/nd100x/external/nd500x/src", "/subsys/nd500/");
 }
 
-/* Nobody asks which kind a program is: SX_PROG_ is only in the old lookup by file name. */
+/* Nobody asks which kind a program is: SX_PROG_, the old lookup's kinds, is nowhere. */
 static int check_kinds(const char *path, const struct stat *st, int flag, struct FTW *ftw)
 {
     (void)st;
@@ -419,8 +419,7 @@ static int check_kinds(const char *path, const struct stat *st, int flag, struct
     const size_t len = strlen(path);
     if (flag != FTW_F || len < 2 ||
         (strcmp(path + len - 2, ".c") != 0 && strcmp(path + len - 2, ".h") != 0) ||
-        strstr(path, "/external/") != NULL || strstr(path, "/tests/") != NULL ||
-        strstr(path, "/run/program_find.") != NULL)
+        strstr(path, "/external/") != NULL || strstr(path, "/tests/") != NULL)
     {
         return 0;
     }

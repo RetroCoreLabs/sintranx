@@ -26,7 +26,7 @@
  * @brief Run the command line on a console until its input ends (the window closes) or EXIT
  *        is typed (sintranx's own command: the window is to be closed).
  *
- * A name that is no command is looked for as a program in the runner's root (sx_program_find)
+ * A name that is no command is looked for as a program (sx_session_program)
  * and run in the terminal's session, the rest of the line as its command text (MON 12B).
  *
  * @param con     The console: keys in, text out.

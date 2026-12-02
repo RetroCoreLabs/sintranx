@@ -103,7 +103,7 @@ target_link_libraries(sxnativesub PUBLIC sxsubsys PRIVATE house_warnings)
 # The sintranx shell: line editing, command lookup, the command loop.
 # Running programs: the program lookup, the terminal sessions, nd100x's run library with its
 # MON calls queued to the kernel thread (run/run.h).
-add_library(sxrun STATIC run/run.c run/mon175.c run/program_find.c session/password.c)
+add_library(sxrun STATIC run/run.c run/mon175.c session/password.c)
 target_include_directories(sxrun PUBLIC run)
 target_link_libraries(sxrun PUBLIC sxconsole sxkernel sxproc sxsubsys PRIVATE sxnd100 sxnd500 sxnativesub mon house_warnings)
 

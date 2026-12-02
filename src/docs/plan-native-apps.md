@@ -116,7 +116,7 @@ Later (owner, 2026-12-02, seen on screen):
 
 ### 5. One loader for every binary format
 
-`sx_program_kind` today knows .DOM from the rest by its name. To do: recognise each format by
+Today each subsystem claims a file by its name's ending. To do: recognise each format by
 its content where it has a mark (BPUN's preamble, the :PROG header, the domain header, the .snx
 header), and hand it to nd100x, nd500x or the native loader.
 

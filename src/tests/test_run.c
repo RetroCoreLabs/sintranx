@@ -34,7 +34,6 @@
 #include "mon_session.h"
 #include "proc.h"
 #include "program.h"
-#include "program_find.h"
 #include "reaper.h"
 #include "run.h"
 #include "shell.h"
@@ -145,14 +144,6 @@ static int write_bpun(const char *path, const uint16_t *words, uint16_t n)
     return (fclose(f) == 0) ? 0 : -1;
 }
 
-static int touch(const char *dir, const char *name)
-{
-    char path[512];
-    (void)snprintf(path, sizeof path, "%s/%s", dir, name);
-    FILE *f = fopen(path, "wb");
-    return (f != NULL && fclose(f) == 0) ? 0 : -1;
-}
-
 static int remove_entry(const char *path, const struct stat *st, int flag, struct FTW *ftw)
 {
     (void)st;
@@ -184,13 +175,6 @@ static int write_users(const char *dir)
                 "{\"name\":\"GUEST\",\"directory_index\":0,\"user_index\":9}]}\n",
                 f);
     return fclose(f);
-}
-
-static void remove_in(const char *dir, const char *name)
-{
-    char path[512];
-    (void)snprintf(path, sizeof path, "%s/%s", dir, name);
-    (void)remove(path);
 }
 
 /* ---- MON 175B from ND programs (run/mon175.c) ---- */
@@ -605,31 +589,6 @@ static void test_run_texts(void)
     procs_check_and_free(&procs, 4);
     CHECK(sx_core_stop(k) == 0);
     sx_kernel_stop(k);
-    remove_tree(dir);
-}
-
-/* The lookup: exact name, then .BPUN, .PROG, .DOM, any case; .xat side files never. */
-static void test_program_find(void)
-{
-    char dir[] = "/tmp/sxfindXXXXXX";
-    CHECK(mkdtemp(dir) != NULL);
-    CHECK(touch(dir, "edit.prog") == 0);
-    CHECK(touch(dir, "EDIT.BPUN") == 0);
-    CHECK(touch(dir, "link.dom") == 0);
-    CHECK(touch(dir, "only.prog.xat") == 0);
-    char out[600];
-    CHECK(sx_program_find(dir, "edit", out, sizeof out) == SX_PROG_ND100);
-    CHECK(strstr(out, "/EDIT.BPUN") != NULL); /* .BPUN before .PROG */
-    CHECK(sx_program_find(dir, "LINK", out, sizeof out) == SX_PROG_ND500);
-    CHECK(sx_program_find(dir, "only", out, sizeof out) == SX_PROG_NONE);
-    CHECK(sx_program_find(dir, "none", out, sizeof out) == SX_PROG_NONE);
-    CHECK(sx_program_find(dir, "../x", out, sizeof out) == SX_PROG_NONE);
-    CHECK(sx_program_find(dir, "edit", out, 4) == SX_PROG_NONE); /* does not fit */
-    CHECK(sx_program_find(NULL, "edit", out, sizeof out) == SX_PROG_NONE);
-    remove_in(dir, "edit.prog");
-    remove_in(dir, "EDIT.BPUN");
-    remove_in(dir, "link.dom");
-    remove_in(dir, "only.prog.xat");
     remove_tree(dir);
 }
 
@@ -1439,7 +1398,6 @@ const TestCase run_tests[] = {
     {"run_texts", test_run_texts},
     {"shell_file_commands", test_shell_file_commands},
     {"run_nd500_program", test_run_nd500_program},
-    {"program_find", test_program_find},
     {"run_nd100_program", test_run_nd100_program},
     {"session_users", test_session_users},
     {"reaper", test_reaper},

@@ -172,7 +172,6 @@ has no host path.
 |---|---|
 | `core/core.c` 27, `app/main.c` (`--root`) | one root, given to `mon_config_set_sintran_root` |
 | `run/run.c` (root in SxRunner; user check 243; `mon_command_program` 469) | the program is a host path |
-| `run/program_find.c` | host folder; used only by tests (plan-sessions.md 368) |
 | `native/native.c` 103, 156, 228-231, 321; `native.h` 96-150 | user list of the root; a file is (user, NAME:TYPE); rights through a host path |
 | `native/nativetext.c` 91, 135, 163, 337 | `(USER)NAME:TYPE` |
 | `apps/files.c` 90, 204, 339 | users of the root, `(USER)NAME:TYPE` started |
