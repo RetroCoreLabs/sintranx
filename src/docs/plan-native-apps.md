@@ -3,7 +3,8 @@
 Outstanding work only; finished items are deleted. Owner's answers of 2026-12-02 are the
 source of every decision written as decided below.
 
-Next: W5, the graphics library (ND-100 and ND-500 programs reach the window call, src/run/mon175,
+Next: the editor, `plan-editor.md`, with the parts of W8 it needs; then W5, the graphics library
+(owner, 2026-12-02; ND-100 and ND-500 programs reach the window call, src/run/mon175,
 the process record is src/proc). Also open: which national variants a terminal can show (check RetroTerm).
 
 ## What the owner asked for (2026-12-02)

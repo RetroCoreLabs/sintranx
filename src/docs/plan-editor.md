@@ -2,8 +2,8 @@
 
 Outstanding work only; finished items are deleted.
 
-**Next:** waits for W2 and the window call's menu bar, text area and dialogs (owner,
-2026-12-02: built on the same call ND programs use); then E1.
+**Next:** now (owner, 2026-12-02), before the graphics library: first the window call's menu bar,
+text area and dialogs (W8, only these), then E1.
 
 ## What the owner asked for (2026-12-02)
 

@@ -16,6 +16,13 @@ nd-lang `docs/plan-modern-sintran.md`.
   sessions and programs, like the local windows.
 - Ideas, to be refined as the system grows (owner, 2026-12-01).
 
+## Terminal emulation (after the editor and graphics; owner, 2026-12-02)
+
+- The terminal window needs VT100 (terminal type 6) or, better, TDV 2200 (terminal type 93), and the
+  virtual keyboard. Window size: 80 x 25 for TDV, 80 x 24 for VT100. Today it is plain text
+  80 x 24 (BUGS S15).
+- The TDV emulation in C: an agent of its own, from the RetroTermWeb repository.
+
 ## Shell
 
 - **TAB completion of programs** in the directory (commands complete already).
