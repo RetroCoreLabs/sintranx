@@ -184,8 +184,8 @@ mode file is run first, then the BOOT services.
   the `nd100_run.h` tick and nd-lang's plan-many-cpus). A native thread cannot be ended safely by force; it
   becomes "not ending".
 - **Restart** is stop, then start when it has ended.
-- Reservations, and files (Q3), are given back by ndmonlib at the end of the program (`plan-sessions.md`
-  section 7: today a top-level program's end clears the reservations of every session; request 2).
+- Reservations, and files (Q3), are given back by ndmonlib at the end of the program. Today a reservation
+  belongs to a terminal session and is given back at its log-out, not at a program's end (request 2).
 
 ### A service that fails
 
@@ -384,7 +384,7 @@ and systemd.unit not to their end). SDL's header was read in the repository.
 
 1. **104B SuspendProgram must wait off the kernel thread** (by `mon_wait.h`), like a wait for input, and be ended by
    abort. And the same look at every call that can sleep or wait, 122B with "wait while busy" first.
-2. **Reservations and files by program and session** (`plan-sessions.md` section 7, 1 and 2): a service's end
+2. **Reservations and files by program**: by session is there (ndmonlib `mon_session_end`); a service's end
    must give back its own only.
 3. **RT programs in the records**: an RT description for a program with no terminal (today MonSystem's
    table holds terminals' background programs only, 8 of them, by terminal), a name, a priority, and the

@@ -158,9 +158,39 @@ static void test_page_draw(void)
     SDL_DestroySurface(s);
 }
 
+/* The form for a new password: three secret fields, one below the other, the buttons below them. */
+static void test_page_password_form(void)
+{
+    SDL_Surface *s = SDL_CreateSurface(W, H, SDL_PIXELFORMAT_RGBA32);
+    SDL_Renderer *r = SDL_CreateSoftwareRenderer(s);
+    CHECK(r != NULL);
+    sx_page_init(&g_page, "Change password");
+    (void)sx_page_add_field(&g_page, "Old", true);
+    (void)sx_page_add_field(&g_page, "New", true);
+    (void)sx_page_add_field(&g_page, "Again", true);
+    (void)sx_page_add_button(&g_page, "Change");
+    (void)sx_page_add_button(&g_page, "Cancel");
+    (void)sx_page_text(&g_page, "secret");
+    sx_page_draw(r, &g_page, W, H, true);
+    CHECK(SDL_RenderPresent(r));
+    picture(s, "change.bmp");
+    for (int i = 1; i < 3; i++)
+    {
+        const SxRect above = sx_page_field_rect(&g_page, W, H, i - 1);
+        const SxRect field = sx_page_field_rect(&g_page, W, H, i);
+        CHECK(field.y >= above.y + above.h);
+    }
+    const SxRect last = sx_page_field_rect(&g_page, W, H, 2);
+    const SxRect button = sx_page_button_rect(&g_page, W, H, 0);
+    CHECK(button.y >= last.y + last.h && button.y + button.h <= H);
+    SDL_DestroyRenderer(r);
+    SDL_DestroySurface(s);
+}
+
 const TestCase page_tests[] = {
     {"page_keys", test_page_keys},
     {"page_mouse", test_page_mouse},
     {"page_draw", test_page_draw},
+    {"page_password_form", test_page_password_form},
     {NULL, NULL},
 };

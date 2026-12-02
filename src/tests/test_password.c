@@ -31,7 +31,10 @@ typedef struct
     SxRunner *r;
 } World;
 
-/* WORD has the word of AF (1116B) only; BARE no password; BAD a value of the wrong form. */
+/* HASHA to HASHD have a hash of one round, so that a check of theirs is quick (valgrind): AF, ORANGE,
+ * TIGER42, SECRET (secret folded). SLOW has SECRET with the 600000 rounds of a new one. All from
+ * Python's hashlib. Every other user's check takes the full time (password.h).
+ * WORD has the word of AF (1116B) only; BARE no password; BAD a value of the wrong form. */
 static void world_up(World *w)
 {
     (void)snprintf(w->dir, sizeof w->dir, "/tmp/sxpwXXXXXX");
@@ -43,6 +46,21 @@ static void world_up(World *w)
     (void)fputs("{\"users\":[{\"name\":\"SYSTEM\",\"directory_index\":0,\"user_index\":0},"
                 "{\"name\":\"BARE\",\"directory_index\":0,\"user_index\":1},"
                 "{\"name\":\"WORD\",\"directory_index\":0,\"user_index\":2,\"ndfs.password\":590},"
+                "{\"name\":\"HASHA\",\"directory_index\":0,\"user_index\":4,\"password\":"
+                "\"pbkdf2-sha256:1:000102030405060708090a0b0c0d0e0f:"
+                "bcdea92d43d4ae94adcdc546b50c65da81794373253c26df1a28a0e3f00a82aa\"},"
+                "{\"name\":\"HASHB\",\"directory_index\":0,\"user_index\":5,\"password\":"
+                "\"pbkdf2-sha256:1:000102030405060708090a0b0c0d0e0f:"
+                "1eca6e0c6527f72ebb29157566191ee4b77f05cb3f3c15c02b745b80662109ca\"},"
+                "{\"name\":\"HASHC\",\"directory_index\":0,\"user_index\":6,\"password\":"
+                "\"pbkdf2-sha256:1:000102030405060708090a0b0c0d0e0f:"
+                "5620db15815b624abfdb4774d4f918becfdc606f80a4e929602a211fb435009b\"},"
+                "{\"name\":\"HASHD\",\"directory_index\":0,\"user_index\":7,\"password\":"
+                "\"pbkdf2-sha256:1:000102030405060708090a0b0c0d0e0f:"
+                "fa53ea0852618199b0679d3970f759368ecc8e041c43fc6c68b1efedb3e3ec0f\"},"
+                "{\"name\":\"SLOW\",\"directory_index\":0,\"user_index\":8,\"password\":"
+                "\"pbkdf2-sha256:600000:000102030405060708090a0b0c0d0e0f:"
+                "88a8111f5af88fc78b86d9d188be9b09b0168b1c60eef4b1b0ce38bf3df95304\"},"
                 "{\"name\":\"BAD\",\"directory_index\":0,\"user_index\":3,\"password\":\"x\"}]}\n",
                 f);
     CHECK(fclose(f) == 0);
@@ -86,27 +104,18 @@ static void test_password_words(void)
     World w;
     world_up(&w);
     static const char *const TEXTS[] = {"AF", "ORANGE", "TIGER42", "secret"};
-    const char *old = "";
+    static const char *const USERS[] = {"HASHA", "HASHB", "HASHC", "hashd"};
     for (int i = 0; i < 4; i++)
     {
-        CHECK(change(&w, "BARE", old, TEXTS[i]) == 0);
-        CHECK(sx_password_check(w.r, "BARE", TEXTS[i]) == SX_PASSWORD_RIGHT);
-        old = TEXTS[i];
-        if (i == 0)
-        {
-            /* Another text with the same word, with the hash there. */
-            CHECK(sx_password_check(w.r, "BARE", "@N") == SX_PASSWORD_WRONG);
-        }
-        if (i == 1)
-        {
-            CHECK(sx_password_check(w.r, "bare", "orange") == SX_PASSWORD_RIGHT);
-            CHECK(change(&w, "BARE", "APPLE", "X") == -1);
-        }
+        CHECK(sx_password_check(w.r, USERS[i], TEXTS[i]) == SX_PASSWORD_RIGHT);
+        CHECK(sx_password_check(w.r, USERS[i], TEXTS[(i + 1) % 4]) == SX_PASSWORD_WRONG);
+        CHECK(sx_password_check(w.r, USERS[i], "") == SX_PASSWORD_WRONG);
     }
-    CHECK(sx_password_check(w.r, "BARE", "") == SX_PASSWORD_WRONG);
-    CHECK(!sx_password_is_none(w.r, "BARE"));
-    CHECK(change(&w, "BARE", "secret", "") == 0); /* no password again */
-    CHECK(sx_password_is_none(w.r, "BARE"));
+    CHECK(sx_password_check(w.r, "HASHB", "orange") == SX_PASSWORD_RIGHT);
+    CHECK(sx_password_check(w.r, "HASHA", "@N") == SX_PASSWORD_WRONG); /* AF's word, not its hash */
+    CHECK(change(&w, "HASHB", "APPLE", "X") == -1);
+    CHECK(change(&w, "HASHB", "ORANGE", "") == 0); /* no password from now on */
+    CHECK(sx_password_is_none(w.r, "HASHB") && !sx_password_is_none(w.r, "HASHA"));
     world_down(&w);
 }
 
@@ -126,6 +135,7 @@ static void test_password_kinds(void)
     char longer[MON_PASSWORD_TEXT_MAX + 2];
     memset(longer, 'A', sizeof longer);
     longer[sizeof longer - 1] = '\0';
+    CHECK(sx_password_check(w.r, "HASHA", longer) == SX_PASSWORD_WRONG);
     CHECK(sx_password_check(w.r, "WORD", longer) == SX_PASSWORD_WRONG);
     CHECK(change(&w, "WORD", "", "NEW") == -1);
     CHECK(change(&w, "WORD", "AF", "AF") == 0); /* the same one may be chosen */
@@ -146,7 +156,7 @@ typedef struct
 static int SDLCALL check_thread(void *arg)
 {
     CheckArgs *a = arg;
-    a->answer = sx_password_check(a->w->r, "BARE", "SOMETHING");
+    a->answer = sx_password_check(a->w->r, "SLOW", "SOMETHING");
     SDL_SetAtomicInt(&a->done, 1);
     return 0;
 }
@@ -163,7 +173,6 @@ static void test_password_threads(void)
 {
     World w;
     world_up(&w);
-    CHECK(change(&w, "BARE", "", "SECRET") == 0);
     CheckArgs a = {.w = &w};
     SDL_Thread *t = SDL_CreateThread(check_thread, "check", &a);
     int answered = 0;
@@ -176,7 +185,7 @@ static void test_password_threads(void)
     SDL_WaitThread(t, NULL);
     CHECK(answered >= 10 && a.answer == SX_PASSWORD_WRONG);
     const Uint64 t0 = SDL_GetTicksNS();
-    CHECK(sx_password_check(w.r, "BARE", "SECRET") == SX_PASSWORD_RIGHT);
+    CHECK(sx_password_check(w.r, "SLOW", "SECRET") == SX_PASSWORD_RIGHT);
     const Uint64 t1 = SDL_GetTicksNS();
     CHECK(sx_password_check(w.r, "NOBODY", "SECRET") == SX_PASSWORD_NO_USER);
     const Uint64 t2 = SDL_GetTicksNS();

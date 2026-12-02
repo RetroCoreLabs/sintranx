@@ -12,8 +12,8 @@ nd-lang `docs/plan-modern-sintran.md`.
   itself to `system/tasks.h` when it starts: the kernel thread, the file system, COSMOS, XMSG,
   RT programs. The program a terminal runs replaces "shell" in its row. A list longer than
   25 rows needs scrolling.
-- **Remote users**: ssh is there ([ssh-server.md](ssh-server.md)); left: telnet, public keys, a
-  terminal of the client's window size, national characters.
+- **Remote users**: ssh is there ([ssh-server.md](ssh-server.md)); left: telnet and public
+  keys. Size (80 x 25) and national characters wait for the windows to have them.
 - Ideas, to be refined as the system grows (owner, 2026-12-01).
 
 ## Terminal emulation (after the editor and graphics; owner, 2026-12-02)
