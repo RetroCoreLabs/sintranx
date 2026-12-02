@@ -34,6 +34,7 @@ static const Suite SUITES[] = {
     {"run", RUN_TESTS}, {"mcp", MCP_TESTS}, {"native", NATIVE_TESTS}, {"files", FILES_TESTS}, {"wincall", WINCALL_TESTS}, {"proc", PROC_TESTS}, {"tek", TEK_TESTS}, {"editor", EDITOR_TESTS},
     {"subsys", SUBSYS_TESTS},   {"session", SESSION_TESTS}, {"page", PAGE_TESTS},
     {"logout", LOGOUT_TESTS},   {"password", PASSWORD_TESTS},
+    {"gfx", gfx_tests},
 };
 
 /* Run the tests of one suite that match filter (NULL: all); adds to run and failed. */

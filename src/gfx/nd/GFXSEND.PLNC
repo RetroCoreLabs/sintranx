@@ -1,0 +1,36 @@
+% GFXSEND - the graphics library's own call: run in sintranx (tests/test_gfx.c). HELLO, then
+% a batch that fills and is sent by the library. Prints each status and the words kept.
+%
+% SPDX-License-Identifier: GPL-2.0-only
+% Copyright (C) 2026 RetroCore Labs
+MODULE gfxsend
+$INCLUDE SXGFX:IMPT
+INTEGER ARRAY : stack(0:2000)
+INTEGER2 ARRAY : blk(0:31)
+INTEGER2 ARRAY : bat(0:33)
+
+PROGRAM : main
+    INTEGER : st, i
+    INISTACK stack
+    SGHELO(blk, 1) =: st
+    OUTPUT(1, 'I', SGCALL(blk))
+    OUTPUT(1, 'A', '$')
+    SGHELO(blk, 2) =: st
+    OUTPUT(1, 'I', SGCALL(blk))
+    OUTPUT(1, 'A', '$')
+    % 18 words of stream: the header and three MOVE records of 4 words, the fourth sends
+    SGBEG(bat, 1, 2, 1) =: st
+    FOR i IN 1:4 DO
+        OUTPUT(1, 'I', SGMOV(bat, 0.5, 0.25))
+        OUTPUT(1, 'A', ' ')
+        OUTPUT(1, 'I', bat(14))
+        OUTPUT(1, 'A', '$')
+    ENDFOR
+    OUTPUT(1, 'I', SGSEND(bat))
+    OUTPUT(1, 'A', ' ')
+    OUTPUT(1, 'I', bat(0))
+    OUTPUT(1, 'A', ' ')
+    OUTPUT(1, 'I', bat(13))
+    OUTPUT(1, 'A', '$')
+ENDROUTINE
+ENDMODULE

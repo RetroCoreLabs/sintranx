@@ -1,0 +1,214 @@
+% GFXTEST - the shared test of the graphics library on the ND-100 and the ND-500: fills the
+% blocks and batches that tests/test_gfx.c fills natively and prints their words in hex, so
+% the three outputs can be compared. No call is made.
+%
+% SPDX-License-Identifier: GPL-2.0-only
+% Copyright (C) 2026 RetroCore Labs
+MODULE gfxtest
+$INCLUDE SXGFX:IMPT
+INTEGER ARRAY : stack(0:2000)
+INTEGER2 ARRAY : blk(0:31)
+INTEGER2 ARRAY : bat(0:79)
+INTEGER2 ARRAY : small(0:8)
+INTEGER2 ARRAY : tiny(0:21)
+REAL ARRAY : px(0:2) := (0.1, 0.25, -0.5)
+REAL ARRAY : py(0:2) := (0.9, 1.0, -2.0)
+BYTES : digits := '0123456789ABCDEF'
+BYTES : one := ' '
+BYTES : word5 := 'ABCDE'
+INTEGER : st
+INTEGER2 : r16
+INTEGER4 : r32
+INTEGER4 : win, elem, adr
+
+ROUTINE VOID, VOID (INTEGER) : hexDigit(d)
+    digits(d AND 15) =: one(0)
+    OUTPUT(1, 'A', one)
+ENDROUTINE
+
+ROUTINE VOID, VOID (INTEGER2) : hexWord(w)
+    INTEGER : v
+    w =: v
+    OUTPUT(1, 'A', ' ')
+    hexDigit(v SHIFT (-12))
+    hexDigit(v SHIFT (-8))
+    hexDigit(v SHIFT (-4))
+    hexDigit(v)
+ENDROUTINE
+
+ROUTINE VOID, VOID : newLine
+    OUTPUT(1, 'A', '$')
+ENDROUTINE
+
+ROUTINE VOID, VOID (BYTES, INTEGER) : status(name, s)
+    OUTPUT(1, 'A', name)
+    OUTPUT(1, 'A', ' ')
+    OUTPUT(1, 'I', s)
+    newLine
+ENDROUTINE
+
+% The words from first on, n of them, eight a line.
+ROUTINE VOID, VOID (INTEGER2 ARRAY, INTEGER, INTEGER) : words(b, first, n)
+    INTEGER : i
+    FOR i IN 0 : n - 1 DO
+        hexWord(b(first + i))
+        IF (i AND 7) = 7 THEN
+            newLine
+        ENDIF
+    ENDFOR
+    IF (n AND 7) >< 0 THEN
+        newLine
+    ENDIF
+ENDROUTINE
+
+% A block: its name, the fill's status, the words its size field says.
+ROUTINE VOID, VOID (BYTES, INTEGER) : show(name, s)
+    status(name, s)
+    words(blk, 0, blk(3) / 2)
+    FOR st IN 0 : 31 DO
+        -1 =: blk(st)
+    ENDFOR
+ENDROUTINE
+
+% A batch: the status of the last record, the stream.
+ROUTINE VOID, VOID (BYTES, INTEGER) : stream(name, s)
+    status(name, s)
+    words(bat, 16, bat(14))
+ENDROUTINE
+
+ROUTINE VOID, VOID : blocks
+    show('QUERY', SGQURY(blk))
+    show('HELLO', SGHELO(blk, 1))
+    show('OPEN-WINDOW', SGOPNW(blk, 400, 200, 5, adr, 11))
+    show('CLOSE-WINDOW', SGCLSW(blk, win))
+    show('SET-TITLE', SGTITL(blk, win, adr, 7))
+    show('MOVE-RESIZE', SGMOVE(blk, win, -5, 60, 320, 240))
+    show('SHOW-HIDE', SGSHOW(blk, win, 1))
+    show('CREATE-ELEMENT', SGMAKE(blk, 2, win, 10, 20, 80, 24, adr, 5))
+    show('DESTROY-ELEMENT', SGDEST(blk, elem))
+    show('SET-PROPERTY', SGPUTP(blk, elem, 9, -1))
+    show('GET-PROPERTY', SGGETP(blk, elem, 5))
+    show('SET-TEXT', SGTEXT(blk, elem, adr, 12))
+    show('GET-TEXT', SGGTXT(blk, elem, adr, 80))
+    show('REPLACE-TEXT', SGREPL(blk, elem, 100000, 100010, adr, 33))
+    show('READ-TEXT', SGREAD(blk, elem, 70000, adr, 64))
+    show('INSERT-ROW', SGIROW(blk, elem, 3, adr, 6))
+    show('REMOVE-ROWS', SGRROW(blk, elem, 2, 4))
+    show('EDIT-TEXT', SGEDIT(blk, elem, 3))
+    show('WAIT-EVENT', SGWAIT(blk, -1, 6))
+    show('SET-TIMER', SGTIMR(blk, 100000, 1))
+    show('CANCEL-TIMER', SGCANC(blk, 50397191))
+    show('FLUSH-EVENTS', SGFLSH(blk, 65534))
+    show('SUBMIT-BATCH', SGSUBM(blk, elem, adr, 65536))
+    status('SMALL', SGCLSW(small, win))
+ENDROUTINE
+
+ROUTINE VOID, VOID (BYTES, REAL) : fixed(name, v)
+    SGFX16(v, r16) =: st
+    IF st = 0 THEN
+        OUTPUT(1, 'A', name)
+        OUTPUT(1, 'A', ' 16')
+        hexWord(r16)
+        newLine
+    ELSE
+        status(name, st)
+    ENDIF
+    SGFX32(v, r32) =: st
+    IF st = 0 THEN
+        OUTPUT(1, 'A', name)
+        OUTPUT(1, 'A', ' 32')
+        blk(0) =: r16
+        SGFLSH(blk, r32) =: st
+        hexWord(blk(8))
+        hexWord(blk(9))
+        newLine
+    ELSE
+        status(name, st)
+    ENDIF
+ENDROUTINE
+
+ROUTINE VOID, VOID : numbers
+    REAL : half
+    0.5 / 16384.0 =: half
+    fixed('0.1', 0.1)
+    fixed('-0.1', -0.1)
+    fixed('1', 1.0)
+    fixed('-2', -2.0)
+    fixed('2', 2.0)
+    fixed('-2.5', -2.5)
+    fixed('TIE+', half)
+    fixed('TIE-', -half)
+    fixed('TIE+3', 3.0 * half)
+    fixed('TIE-3', -3.0 * half)
+    fixed('TOP', 2.0 - half)
+    fixed('BELOW-TOP', 2.0 - 1.5 * half)
+    fixed('TIE32', half / 4.0)
+    fixed('TIE32-3', -3.0 * half / 4.0)
+    fixed('32767.5', 32767.5)
+    fixed('-32768', -32768.0)
+    fixed('32768', 32768.0)
+    fixed('-32769', -32769.0)
+    fixed('1E9', 1.0E9)
+ENDROUTINE
+
+ROUTINE VOID, VOID (INTEGER) : records(form)
+    SGBEG(bat, elem, 2, form) =: st
+    status('BEGIN', st)
+    SGMOV(bat, 0.1, 0.9) =: st
+    SGLIN(bat, -0.5, 1.0) =: st
+    SGCOL(bat, 50364432) =: st
+    SGLSTY(bat, 2) =: st
+    SGFSTY(bat, 1) =: st
+    stream('STREAM-1', st)
+    SGBEG(bat, elem, 2, form) =: st
+    SGPLIN(bat, 3, px, py) =: st
+    SGTXT(bat, 0.25, 0.75, word5, 5) =: st
+    SGCLR(bat) =: st
+    stream('STREAM-2', st)
+    SGBEG(bat, elem, 2, form) =: st
+    SGPMRK(bat, 1, px, py) =: st
+    SGFILL(bat, 2, px, py) =: st
+    SGCLIP(bat, 0.0, 0.0, 1.0, 0.5) =: st
+    SGTXT(bat, 0.0, 0.0, word5, 4) =: st
+    stream('STREAM-3', st)
+ENDROUTINE
+
+ROUTINE VOID, VOID : refusals
+    INTEGER : i
+    -1 =: bat(15)
+    status('NOT-OPEN', SGMOV(bat, 0.0, 0.0))
+    status('NOT-OPEN', SGSEND(bat))
+    status('SPACE', SGBEG(bat, elem, 3, 1))
+    status('FORM', SGBEG(bat, elem, 1, 0))
+    status('SMALL-BATCH', SGBEG(small, elem, 1, 1))
+    SGBEG(bat, elem, 2, 1) =: st
+    status('EMPTY-SEND', SGSEND(bat))
+    status('TOO-BIG', SGMOV(bat, 0.0, 2.0))
+    status('FITS', SGPLIN(bat, 3, py, px))
+    5.0 =: px(2)
+    status('TOO-BIG', SGPLIN(bat, 3, px, py))
+    -0.5 =: px(2)
+    status('NO-POINTS', SGPLIN(bat, 0, px, py))
+    status('MANY-POINTS', SGPLIN(bat, 4, px, py))
+    status('LONG-TEXT', SGTXT(bat, 0.0, 0.0, word5, 6))
+    stream('KEPT', 0)
+    status('TINY', SGBEG(tiny, elem, 2, 1))
+    status('TOO-LONG', SGMOV(tiny, 0.0, 0.0))
+    status('TOO-LONG', SGPLIN(tiny, 1, px, py))
+    status('TOO-LONG', SGTXT(tiny, 0.0, 0.0, word5, 1))
+    status('CLEAR', SGCLR(tiny))
+ENDROUTINE
+
+PROGRAM : main
+    INISTACK stack
+    16908291 =: win
+    33882116 =: elem
+    4660 =: adr
+    blocks
+    numbers
+    records(1)
+    records(2)
+    refusals
+    OUTPUT(1, 'A', 'END$')
+ENDROUTINE
+ENDMODULE

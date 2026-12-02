@@ -126,6 +126,10 @@ target_link_libraries(sxtek PRIVATE house_warnings)
 add_library(sxwin STATIC win/wincall.c win/textedit.c win/rowlist.c win/cliptext.c)
 target_include_directories(sxwin PUBLIC win)
 target_link_libraries(sxwin PUBLIC sxui PRIVATE house_warnings)
+# The graphics library, native build (gfx/gfx.h); its ND builds are in gfx/nd.
+add_library(sxgfx STATIC gfx/gfx_block.c gfx/gfx_draw.c)
+target_include_directories(sxgfx PUBLIC gfx)
+target_link_libraries(sxgfx PUBLIC sxwin PRIVATE house_warnings)
 # The process record: what a running program holds (proc/proc.h).
 add_library(sxproc STATIC proc/proc.c)
 target_include_directories(sxproc PUBLIC proc)
@@ -185,6 +189,10 @@ set(SX_SUITES console shell wm tasks kernel core run mcp native files wincall pr
 set(SX_TEST_ENV "SX_TEST_SRC=${CMAKE_CURRENT_SOURCE_DIR}"
     "SX_TEST_DOM=${CMAKE_CURRENT_SOURCE_DIR}/tests/data/TRAP2.DOM"
     "SX_TEST_WINDOW_DOM=${CMAKE_CURRENT_SOURCE_DIR}/tests/data/WINDOW.DOM")
+
+list(APPEND SX_SUITES gfx)
+target_sources(sintranx_unit_tests PRIVATE tests/test_gfx.c)
+target_link_libraries(sintranx_unit_tests PRIVATE sxgfx)
 
 foreach(suite IN LISTS SX_SUITES)
     add_test(NAME unit_${suite} COMMAND sintranx_unit_tests --suite ${suite})

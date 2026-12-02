@@ -1,0 +1,743 @@
+% SXGFX - the sintranx graphics library for the ND-100 and the ND-500: the request block of
+% every function of MON 175B, float to fixed point, and the drawing batch.
+%
+% SPDX-License-Identifier: GPL-2.0-only
+% Copyright (C) 2026 RetroCore Labs
+%
+% One source for PLANC-100 and PLANC-500. Described in docs/graphics-library.md, which the
+% native build (gfx/gfx.h) follows too; the bytes are those of docs/window-call-design.md.
+% A block or batch is an INTEGER2 ARRAY with lower bound 0: one 16-bit word an element on both
+% machines, so word n is byte offset 2n. INTEGER is 16 bits on the ND-100.
+% Exported names are told apart in 7 characters (the BRF limit), the others in 10.
+MODULE sxgfx
+    EXPORT SGQURY, SGHELO, SGOPNW, SGCLSW, SGTITL, SGMOVE, SGSHOW, SGMAKE
+    EXPORT SGDEST, SGPUTP, SGGETP, SGTEXT, SGGTXT, SGREPL, SGREAD, SGIROW
+    EXPORT SGRROW, SGEDIT, SGWAIT, SGTIMR, SGCANC, SGFLSH, SGSUBM, SGBEG
+    EXPORT SGSEND, SGMOV, SGLIN, SGPLIN, SGPMRK, SGFILL, SGTXT, SGCOL
+    EXPORT SGLSTY, SGFSTY, SGCLIP, SGCLR, SGCALL, SGGET4, SGADDR, SGFX16
+    EXPORT SGFX32
+
+% The library's own errors; the call's (-1 to -12) are handed on as they are.
+CONSTANT badArg = -2, tooBig = -101, tooLong = -102, tooSmall = -103, notOpen = -104
+
+% A batch array: words 0 to 13 the SUBMIT-BATCH block, 14 the words used of the stream,
+% 15 openMark while open, from 16 the stream (its header is 4 words).
+CONSTANT usedAt = 14, openAt = 15, strmAt = 16, openMark = 12345
+CONSTANT maxWords = 32766
+
+INTEGER : fillSt := 0
+INTEGER4 : fixVal := 0
+
+% A 32-bit value into words i and i + 1, high word first. INTEGER4 is 32 bits on both machines.
+ROUTINE VOID, VOID (INTEGER2 ARRAY READ WRITE, INTEGER, INTEGER4) : word4(b, i, v)
+    INTEGER4 : h, l
+    v SHIFT (-16) =: h
+    v - h * 65536 =: l
+    IF l > 32767 THEN
+        l - 65536 =: l
+    ENDIF
+    h CONVERT INTEGER2 =: b(i)
+    l CONVERT INTEGER2 =: b(i + 1)
+ENDROUTINE
+
+ROUTINE VOID, INTEGER4 (INTEGER2 ARRAY, INTEGER) : get4(b, i)
+    INTEGER4 : h, l
+    b(i) CONVERT INTEGER4 =: h
+    b(i + 1) CONVERT INTEGER4 =: l
+    IF l < 0 THEN
+        l + 65536 =: l
+    ENDIF
+    h * 65536 + l RETURN
+ENDROUTINE
+
+% Is v a 16-bit value (-32768 to 65535)? On the ND-100 every INTEGER is.
+ROUTINE VOID, BOOLEAN (INTEGER) : fits2(v)
+$IF $TARGET-MACHINE = 100 $THEN
+    TRUE RETURN
+$ELSE
+    (v >= -32768) AND (v <= 65535) RETURN
+$ENDIF
+ENDROUTINE
+
+% A 16-bit value that fits2 into word i.
+ROUTINE VOID, VOID (INTEGER2 ARRAY READ WRITE, INTEGER, INTEGER) : word2(b, i, v)
+    INTEGER : w
+    v =: w
+$IF $TARGET-MACHINE = 500 $THEN
+    IF w > 32767 THEN
+        w - 65536 =: w
+    ENDIF
+$ENDIF
+    w CONVERT INTEGER2 =: b(i)
+ENDROUTINE
+
+% ---- request blocks ----
+
+% Begin a block: every byte zero, then function, version and size. fillSt says whether the
+% fields that follow may be put.
+ROUTINE VOID, VOID (INTEGER2 ARRAY READ WRITE, INTEGER, INTEGER) : head(b, func, nbytes)
+    INTEGER : i
+    IF MAXINDEX(b, 1) < nbytes / 2 - 1 THEN
+        tooSmall =: fillSt
+    ELSE
+        0 =: fillSt
+        FOR i IN 0 : nbytes / 2 - 1 DO
+            0 =: b(i)
+        ENDFOR
+        word2(b, 0, func)
+        1 =: b(1)
+        word2(b, 3, nbytes)
+    ENDIF
+ENDROUTINE
+
+% A field at byte offset at.
+ROUTINE VOID, VOID (INTEGER2 ARRAY READ WRITE, INTEGER, INTEGER) : put2(b, at, v)
+    IF fillSt = 0 THEN
+        IF fits2(v) THEN
+            word2(b, at / 2, v)
+        ELSE
+            tooBig =: fillSt
+        ENDIF
+    ENDIF
+ENDROUTINE
+
+ROUTINE VOID, VOID (INTEGER2 ARRAY READ WRITE, INTEGER, INTEGER4) : put4(b, at, v)
+    IF fillSt = 0 THEN
+        word4(b, at / 2, v)
+    ENDIF
+ENDROUTINE
+
+% The fill's answer. A refused block has version 0, so sent by mistake it is BAD-VERSION.
+ROUTINE VOID, INTEGER (INTEGER2 ARRAY READ WRITE) : done(b)
+    IF fillSt = tooBig THEN
+        0 =: b(1)
+    ENDIF
+    fillSt RETURN
+ENDROUTINE
+
+% 0 QUERY
+ROUTINE VOID, INTEGER (INTEGER2 ARRAY READ WRITE) : SGQURY(b)
+    head(b, 0, 40)
+    done(b) RETURN
+ENDROUTINE
+
+% 1 HELLO
+ROUTINE VOID, INTEGER (INTEGER2 ARRAY READ WRITE, INTEGER) : SGHELO(b, &
+        vers)
+    head(b, 1, 20)
+    put2(b, 16, vers)
+    done(b) RETURN
+ENDROUTINE
+
+% 100 OPEN-WINDOW
+ROUTINE VOID, INTEGER (INTEGER2 ARRAY READ WRITE, INTEGER, INTEGER, &
+        INTEGER, INTEGER4, INTEGER) : SGOPNW(b, wid, high, flags, adr, &
+        len)
+    head(b, 100B, 36)
+    put2(b, 16, wid)
+    put2(b, 18, high)
+    put2(b, 20, flags)
+    put4(b, 24, adr)
+    put2(b, 28, len)
+    done(b) RETURN
+ENDROUTINE
+
+% 101 CLOSE-WINDOW
+ROUTINE VOID, INTEGER (INTEGER2 ARRAY READ WRITE, INTEGER4) : &
+        SGCLSW(b, win)
+    head(b, 101B, 20)
+    put4(b, 16, win)
+    done(b) RETURN
+ENDROUTINE
+
+% 102 SET-TITLE
+ROUTINE VOID, INTEGER (INTEGER2 ARRAY READ WRITE, INTEGER4, INTEGER4, &
+        INTEGER) : SGTITL(b, win, adr, len)
+    head(b, 102B, 28)
+    put4(b, 16, win)
+    put4(b, 20, adr)
+    put2(b, 24, len)
+    done(b) RETURN
+ENDROUTINE
+
+% 103 MOVE-RESIZE
+ROUTINE VOID, INTEGER (INTEGER2 ARRAY READ WRITE, INTEGER4, INTEGER, &
+        INTEGER, INTEGER, INTEGER) : SGMOVE(b, win, x, y, wid, high)
+    head(b, 103B, 28)
+    put4(b, 16, win)
+    put2(b, 20, x)
+    put2(b, 22, y)
+    put2(b, 24, wid)
+    put2(b, 26, high)
+    done(b) RETURN
+ENDROUTINE
+
+% 104 SHOW-HIDE
+ROUTINE VOID, INTEGER (INTEGER2 ARRAY READ WRITE, INTEGER4, INTEGER) : &
+        SGSHOW(b, win, shown)
+    head(b, 104B, 24)
+    put4(b, 16, win)
+    put2(b, 20, shown)
+    done(b) RETURN
+ENDROUTINE
+
+% 200 CREATE-ELEMENT
+ROUTINE VOID, INTEGER (INTEGER2 ARRAY READ WRITE, INTEGER, INTEGER4, &
+        INTEGER, INTEGER, INTEGER, INTEGER, INTEGER4, INTEGER) : &
+        SGMAKE(b, kind, par, x, y, wid, high, adr, len)
+    head(b, 200B, 44)
+    put2(b, 16, kind)
+    put4(b, 20, par)
+    put2(b, 24, x)
+    put2(b, 26, y)
+    put2(b, 28, wid)
+    put2(b, 30, high)
+    put4(b, 32, adr)
+    put2(b, 36, len)
+    done(b) RETURN
+ENDROUTINE
+
+% 201 DESTROY-ELEMENT
+ROUTINE VOID, INTEGER (INTEGER2 ARRAY READ WRITE, INTEGER4) : &
+        SGDEST(b, elem)
+    head(b, 201B, 20)
+    put4(b, 16, elem)
+    done(b) RETURN
+ENDROUTINE
+
+% 202 SET-PROPERTY
+ROUTINE VOID, INTEGER (INTEGER2 ARRAY READ WRITE, INTEGER4, INTEGER, &
+        INTEGER4) : SGPUTP(b, elem, num, val)
+    head(b, 202B, 28)
+    put4(b, 16, elem)
+    put2(b, 20, num)
+    put4(b, 24, val)
+    done(b) RETURN
+ENDROUTINE
+
+% 203 GET-PROPERTY
+ROUTINE VOID, INTEGER (INTEGER2 ARRAY READ WRITE, INTEGER4, INTEGER) : &
+        SGGETP(b, elem, num)
+    head(b, 203B, 28)
+    put4(b, 16, elem)
+    put2(b, 20, num)
+    done(b) RETURN
+ENDROUTINE
+
+% 204 SET-TEXT
+ROUTINE VOID, INTEGER (INTEGER2 ARRAY READ WRITE, INTEGER4, INTEGER4, &
+        INTEGER) : SGTEXT(b, elem, adr, len)
+    head(b, 204B, 28)
+    put4(b, 16, elem)
+    put4(b, 20, adr)
+    put2(b, 24, len)
+    done(b) RETURN
+ENDROUTINE
+
+% 205 GET-TEXT
+ROUTINE VOID, INTEGER (INTEGER2 ARRAY READ WRITE, INTEGER4, INTEGER4, &
+        INTEGER) : SGGTXT(b, elem, adr, room)
+    head(b, 205B, 28)
+    put4(b, 16, elem)
+    put4(b, 20, adr)
+    put2(b, 24, room)
+    done(b) RETURN
+ENDROUTINE
+
+% 206 REPLACE-TEXT
+ROUTINE VOID, INTEGER (INTEGER2 ARRAY READ WRITE, INTEGER4, INTEGER4, &
+        INTEGER4, INTEGER4, INTEGER) : SGREPL(b, elem, from, upto, &
+        adr, len)
+    head(b, 206B, 36)
+    put4(b, 16, elem)
+    put4(b, 20, from)
+    put4(b, 24, upto)
+    put4(b, 28, adr)
+    put2(b, 32, len)
+    done(b) RETURN
+ENDROUTINE
+
+% 207 READ-TEXT
+ROUTINE VOID, INTEGER (INTEGER2 ARRAY READ WRITE, INTEGER4, INTEGER4, &
+        INTEGER4, INTEGER) : SGREAD(b, elem, from, adr, want)
+    head(b, 207B, 32)
+    put4(b, 16, elem)
+    put4(b, 20, from)
+    put4(b, 24, adr)
+    put2(b, 28, want)
+    done(b) RETURN
+ENDROUTINE
+
+% 210 INSERT-ROW
+ROUTINE VOID, INTEGER (INTEGER2 ARRAY READ WRITE, INTEGER4, INTEGER4, &
+        INTEGER4, INTEGER) : SGIROW(b, list, row, adr, len)
+    head(b, 210B, 32)
+    put4(b, 16, list)
+    put4(b, 20, row)
+    put4(b, 24, adr)
+    put2(b, 28, len)
+    done(b) RETURN
+ENDROUTINE
+
+% 211 REMOVE-ROWS
+ROUTINE VOID, INTEGER (INTEGER2 ARRAY READ WRITE, INTEGER4, INTEGER4, &
+        INTEGER4) : SGRROW(b, list, row, many)
+    head(b, 211B, 28)
+    put4(b, 16, list)
+    put4(b, 20, row)
+    put4(b, 24, many)
+    done(b) RETURN
+ENDROUTINE
+
+% 212 EDIT-TEXT
+ROUTINE VOID, INTEGER (INTEGER2 ARRAY READ WRITE, INTEGER4, INTEGER) : &
+        SGEDIT(b, elem, edit)
+    head(b, 212B, 24)
+    put4(b, 16, elem)
+    put2(b, 20, edit)
+    done(b) RETURN
+ENDROUTINE
+
+% 300 WAIT-EVENT
+ROUTINE VOID, INTEGER (INTEGER2 ARRAY READ WRITE, INTEGER4, INTEGER4) &
+        : SGWAIT(b, msec, mask)
+    head(b, 300B, 56)
+    put4(b, 16, msec)
+    put4(b, 20, mask)
+    done(b) RETURN
+ENDROUTINE
+
+% 302 SET-TIMER
+ROUTINE VOID, INTEGER (INTEGER2 ARRAY READ WRITE, INTEGER4, INTEGER) : &
+        SGTIMR(b, msec, flags)
+    head(b, 302B, 28)
+    put4(b, 16, msec)
+    put2(b, 20, flags)
+    done(b) RETURN
+ENDROUTINE
+
+% 303 CANCEL-TIMER
+ROUTINE VOID, INTEGER (INTEGER2 ARRAY READ WRITE, INTEGER4) : &
+        SGCANC(b, timer)
+    head(b, 303B, 20)
+    put4(b, 16, timer)
+    done(b) RETURN
+ENDROUTINE
+
+% 304 FLUSH-EVENTS
+ROUTINE VOID, INTEGER (INTEGER2 ARRAY READ WRITE, INTEGER4) : &
+        SGFLSH(b, mask)
+    head(b, 304B, 20)
+    put4(b, 16, mask)
+    done(b) RETURN
+ENDROUTINE
+
+% 401 SUBMIT-BATCH
+ROUTINE VOID, INTEGER (INTEGER2 ARRAY READ WRITE, INTEGER4, INTEGER4, &
+        INTEGER4) : SGSUBM(b, area, adr, len)
+    head(b, 401B, 28)
+    put4(b, 16, area)
+    put4(b, 20, adr)
+    put4(b, 24, len)
+    done(b) RETURN
+ENDROUTINE
+
+% ---- the call, addresses, outputs ----
+
+% Make the call with a filled block; the status.
+% ND-100: the block's word address in A (design section 2). ND-500: CALLG to segment 31
+% offset 175B, one argument; IND(adr) is the block itself.
+% The status variable is not called st: inline ND-100 code takes ST as the assembler's own
+% symbol (60B), and STA st then stores outside the frame.
+ROUTINE VOID, INTEGER (INTEGER2 ARRAY READ WRITE) : SGCALL(b)
+    INTEGER : adr, status
+    ADDR(b(0)) FORCE INTEGER =: adr
+$IF $TARGET-MACHINE = 100 $THEN
+$* LDA adr; MON 175; STA status
+$ELSE
+$* CALLG 37000000175B,1,IND(adr); W1 =: status
+$ENDIF
+    status RETURN
+ENDROUTINE
+
+% An address field's value from this machine's address: on the ND-100 16 bits, no sign.
+ROUTINE VOID, INTEGER4 (INTEGER) : adr4(a)
+    INTEGER4 : r
+    a =: r
+$IF $TARGET-MACHINE = 100 $THEN
+    IF r < 0 THEN
+        r + 65536 =: r
+    ENDIF
+$ENDIF
+    r RETURN
+ENDROUTINE
+
+% The address of a whole BYTES, for a text field (the ND-100: its word address, so not a part
+% that starts in the middle of a word).
+ROUTINE VOID, INTEGER4 (BYTES) : SGADDR(text)
+    INTEGER : a
+    ADDR(text(0)) FORCE INTEGER =: a
+    adr4(a) RETURN
+ENDROUTINE
+
+% The 32-bit field at byte offset at (a handle the call gave).
+ROUTINE VOID, INTEGER4 (INTEGER2 ARRAY, INTEGER) : SGGET4(b, at)
+    get4(b, at / 2) RETURN
+ENDROUTINE
+
+% ---- float to fixed point ----
+
+% v in this machine's own REAL to fixVal: form 1 times 16384 (16 bits), form 2 times 65536
+% (32 bits), to the nearest, a half upwards. Refused: under the form's lowest value, or
+% rounded over its highest. Every step is exact on every REAL: the factors are powers of two,
+% CONVERT truncates (research/floats), and what is left after a truncation has fewer digits.
+% The scaled value is converted in two parts: PLANC-100 F gave a wrong answer for -2147483648.0
+% CONVERT INTEGER4 (docs/graphics-library.md).
+ROUTINE VOID, INTEGER (REAL, INTEGER) : fix(v, form)
+    REAL : s, r, f
+    INTEGER4 : h, t
+    IF (v > 40000.0) OR (v < -40000.0) THEN
+        tooBig RETURN
+    ENDIF
+    IF form = 1 THEN
+        v * 16384.0 =: s
+        IF (s < -32768.0) OR (s >= 32768.0) THEN
+            tooBig RETURN
+        ENDIF
+    ELSE
+        v * 65536.0 =: s
+        IF (s < -2147483648.0) OR (s >= 2147483648.0) THEN
+            tooBig RETURN
+        ENDIF
+    ENDIF
+    s / 65536.0 =: r
+    r CONVERT INTEGER4 =: h
+    s - (h CONVERT REAL) * 65536.0 =: r
+    r CONVERT INTEGER4 =: t
+    r - (t CONVERT REAL) =: f
+    IF f >= 0.5 THEN
+        IF ((h = 32767) AND (t = 65535)) OR ((form = 1) AND (t = 32767)) THEN
+            tooBig RETURN
+        ENDIF
+        t + 1 =: t
+    ELSIF f < -0.5 THEN
+        t - 1 =: t
+    ENDIF
+    h * 65536 + t =: fixVal
+    0 RETURN
+ENDROUTINE
+
+ROUTINE VOID, INTEGER (REAL, INTEGER2 WRITE) : SGFX16(v, res)
+    INTEGER : st
+    fix(v, 1) =: st
+    IF st = 0 THEN
+        fixVal CONVERT INTEGER2 =: res
+    ENDIF
+    st RETURN
+ENDROUTINE
+
+ROUTINE VOID, INTEGER (REAL, INTEGER4 WRITE) : SGFX32(v, res)
+    INTEGER : st
+    fix(v, 2) =: st
+    IF st = 0 THEN
+        fixVal =: res
+    ENDIF
+    st RETURN
+ENDROUTINE
+
+% ---- the drawing batch ----
+
+% Words the stream may have in this array.
+ROUTINE VOID, INTEGER (INTEGER2 ARRAY) : room(b)
+    INTEGER : n
+    MAXINDEX(b, 1) - strmAt + 1 =: n
+    IF n > maxWords THEN
+        maxWords =: n
+    ENDIF
+    n RETURN
+ENDROUTINE
+
+% Begin a batch in b for a drawing area; space 1 pixels, 2 GKS NDC; form 1 16-bit, 2 16.16.
+ROUTINE VOID, INTEGER (INTEGER2 ARRAY READ WRITE, INTEGER4, INTEGER, INTEGER) : &
+        SGBEG(b, area, space, form)
+    INTEGER : i
+    IF (space < 1) OR (space > 2) OR (form < 1) OR (form > 2) THEN
+        badArg RETURN
+    ENDIF
+    IF MAXINDEX(b, 1) < strmAt + 5 THEN
+        tooSmall RETURN
+    ENDIF
+    FOR i IN 0 : strmAt + 3 DO
+        0 =: b(i)
+    ENDFOR
+    word4(b, 8, area)
+    4 =: b(usedAt)
+    openMark =: b(openAt)
+    1 =: b(strmAt)
+    word2(b, strmAt + 1, space)
+    word2(b, strmAt + 2, form)
+    0 RETURN
+ENDROUTINE
+
+% Send what is in the batch; with no record in it no call is made. A refused batch is kept.
+ROUTINE VOID, INTEGER (INTEGER2 ARRAY READ WRITE) : SGSEND(b)
+    INTEGER : st, a
+    INTEGER4 : area, len
+    IF b(openAt) >< openMark THEN
+        notOpen RETURN
+    ENDIF
+    IF b(usedAt) = 4 THEN
+        0 RETURN
+    ENDIF
+    get4(b, 8) =: area
+    b(usedAt) CONVERT INTEGER4 =: len
+    len * 2 =: len
+    ADDR(b(strmAt)) FORCE INTEGER =: a
+    SGSUBM(b, area, adr4(a), len) =: st
+    IF st = 0 THEN
+        SGCALL(b) =: st
+    ENDIF
+    IF st = 0 THEN
+        4 =: b(usedAt)
+    ENDIF
+    st RETURN
+ENDROUTINE
+
+% Room for a record of n words; the batch is sent when it is full.
+ROUTINE VOID, INTEGER (INTEGER2 ARRAY READ WRITE, INTEGER) : space(b, n)
+    INTEGER : used
+    IF b(openAt) >< openMark THEN
+        notOpen RETURN
+    ENDIF
+    IF n > room(b) - 4 THEN
+        tooLong RETURN
+    ENDIF
+    b(usedAt) =: used
+    IF n > room(b) - used THEN
+        SGSEND(b) RETURN
+    ENDIF
+    0 RETURN
+ENDROUTINE
+
+% Put a record's opcode and length; the index of its first field. Its n words are then used.
+ROUTINE VOID, INTEGER (INTEGER2 ARRAY READ WRITE, INTEGER, INTEGER) : newRec(b, op, n)
+    INTEGER : at
+    INTEGER4 : len
+    b(usedAt) =: at
+    strmAt + at =: at
+    n =: len
+    len * 2 =: len
+    word4(b, at, len)
+    word2(b, at, op)
+    (b(usedAt) + n) CONVERT INTEGER2 =: b(usedAt)
+    at + 2 RETURN
+ENDROUTINE
+
+% A value already seen to fit, at index i in the batch's form; the index behind it.
+ROUTINE VOID, INTEGER (INTEGER2 ARRAY READ WRITE, INTEGER, REAL) : putFix(b, i, v)
+    INTEGER : form, st
+    b(strmAt + 2) =: form
+    fix(v, form) =: st
+    IF form = 1 THEN
+        fixVal CONVERT INTEGER2 =: b(i)
+    ELSE
+        word4(b, i, fixVal)
+    ENDIF
+    i + form RETURN
+ENDROUTINE
+
+% A record of one or two points.
+ROUTINE VOID, INTEGER (INTEGER2 ARRAY READ WRITE, INTEGER, INTEGER, REAL, REAL, REAL, REAL) : &
+        points(b, op, n, x1, y1, x2, y2)
+    INTEGER : form, st, i
+    IF b(openAt) >< openMark THEN
+        notOpen RETURN
+    ENDIF
+    b(strmAt + 2) =: form
+    IF fix(x1, form) >< 0 THEN
+        tooBig RETURN
+    ENDIF
+    IF fix(y1, form) >< 0 THEN
+        tooBig RETURN
+    ENDIF
+    IF fix(x2, form) >< 0 THEN
+        tooBig RETURN
+    ENDIF
+    IF fix(y2, form) >< 0 THEN
+        tooBig RETURN
+    ENDIF
+    space(b, 2 + 2 * n * form) =: st
+    IF st = 0 THEN
+        newRec(b, op, 2 + 2 * n * form) =: i
+        putFix(b, i, x1) =: i
+        putFix(b, i, y1) =: i
+        IF n = 2 THEN
+            putFix(b, i, x2) =: i
+            putFix(b, i, y2) =: i
+        ENDIF
+    ENDIF
+    st RETURN
+ENDROUTINE
+
+% 1 MOVE
+ROUTINE VOID, INTEGER (INTEGER2 ARRAY READ WRITE, REAL, REAL) : SGMOV(b, x, y)
+    points(b, 1, 1, x, y, 0.0, 0.0) RETURN
+ENDROUTINE
+
+% 2 LINE-TO
+ROUTINE VOID, INTEGER (INTEGER2 ARRAY READ WRITE, REAL, REAL) : SGLIN(b, x, y)
+    points(b, 2, 1, x, y, 0.0, 0.0) RETURN
+ENDROUTINE
+
+% 3 POLYLINE, 4 POLYMARKER, 5 FILL-AREA: n points, the first n of x and y.
+ROUTINE VOID, INTEGER (INTEGER2 ARRAY READ WRITE, INTEGER, INTEGER, REAL ARRAY, REAL ARRAY) : &
+        many(b, op, n, x, y)
+    INTEGER : form, st, i, k
+    IF b(openAt) >< openMark THEN
+        notOpen RETURN
+    ENDIF
+    IF (n < 1) OR (n - 1 > MAXINDEX(x, 1)) OR (n - 1 > MAXINDEX(y, 1)) THEN
+        badArg RETURN
+    ENDIF
+    b(strmAt + 2) =: form
+    FOR k IN 0 : n - 1 DO
+        IF fix(x(k), form) >< 0 THEN
+            tooBig RETURN
+        ENDIF
+        IF fix(y(k), form) >< 0 THEN
+            tooBig RETURN
+        ENDIF
+    ENDFOR
+    IF n > (room(b) - 8) / (2 * form) THEN
+        tooLong RETURN
+    ENDIF
+    space(b, 4 + 2 * n * form) =: st
+    IF st = 0 THEN
+        newRec(b, op, 4 + 2 * n * form) =: i
+        word2(b, i, n)
+        0 =: b(i + 1)
+        i + 2 =: i
+        FOR k IN 0 : n - 1 DO
+            putFix(b, i, x(k)) =: i
+            putFix(b, i, y(k)) =: i
+        ENDFOR
+    ENDIF
+    st RETURN
+ENDROUTINE
+
+ROUTINE VOID, INTEGER (INTEGER2 ARRAY READ WRITE, INTEGER, REAL ARRAY, REAL ARRAY) : &
+        SGPLIN(b, n, x, y)
+    many(b, 3, n, x, y) RETURN
+ENDROUTINE
+
+ROUTINE VOID, INTEGER (INTEGER2 ARRAY READ WRITE, INTEGER, REAL ARRAY, REAL ARRAY) : &
+        SGPMRK(b, n, x, y)
+    many(b, 4, n, x, y) RETURN
+ENDROUTINE
+
+ROUTINE VOID, INTEGER (INTEGER2 ARRAY READ WRITE, INTEGER, REAL ARRAY, REAL ARRAY) : &
+        SGFILL(b, n, x, y)
+    many(b, 5, n, x, y) RETURN
+ENDROUTINE
+
+% 6 TEXT: the first len bytes of text, inline, zero bytes behind them to a multiple of 4.
+ROUTINE VOID, INTEGER (INTEGER2 ARRAY READ WRITE, REAL, REAL, BYTES, INTEGER) : &
+        SGTXT(b, x, y, text, len)
+    INTEGER : form, st, i, k, words, h, l
+    INTEGER4 : w
+    IF b(openAt) >< openMark THEN
+        notOpen RETURN
+    ENDIF
+    IF (len < 1) OR (len - 1 > MAXINDEX(text, 1)) THEN
+        badArg RETURN
+    ENDIF
+    b(strmAt + 2) =: form
+    IF fix(x, form) >< 0 THEN
+        tooBig RETURN
+    ENDIF
+    IF fix(y, form) >< 0 THEN
+        tooBig RETURN
+    ENDIF
+    (len - 1) / 4 * 2 + 2 =: words
+    IF words > room(b) - 8 - 2 * form THEN
+        tooLong RETURN
+    ENDIF
+    space(b, 4 + 2 * form + words) =: st
+    IF st = 0 THEN
+        newRec(b, 6, 4 + 2 * form + words) =: i
+        putFix(b, i, x) =: i
+        putFix(b, i, y) =: i
+        word2(b, i, len)
+        0 =: b(i + 1)
+        i + 2 =: i
+        FOR k IN 0 : words - 1 DO
+            0 =: h
+            0 =: l
+            IF 2 * k < len THEN
+                text(2 * k) =: h
+                IF 2 * k + 1 < len THEN
+                    text(2 * k + 1) =: l
+                ENDIF
+            ENDIF
+            h =: w
+            w * 256 + l =: w
+            IF w > 32767 THEN
+                w - 65536 =: w
+            ENDIF
+            w CONVERT INTEGER2 =: b(i + k)
+        ENDFOR
+    ENDIF
+    st RETURN
+ENDROUTINE
+
+% 7 SET-COLOUR: a colour field (kind in the high byte, design section 10).
+ROUTINE VOID, INTEGER (INTEGER2 ARRAY READ WRITE, INTEGER4) : SGCOL(b, colour)
+    INTEGER : st, i
+    space(b, 4) =: st
+    IF st = 0 THEN
+        newRec(b, 7, 4) =: i
+        word4(b, i, colour)
+    ENDIF
+    st RETURN
+ENDROUTINE
+
+% 8 SET-LINE-STYLE, 9 SET-FILL-STYLE
+ROUTINE VOID, INTEGER (INTEGER2 ARRAY READ WRITE, INTEGER, INTEGER) : style(b, op, v)
+    INTEGER : st, i
+    IF NOT fits2(v) THEN
+        tooBig RETURN
+    ENDIF
+    space(b, 4) =: st
+    IF st = 0 THEN
+        newRec(b, op, 4) =: i
+        word2(b, i, v)
+        0 =: b(i + 1)
+    ENDIF
+    st RETURN
+ENDROUTINE
+
+ROUTINE VOID, INTEGER (INTEGER2 ARRAY READ WRITE, INTEGER) : SGLSTY(b, v)
+    style(b, 8, v) RETURN
+ENDROUTINE
+
+ROUTINE VOID, INTEGER (INTEGER2 ARRAY READ WRITE, INTEGER) : SGFSTY(b, v)
+    style(b, 9, v) RETURN
+ENDROUTINE
+
+% 10 SET-CLIP-RECTANGLE: two opposite corners
+ROUTINE VOID, INTEGER (INTEGER2 ARRAY READ WRITE, REAL, REAL, REAL, REAL) : &
+        SGCLIP(b, x1, y1, x2, y2)
+    points(b, 10, 2, x1, y1, x2, y2) RETURN
+ENDROUTINE
+
+% 11 CLEAR
+ROUTINE VOID, INTEGER (INTEGER2 ARRAY READ WRITE) : SGCLR(b)
+    INTEGER : st, i
+    space(b, 2) =: st
+    IF st = 0 THEN
+        newRec(b, 11, 2) =: i
+    ENDIF
+    st RETURN
+ENDROUTINE
+
+ENDMODULE
