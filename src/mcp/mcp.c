@@ -457,7 +457,7 @@ static cJSON *tool_tasks(SxMcp *m)
     static char grid[ROWS * COLS];
     char text[ROWS * (COLS + 1) + 1];
     size_t n = 0;
-    const int rows = (m->tasks != NULL) ? sx_tasks_format(m->tasks, grid, ROWS, COLS) : 0;
+    const int rows = (m->tasks != NULL) ? sx_tasks_format(m->tasks, SX_TASKS_ALL_SESSIONS, "", grid, ROWS, COLS) : 0;
     for (int r = 0; r < rows; r++)
     {
         int len = COLS;

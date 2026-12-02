@@ -96,15 +96,21 @@ int sx_tasks_remove(SxTasks *t, int id);
  */
 size_t sx_tasks_count(SxTasks *t, SxTaskGroup group);
 
+/* sx_tasks_format: the lines of every session. */
+#define SX_TASKS_ALL_SESSIONS UINT32_MAX
+
 /**
  * @brief Write the list as text rows for the task manager window: per group a heading, then
  *        one row per entry in the order added (name, owner, what), or "  (none)".
  * @param t    The list.
+ * @param login The log-in session whose user programs are shown, or SX_TASKS_ALL_SESSIONS.
+ * @param user  The user whose RT programs are shown; not used for all sessions.
  * @param out  Receives rows x cols characters, blank-filled, no NULs.
  * @param rows Rows in out.
  * @param cols Columns in out.
  * @return Rows used (at most rows; what does not fit is left out), or -1 for a bad argument.
  */
-int sx_tasks_format(SxTasks *t, char *out, size_t rows, size_t cols);
+int sx_tasks_format(SxTasks *t, uint32_t login, const char *user, char *out, size_t rows,
+                    size_t cols);
 
 #endif

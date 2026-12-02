@@ -170,9 +170,20 @@ static size_t put_row(char *out, size_t rows, size_t cols, size_t r, const char 
     return r + 1;
 }
 
-int sx_tasks_format(SxTasks *t, char *out, size_t rows, size_t cols)
+/* Is the entry in the list of a session and its user? The system parts are in every list. */
+static bool listed(const TaskEntry *e, uint32_t login, const char *user)
 {
-    if (t == NULL || out == NULL || rows == 0 || cols == 0)
+    if (login == SX_TASKS_ALL_SESSIONS || e->group == SX_TASK_SYSTEM)
+    {
+        return true;
+    }
+    return (e->group == SX_TASK_RT) ? (SDL_strcasecmp(e->owner, user) == 0) : (e->login == login);
+}
+
+int sx_tasks_format(SxTasks *t, uint32_t login, const char *user, char *out, size_t rows,
+                    size_t cols)
+{
+    if (t == NULL || user == NULL || out == NULL || rows == 0 || cols == 0)
     {
         return -1;
     }
@@ -191,7 +202,7 @@ int sx_tasks_format(SxTasks *t, char *out, size_t rows, size_t cols)
         for (size_t i = 0; i < t->count; i++)
         {
             const TaskEntry *e = &t->entries[i];
-            if ((int)e->group != g)
+            if ((int)e->group != g || !listed(e, login, user))
             {
                 continue;
             }

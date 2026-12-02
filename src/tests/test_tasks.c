@@ -35,7 +35,7 @@ static const char *row(int r)
 static void test_tasks_empty(void)
 {
     SxTasks *t = sx_tasks_create(NULL);
-    CHECK(sx_tasks_format(t, &g_grid[0][0], ROWS, COLS) == 8);
+    CHECK(sx_tasks_format(t, SX_TASKS_ALL_SESSIONS, "", &g_grid[0][0], ROWS, COLS) == 8);
     CHECK(strcmp(row(0), "User programs") == 0);
     CHECK(strcmp(row(1), "  (none)") == 0);
     CHECK(strcmp(row(2), "") == 0);
@@ -54,14 +54,14 @@ static void test_tasks_add_change_remove(void)
     CHECK(a > 0 && b > a && c > b);
     CHECK(sx_tasks_count(t, SX_TASK_USER) == 2 && sx_tasks_count(t, SX_TASK_RT) == 0);
     CHECK(sx_tasks_set_what(t, c, "LIST-FILES") == 0);
-    (void)sx_tasks_format(t, &g_grid[0][0], ROWS, COLS);
+    (void)sx_tasks_format(t, SX_TASKS_ALL_SESSIONS, "", &g_grid[0][0], ROWS, COLS);
     CHECK(strcmp(row(1), "  TERM 1               local        shell") == 0);
     CHECK(strcmp(row(2), "  TERM 2               local        LIST-FILES") == 0);
     CHECK(strcmp(row(8), "  Desktop                           UI thread") == 0);
     CHECK(sx_tasks_remove(t, a) == 0);
     CHECK(sx_tasks_remove(t, a) == -1);
     CHECK(sx_tasks_set_what(t, a, "x") == -1);
-    (void)sx_tasks_format(t, &g_grid[0][0], ROWS, COLS);
+    (void)sx_tasks_format(t, SX_TASKS_ALL_SESSIONS, "", &g_grid[0][0], ROWS, COLS);
     CHECK(strncmp(row(1), "  TERM 2", 8) == 0);
     int d = sx_tasks_add(t, SX_TASK_RT, "RT", "", "", 0);
     CHECK(d > c); /* ids are never reused */
@@ -80,14 +80,39 @@ static void test_tasks_limits(void)
     }
     CHECK(sx_tasks_add(t, SX_TASK_USER, "x", "", "", 0) == -1); /* full */
     /* More rows than fit: the list stops at the last row. */
-    CHECK(sx_tasks_format(t, &g_grid[0][0], ROWS, COLS) == ROWS);
-    CHECK(sx_tasks_format(t, NULL, ROWS, COLS) == -1);
+    CHECK(sx_tasks_format(t, SX_TASKS_ALL_SESSIONS, "", &g_grid[0][0], ROWS, COLS) == ROWS);
+    CHECK(sx_tasks_format(t, SX_TASKS_ALL_SESSIONS, "", NULL, ROWS, COLS) == -1);
     sx_tasks_destroy(t);
+}
+
+/* The list of one session: its user programs, its user's RT programs, the system parts. */
+static void test_tasks_session(void)
+{
+    SxLogins *l = sx_logins_create();
+    char why[128];
+    const uint32_t a = sx_login_start(l, "GUEST", SX_LOGIN_SSH, why, sizeof why);
+    const uint32_t b = sx_login_start(l, "SYSTEM", SX_LOGIN_SSH, why, sizeof why);
+    SxTasks *t = sx_tasks_create(l);
+    CHECK(sx_tasks_add(t, SX_TASK_USER, "TERM 1", "GUEST", "shell", a) > 0);
+    CHECK(sx_tasks_add(t, SX_TASK_USER, "TERM 2", "SYSTEM", "shell", b) > 0);
+    CHECK(sx_tasks_add(t, SX_TASK_RT, "RTG", "GUEST", "", 0) > 0);
+    CHECK(sx_tasks_add(t, SX_TASK_RT, "RTS", "RT", "", 0) > 0);
+    CHECK(sx_tasks_add(t, SX_TASK_SYSTEM, "Desktop", "", "", 0) > 0);
+    CHECK(sx_tasks_format(t, a, "guest", &g_grid[0][0], ROWS, COLS) == 8);
+    CHECK(strncmp(row(1), "  TERM 1", 8) == 0 && strncmp(row(4), "  RTG", 5) == 0);
+    CHECK(strncmp(row(7), "  Desktop", 9) == 0);
+    CHECK(sx_tasks_format(t, b, "SYSTEM", &g_grid[0][0], ROWS, COLS) == 8);
+    CHECK(strncmp(row(1), "  TERM 2", 8) == 0 && strcmp(row(4), "  (none)") == 0);
+    CHECK(sx_tasks_format(t, SX_TASKS_ALL_SESSIONS, "", &g_grid[0][0], ROWS, COLS) == 10);
+    CHECK(sx_tasks_format(t, a, NULL, &g_grid[0][0], ROWS, COLS) == -1);
+    sx_tasks_destroy(t);
+    sx_logins_destroy(l);
 }
 
 const TestCase tasks_tests[] = {
     {"tasks_empty", test_tasks_empty},
     {"tasks_add_change_remove", test_tasks_add_change_remove},
     {"tasks_limits", test_tasks_limits},
+    {"tasks_session", test_tasks_session},
     {NULL, NULL},
 };

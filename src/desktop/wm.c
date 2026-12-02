@@ -43,10 +43,15 @@ static int limited(int value, int low, int high)
     return (value > high) ? high : value;
 }
 
-/* On the desktop, so it is drawn and can be hit. */
-static bool is_shown(const SxWindow *win)
+/* Has a taskbar button: of the session shown, not hidden by its program. */
+static bool has_button(const SxWm *wm, const SxWindow *win)
 {
-    return !win->minimized && !win->hidden;
+    return (win->session == wm->session) && !win->hidden;
+}
+
+bool sx_wm_is_shown(const SxWm *wm, const SxWindow *win)
+{
+    return (wm != NULL) && (win != NULL) && has_button(wm, win) && !win->minimized;
 }
 
 /* Set the title: UTF-8, cut to SX_WM_TITLE_MAX bytes, never inside a character. */
@@ -177,7 +182,7 @@ static int index_of(const SxWm *wm, int id)
 }
 
 int sx_wm_open(SxWm *wm, const char *title, SxContentKind kind, void *content, int base_w,
-               int base_h, float scale)
+               int base_h, float scale, uint32_t session)
 {
     if (wm == NULL || title == NULL || base_w <= 0 || base_h <= 0 || !(scale > 0.0f) ||
         wm->count >= SX_WM_MAX_WINDOWS)
@@ -191,6 +196,7 @@ int sx_wm_open(SxWm *wm, const char *title, SxContentKind kind, void *content, i
     copy_title(win, title); /* cut when longer */
     win->kind = kind;
     win->content = content;
+    win->session = session;
     win->base_w = base_w;
     win->base_h = base_h;
     win->open_w = base_w;
@@ -217,6 +223,16 @@ int sx_wm_open(SxWm *wm, const char *title, SxContentKind kind, void *content, i
     win->frame.y = y;
     wm->count++;
     return win->id;
+}
+
+void sx_wm_show_session(SxWm *wm, uint32_t session)
+{
+    if (wm != NULL)
+    {
+        wm->session = session;
+        wm->drag_id = -1;
+        wm->menu_open = false;
+    }
 }
 
 int sx_wm_close(SxWm *wm, int id)
@@ -424,7 +440,7 @@ SxWindow *sx_wm_focused(SxWm *wm)
     }
     for (size_t i = wm->count; i > 0; i--)
     {
-        if (is_shown(&wm->windows[i - 1]))
+        if (sx_wm_is_shown(wm, &wm->windows[i - 1]))
         {
             return &wm->windows[i - 1];
         }
@@ -581,7 +597,7 @@ SxWindow *sx_wm_task_window(SxWm *wm, size_t n)
         for (size_t i = 0; i < wm->count; i++)
         {
             int id = wm->windows[i].id;
-            if (!wm->windows[i].hidden && id > last && (best < 0 || id < wm->windows[best].id))
+            if (has_button(wm, &wm->windows[i]) && id > last && (best < 0 || id < wm->windows[best].id))
             {
                 best = (int)i;
             }
@@ -605,7 +621,7 @@ static size_t task_count(const SxWm *wm)
     size_t count = 0;
     for (size_t i = 0; i < wm->count; i++)
     {
-        if (!wm->windows[i].hidden)
+        if (has_button(wm, &wm->windows[i]))
         {
             count++;
         }
@@ -687,7 +703,7 @@ SxHit sx_wm_hit(const SxWm *wm, int x, int y)
     for (size_t i = wm->count; i > 0; i--)
     {
         const SxWindow *win = &wm->windows[i - 1];
-        if (!is_shown(win) || !rect_has(win->frame, x, y))
+        if (!sx_wm_is_shown(wm, win) || !rect_has(win->frame, x, y))
         {
             continue;
         }

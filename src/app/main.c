@@ -171,7 +171,8 @@ static Terminal *terminal_open(SxWm *wm, int number)
     }
     char title[SX_WM_TITLE_MAX + 1];
     (void)snprintf(title, sizeof title, "TERM %d", number);
-    if (sx_wm_open(wm, title, SX_CONTENT_TERMINAL, t, TERM_BASE_W, TERM_BASE_H, TERM_DEF_SCALE) < 0)
+    if (sx_wm_open(wm, title, SX_CONTENT_TERMINAL, t, TERM_BASE_W, TERM_BASE_H, TERM_DEF_SCALE,
+                   s_login) < 0)
     {
         sx_console_destroy(t->con);
         SDL_free(t);
@@ -253,7 +254,7 @@ static void draw_terminal(SDL_Renderer *r, SxRect area, float scale, Terminal *t
 static void draw_tasks(SDL_Renderer *r, SxRect area, float scale)
 {
     static char grid[SX_CONSOLE_ROWS][SX_CONSOLE_COLS];
-    (void)sx_tasks_format(s_tasks, &grid[0][0], SX_CONSOLE_ROWS, SX_CONSOLE_COLS);
+    (void)sx_tasks_format(s_tasks, s_login, login_user_name(), &grid[0][0], SX_CONSOLE_ROWS, SX_CONSOLE_COLS);
     fill(r, area, 10, 20, 40);
     SDL_SetRenderScale(r, scale, scale);
     SDL_SetRenderDrawColor(r, 210, 210, 210, 255);
@@ -377,7 +378,7 @@ static void draw(SDL_Renderer *r, SxWm *wm, bool blink)
     const SxWindow *front = sx_wm_focused(wm);
     for (size_t i = 0; i < wm->count; i++)
     {
-        if (!wm->windows[i].minimized && !wm->windows[i].hidden)
+        if (sx_wm_is_shown(wm, &wm->windows[i]))
         {
             draw_window(r, &wm->windows[i], &wm->windows[i] == front, blink);
         }
@@ -574,19 +575,19 @@ static void send_key(SxWm *wm, uint16_t key)
 }
 
 
-/* Open the task manager, or bring the open one to the front: there is only one. */
+/* Open the task manager, or bring the open one to the front: a session has only one. */
 static void tasks_open(SxWm *wm)
 {
     for (size_t i = 0; i < wm->count; i++)
     {
-        if (wm->windows[i].kind == SX_CONTENT_TASKS)
+        if (wm->windows[i].kind == SX_CONTENT_TASKS && wm->windows[i].session == s_login)
         {
             (void)sx_wm_raise(wm, wm->windows[i].id);
             return;
         }
     }
     (void)sx_wm_open(wm, "Task manager", SX_CONTENT_TASKS, NULL, TERM_BASE_W, TERM_BASE_H,
-                     TERM_DEF_SCALE);
+                     TERM_DEF_SCALE, s_login);
 }
 
 static void menu_new_terminal(SxWm *wm, int *next_number)
@@ -631,7 +632,8 @@ static void menu_file_browser(SxWm *wm, int *next_number)
     }
     char title[SX_WM_TITLE_MAX + 1];
     (void)snprintf(title, sizeof title, "Files - %s", sx_files_user(fw->files));
-    if (sx_wm_open(wm, title, SX_CONTENT_FILES, fw, FILES_BASE_W, FILES_BASE_H, 1.0f) < 0)
+    if (sx_wm_open(wm, title, SX_CONTENT_FILES, fw, FILES_BASE_W, FILES_BASE_H, 1.0f,
+                   s_login) < 0)
     {
         (void)sx_program_closed(s_subsystems, fw->number); /* just started: it is there */
         SDL_free(fw);
@@ -1021,8 +1023,10 @@ static void win_sync(SxWm *wm)
     SxWinNew n;
     while (sx_win_next_new(s_win, &n))
     {
+        SxProcInfo p;
+        const uint32_t session = (sx_proc_info(s_procs, n.owner, &p) == 0) ? p.session : 0;
         const int id = sx_wm_open(wm, n.title, SX_CONTENT_PROGRAM, (void *)(uintptr_t)n.handle,
-                                  n.w, n.h, 1.0f);
+                                  n.w, n.h, 1.0f, session);
         if (id >= 0)
         {
             (void)sx_wm_set_boxes(wm, id, (n.flags & SX_WIN_FLAG_MINIMISE) != 0,
@@ -1257,10 +1261,13 @@ int main(int argc, char *argv[])
         SDL_Log("--user %s: %s", login_user, (s_runner == NULL) ? "no SINTRAN core" : why);
         login_ok = false;
     }
+    static SxWm wm;
+    sx_wm_init(&wm, DESK_W, DESK_H);
     if (login_ok)
     {
         s_login = sx_login_start(s_logins, (s_runner != NULL) ? sx_runner_user(s_runner) : "SYSTEM",
                                  SX_LOGIN_DESKTOP, why, sizeof why);
+        sx_wm_show_session(&wm, s_login);
     }
     char mcp_why[256] = "";
     s_ui_lock = SDL_CreateMutex();
@@ -1289,8 +1296,6 @@ int main(int argc, char *argv[])
         SDL_Log("native programs cannot be started");
     }
     machine_lines_add();
-    static SxWm wm;
-    sx_wm_init(&wm, DESK_W, DESK_H);
     sx_win_set_screen(s_win, DESK_W, DESK_H);
     clipboard_up();
     menu_up(&wm);

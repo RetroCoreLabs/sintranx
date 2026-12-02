@@ -19,7 +19,7 @@ static SxWm g_wm;
 static int open_one(const char *title)
 {
     static int dummy;
-    return sx_wm_open(&g_wm, title, SX_CONTENT_TERMINAL, &dummy, 640, 200, 2.0f);
+    return sx_wm_open(&g_wm, title, SX_CONTENT_TERMINAL, &dummy, 640, 200, 2.0f, 0);
 }
 
 static void test_wm_open_cascades_and_focuses(void)
@@ -138,10 +138,10 @@ static void test_wm_full_and_bad_args(void)
         CHECK(open_one("W") > 0);
     }
     CHECK(open_one("one too many") == -1);
-    CHECK(sx_wm_open(&g_wm, NULL, SX_CONTENT_TERMINAL, NULL, 10, 10, 1.0f) == -1);
+    CHECK(sx_wm_open(&g_wm, NULL, SX_CONTENT_TERMINAL, NULL, 10, 10, 1.0f, 0) == -1);
     sx_wm_init(&g_wm, 1600, 1000);
-    CHECK(sx_wm_open(&g_wm, "Z", SX_CONTENT_TERMINAL, NULL, 0, 10, 1.0f) == -1);
-    CHECK(sx_wm_open(&g_wm, "Z", SX_CONTENT_TERMINAL, NULL, 10, 10, 0.0f) == -1);
+    CHECK(sx_wm_open(&g_wm, "Z", SX_CONTENT_TERMINAL, NULL, 0, 10, 1.0f, 0) == -1);
+    CHECK(sx_wm_open(&g_wm, "Z", SX_CONTENT_TERMINAL, NULL, 10, 10, 0.0f, 0) == -1);
 }
 
 static void test_wm_long_title_is_cut(void)
@@ -291,7 +291,7 @@ static void test_wm_menu_line(void)
 static void test_wm_boxes(void)
 {
     sx_wm_init(&g_wm, 1000, 600);
-    const int id = sx_wm_open(&g_wm, "p", SX_CONTENT_PROGRAM, NULL, 300, 100, 1.0f);
+    const int id = sx_wm_open(&g_wm, "p", SX_CONTENT_PROGRAM, NULL, 300, 100, 1.0f, 0);
     const SxRect close = sx_wm_box_rect(sx_wm_find(&g_wm, id), SX_HIT_CLOSE);
     const SxRect mx = sx_wm_box_rect(sx_wm_find(&g_wm, id), SX_HIT_MAXIMIZE);
     CHECK(sx_wm_set_boxes(&g_wm, id, true, false, false) == 0);
@@ -309,7 +309,7 @@ static void test_wm_boxes(void)
 static SxWindow *open_resizable(float scale)
 {
     sx_wm_init(&g_wm, 1000, 600);
-    const int id = sx_wm_open(&g_wm, "p", SX_CONTENT_PROGRAM, NULL, 300, 100, scale);
+    const int id = sx_wm_open(&g_wm, "p", SX_CONTENT_PROGRAM, NULL, 300, 100, scale, 0);
     CHECK(sx_wm_set_resizable(&g_wm, id, 100, 50, 500, 400) == 0);
     return sx_wm_find(&g_wm, id);
 }
@@ -346,7 +346,7 @@ static void test_wm_resize_hit(void)
     (void)sx_wm_toggle_maximize(&g_wm, w->id);
     CHECK(sx_wm_hit(&g_wm, 999, 300).kind == SX_HIT_CONTENT); /* not when maximised */
     sx_wm_init(&g_wm, 1000, 600); /* nor a window that is not resizable */
-    (void)sx_wm_open(&g_wm, "q", SX_CONTENT_PROGRAM, NULL, 300, 100, 1.0f);
+    (void)sx_wm_open(&g_wm, "q", SX_CONTENT_PROGRAM, NULL, 300, 100, 1.0f, 0);
     CHECK(sx_wm_hit(&g_wm, right - 1, bottom - 1).kind == SX_HIT_CONTENT);
     (void)sx_wm_mouse_down(&g_wm, right - 1, bottom - 1, 1);
     CHECK(!sx_wm_mouse_move(&g_wm, right + 50, bottom + 50));
@@ -465,7 +465,7 @@ static void test_wm_resizable_maximize(void)
 static void test_wm_set_resizable_while_maximized(void)
 {
     sx_wm_init(&g_wm, 1000, 600);
-    const int id = sx_wm_open(&g_wm, "p", SX_CONTENT_PROGRAM, NULL, 300, 100, 1.0f);
+    const int id = sx_wm_open(&g_wm, "p", SX_CONTENT_PROGRAM, NULL, 300, 100, 1.0f, 0);
     (void)sx_wm_toggle_maximize(&g_wm, id);
     const SxWindow *w = sx_wm_find(&g_wm, id);
     CHECK(w->scale > 3.0f && w->base_w == 300); /* by scale, as every window not marked */
@@ -498,7 +498,7 @@ static void test_wm_move_resize(void)
     CHECK(w->frame.w == 1000);
     /* A window the user may not resize: the program may, with no limits of its own. */
     sx_wm_init(&g_wm, 1000, 600);
-    const int id = sx_wm_open(&g_wm, "q", SX_CONTENT_PROGRAM, NULL, 300, 100, 1.0f);
+    const int id = sx_wm_open(&g_wm, "q", SX_CONTENT_PROGRAM, NULL, 300, 100, 1.0f, 0);
     CHECK(sx_wm_move_resize(&g_wm, id, 10, 10, 320, 20) == 0);
     CHECK(sx_wm_find(&g_wm, id)->base_w == 320 && sx_wm_find(&g_wm, id)->base_h == 20);
 }
@@ -567,6 +567,40 @@ static void test_wm_set_title(void)
     CHECK(strcmp(sx_wm_find(&g_wm, b)->title, "123456789012345678901234567890") == 0);
 }
 
+/* A window of another session than the one shown: not drawn, not hit, no keyboard, no button. It
+ * is as it was when its session is shown again. */
+static void test_wm_sessions(void)
+{
+    int dummy = 0;
+    sx_wm_init(&g_wm, 1600, 1000);
+    sx_wm_show_session(&g_wm, 1);
+    const int a = sx_wm_open(&g_wm, "A", SX_CONTENT_TERMINAL, &dummy, 640, 200, 2.0f, 1);
+    const int b = sx_wm_open(&g_wm, "B", SX_CONTENT_TERMINAL, &dummy, 640, 200, 2.0f, 1);
+    const int c = sx_wm_open(&g_wm, "C", SX_CONTENT_TERMINAL, &dummy, 640, 200, 2.0f, 2);
+    CHECK(g_wm.count == 3 && sx_wm_focused(&g_wm)->id == b);
+    CHECK(sx_wm_is_shown(&g_wm, sx_wm_find(&g_wm, a)) && !sx_wm_is_shown(&g_wm, sx_wm_find(&g_wm, c)));
+    const SxRect frame = sx_wm_find(&g_wm, c)->frame;
+    CHECK(sx_wm_hit(&g_wm, frame.x + 5, frame.y + 5).window_id != c);
+    CHECK(sx_wm_task_window(&g_wm, 1)->id == b && sx_wm_task_window(&g_wm, 2) == NULL);
+    CHECK(sx_wm_task_button_rect(&g_wm, 1).w > 0 && sx_wm_task_button_rect(&g_wm, 2).w == 0);
+    CHECK(sx_wm_raise(&g_wm, c) == 0 && sx_wm_focused(&g_wm)->id == b); /* raised, not shown */
+    CHECK(sx_wm_set_hidden(&g_wm, c, true) == 0 && sx_wm_set_hidden(&g_wm, c, false) == 0);
+    CHECK(sx_wm_focused(&g_wm)->id == b);
+    /* A drag that is under way ends, and the menu closes. */
+    const SxRect title = sx_wm_find(&g_wm, b)->frame;
+    (void)sx_wm_mouse_down(&g_wm, title.x + 30, title.y + 5, 1);
+    g_wm.menu_open = true;
+    sx_wm_show_session(&g_wm, 2);
+    CHECK(!sx_wm_mouse_move(&g_wm, 500, 500) && !g_wm.menu_open);
+    CHECK(sx_wm_focused(&g_wm)->id == c && sx_wm_task_window(&g_wm, 1) == NULL);
+    CHECK(sx_wm_minimize(&g_wm, c) == 0 && sx_wm_focused(&g_wm) == NULL);
+    sx_wm_show_session(&g_wm, 0); /* the log-in page: nobody's windows */
+    CHECK(sx_wm_focused(&g_wm) == NULL && sx_wm_task_window(&g_wm, 0) == NULL);
+    CHECK(sx_wm_hit(&g_wm, title.x + 30, title.y + 5).kind == SX_HIT_DESKTOP);
+    sx_wm_show_session(&g_wm, 1);
+    CHECK(sx_wm_focused(&g_wm)->id == b && sx_wm_find(&g_wm, b)->frame.x == title.x);
+}
+
 const TestCase wm_tests[] = {
     {"wm_boxes", test_wm_boxes},
     {"wm_start_menu", test_wm_start_menu},
@@ -598,5 +632,6 @@ const TestCase wm_tests[] = {
     {"wm_hidden", test_wm_hidden},
     {"wm_hidden_stops_drag", test_wm_hidden_stops_drag},
     {"wm_set_title", test_wm_set_title},
+    {"wm_sessions", test_wm_sessions},
     {NULL, NULL},
 };

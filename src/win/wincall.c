@@ -2050,6 +2050,7 @@ bool sx_win_next_new(SxWinService *w, SxWinNew *out)
         if (o->kind == OBJ_WINDOW && o->wm_id == WM_NEW)
         {
             o->wm_id = WM_PENDING;
+            out->owner = o->owner;
             out->handle = handle_of(w, i);
             out->w = o->w;
             out->h = o->h;

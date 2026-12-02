@@ -583,6 +583,7 @@ void sx_win_set_screen(SxWinService *w, int width, int height);
 typedef struct
 {
     uint32_t handle;
+    uint32_t owner; /* the number of the program that opened it */
     int w;
     int h;
     uint16_t flags;                  /* SX_WIN_FLAG_ */

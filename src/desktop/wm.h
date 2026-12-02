@@ -40,6 +40,7 @@
 
 #include <stdbool.h>
 #include <stddef.h>
+#include <stdint.h>
 
 #define SX_WM_MAX_WINDOWS 32
 #define SX_WM_TITLE_MAX   32
@@ -98,6 +99,7 @@ typedef struct
     int open_h;
     bool hidden; /* not on the desktop, no taskbar button (sx_wm_set_hidden) */
     SxContentKind kind;
+    uint32_t session; /* the session it belongs to; shown only while the desktop shows that one */
     void *content; /* owned by the caller, not by the window manager */
 } SxWindow;
 
@@ -140,6 +142,7 @@ typedef struct
     bool menu_line[SX_WM_MENU_MAX]; /* a dividing line above the item */
     size_t menu_count;
     bool menu_open;
+    uint32_t session; /* the session shown (sx_wm_show_session) */
 } SxWm;
 
 /**
@@ -173,10 +176,27 @@ void sx_wm_resize_desktop(SxWm *wm, int w, int h);
  * @param base_w  Contents width at scale 1, pixels.
  * @param base_h  Contents height at scale 1, pixels.
  * @param scale   The default scale, above 0; the window opens at it.
+ * @param session The session it belongs to: a number the window manager only compares. A window
+ *                of another session than the one shown is not drawn and not hit, never has the
+ *                keyboard and has no taskbar button.
  * @return The new window's id; -1 when the desktop is full or an argument is bad.
  */
 int sx_wm_open(SxWm *wm, const char *title, SxContentKind kind, void *content, int base_w,
-               int base_h, float scale);
+               int base_h, float scale, uint32_t session);
+
+/**
+ * @brief Show the windows of one session; 0 until called. A drag ends and the menu closes.
+ * @param wm      The window manager.
+ * @param session The session.
+ */
+void sx_wm_show_session(SxWm *wm, uint32_t session);
+
+/**
+ * @brief Is the window on the desktop: of the session shown, not minimised, not hidden?
+ * @param wm  The window manager.
+ * @param win A window of it.
+ */
+bool sx_wm_is_shown(const SxWm *wm, const SxWindow *win);
 
 /**
  * @brief Take a window off the desktop. The caller frees its contents.
