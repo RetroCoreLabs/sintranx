@@ -28,6 +28,7 @@
 #include <SDL3/SDL.h>
 
 #include "mon_command.h"
+#include "mon_config.h"
 #include "mon_file_table.h"
 #include "mon_session.h"
 #include "nd100_run.h"
@@ -39,6 +40,7 @@ struct SxSession
     MonSession mon;      /* ndmonlib's record; used on the kernel thread only */
     ConsoleIO io;        /* the window as ndmonlib's console */
     SxConsole *con;
+    SxRunner *runner;    /* the runner that made it (its start user) */
     size_t peek_seen;    /* keys waiting at the last peek_waiting (wait_for_new_input) */
     volatile int abort;  /* sx_session_abort */
 
@@ -53,6 +55,7 @@ struct SxRunner
 {
     SxKernel *kernel;
     char root[512];
+    char user[MON_USER_NAME_MAX]; /* the user every new session starts as (sx_runner_set_user) */
     bool nd100_up;
     SDL_Mutex *nd100_lock; /* one ND-100 CPU per process: one ND-100 program at a time */
     bool nd500_up;
@@ -243,6 +246,8 @@ SxRunner *sx_runner_create(SxKernel *k, const char *root, char *why, size_t whyn
     }
     r->kernel = k;
     (void)snprintf(r->root, sizeof r->root, "%s", (root != NULL) ? root : ".");
+    /* SYSTEM until a log-in exists (owner, 2026-12-02; src/docs/plan-native-apps.md step 1). */
+    (void)snprintf(r->user, sizeof r->user, "SYSTEM");
     r->nd100_lock = SDL_CreateMutex();
     if (r->nd100_lock == NULL)
     {
@@ -302,11 +307,55 @@ const char *sx_runner_root(const SxRunner *r)
     return (r != NULL) ? r->root : ".";
 }
 
+typedef struct
+{
+    SxRunner *r;
+    const char *user;
+} UserJob;
+
+/* On the kernel thread: 1 when the root's USERS.JSON names the user (mon_config.h). */
+static int user_check_call(void *arg)
+{
+    const UserJob *j = arg;
+    unsigned dir_index = 0;
+    unsigned user_index = 0;
+    return mon_config_get_user_index(j->user, &dir_index, &user_index);
+}
+
+int sx_runner_set_user(SxRunner *r, const char *user, char *why, size_t whyn)
+{
+    if (r == NULL || user == NULL || why == NULL || whyn == 0)
+    {
+        return -1;
+    }
+    why[0] = '\0';
+    if (user[0] == '\0' || strlen(user) >= sizeof r->user)
+    {
+        (void)snprintf(why, whyn, "user name '%s': empty or too long", user);
+        return -1;
+    }
+    UserJob j = {r, user};
+    int res = -1;
+    if (sx_kernel_call(r->kernel, user_check_call, &j, &res) != 0 || res != 1)
+    {
+        (void)snprintf(why, whyn, "user '%s' is not in the root's USERS.JSON", user);
+        return -1;
+    }
+    (void)snprintf(r->user, sizeof r->user, "%s", user);
+    return 0;
+}
+
+const char *sx_runner_user(const SxRunner *r)
+{
+    return (r != NULL) ? r->user : "";
+}
+
 static int session_init_call(void *arg)
 {
     SxSession *s = arg;
     mon_session_init(&s->mon);
     s->mon.console = &s->io;
+    (void)snprintf(s->mon.user, sizeof s->mon.user, "%s", s->runner->user);
     return 0;
 }
 
@@ -322,6 +371,7 @@ SxSession *sx_session_create(SxRunner *r, SxConsole *con)
         return NULL;
     }
     s->con = con;
+    s->runner = r;
     s->result_lock = SDL_CreateMutex();
     if (s->result_lock == NULL)
     {

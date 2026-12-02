@@ -627,12 +627,24 @@ int main(int argc, char *argv[])
     /* The one SINTRAN core, on the kernel thread. --root DIR names the host folder that
      * holds the SINTRAN files; without it, ndmonlib's default (the current folder). */
     const char *root = NULL;
+    /* --user NAME [--password TEXT]: the desktop's user, the log-in shortcut until the log-in
+     * screen exists (src/docs/plan-native-apps.md step 1). Without it: SYSTEM. */
+    const char *login_user = NULL;
+    const char *login_password = NULL;
     Uint64 exit_after_ms = 0; /* --exit-after MS: end by itself (the ctest run checks) */
     for (int i = 1; i + 1 < argc; i++)
     {
         if (SDL_strcmp(argv[i], "--root") == 0)
         {
             root = argv[i + 1];
+        }
+        else if (SDL_strcmp(argv[i], "--user") == 0)
+        {
+            login_user = argv[i + 1];
+        }
+        else if (SDL_strcmp(argv[i], "--password") == 0)
+        {
+            login_password = argv[i + 1];
         }
         else if (SDL_strcmp(argv[i], "--exit-after") == 0)
         {
@@ -654,6 +666,20 @@ int main(int argc, char *argv[])
     if (core_up && s_runner == NULL)
     {
         SDL_Log("the ND-100 machine did not start: %s", why);
+    }
+    /* A wrong user ends sintranx before the desktop. How SINTRAN III stores and checks a
+     * password is not measured, so a given password is refused by name, never ignored. */
+    bool login_ok = true;
+    if (login_password != NULL)
+    {
+        SDL_Log("--password: not in sintranx yet (SINTRAN III's password check is not measured)");
+        login_ok = false;
+    }
+    else if (login_user != NULL &&
+             (s_runner == NULL || sx_runner_set_user(s_runner, login_user, why, sizeof why) != 0))
+    {
+        SDL_Log("--user %s: %s", login_user, (s_runner == NULL) ? "no SINTRAN core" : why);
+        login_ok = false;
     }
     char mcp_why[256] = "";
     s_ui_lock = SDL_CreateMutex();
@@ -684,13 +710,13 @@ int main(int argc, char *argv[])
     }
     sx_wm_set_menu(&wm, menu_labels, MENU_COUNT);
     int next_number = 1;
-    if (terminal_open(&wm, next_number) != NULL)
+    if (login_ok && terminal_open(&wm, next_number) != NULL)
     {
         next_number++;
     }
     SDL_StartTextInput(win);
 
-    bool running = true;
+    bool running = login_ok;
     while (running)
     {
         SDL_Event ev;
@@ -741,5 +767,5 @@ int main(int argc, char *argv[])
     SDL_DestroyRenderer(ren);
     SDL_DestroyWindow(win);
     SDL_Quit();
-    return 0;
+    return login_ok ? 0 : 1;
 }

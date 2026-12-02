@@ -375,7 +375,7 @@ static void shell_line(SxConsole *c, SxSession *s, const char *line)
 }
 
 /* CREATE-FILE, LIST-FILES and DELETE-FILE typed at the shell are carried out by ndmonlib for the
- * terminal's session (user GUEST, the file in <root>/GUEST); a second CREATE-FILE prints
+ * terminal's session (user GUEST, set with sx_runner_set_user; the file in <root>/GUEST); a second CREATE-FILE prints
  * SINTRAN III's FILE ALREADY EXISTS. A command ndmonlib does not have still says so. */
 static void test_shell_file_commands(void)
 {
@@ -388,6 +388,13 @@ static void test_shell_file_commands(void)
     char why[512] = "";
     SxRunner *r = sx_runner_create(k, dir, why, sizeof why);
     CHECK(r != NULL);
+    /* New sessions start as SYSTEM until a user is set; a user missing from USERS.JSON is
+     * refused and changes nothing; GUEST is in it. */
+    CHECK(strcmp(sx_runner_user(r), "SYSTEM") == 0);
+    CHECK(sx_runner_set_user(r, "NOBODY", why, sizeof why) != 0);
+    CHECK(strstr(why, "USERS.JSON") != NULL);
+    CHECK(strcmp(sx_runner_user(r), "SYSTEM") == 0);
+    CHECK(sx_runner_set_user(r, "GUEST", why, sizeof why) == 0);
     SxConsole *c = sx_console_create();
     SxSession *s = sx_session_create(r, c);
     CHECK(s != NULL);

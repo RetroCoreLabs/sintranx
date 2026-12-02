@@ -91,6 +91,19 @@ const char *sx_runner_root(const SxRunner *r);
  * @param con The terminal's console; it must outlive the session.
  * @return The session, or NULL.
  */
+/**
+ * @brief Set the user every new session starts as (the desktop's user). SYSTEM until set.
+ * @param r The runner.
+ * @param user A user named in the root's USERS.JSON (any case).
+ * @param why Gets the reason on failure.
+ * @param whyn Size of why.
+ * @return 0, or -1 when the user is not in USERS.JSON (the user is then unchanged).
+ */
+int sx_runner_set_user(SxRunner *r, const char *user, char *why, size_t whyn);
+
+/** @brief The user new sessions start as. */
+const char *sx_runner_user(const SxRunner *r);
+
 SxSession *sx_session_create(SxRunner *r, SxConsole *con);
 
 /**
