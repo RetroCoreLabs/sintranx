@@ -73,7 +73,7 @@ static void world_up(World *w, const char *user)
     char why[512] = "";
     w->r = sx_runner_create(w->k, w->dir, why, sizeof why);
     CHECK(w->r != NULL);
-    CHECK(sx_runner_set_user(w->r, user, why, sizeof why) == 0);
+    CHECK(sx_runner_check_user(w->r, user, why, sizeof why) == 0);
     w->c = sx_console_create();
     w->s = sx_session_create(w->r, w->c, user, 0);
     CHECK(w->s != NULL);

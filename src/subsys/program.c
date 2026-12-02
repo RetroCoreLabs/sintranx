@@ -181,6 +181,8 @@ static Running *new_running(SxSubsystems *ss, const SxProgramWhere *where, const
     r->p.kernel = ss->kernel;
     r->p.procs = ss->procs;
     r->p.mon = where->mon;
+    (void)snprintf(r->p.user, sizeof r->p.user, "%s", where->user);
+    r->p.session = where->session;
     r->ss = ss;
     r->where = *where;
     r->entry = (size_t)entry;

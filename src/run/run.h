@@ -63,28 +63,14 @@ void sx_runner_destroy(SxRunner *r);
 const char *sx_runner_root(const SxRunner *r);
 
 /**
- * @brief A terminal's SINTRAN session: ndmonlib's MonSession, made on the kernel thread, with
- *        the terminal window as its console.
- * @param r   The runner.
- * @param con The terminal's console; it must outlive the session.
- * @param user The user it is logged in as, checked by the caller.
- * @param login The log-in session it belongs to (session.h); it takes a place there until
- *              sx_session_destroy. The runner must have its process table (sx_runner_set_procs)
- *              for another than 0.
- * @return The session, or NULL (also when the log-in session is unknown or ending).
- */
-/**
- * @brief Set the user every new session starts as (the desktop's user). SYSTEM until set.
+ * @brief Is the user in the root's USERS.JSON (any case)? Who may log in as it is another check.
  * @param r The runner.
- * @param user A user named in the root's USERS.JSON (any case).
- * @param why Gets the reason on failure.
+ * @param user The name.
+ * @param why Gets the reason when not.
  * @param whyn Size of why.
- * @return 0, or -1 when the user is not in USERS.JSON (the user is then unchanged).
+ * @return 0, or -1.
  */
-int sx_runner_set_user(SxRunner *r, const char *user, char *why, size_t whyn);
-
-/** @brief The user new sessions start as. */
-const char *sx_runner_user(const SxRunner *r);
+int sx_runner_check_user(SxRunner *r, const char *user, char *why, size_t whyn);
 
 /**
  * @brief Give the runner the process table: each program it runs has a record (proc.h) from its
@@ -98,6 +84,17 @@ void sx_runner_set_procs(SxRunner *r, SxProcTable *t);
 /** @brief The registry of the runner's subsystems (NULL: NULL). */
 SxSubsystems *sx_runner_subsystems(SxRunner *r);
 
+/**
+ * @brief A terminal's SINTRAN session: ndmonlib's MonSession, made on the kernel thread, with
+ *        the terminal window as its console.
+ * @param r   The runner.
+ * @param con The terminal's console; it must outlive the session.
+ * @param user The user it is logged in as, checked by the caller.
+ * @param login The log-in session it belongs to (session.h); it takes a place there until
+ *              sx_session_destroy. The runner must have its process table (sx_runner_set_procs)
+ *              for another than 0.
+ * @return The session, or NULL (also when the log-in session is unknown or ending).
+ */
 SxSession *sx_session_create(SxRunner *r, SxConsole *con, const char *user, uint32_t login);
 
 /**

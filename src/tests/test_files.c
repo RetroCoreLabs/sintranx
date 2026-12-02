@@ -106,7 +106,6 @@ static void test_browser(void)
     char why[512] = "";
     SxRunner *r = sx_runner_create(k, dir, why, sizeof why);
     CHECK(r != NULL);
-    CHECK(sx_runner_set_user(r, "GUEST", why, sizeof why) == 0);
     /* Two files of GUEST's, made through ndmonlib as a terminal would. */
     SxConsole *c = sx_console_create();
     SxSession *s = sx_session_create(r, c, "GUEST", 0);
@@ -114,7 +113,7 @@ static void test_browser(void)
     CHECK(sx_session_command(r, s, "CREATE-FILE", "SXPRG:BPUN,0", why, sizeof why) == 0);
     CHECK(sx_session_command(r, s, "CREATE-FILE", "SXTXT:SYMB,0", why, sizeof why) == 0);
 
-    SxFiles *f = sx_files_create(r);
+    SxFiles *f = sx_files_create(r, "GUEST", 0);
     CHECK(f != NULL);
     CHECK(strcmp(sx_files_user(f), "GUEST") == 0);
     size_t n = 0;

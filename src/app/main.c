@@ -613,8 +613,8 @@ static uint32_t start_native(const SxNativeProgram *program, const char *args)
     return number;
 }
 
-/* The file browser, a native program drawn by the desktop, as the desktop's user
- * (src/docs/plan-native-apps.md). */
+/* The file browser, a native program drawn by the desktop, in the log-in session
+ * shown (src/docs/plan-native-apps.md). */
 static void menu_file_browser(SxWm *wm, int *next_number)
 {
     (void)next_number;
@@ -1256,7 +1256,7 @@ int main(int argc, char *argv[])
         login_ok = false;
     }
     else if (login_user != NULL &&
-             (s_runner == NULL || sx_runner_set_user(s_runner, login_user, why, sizeof why) != 0))
+             (s_runner == NULL || sx_runner_check_user(s_runner, login_user, why, sizeof why) != 0))
     {
         SDL_Log("--user %s: %s", login_user, (s_runner == NULL) ? "no SINTRAN core" : why);
         login_ok = false;
@@ -1265,7 +1265,7 @@ int main(int argc, char *argv[])
     sx_wm_init(&wm, DESK_W, DESK_H);
     if (login_ok)
     {
-        s_login = sx_login_start(s_logins, (s_runner != NULL) ? sx_runner_user(s_runner) : "SYSTEM",
+        s_login = sx_login_start(s_logins, (login_user != NULL) ? login_user : "SYSTEM",
                                  SX_LOGIN_DESKTOP, why, sizeof why);
         sx_wm_show_session(&wm, s_login);
     }

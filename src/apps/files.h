@@ -50,12 +50,14 @@ typedef struct
 } SxFilesAction;
 
 /**
- * @brief Start a browser: its own session in the runner (as the runner's current user) and a
- *        door into the kernel; the user list is read at once.
+ * @brief Start a browser: a terminal session of its own and a door into the kernel; the user
+ *        list is read at once.
  * @param r The runner.
+ * @param user The user it runs as.
+ * @param login The log-in session it belongs to (session.h).
  * @return The browser, or NULL (no runner, out of memory).
  */
-SxFiles *sx_files_create(SxRunner *r);
+SxFiles *sx_files_create(SxRunner *r, const char *user, uint32_t login);
 
 /** @brief End a browser and its session (NULL: nothing). */
 void sx_files_destroy(SxRunner *r, SxFiles *f);

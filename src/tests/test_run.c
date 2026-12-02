@@ -846,7 +846,7 @@ static void shell_line(SxConsole *c, SxSession *s, const char *line)
 }
 
 /* CREATE-FILE, LIST-FILES and DELETE-FILE typed at the shell are carried out by ndmonlib for the
- * terminal's session (user GUEST, set with sx_runner_set_user; the file in <root>/GUEST); a second CREATE-FILE prints
+ * terminal's session (user GUEST, the file in <root>/GUEST); a second CREATE-FILE prints
  * SINTRAN III's FILE ALREADY EXISTS. A command ndmonlib does not have still says so. */
 static void test_shell_file_commands(void)
 {
@@ -859,13 +859,10 @@ static void test_shell_file_commands(void)
     char why[512] = "";
     SxRunner *r = sx_runner_create(k, dir, why, sizeof why);
     CHECK(r != NULL);
-    /* New sessions start as SYSTEM until a user is set; a user missing from USERS.JSON is
-     * refused and changes nothing; GUEST is in it. */
-    CHECK(strcmp(sx_runner_user(r), "SYSTEM") == 0);
-    CHECK(sx_runner_set_user(r, "NOBODY", why, sizeof why) != 0);
+    /* A user missing from USERS.JSON is refused; GUEST is in it. */
+    CHECK(sx_runner_check_user(r, "NOBODY", why, sizeof why) != 0);
     CHECK(strstr(why, "USERS.JSON") != NULL);
-    CHECK(strcmp(sx_runner_user(r), "SYSTEM") == 0);
-    CHECK(sx_runner_set_user(r, "GUEST", why, sizeof why) == 0);
+    CHECK(sx_runner_check_user(r, "GUEST", why, sizeof why) == 0);
     SxConsole *c = sx_console_create();
     SxSession *s = sx_session_create(r, c, "GUEST", 0);
     CHECK(s != NULL);
@@ -911,6 +908,47 @@ static void test_shell_file_commands(void)
     SDL_WaitThread(t, NULL);
     sx_session_destroy(r, s);
     sx_console_destroy(c);
+    sx_runner_destroy(r);
+    CHECK(sx_core_stop(k) == 0);
+    sx_kernel_stop(k);
+    remove_tree(dir);
+}
+
+/* Two terminals at the same time, one of each user: each lists its own user's files. */
+static void test_session_users(void)
+{
+    char dir[] = "/tmp/sxusrXXXXXX";
+    CHECK(mkdtemp(dir) != NULL);
+    CHECK(write_users(dir) == 0);
+    SxKernel *k = sx_kernel_start();
+    CHECK(sx_core_start(k, dir) == 0);
+    char why[512] = "";
+    SxRunner *r = sx_runner_create(k, dir, why, sizeof why);
+    static const char *const USERS[2] = {"GUEST", "SYSTEM"};
+    static const char *const FILES[2] = {"SXGUEST:DATA", "SXSYS:DATA"};
+    SxConsole *c[2];
+    SxSession *s[2];
+    char text[SX_CONSOLE_ROWS * (SX_CONSOLE_COLS + 1) + 1];
+    for (int i = 0; i < 2; i++)
+    {
+        c[i] = sx_console_create();
+        s[i] = sx_session_create(r, c[i], USERS[i], 0);
+        (void)snprintf(text, sizeof text, "%s,0", FILES[i]);
+        CHECK(sx_session_command(r, s[i], "CREATE-FILE", text, why, sizeof why) == 0);
+    }
+    for (int i = 0; i < 2; i++)
+    {
+        CHECK(sx_session_command(r, s[i], "LIST-FILES", ",TERMINAL", why, sizeof why) == 0);
+        (void)screen_text(c[i], text, sizeof text);
+        CHECK(strstr(text, FILES[i]) != NULL && strstr(text, FILES[1 - i]) == NULL);
+    }
+    CHECK(sx_session_create(r, c[0], NULL, 0) == NULL);
+    CHECK(sx_session_create(r, c[0], "GUEST", 5) == NULL); /* no such log-in session */
+    for (int i = 0; i < 2; i++)
+    {
+        sx_session_destroy(r, s[i]);
+        sx_console_destroy(c[i]);
+    }
     sx_runner_destroy(r);
     CHECK(sx_core_stop(k) == 0);
     sx_kernel_stop(k);
@@ -1187,5 +1225,6 @@ const TestCase run_tests[] = {
     {"run_nd500_program", test_run_nd500_program},
     {"program_find", test_program_find},
     {"run_nd100_program", test_run_nd100_program},
+    {"session_users", test_session_users},
     {NULL, NULL},
 };

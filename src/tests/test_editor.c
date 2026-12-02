@@ -103,7 +103,6 @@ static void desk_up(Desk *d)
     char why[512] = "";
     d->r = sx_runner_create(d->k, d->dir, why, sizeof why);
     CHECK(d->r != NULL);
-    CHECK(sx_runner_set_user(d->r, "GUEST", why, sizeof why) == 0);
     d->w = sx_win_create();
     d->tasks = sx_tasks_create(NULL);
     d->procs = sx_procs_create(d->w, d->tasks, NULL);

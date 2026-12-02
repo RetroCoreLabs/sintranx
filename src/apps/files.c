@@ -24,7 +24,7 @@ struct SxFiles
     SxConsole *con; /* the session's console: never shown, the browser has no terminal */
     SxSession *session;
     SxNative *door;
-    char me[SX_NATIVE_USER_MAX]; /* the user the browser runs as (the runner's, at start) */
+    char me[SX_NATIVE_USER_MAX]; /* the user the browser runs as (its log-in session's) */
 
     char users[SX_FILES_USERS_MAX][SX_NATIVE_USER_MAX];
     const char *user_rows[SX_FILES_USERS_MAX];
@@ -176,9 +176,9 @@ static void load_files(SxFiles *f)
     }
 }
 
-SxFiles *sx_files_create(SxRunner *r)
+SxFiles *sx_files_create(SxRunner *r, const char *user, uint32_t login)
 {
-    if (r == NULL)
+    if (r == NULL || user == NULL)
     {
         return NULL;
     }
@@ -189,14 +189,14 @@ SxFiles *sx_files_create(SxRunner *r)
     }
     f->runner = r;
     f->con = sx_console_create();
-    f->session = (f->con != NULL) ? sx_session_create(r, f->con, sx_runner_user(r), 0) : NULL;
+    f->session = (f->con != NULL) ? sx_session_create(r, f->con, user, login) : NULL;
     f->door = (f->session != NULL) ? sx_native_open(r, f->session) : NULL;
     if (f->door == NULL)
     {
         sx_files_destroy(r, f);
         return NULL;
     }
-    (void)snprintf(f->me, sizeof f->me, "%s", sx_runner_user(r));
+    (void)snprintf(f->me, sizeof f->me, "%s", user);
     f->user_sel = -1;
     f->file_sel = -1;
     char why[256];
@@ -237,7 +237,7 @@ void sx_files_destroy(SxRunner *r, SxFiles *f)
 
 static void *files_create(SxProgram *p, void *host)
 {
-    SxFiles *f = sx_files_create(host);
+    SxFiles *f = sx_files_create(host, p->user, p->session);
     if (f != NULL)
     {
         (void)snprintf(p->name, sizeof p->name, "Files - %s", f->me);

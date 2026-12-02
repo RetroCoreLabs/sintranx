@@ -57,6 +57,8 @@ typedef struct
     struct MonSession *mon; /* its terminal session in ndmonlib; its console is the terminal */
     char path[1024];        /* the program file, or a native program's name */
     char args[1024];        /* the rest of the command line */
+    char user[SX_PROC_USER_MAX + 1]; /* the user it runs as */
+    uint32_t session;       /* its log-in session (session.h); 0: none */
     volatile int stop;      /* not 0: the program is to end */
     unsigned place;         /* the machine it has: 0 .. places-1 */
 
