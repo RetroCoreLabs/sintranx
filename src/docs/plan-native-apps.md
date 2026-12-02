@@ -3,8 +3,8 @@
 Outstanding work only; finished items are deleted. Owner's answers of 2026-12-02 are the
 source of every decision written as decided below.
 
-Next: the window call (MON 175B) - step W1, the full design written from the research and the
-decisions below, shown to the owner before any code changes.
+Next: the window call (MON 175B) - W1 drafted in src/docs/window-call-design.md, waiting for the
+owner to confirm its section 16; then W2.
 
 ## What the owner asked for (2026-12-02)
 
