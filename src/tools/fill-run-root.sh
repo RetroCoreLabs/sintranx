@@ -18,11 +18,14 @@
 set -u
 ROOT=${1:?usage: fill-run-root.sh <root>}
 HERE=$(cd "$(dirname "$0")" && pwd)
-mkdir -p "$ROOT"
+# In SYSTEM's folder: SINTRAN III's lookup at the @ prompt finds a program in the logged-in
+# user's files, then in SYSTEM's (ndmonlib mon_command_program), so every user finds these.
+DEST="$ROOT/SYSTEM"
+mkdir -p "$DEST"
 ND500_DOMS=${ND500_DOMS:-$HOME/npc-oracle-root/SYSTEM}
 
 # The test program of this repository (nd-lang's TRAP2, see tests/data/README.md).
-[ -e "$ROOT/TRAP2.DOM" ] || cp "$HERE/../tests/data/TRAP2.DOM" "$ROOT/"
+[ -e "$DEST/TRAP2.DOM" ] || cp "$HERE/../tests/data/TRAP2.DOM" "$DEST/"
 
 # Image (relative to ND_ARCHIVE), file inside it, and the name it gets in the root. The list is
 # the programs that started in sintranx on 2026-12-02 (banner and prompt printed); FMAC-1920C was
@@ -53,7 +56,7 @@ else
     TMP=$(mktemp -d)
     while read -r image inside name; do
         [ -n "$image" ] || continue
-        [ -e "$ROOT/$name" ] && continue
+        [ -e "$DEST/$name" ] && continue
         if [ ! -e "$ND_ARCHIVE/$image" ]; then
             echo "fill-run-root: $image not in ND_ARCHIVE: $name skipped"
             continue
@@ -61,7 +64,7 @@ else
         (cd "$TMP" && ndtool -x -F "$inside" "$ND_ARCHIVE/$image" >/dev/null 2>&1)
         got=$(find "$TMP" -type f | head -1)
         if [ -n "$got" ]; then
-            mv "$got" "$ROOT/$name"
+            mv "$got" "$DEST/$name"
         else
             echo "fill-run-root: $inside not found in $image: $name skipped"
         fi
@@ -73,9 +76,9 @@ fi
 if [ -d "$ND500_DOMS" ]; then
     for f in "$ND500_DOMS"/*.DOM; do
         [ -e "$f" ] || continue
-        [ -e "$ROOT/$(basename "$f")" ] || cp "$f" "$ROOT/"
+        [ -e "$DEST/$(basename "$f")" ] || cp "$f" "$DEST/"
     done
 else
     echo "fill-run-root: ND500_DOMS ($ND500_DOMS) is not a folder: only TRAP2.DOM"
 fi
-ls "$ROOT" | grep -ciE '\.(prog|bpun|dom)$' | sed 's/^/fill-run-root: programs in the root: /'
+echo "fill-run-root: programs in $DEST: $(ls "$DEST" | grep -ciE '\.(prog|bpun|dom)$')"

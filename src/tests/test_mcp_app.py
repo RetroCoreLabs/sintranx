@@ -54,9 +54,9 @@ def main():
             print(f"terminals: {sx.terminals()}")
             failures += 1
         sx.waitfor(1, "@", 10000)
-        sx.send(1, "li-fi\r")
-        screen = sx.waitfor(1, "LIST-FILES: not in sintranx yet", 10000)
-        if "@li-fi" not in screen:
+        sx.send(1, "who-is-on\r")
+        screen = sx.waitfor(1, "WHO-IS-ON: not in sintranx yet", 10000)
+        if "@who-is-on" not in screen:
             print("typed line not echoed:\n" + screen)
             failures += 1
         if "MCP server" not in sx.tasks():
@@ -69,8 +69,8 @@ def main():
         except SintranxError:
             pass
         # run: one call types the line and returns when the shell has finished it.
-        out = sx.call("run", terminal=1, line="li-fi", timeout_ms=10000)
-        if not out.startswith("command\n") or out.count("LIST-FILES: not in sintranx yet") < 2:
+        out = sx.call("run", terminal=1, line="who-is-on", timeout_ms=10000)
+        if not out.startswith("command\n") or out.count("WHO-IS-ON: not in sintranx yet") < 2:
             print("run gave:\n" + out)
             failures += 1
         # A second window, opened and closed from here; then the program is told to end and

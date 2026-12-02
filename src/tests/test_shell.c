@@ -254,9 +254,13 @@ static void test_shell_session(void)
     sx_console_close(c); /* the shell reads the keys typed, then ends */
     CHECK(sx_shell_run(c, NULL, NULL) == 0);
     CHECK(strcmp(grid_row(c, 0), "@li-fi") == 0);
-    CHECK(strcmp(grid_row(c, 1), "LIST-FILES: not in sintranx yet") == 0);
+    /* No session given: ndmonlib carries out LIST-FILES, but only for a session; and the
+     * ambiguous answer is the shell's copy of SINTRAN III's text (ndmonlib prints it when
+     * there is a session). */
+    CHECK(strcmp(grid_row(c, 1), "LIST-FILES: not done: no SINTRAN session for this terminal") ==
+          0);
     CHECK(strcmp(grid_row(c, 2), "@L") == 0);
-    CHECK(strcmp(grid_row(c, 3), "AMBIGUOUS") == 0);
+    CHECK(strcmp(grid_row(c, 3), "AMBIGUOUS COMMAND") == 0);
     CHECK(strcmp(grid_row(c, 4), "@FOO,1") == 0);
     CHECK(strcmp(grid_row(c, 5), "FOO: no such command or program") ==
           0);

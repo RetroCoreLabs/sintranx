@@ -100,6 +100,23 @@ static void remove_tree(const char *dir)
     (void)nftw(dir, remove_entry, 16, FTW_DEPTH | FTW_PHYS);
 }
 
+/* The root's user list (ndmonlib docs/users-json.md): commands and program lookup refuse for a
+ * user that is not in it. Slots as the lane-2 pack's USERS.JSON gives them. */
+static int write_users(const char *dir)
+{
+    char path[600];
+    (void)snprintf(path, sizeof path, "%s/USERS.JSON", dir);
+    FILE *f = fopen(path, "w");
+    if (f == NULL)
+    {
+        return -1;
+    }
+    (void)fputs("{\"users\":[{\"name\":\"SYSTEM\",\"directory_index\":0,\"user_index\":0},"
+                "{\"name\":\"GUEST\",\"directory_index\":0,\"user_index\":9}]}\n",
+                f);
+    return fclose(f);
+}
+
 static void remove_in(const char *dir, const char *name)
 {
     char path[512];
@@ -168,9 +185,14 @@ static void test_run_nd100_program(void)
 {
     char dir[] = "/tmp/sxrunXXXXXX";
     CHECK(mkdtemp(dir) != NULL);
+    /* In SYSTEM's folder, where SINTRAN III's lookup finds it for any user (ndmonlib
+     * mon_command_program); the user list names the logged-in GUEST. */
     char path[600];
-    (void)snprintf(path, sizeof path, "%s/OKPROG.BPUN", dir);
+    (void)snprintf(path, sizeof path, "%s/SYSTEM", dir);
+    CHECK(mkdir(path, 0755) == 0);
+    (void)snprintf(path, sizeof path, "%s/SYSTEM/OKPROG.BPUN", dir);
     CHECK(write_bpun(path, PROGRAM, (uint16_t)(sizeof PROGRAM / sizeof PROGRAM[0])) == 0);
+    CHECK(write_users(dir) == 0);
 
     SxKernel *k = sx_kernel_start();
     CHECK(k != NULL);
@@ -196,13 +218,14 @@ static void test_run_nd100_program(void)
     CHECK(rc == 0);
     CHECK(strncmp(screen_text(c, text, sizeof text), "OK", 2) == 0);
 
-    /* From the shell: the name typed in lower case finds OKPROG.BPUN. */
+    /* From the shell: the name typed in lower case, with its type (no type finds :PROG only,
+     * as on lane 2), finds SYSTEM's OKPROG:BPUN. */
     SxConsole *c2 = sx_console_create();
     SxSession *s2 = sx_session_create(r, c2);
     ShellArgs args = {c2, r, s2};
     SDL_Thread *t = SDL_CreateThread(shell_thread, "shell", &args);
     CHECK(t != NULL);
-    static const char typed[] = "okprog\r";
+    static const char typed[] = "okprog:bpun\r";
     for (size_t i = 0; i + 1 < sizeof typed; i++)
     {
         CHECK(sx_console_put_key(c2, (uint16_t)typed[i]) == 0);
@@ -226,7 +249,7 @@ static void test_run_nd100_program(void)
     {
         printf("screen:\n%.*s\n", 4 * (SX_CONSOLE_COLS + 1), text);
     }
-    CHECK(strncmp(text, "@okprog", 7) == 0);
+    CHECK(strncmp(text, "@okprog:bpun", 12) == 0);
     CHECK(strncmp(text + SX_CONSOLE_COLS + 1, "OK", 2) == 0);
     sx_console_close(c2);
     SDL_WaitThread(t, NULL);
@@ -335,21 +358,14 @@ static void shell_line(SxConsole *c, SxSession *s, const char *line)
     }
 }
 
-/* CREATE-FILE and DELETE-FILE typed at the shell are carried out by ndmonlib for the
+/* CREATE-FILE, LIST-FILES and DELETE-FILE typed at the shell are carried out by ndmonlib for the
  * terminal's session (user GUEST, the file in <root>/GUEST); a second CREATE-FILE prints
  * SINTRAN III's FILE ALREADY EXISTS. A command ndmonlib does not have still says so. */
 static void test_shell_file_commands(void)
 {
     char dir[] = "/tmp/sxcmdXXXXXX";
     CHECK(mkdtemp(dir) != NULL);
-    /* The root's user list (ndmonlib docs/users-json.md): DELETE-FILE refuses for a user that
-     * is not in it. GUEST's slot 9 (11B) is the one the lane-2 pack's USERS.JSON gives. */
-    char users[600];
-    (void)snprintf(users, sizeof users, "%s/USERS.JSON", dir);
-    FILE *uf = fopen(users, "w");
-    CHECK(uf != NULL);
-    (void)fputs("{\"users\":[{\"name\":\"GUEST\",\"directory_index\":0,\"user_index\":9}]}\n", uf);
-    (void)fclose(uf);
+    CHECK(write_users(dir) == 0);
     SxKernel *k = sx_kernel_start();
     CHECK(k != NULL);
     CHECK(sx_core_start(k, dir) == 0);
@@ -371,14 +387,31 @@ static void test_shell_file_commands(void)
     CHECK(stat(file, &st) == 0);
     shell_line(c, s, "CRE-FI SXTEST:DATA,0");
     CHECK(strstr(screen_text(c, text, sizeof text), "FILE ALREADY EXISTS") != NULL);
+    /* LIST-FILES with no parameters asks FILE NAME: and OUTPUT FILE: (lane 2); the answers are
+     * typed ahead, the empty second one lists on the terminal. */
+    shell_line(c, s, "LIST-FILES\rSXTEST\r");
+    screen_text(c, text, sizeof text);
+    CHECK(strstr(text, "FILE NAME: SXTEST") != NULL);
+    CHECK(strstr(text, "OUTPUT FILE: ") != NULL);
+    CHECK(strstr(text, "SXTEST:DATA") != NULL);
+    if (strstr(text, "SXTEST:DATA") == NULL)
+    {
+        printf("%s\n", text);
+    }
+    /* A space, then a comma: the file name is empty (every file) and the output is TERMINAL;
+     * nothing is asked. */
+    shell_line(c, s, "LIST-FILES ,TERMINAL");
+    screen_text(c, text, sizeof text);
+    const char *at = strstr(text, "@LIST-FILES ,TERMINAL");
+    CHECK(at != NULL && strstr(at, "SXTEST:DATA") != NULL && strstr(at, "OUTPUT FILE") == NULL);
     shell_line(c, s, "DELETE-FILE SXTEST:DATA");
     if (stat(file, &st) == 0)
     {
         printf("%s\n", screen_text(c, text, sizeof text));
     }
     CHECK(stat(file, &st) != 0);
-    shell_line(c, s, "LIST-FILES");
-    CHECK(strstr(screen_text(c, text, sizeof text), "LIST-FILES: not in sintranx yet") != NULL);
+    shell_line(c, s, "WHO-IS-ON");
+    CHECK(strstr(screen_text(c, text, sizeof text), "WHO-IS-ON: not in sintranx yet") != NULL);
 
     sx_console_close(c);
     SDL_WaitThread(t, NULL);

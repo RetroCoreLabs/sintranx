@@ -418,6 +418,14 @@ int sx_session_command(SxRunner *r, SxSession *s, const char *command, const cha
     {
         j.fn = mon_command_terminal_mode;
     }
+    else if (strcmp(command, "LIST-FILES") == 0)
+    {
+        j.fn = mon_command_list_files;
+    }
+    else if (strcmp(command, "COPY-FILE") == 0)
+    {
+        j.fn = mon_command_copy_file;
+    }
     else
     {
         return 1;
@@ -433,7 +441,92 @@ int sx_session_command(SxRunner *r, SxSession *s, const char *command, const cha
         (void)snprintf(why, whyn, "the kernel thread did not take the call");
         return -1;
     }
+    if (rc == MON_COMMAND_ASK)
+    {
+        return 2;
+    }
     return (rc == MON_COMMAND_DONE) ? 0 : -1;
+}
+
+typedef struct
+{
+    SxSession *s;
+    const char *line;
+    char *path;
+    size_t pathn;
+    const char *args;
+    char *why;
+    size_t whyn;
+} ProgramJob;
+
+static int program_call(void *arg)
+{
+    ProgramJob *j = arg;
+    MonSession *before = mon_session_serve(&j->s->mon);
+    const int rc = mon_command_program(j->line, j->path, j->pathn, &j->args, j->why, j->whyn);
+    (void)mon_session_serve(before);
+    return rc;
+}
+
+int sx_session_program(SxRunner *r, SxSession *s, const char *line, char *path, size_t pathn,
+                       const char **args, char *why, size_t whyn)
+{
+    if (why == NULL || whyn == 0)
+    {
+        return -1;
+    }
+    why[0] = '\0';
+    if (r == NULL || s == NULL || line == NULL || path == NULL || pathn == 0 || args == NULL)
+    {
+        (void)snprintf(why, whyn, "no SINTRAN session for this terminal");
+        return -1;
+    }
+    path[0] = '\0';
+    ProgramJob j = {s, line, path, pathn, NULL, why, whyn};
+    int rc = -1;
+    if (sx_kernel_call(r->kernel, program_call, &j, &rc) != 0)
+    {
+        (void)snprintf(why, whyn, "the kernel thread did not take the call");
+        return -1;
+    }
+    if (rc == MON_COMMAND_START_PROGRAM)
+    {
+        *args = (j.args != NULL) ? j.args : "";
+        return 1;
+    }
+    return (rc == MON_COMMAND_DONE) ? 0 : -1;
+}
+
+static int ambiguous_call(void *arg)
+{
+    SxSession *s = arg;
+    MonSession *before = mon_session_serve(&s->mon);
+    mon_command_prompt_ambiguous();
+    (void)mon_session_serve(before);
+    return 0;
+}
+
+int sx_session_ambiguous(SxRunner *r, SxSession *s)
+{
+    if (r == NULL || s == NULL)
+    {
+        return -1;
+    }
+    return sx_kernel_call(r->kernel, ambiguous_call, s, NULL);
+}
+
+SxProgKind sx_program_kind(const char *path)
+{
+    if (path == NULL)
+    {
+        return SX_PROG_NONE;
+    }
+    const char *dot = strrchr(path, '.');
+    if (dot != NULL && strcasecmp(dot, ".dom") == 0)
+    {
+        return SX_PROG_ND500;
+    }
+    return SX_PROG_ND100;
 }
 
 void sx_session_line_done(SxSession *s)

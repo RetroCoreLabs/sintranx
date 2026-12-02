@@ -107,6 +107,41 @@ void sx_session_destroy(SxRunner *r, SxSession *s);
  */
 void sx_session_abort(SxSession *s);
 
+/**
+ * @brief Find the program a line names, as SINTRAN III did at the @ prompt (ndmonlib
+ *        mon_command_program: the logged-in user's files, then SYSTEM's; no type: :PROG only;
+ *        a type as typed; abbreviations), for this session, on the kernel thread.
+ * @param r     The runner.
+ * @param s     The session.
+ * @param line  The line; its first word is the program name.
+ * @param path  Receives the host file to load.
+ * @param pathn Size of path.
+ * @param args  Receives the rest of the line (a pointer into line).
+ * @param why   Receives why, when the result is -1.
+ * @param whyn  Size of why.
+ * @return 1 found (path, args set); 0 refused, and SINTRAN III's text ("NAME", NO SUCH FILE
+ *         NAME or AMBIGUOUS FILE NAME) is already printed; -1 a form not measured, or a bad
+ *         argument (why says which).
+ */
+int sx_session_program(SxRunner *r, SxSession *s, const char *line, char *path, size_t pathn,
+                       const char **args, char *why, size_t whyn);
+
+/**
+ * @brief Print SINTRAN III's answer to a command name that fits more than one command (CR LF,
+ *        AMBIGUOUS COMMAND, CR LF, an empty line; ndmonlib mon_command_prompt_ambiguous).
+ * @param r The runner.
+ * @param s The session.
+ * @return 0; -1 on a bad argument or when the kernel thread did not take the call.
+ */
+int sx_session_ambiguous(SxRunner *r, SxSession *s);
+
+/**
+ * @brief Which CPU runs a program file: .DOM is ND-500, anything else ND-100.
+ * @param path The file.
+ * @return SX_PROG_ND500 or SX_PROG_ND100; SX_PROG_NONE when path is NULL.
+ */
+SxProgKind sx_program_kind(const char *path);
+
 /* How the last command line of a session ended (sx_session_result). */
 typedef struct
 {
@@ -133,8 +168,10 @@ void sx_session_line_done(SxSession *s);
  * @param params  The text after the command name.
  * @param why     Receives why, when the result is not 0.
  * @param whyn    Size of why.
- * @return 0 done; 1 ndmonlib does not carry out this command; -1 a form of it that was not
- *         measured (why says which), or a bad argument.
+ * @return 0 done; 1 ndmonlib does not carry out this command; 2 SINTRAN III asks for a
+ *         parameter: why holds the prompt text exactly as printed ("FILE NAME: "), and the
+ *         caller prints it, reads the answer and calls again with the parameters filled in;
+ *         -1 a form of it that was not measured (why says which), or a bad argument.
  */
 int sx_session_command(SxRunner *r, SxSession *s, const char *command, const char *params,
                        char *why, size_t whyn);

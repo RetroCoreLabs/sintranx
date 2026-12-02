@@ -125,28 +125,6 @@ static void command_word(const char *line, char *word, size_t size)
     word[n] = '\0';
 }
 
-/* The text after the command word: blanks and one comma skipped. */
-static const char *args_after_word(const char *line)
-{
-    while (*line == ' ' || *line == '@')
-    {
-        line++;
-    }
-    while (*line != '\0' && *line != ' ' && *line != ',')
-    {
-        line++;
-    }
-    while (*line == ' ')
-    {
-        line++;
-    }
-    if (*line == ',')
-    {
-        line++;
-    }
-    return line;
-}
-
 /* Run the program the word names, if there is one. Returns false when there is none. */
 static bool run_program(SxConsole *con, SxRunner *runner, SxSession *session, const char *word,
                         const char *line)
@@ -155,20 +133,66 @@ static bool run_program(SxConsole *con, SxRunner *runner, SxSession *session, co
     {
         return false;
     }
+    (void)word;
     char path[1024];
-    const SxProgKind kind = sx_program_find(sx_runner_root(runner), word, path, sizeof path);
-    if (kind == SX_PROG_NONE)
-    {
-        return false;
-    }
+    const char *args = "";
+    char why[512];
     static _Thread_local char msg[8192];
-    if (sx_run_program(runner, session, kind, path, args_after_word(line), msg, sizeof msg) != 0)
+    /* SINTRAN III's own lookup (ndmonlib): the user's files, then SYSTEM's; no type is :PROG.
+     * A refusal (NO SUCH FILE NAME, AMBIGUOUS FILE NAME) is printed by ndmonlib. */
+    const int found = sx_session_program(runner, session, line, path, sizeof path, &args, why,
+                                         sizeof why);
+    if (found == 0)
+    {
+        return true;
+    }
+    if (found < 0)
+    {
+        (void)snprintf(msg, sizeof msg, "program name: not done: %s\r\n", why);
+        put_text(con, msg);
+        return true;
+    }
+    if (sx_run_program(runner, session, sx_program_kind(path), path, args, msg, sizeof msg) != 0)
     {
         put_text(con, "\r\n");
         put_text(con, msg);
         put_text(con, "\r\n");
     }
     return true;
+}
+
+/* Reads the answer to a question a command asks: printable keys are echoed, BS removes the last
+ * one, CR (or LF) ends it, other keys are ignored. Returns 0, or -1 when the window closed. */
+static int read_answer(SxConsole *con, char *out, size_t size)
+{
+    size_t n = 0;
+    out[0] = '\0';
+    for (;;)
+    {
+        const int key = sx_console_read_key(con);
+        if (key < 0)
+        {
+            return -1;
+        }
+        if (key == '\r' || key == '\n')
+        {
+            put_text(con, "\r\n");
+            return 0;
+        }
+        if ((key == 010 || key == 0177) && n > 0)
+        {
+            n--;
+            out[n] = '\0';
+            put_text(con, "\b \b");
+        }
+        else if (key >= 040 && key < 0177 && n + 1 < size)
+        {
+            out[n++] = (char)key;
+            out[n] = '\0';
+            const char c[2] = {(char)key, '\0'};
+            put_text(con, c);
+        }
+    }
 }
 
 /* A command: carried out by ndmonlib when it has it (sx_session_command); otherwise the
@@ -179,13 +203,70 @@ static void run_command(SxConsole *con, SxRunner *runner, SxSession *session,
 {
     char msg[SX_EDIT_MAX + 600];
     char why[512];
-    const char *params = args_after_word(line);
-    while (*params == ',' || *params == ' ')
+    /* The parameters start after ONE separator: a comma, or spaces. "LIST-FILES ,TERMINAL" keeps
+     * its comma, so the first parameter is empty and the second is TERMINAL. */
+    const char *params = line;
+    while (*params == ' ' || *params == '@')
     {
         params++;
     }
-    const int rc = sx_session_command(runner, session, command, params, why, sizeof why);
-    if (rc == 1)
+    while (*params != '\0' && *params != ' ' && *params != ',')
+    {
+        params++;
+    }
+    if (*params == ',')
+    {
+        params++;
+    }
+    else
+    {
+        while (*params == ' ')
+        {
+            params++;
+        }
+    }
+    char filled[SX_EDIT_MAX * 2 + 64];
+    (void)snprintf(filled, sizeof filled, "%s", params);
+    int rc = sx_session_command(runner, session, command, filled, why, sizeof why);
+    /* SINTRAN III asks for each missing parameter with its own prompt (ndmonlib MON_COMMAND_ASK);
+     * the answer is added after a comma and the command is given again. An empty answer to
+     * LIST-FILES' OUTPUT FILE: is TERMINAL (it listed on the terminal on lane 2). Each command
+     * has at most two parameters, so more than three questions means something is wrong. */
+    for (int asks = 0; rc == 2 && asks < 3; asks++)
+    {
+        put_text(con, why);
+        char answer[SX_EDIT_MAX + 1];
+        if (read_answer(con, answer, sizeof answer) != 0)
+        {
+            return; /* the window closed */
+        }
+        if (answer[0] == '\0' && strcmp(command, "LIST-FILES") == 0 &&
+            strcmp(why, "OUTPUT FILE: ") == 0)
+        {
+            (void)snprintf(answer, sizeof answer, "TERMINAL");
+        }
+        const size_t have = strlen(filled);
+        if (have + strlen(answer) + 2 > sizeof filled)
+        {
+            (void)snprintf(msg, sizeof msg, "%s: not done: the answers are too long\r\n", command);
+            put_text(con, msg);
+            return;
+        }
+        if (have > 0 || answer[0] == '\0')
+        {
+            filled[have] = ',';
+            filled[have + 1] = '\0';
+        }
+        (void)strncat(filled, answer, sizeof filled - strlen(filled) - 1);
+        rc = sx_session_command(runner, session, command, filled, why, sizeof why);
+    }
+    if (rc == 2)
+    {
+        (void)snprintf(msg, sizeof msg, "%s: not done: asked more than three questions\r\n",
+                       command);
+        put_text(con, msg);
+    }
+    else if (rc == 1)
     {
         (void)snprintf(msg, sizeof msg, "%s: not in sintranx yet\r\n", command);
         put_text(con, msg);
@@ -209,7 +290,12 @@ static void run_line(SxConsole *con, SxRunner *runner, SxSession *session, const
     int idx = sx_command_lookup(word, g_sx_command_names, g_sx_command_count);
     if (idx == SX_LOOKUP_AMBIGUOUS)
     {
-        put_text(con, "AMBIGUOUS\r\n"); /* the SINTRAN III Users Guide's answer */
+        /* SINTRAN III's text as measured at the prompt (ndmonlib); without a session the
+         * shell has no ndmonlib console and says it in its own words. */
+        if (sx_session_ambiguous(runner, session) != 0)
+        {
+            put_text(con, "AMBIGUOUS COMMAND\r\n");
+        }
     }
     else if (idx == SX_LOOKUP_NONE && run_program(con, runner, session, word, line))
     {
