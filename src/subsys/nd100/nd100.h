@@ -13,6 +13,10 @@
 
 #include "subsys.h"
 
+/* ND-100 programs that run at the same time, each on a CPU of its own; the next one waits. A CPU
+ * has 4 MB of memory, of which the pages a program uses are taken. */
+#define SX_ND100_MACHINES 16
+
 /** @brief The subsystem's table. */
 const SxSubsystem *sx_nd100_subsystem(void);
 

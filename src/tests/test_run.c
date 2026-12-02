@@ -67,6 +67,27 @@ static const uint16_t ECHO_PROGRAM[] = {
     0153000, /* MON 0      leave */
 };
 
+/* Asks with ? and computes without end. */
+static const uint16_t LOOP_PROGRAM[] = {
+    0171001,       /* SAT 1 */
+    0170400 | '?', /* SAA '?' */
+    0153002,       /* MON 2      OUTBT */
+    0170400,       /* SAA 0      (error path, skipped) */
+    0124000,       /* JMP *      to itself */
+};
+
+/* Asks with ?, reads a byte, then an illegal instruction. */
+static const uint16_t FAULT_PROGRAM[] = {
+    0171001,       /* SAT 1 */
+    0170400 | '?', /* SAA '?' */
+    0153002,       /* MON 2      OUTBT */
+    0170400,       /* SAA 0      (error path, skipped) */
+    0171001,       /* SAT 1 */
+    0153001,       /* MON 1      INBT */
+    0170400,       /* SAA 0      (error path, skipped) */
+    0140177,       /* illegal */
+};
+
 /* Reads one byte and prints '1' when its bit 7 is set, '0' when not (BUGS S12: a typed byte
  * reaches the program with even parity in bit 7, as on lane 2; 'C' 103B is 303B there). */
 static const uint16_t PARITY_PROGRAM[] = {
@@ -445,94 +466,7 @@ static bool first_row_is(SxConsole *c, const char *text)
     return is;
 }
 
-/* Two window programs of one machine: the second says whose machine it waits for; its wait can
- * be aborted (abort), or ends when the first program ends. */
-static void machine_wait(bool abort, bool by_number)
-{
-    static const char told[] =
-        "WIN.BPUN: waiting for the ND-100 machine; WIN.BPUN is running on it ";
-    char dir[] = "/tmp/sxwaitXXXXXX";
-    CHECK(mkdtemp(dir) != NULL);
-    CHECK(write_users(dir) == 0);
-    char path[600];
-    (void)snprintf(path, sizeof path, "%s/WIN.BPUN", dir);
-    static uint16_t program[W100_WORDS];
-    window_program(program, 0xFFFFFFFFu, false);
-    CHECK(write_bpun(path, program, W100_WORDS) == 0);
-    SxKernel *k = sx_kernel_start();
-    CHECK(sx_core_start(k, dir) == 0);
-    char why[512] = "";
-    SxRunner *r = sx_runner_create(k, dir, why, sizeof why);
-    Procs procs;
-    procs_up(&procs, r);
-    SxConsole *c[2] = {sx_console_create(), sx_console_create()};
-    WinRun run[2];
-    SDL_Thread *t[2];
-    for (int i = 0; i < 2; i++)
-    {
-        memset(&run[i], 0, sizeof run[i]);
-        run[i].r = r;
-        run[i].s = sx_session_create(r, c[i], "SYSTEM", 0);
-        run[i].path = path;
-        t[i] = SDL_CreateThread(win_run_thread, "window program", &run[i]);
-        for (int n = 0; i == 0 && n < 1000 && sx_win_count(procs.w) < 2; n++)
-        {
-            SDL_Delay(5); /* the first has the machine and is at its wait */
-        }
-    }
-    CHECK(first_row_is(c[1], told));
-    CHECK(sx_procs_count(procs.t) == 2); /* the waiting one has a record */
-    CHECK(sx_tasks_count(procs.tasks, SX_TASK_USER) == 2);
-    SxSubsystems *ss = sx_runner_subsystems(r);
-    SxProcInfo info;
-    CHECK(sx_proc_info(procs.t, 1, &info) == 0 && info.state == SX_PROC_RUNNING);
-    CHECK(sx_proc_info(procs.t, 2, &info) == 0 && info.state == SX_PROC_WAITING);
-    char doing[64];
-    sx_program_doing(ss, 2, doing, sizeof doing);
-    CHECK(strcmp(doing, "waiting for the ND-100 machine") == 0);
-    for (int n = 0; n < 1000 && strcmp(doing, "waiting for a window event") != 0; n++)
-    {
-        SDL_Delay(1);
-        sx_program_doing(ss, 1, doing, sizeof doing);
-    }
-    CHECK(strcmp(doing, "waiting for a window event") == 0);
-    CHECK(sx_program_stop(ss, 3) == -1 && sx_program_running(ss, 2));
-    if (abort && by_number)
-    {
-        CHECK(sx_program_stop(ss, 2) == 0); /* by its number; below by its session */
-    }
-    sx_session_abort(run[abort ? 1 : 0].s);
-    SDL_WaitThread(t[abort ? 1 : 0], NULL);
-    CHECK(run[abort ? 1 : 0].rc == -1 && strcmp(run[abort ? 1 : 0].msg, "aborted") == 0);
-    CHECK(SDL_GetAtomicInt(&run[abort ? 0 : 1].done) == 0); /* the other goes on */
-    for (int n = 0; n < 1000 && sx_win_count(procs.w) < 2; n++)
-    {
-        SDL_Delay(5); /* the other one is on the machine, with its window */
-    }
-    CHECK(sx_win_count(procs.w) == 2 && sx_procs_count(procs.t) == 1);
-    sx_session_abort(run[abort ? 0 : 1].s);
-    SDL_WaitThread(t[abort ? 0 : 1], NULL);
-    for (int i = 0; i < 2; i++)
-    {
-        sx_session_destroy(r, run[i].s);
-        sx_console_destroy(c[i]);
-    }
-    sx_runner_destroy(r);
-    procs_check_and_free(&procs, 2);
-    CHECK(sx_core_stop(k) == 0);
-    sx_kernel_stop(k);
-    remove_tree(dir);
-}
-
-/* A second ND-100 program waits for the one machine; ND-500 programs: test_nd500_limit. */
-static void test_machine_wait(void)
-{
-    machine_wait(true, true);
-    machine_wait(true, false);
-    machine_wait(false, false);
-}
-
-/* ---- several ND-500 programs at once, each on a machine of its own ---- */
+/* ---- several programs at once, each on a machine of its own ---- */
 
 #define MANY_MAX (SX_PLACES_MAX + 2)
 
@@ -540,7 +474,8 @@ static void test_machine_wait(void)
 typedef struct
 {
     char dir[32];
-    char key_dom[600]; /* tests/data/KEY.DOM: KEY.s says what it does */
+    char key[600]; /* asks with ?, reads a byte and prints it: ECHO_PROGRAM, or tests/data/KEY.DOM */
+    char path[600]; /* many_bpun's */
     SxKernel *k;
     SxRunner *r;
     Procs procs;
@@ -550,18 +485,31 @@ typedef struct
     int count;
 } Many;
 
-static void many_up(Many *m)
+/* Write an ND-100 program; its path. */
+static const char *many_bpun(Many *m, const char *name, const uint16_t *words, size_t n)
+{
+    (void)snprintf(m->path, sizeof m->path, "%s/SYSTEM/%s", m->dir, name);
+    CHECK(write_bpun(m->path, words, (uint16_t)n) == 0);
+    return m->path;
+}
+
+static void many_up(Many *m, bool nd100)
 {
     memset(m, 0, sizeof *m);
     const char *src = getenv("SX_TEST_SRC");
     CHECK(src != NULL);
-    (void)snprintf(m->key_dom, sizeof m->key_dom, "%s/tests/data/KEY.DOM", src);
+    (void)snprintf(m->key, sizeof m->key, "%s/tests/data/KEY.DOM", src);
     (void)snprintf(m->dir, sizeof m->dir, "/tmp/sxmanyXXXXXX");
     CHECK(mkdtemp(m->dir) != NULL);
     CHECK(write_users(m->dir) == 0);
     char path[600];
     (void)snprintf(path, sizeof path, "%s/SYSTEM", m->dir);
     CHECK(mkdir(path, 0755) == 0);
+    if (nd100)
+    {
+        (void)snprintf(m->key, sizeof m->key, "%s", many_bpun(m, "KEY.BPUN", ECHO_PROGRAM,
+                                                              SDL_arraysize(ECHO_PROGRAM)));
+    }
     m->k = sx_kernel_start();
     CHECK(sx_core_start(m->k, m->dir) == 0);
     char why[512] = "";
@@ -586,10 +534,10 @@ static int many_start(Many *m, const char *path)
     return i;
 }
 
-/* Start KEY.DOM and wait until it has asked and its read is blocked. */
-static int many_start_key(Many *m)
+/* Start a program that asks and reads a byte, and wait until its read is blocked. */
+static int many_start_asking(Many *m, const char *path)
 {
-    const int i = many_start(m, m->key_dom);
+    const int i = many_start(m, path);
     CHECK(first_row_is(m->c[i], "?"));
     for (int n = 0; n < 1000 && sx_console_key_waits(m->c[i]) == 0; n++)
     {
@@ -597,6 +545,11 @@ static int many_start_key(Many *m)
     }
     CHECK(sx_console_key_waits(m->c[i]) > 0);
     return i;
+}
+
+static int many_start_key(Many *m)
+{
+    return many_start_asking(m, m->key);
 }
 
 static bool many_done(Many *m, int i)
@@ -608,7 +561,7 @@ static bool many_done(Many *m, int i)
     return SDL_GetAtomicInt(&m->run[i].done) != 0;
 }
 
-/* Type a byte; KEY.DOM must print it and end by itself. */
+/* Type a byte; the key program must print it and end by itself. */
 static void many_key_ends(Many *m, int i, char key)
 {
     CHECK(SDL_GetAtomicInt(&m->run[i].done) == 0);
@@ -638,35 +591,66 @@ static void many_down(Many *m)
 }
 
 /* A program that waits for a key and one that waits for a window event, while a third runs to
- * its end; both go on after it. */
-static void test_nd500_two_at_once(void)
+ * its end and prints row; both go on after it. */
+static void two_at_once(Many *m, const char *window_path, const char *third_path, const char *row)
 {
-    static Many m;
-    many_up(&m);
-    const int key = many_start_key(&m);
-    const int window = many_start(&m, getenv("SX_TEST_WINDOW_DOM"));
-    for (int n = 0; n < 1000 && sx_win_count(m.procs.w) < 2; n++)
+    const int key = many_start_key(m);
+    const int window = many_start(m, window_path);
+    for (int n = 0; n < 1000 && sx_win_count(m->procs.w) < 2; n++)
     {
         SDL_Delay(5);
     }
-    CHECK(sx_win_count(m.procs.w) == 2);
-    const int trap = many_start(&m, getenv("SX_TEST_DOM"));
-    CHECK(many_done(&m, trap) && m.run[trap].rc == 0);
-    CHECK(first_row_is(m.c[trap], "START AFTER   2147483647"));
+    CHECK(sx_win_count(m->procs.w) == 2);
+    const int third = many_start(m, third_path);
+    CHECK(many_done(m, third) && m->run[third].rc == 0);
+    CHECK(first_row_is(m->c[third], row));
     char doing[64];
-    sx_program_doing(sx_runner_subsystems(m.r), (uint32_t)key + 1, doing, sizeof doing);
+    sx_program_doing(sx_runner_subsystems(m->r), (uint32_t)key + 1, doing, sizeof doing);
     CHECK(strcmp(doing, "reading the keyboard") == 0);
-    CHECK(SDL_GetAtomicInt(&m.run[window].done) == 0 && sx_procs_count(m.procs.t) == 2);
-    many_key_ends(&m, key, 'X');
-    CHECK(SDL_GetAtomicInt(&m.run[window].done) == 0 && sx_win_count(m.procs.w) == 2);
+    CHECK(SDL_GetAtomicInt(&m->run[window].done) == 0 && sx_procs_count(m->procs.t) == 2);
+    many_key_ends(m, key, 'X');
+    CHECK(SDL_GetAtomicInt(&m->run[window].done) == 0 && sx_win_count(m->procs.w) == 2);
+}
+
+static void test_nd500_two_at_once(void)
+{
+    static Many m;
+    many_up(&m, false);
+    two_at_once(&m, getenv("SX_TEST_WINDOW_DOM"), getenv("SX_TEST_DOM"),
+                "START AFTER   2147483647");
     many_down(&m);
 }
 
-/* The same :DOM twice, each with its own data; one is stopped by its number, the other goes on. */
-static void test_nd500_same_dom(void)
+static void test_nd100_two_at_once(void)
 {
     static Many m;
-    many_up(&m);
+    many_up(&m, true);
+    static uint16_t program[W100_WORDS];
+    window_program(program, 0xFFFFFFFFu, false);
+    char window[600];
+    (void)snprintf(window, sizeof window, "%s", many_bpun(&m, "WIN.BPUN", program, W100_WORDS));
+    two_at_once(&m, window, many_bpun(&m, "OK.BPUN", PROGRAM, SDL_arraysize(PROGRAM)), "OK");
+    many_down(&m);
+}
+
+/* Both kinds at the same time. */
+static void test_nd100_and_nd500(void)
+{
+    static Many m;
+    many_up(&m, true);
+    const int nd100 = many_start_key(&m);
+    const int nd500 = many_start(&m, getenv("SX_TEST_DOM"));
+    CHECK(many_done(&m, nd500) && m.run[nd500].rc == 0);
+    many_key_ends(&m, nd100, 'X');
+    many_down(&m);
+}
+
+/* The same file three times, each with its own data; one is stopped by its number, the others go
+ * on. */
+static void same_file(bool nd100)
+{
+    static Many m;
+    many_up(&m, nd100);
     const int first = many_start_key(&m);
     const int second = many_start_key(&m);
     const int stopped = many_start_key(&m);
@@ -678,63 +662,143 @@ static void test_nd500_same_dom(void)
     many_down(&m);
 }
 
+static void test_nd500_same_dom(void)
+{
+    same_file(false);
+}
+
+static void test_nd100_same_file(void)
+{
+    same_file(true);
+}
+
 /* One computes without end: another runs to its end, and the first is stopped. */
+static void endless(Many *m, int loop, const char *other_path)
+{
+    const int other = many_start(m, other_path);
+    CHECK(many_done(m, other) && m->run[other].rc == 0);
+    CHECK(SDL_GetAtomicInt(&m->run[loop].done) == 0);
+    CHECK(sx_program_stop(sx_runner_subsystems(m->r), (uint32_t)loop + 1) == 0);
+    CHECK(many_done(m, loop) && strcmp(m->run[loop].msg, "aborted") == 0);
+}
+
 static void test_nd500_endless(void)
 {
     static Many m;
-    many_up(&m);
+    many_up(&m, false);
     const int loop = many_start_key(&m);
     CHECK(sx_console_put_key(m.c[loop], 'L') == 0);
-    const int trap = many_start(&m, getenv("SX_TEST_DOM"));
-    CHECK(many_done(&m, trap) && m.run[trap].rc == 0);
-    CHECK(SDL_GetAtomicInt(&m.run[loop].done) == 0);
-    CHECK(sx_program_stop(sx_runner_subsystems(m.r), (uint32_t)loop + 1) == 0);
-    CHECK(many_done(&m, loop) && strcmp(m.run[loop].msg, "aborted") == 0);
+    endless(&m, loop, getenv("SX_TEST_DOM"));
+    many_down(&m);
+}
+
+static void test_nd100_endless(void)
+{
+    static Many m;
+    many_up(&m, true);
+    const int loop = many_start(
+        &m, many_bpun(&m, "LOOP.BPUN", LOOP_PROGRAM, SDL_arraysize(LOOP_PROGRAM)));
+    CHECK(first_row_is(m.c[loop], "?"));
+    endless(&m, loop, many_bpun(&m, "OK.BPUN", PROGRAM, SDL_arraysize(PROGRAM)));
     many_down(&m);
 }
 
 /* A fault ends its own program, with its text and its dump; the other goes on. */
+static void fault(Many *m, const char *path, const char *text, const char *dump)
+{
+    const int bad = many_start_asking(m, path);
+    const int good = many_start_key(m);
+    CHECK(sx_console_put_key(m->c[bad], 'F') == 0);
+    CHECK(many_done(m, bad) && m->run[bad].rc == -1);
+    printf("fault text: %s\n", m->run[bad].msg);
+    CHECK(strncmp(m->run[bad].msg, text, strlen(text)) == 0);
+    CHECK(strstr(m->run[bad].msg, dump) != NULL);
+    many_key_ends(m, good, 'X');
+}
+
 static void test_nd500_fault(void)
 {
     static Many m;
-    many_up(&m);
-    const int bad = many_start_key(&m);
-    const int good = many_start_key(&m);
-    CHECK(sx_console_put_key(m.c[bad], 'F') == 0);
-    CHECK(many_done(&m, bad) && m.run[bad].rc == -1);
-    printf("fault text: %s\n", m.run[bad].msg);
-    CHECK(strncmp(m.run[bad].msg, "[STOP] ", 7) == 0);
-    CHECK(strstr(m.run[bad].msg, "\n-- dump KEY-001:DUMP --\n") != NULL);
-    many_key_ends(&m, good, 'X');
+    many_up(&m, false);
+    fault(&m, m.key, "[STOP] ", "\n-- dump KEY-001:DUMP --\n");
+    many_down(&m);
+}
+
+static void test_nd100_fault(void)
+{
+    static Many m;
+    many_up(&m, true);
+    fault(&m, many_bpun(&m, "FAULT.BPUN", FAULT_PROGRAM, SDL_arraysize(FAULT_PROGRAM)),
+          "\n  ERROR 24 AT   1010; ILLEGAL INSTRUCTION\n", "\n-- dump FAULT-001:DUMP --\n");
+    many_down(&m);
+}
+
+/* Two window programs at once: both windows are open, then each gets its own click and ends. */
+static void test_nd100_two_windows(void)
+{
+    static Many m;
+    many_up(&m, true);
+    static uint16_t program[W100_WORDS];
+    window_program(program, 0xFFFFFFFFu, false);
+    (void)many_bpun(&m, "WIN.BPUN", program, W100_WORDS);
+    SxWinNew win[2];
+    memset(win, 0, sizeof win);
+    for (int i = 0; i < 2; i++)
+    {
+        (void)many_start(&m, m.path);
+        for (int n = 0; n < 1000 && win[i].handle == 0; n++)
+        {
+            if (!sx_win_next_new(m.procs.w, &win[i]))
+            {
+                SDL_Delay(5);
+            }
+        }
+        CHECK(win[i].handle != 0 && strcmp(win[i].title, "N10") == 0);
+        sx_win_set_shown(m.procs.w, win[i].handle, i + 1);
+    }
+    for (int n = 0; n < 1000 && sx_win_count(m.procs.w) < 4; n++)
+    {
+        SDL_Delay(5);
+    }
+    CHECK(sx_win_count(m.procs.w) == 4); /* two windows, each with its button */
+    for (int i = 1; i >= 0; i--)
+    {
+        sx_win_click(m.procs.w, win[i].handle, 12, 12, 1, 0);
+        CHECK(many_done(&m, i) && m.run[i].rc == 0);
+        CHECK(first_row_is(m.c[i], "K"));
+        CHECK(SDL_GetAtomicInt(&m.run[0].done) == (i == 0 ? 1 : 0));
+    }
     many_down(&m);
 }
 
 /* Every machine in use: the next program is a record that waits, says so, and can be stopped by
  * its number; another gets its machine when one ends. */
-static void test_nd500_limit(void)
+static void limit(bool nd100)
 {
     static Many m;
-    many_up(&m);
+    many_up(&m, nd100);
     SxSubsystems *ss = sx_runner_subsystems(m.r);
-    const int places = (int)sx_subsystems_for(ss, m.key_dom, NULL)->places;
+    const int places = (int)sx_subsystems_for(ss, m.key, NULL)->places;
     for (int i = 0; i < places; i++)
     {
         (void)many_start_key(&m);
     }
     CHECK(sx_procs_count(m.procs.t) == (size_t)places);
     char told[96];
-    (void)snprintf(told, sizeof told, "KEY.DOM: waiting for an ND-500 machine; all %d are in use ",
-                   places);
+    (void)snprintf(told, sizeof told,
+                   "KEY.%s: waiting for an ND-%s machine; all %d are in use ",
+                   nd100 ? "BPUN" : "DOM", nd100 ? "100" : "500", places);
     for (int i = 0; i < 2; i++)
     {
-        const int waits = many_start(&m, m.key_dom);
+        const int waits = many_start(&m, m.key);
         CHECK(first_row_is(m.c[waits], told));
         SxProcInfo info;
         CHECK(sx_proc_info(m.procs.t, (uint32_t)waits + 1, &info) == 0);
         CHECK(info.state == SX_PROC_WAITING);
         char doing[64];
         sx_program_doing(ss, (uint32_t)waits + 1, doing, sizeof doing);
-        CHECK(strcmp(doing, "waiting for an ND-500 machine") == 0);
+        CHECK(strcmp(doing, nd100 ? "waiting for an ND-100 machine"
+                                  : "waiting for an ND-500 machine") == 0);
         if (i == 0)
         {
             CHECK(sx_program_stop(ss, (uint32_t)waits + 1) == 0);
@@ -750,6 +814,16 @@ static void test_nd500_limit(void)
     CHECK(sx_console_put_key(m.c[places + 1], 'X') == 0);
     CHECK(many_done(&m, places + 1) && m.run[places + 1].rc == 0);
     many_down(&m);
+}
+
+static void test_nd500_limit(void)
+{
+    limit(false);
+}
+
+static void test_nd100_limit(void)
+{
+    limit(true);
 }
 
 /* Run a file; its text must begin with before, the file's path and after (after NULL: with
@@ -1621,7 +1695,13 @@ const TestCase run_tests[] = {
     {"nd100_abort_while_waiting", test_nd100_abort_while_waiting},
     {"nd100_window", test_nd100_window},
     {"nd500_window", test_nd500_window},
-    {"machine_wait", test_machine_wait},
+    {"nd100_two_at_once", test_nd100_two_at_once},
+    {"nd100_and_nd500", test_nd100_and_nd500},
+    {"nd100_same_file", test_nd100_same_file},
+    {"nd100_endless", test_nd100_endless},
+    {"nd100_fault", test_nd100_fault},
+    {"nd100_two_windows", test_nd100_two_windows},
+    {"nd100_limit", test_nd100_limit},
     {"nd500_two_at_once", test_nd500_two_at_once},
     {"nd500_same_dom", test_nd500_same_dom},
     {"nd500_endless", test_nd500_endless},

@@ -641,13 +641,79 @@ static int SDLCALL nd_run(void *arg)
     return 0;
 }
 
-/* Run GFXSEND on its machine in sintranx: what is in its window, then what it printed. */
-static void nd_send(const char *program)
+typedef struct
 {
-    /* HELLO twice, OPEN-WINDOW, CREATE-ELEMENT; each record's status and the words in the batch;
-     * the last send's status, its function code and its length; the refused send; WAIT-EVENT */
+    SxConsole *c;
+    NdRun run;
+    SDL_Thread *thread;
+    SxWinNew opened;
+} NdSend;
+
+/* What a GFXSEND printed: HELLO twice, OPEN-WINDOW, CREATE-ELEMENT; each record's status and the
+ * words in the batch; the last send's status, its function code and its length; the refused send;
+ * WAIT-EVENT. */
+static void printed(const char *program, SxConsole *c)
+{
     static const char *const LINES[] = {"0",    "-10",  "0",    "0",        "0 8",  "0 12", "0 16",
                                         "0 16", "0 10", "0 18", "0 257 36", "-3 8", "0"};
+    static char grid[SX_CONSOLE_ROWS][SX_CONSOLE_COLS];
+    (void)sx_console_read_grid(c, grid, NULL, NULL);
+    for (size_t i = 0; i < sizeof LINES / sizeof LINES[0]; i++)
+    {
+        const size_t n = strlen(LINES[i]);
+        if (strncmp(grid[i], LINES[i], n) != 0 || (grid[i][n] != ' ' && grid[i][n] != 0))
+        {
+            printf("%s row %d: %.40s\n", program, (int)i, grid[i]);
+            CHECK(false);
+        }
+    }
+}
+
+/* Each draws, then waits for the close box: all at once, then each one's picture and lines. */
+static void pictures_of(const char *program, SxWinService *w, NdSend *send, int count)
+{
+    bool there = false;
+    for (int i = 0; i < 2000 * count && !there; i++)
+    {
+        there = true;
+        for (int n = 0; n < count; n++)
+        {
+            (void)(send[n].opened.handle != 0 || sx_win_next_new(w, &send[n].opened));
+            there = there && send[n].opened.handle != 0 &&
+                    sx_win_waiting(w, send[n].opened.owner);
+        }
+        SDL_Delay(5);
+    }
+    for (int n = 0; n < count; n++)
+    {
+        CHECK(send[n].opened.handle != 0 && sx_win_waiting(w, send[n].opened.owner));
+        same_picture(program, w, send[n].opened.handle);
+    }
+    for (int n = 0; n < count; n++)
+    {
+        sx_win_close_box(w, send[n].opened.handle); /* not in the order of the threads */
+    }
+    for (int n = 0; n < count; n++)
+    {
+        if (!there)
+        {
+            sx_session_abort(send[n].run.s); /* it failed above: it must not hold up the test */
+        }
+        SDL_WaitThread(send[n].thread, NULL);
+        if (send[n].run.rc != 0)
+        {
+            printf("%s: %s\n", program, send[n].run.why);
+        }
+        CHECK(send[n].run.rc == 0);
+        printed(program, send[n].c);
+    }
+}
+
+#define SEND_MAX 2
+
+/* Run GFXSEND on its machine in sintranx, count of it at once. */
+static void nd_send(const char *program, int count)
+{
     char dir[] = "/tmp/sxgfxXXXXXX";
     CHECK(mkdtemp(dir) != NULL);
     char path[600];
@@ -663,42 +729,25 @@ static void nd_send(const char *program)
     SxTasks *tasks = sx_tasks_create(NULL);
     SxProcTable *procs = sx_procs_create(w, tasks, NULL);
     sx_runner_set_procs(r, procs);
-    SxConsole *c = sx_console_create();
-    SxSession *s = sx_session_create(r, c, "SYSTEM", 0);
     nd_path(path, sizeof path, program);
-    NdRun run = {.r = r, .s = s, .path = path, .rc = -1};
-    SDL_Thread *thread = SDL_CreateThread(nd_run, "gfxsend", &run);
-    SxWinNew opened;
-    memset(&opened, 0, sizeof opened);
-    /* it draws, then waits for the close box */
-    for (int i = 0;
-         i < 2000 && !(opened.handle != 0 && sx_win_waiting(w, opened.owner)); i++)
+    NdSend send[SEND_MAX];
+    memset(send, 0, sizeof send);
+    for (int n = 0; n < count; n++)
     {
-        (void)(opened.handle != 0 || sx_win_next_new(w, &opened));
-        SDL_Delay(5);
+        send[n].c = sx_console_create();
+        send[n].run = (NdRun){.r = r, .path = path, .rc = -1};
+        send[n].run.s = sx_session_create(r, send[n].c, "SYSTEM", 0);
     }
-    CHECK(opened.handle != 0 && sx_win_waiting(w, opened.owner));
-    same_picture(program, w, opened.handle);
-    sx_win_close_box(w, opened.handle);
-    SDL_WaitThread(thread, NULL);
-    if (run.rc != 0)
+    for (int n = 0; n < count; n++)
     {
-        printf("%s: %s\n", program, run.why);
+        send[n].thread = SDL_CreateThread(nd_run, "gfxsend", &send[n].run);
     }
-    CHECK(run.rc == 0);
-    static char grid[SX_CONSOLE_ROWS][SX_CONSOLE_COLS];
-    (void)sx_console_read_grid(c, grid, NULL, NULL);
-    for (size_t i = 0; i < sizeof LINES / sizeof LINES[0]; i++)
+    pictures_of(program, w, send, count);
+    for (int n = 0; n < count; n++)
     {
-        const size_t n = strlen(LINES[i]);
-        if (strncmp(grid[i], LINES[i], n) != 0 || (grid[i][n] != ' ' && grid[i][n] != '\0'))
-        {
-            printf("%s row %d: %.40s\n", program, (int)i, grid[i]);
-            CHECK(false);
-        }
+        sx_session_destroy(r, send[n].run.s);
+        sx_console_destroy(send[n].c);
     }
-    sx_session_destroy(r, s);
-    sx_console_destroy(c);
     sx_runner_destroy(r);
     sx_procs_destroy(procs);
     sx_tasks_destroy(tasks);
@@ -710,12 +759,17 @@ static void nd_send(const char *program)
 
 static void test_nd100_send(void)
 {
-    nd_send("GFXSEND.PROG");
+    nd_send("GFXSEND.PROG", 1);
+}
+
+static void test_nd100_send_two(void)
+{
+    nd_send("GFXSEND.PROG", 2);
 }
 
 static void test_nd500_send(void)
 {
-    nd_send("GFXSEND.DOM");
+    nd_send("GFXSEND.DOM", 1);
 }
 
 const TestCase gfx_tests[] = {
@@ -724,6 +778,7 @@ const TestCase gfx_tests[] = {
     {"gfx_native_only", test_native_only},
     {"gfx_native_send", test_native_send},
     {"gfx_nd100_send", test_nd100_send},
+    {"gfx_nd100_send_two", test_nd100_send_two},
     {"gfx_nd500_send", test_nd500_send},
     {NULL, NULL},
 };

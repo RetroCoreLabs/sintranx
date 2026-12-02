@@ -12,8 +12,12 @@
  *   - the program's thread: the ND-100 CPU (nd100_run_execute), which stops at each MON;
  *   - the kernel thread: the program's load (nd100_run_load notes the program in the session
  *     being served), the command text for MON 12B, and every MON call (nd100_mon_glue_call).
- *     The session is made the one being served (mon_session_serve) around the load; the glue
- *     does it itself around each call.
+ *     The session is made the one being served (mon_session_serve), and the program's CPU the one
+ *     the thread works with (cpu_bind), around the load; the glue does both around each call.
+ *
+ * Each run has a CPU of its own (cpu_new), with its own memory, as nd100x is built here with
+ * ND100X_CPU_LOCAL. It has no devices: IOX is a privileged instruction and ends the program. No
+ * clock pulse reaches it, nor did one before: programs run on level 0 with the interrupt system off.
  */
 #include "nd100.h"
 
@@ -31,6 +35,7 @@
 
 typedef struct
 {
+    Nd100Cpu *cpu;
     struct MonSession *mon;
     const char *path;
     const char *args;
@@ -43,8 +48,10 @@ static int load_call(void *arg)
 {
     LoadJob *j = arg;
     MonSession *before = mon_session_serve(j->mon);
+    Nd100Cpu *cpu_before = cpu_bind(j->cpu);
     nd100x_ndmon_set_command_text(j->args);
     j->result = nd100_run_load(j->path, false, &j->loaded, j->why, sizeof j->why);
+    (void)cpu_bind(cpu_before);
     (void)mon_session_serve(before);
     return 0;
 }
@@ -115,15 +122,14 @@ static void poll_break(void *host)
     }
 }
 
-/* nd100x has one machine in a process (nd100_run.h: its registers, memory and devices are
- * globals), so one place. */
-#define ND100_PLACES 1
-
+/* One run. */
 typedef struct
 {
-    MonJob jobs[ND100_PLACES];
-    Nd100RunResult results[ND100_PLACES];
-} Nd100;
+    Nd100Cpu *cpu;
+    LoadJob load;
+    MonJob job;
+    Nd100RunResult result;
+} Run100;
 
 static SxClaim nd100_claims(void *state, const char *path)
 {
@@ -136,29 +142,20 @@ static SxClaim nd100_claims(void *state, const char *path)
     return SX_CLAIM_OTHER; /* a file named with a type of its own, e.g. QED:SYMB */
 }
 
+/* The settings and the instruction table of every CPU, once, before the first is made. */
 static void *nd100_bring_up(SxKernel *k, char *why, size_t whyn)
 {
+    static int up; /* each run makes its own CPU: there is no state */
     (void)k;
-    Nd100 *n = SDL_calloc(1, sizeof *n);
-    if (n == NULL)
-    {
-        (void)snprintf(why, whyn, "out of memory");
-        return NULL;
-    }
     Nd100MachineSettings ms;
     nd100_run_machine_defaults(&ms); /* the machine of `nd100x --shell` */
-    if (nd100_run_machine_start(&ms, why, whyn) != 0)
-    {
-        SDL_free(n);
-        return NULL;
-    }
-    return n;
+    return (nd100_run_machine_start(&ms, why, whyn) == 0) ? &up : NULL;
 }
 
 static void nd100_take_down(void *state)
 {
+    (void)state;
     nd100_run_machine_stop();
-    SDL_free(state);
 }
 
 /* How a run ended, and its text for the user. */
@@ -190,38 +187,43 @@ static SxProgramEnd tell_end(const Nd100RunResult *res, char *msg, size_t msgn)
     }
 }
 
-static SxProgramEnd run_nd100(void *state, SxProgram *p, char *msg, size_t msgn)
+/* Load the program into the run's CPU. False: not loaded; msg says why. */
+static bool load_program(Run100 *m, const SxProgram *p, char *msg, size_t msgn)
 {
-    Nd100 *n = state;
-    LoadJob job;
-    memset(&job, 0, sizeof job);
-    job.mon = p->mon;
-    job.path = p->path;
-    job.args = p->args;
-    if (sx_kernel_call(p->kernel, load_call, &job, NULL) != 0)
+    LoadJob *job = &m->load;
+    job->cpu = m->cpu;
+    job->mon = p->mon;
+    job->path = p->path;
+    job->args = p->args;
+    if (sx_kernel_call(p->kernel, load_call, job, NULL) != 0)
     {
         (void)snprintf(msg, msgn, "the kernel thread is stopping");
-        return SX_END_NOT_LOADED;
+        return false;
     }
-    if (job.result == ND100_LOAD_FAILED)
+    if (job->result == ND100_LOAD_FAILED)
     {
-        (void)snprintf(msg, msgn, "%s", job.why);
-        return SX_END_NOT_LOADED;
+        (void)snprintf(msg, msgn, "%s", job->why);
+        return false;
     }
-    if (job.result == ND100_LOAD_HELD)
+    if (job->result == ND100_LOAD_HELD)
     {
         (void)snprintf(msg, msgn, "%s: a :BPUN that does not start by itself (action %o)",
-                       p->path, (unsigned)job.loaded.action);
-        return SX_END_NOT_LOADED;
+                       p->path, (unsigned)job->loaded.action);
+        return false;
     }
-    MonJob *mj = &n->jobs[p->place];
-    memset(mj, 0, sizeof *mj);
+    return true;
+}
+
+static SxProgramEnd execute(Run100 *m, SxProgram *p, char *msg, size_t msgn)
+{
+    MonJob *mj = &m->job;
     mj->kernel = p->kernel;
     mj->program = p;
     mj->glue.session = p->mon;
     mj->glue.collect_stop = 1;
     Nd100RunRequest req;
     memset(&req, 0, sizeof req);
+    req.cpu = m->cpu;
     req.session = p->mon;
     req.stop_flag = &p->stop;
     req.tick = poll_break;
@@ -231,14 +233,34 @@ static SxProgramEnd run_nd100(void *state, SxProgram *p, char *msg, size_t msgn)
     req.mon_glue = &mj->glue; /* how the run ended is read from the glue our handler uses */
     req.mon_enter = mon_enter; /* the dump's steps */
     req.mon_host = p->kernel;
-    (void)nd100_run_execute(&req, &n->results[p->place]);
-    return tell_end(&n->results[p->place], msg, msgn);
+    (void)nd100_run_execute(&req, &m->result);
+    return tell_end(&m->result, msg, msgn);
+}
+
+static SxProgramEnd run_nd100(void *state, SxProgram *p, char *msg, size_t msgn)
+{
+    (void)state;
+    Run100 *m = SDL_calloc(1, sizeof *m);
+    if (m == NULL)
+    {
+        (void)snprintf(msg, msgn, "no memory for an ND-100 CPU");
+        return SX_END_NOT_LOADED;
+    }
+    m->cpu = cpu_new(msg, msgn);
+    SxProgramEnd end = SX_END_NOT_LOADED;
+    if (m->cpu != NULL && load_program(m, p, msg, msgn))
+    {
+        end = execute(m, p, msg, msgn);
+    }
+    cpu_free(m->cpu);
+    SDL_free(m);
+    return end;
 }
 
 static const SxSubsystem SUBSYSTEM = {.name = "ND-100",
                                       .engine = "nd100x",
                                       .machine = SX_MACHINE_ND100,
-                                      .places = ND100_PLACES,
+                                      .places = SX_ND100_MACHINES,
                                       .claims = nd100_claims,
                                       .bring_up = nd100_bring_up,
                                       .take_down = nd100_take_down,

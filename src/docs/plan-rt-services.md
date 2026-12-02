@@ -241,24 +241,14 @@ thread for the next due one. The queue's rules, which are ndmonlib's to keep:
 - Due while sintranx was not running: skipped and logged (chosen). [not found: what SINTRAN does about times
   that passed while the machine was off; a start time is kept as time units since restart (RTG 5198).]
 
-### The one-machine limit (BUGS S14)
+### The limit of machines
 
-Until the ND-100 half of nd-lang's plan-many-cpus is built (its step 15), one ND-100 program runs at a
-time; ND-500 programs run at the same time, 16 at most. A service that goes on for ever on the ND-100 would leave every terminal with "waiting for the
-ND-100 machine". And a terminal at CAT-500's prompt would hold up a service for ever. A program cannot be
-set aside half way. So until then, unless the owner says otherwise (Q1, section 10):
+16 ND-100 and 16 ND-500 programs run at the same time (BUGS S14); a service that goes on for ever keeps
+its place. A service never waits in the machine's queue: with no free place it is refused by name. The limit
+is asked of the subsystem (`available()`, its count of programs at once), not written down for a machine name.
+Same with `.snx`.
 
-- START=BOOT, INTERVAL and AT with an ND-100 program are refused by name: "needs several
-  ND-100 programs at once, not in sintranx yet". They show in the services window as refused, not missing.
-- MANUAL is allowed when the machine is free, with the notice that terminals then wait for it, and is
-  refused, with the holder's name, when it is not. A service never waits in the machine's queue, and RESTART
-  is not done.
-- Native services have no such limit and all of this plan works for them.
-
-The limit is asked of the subsystem (`available()`, its count of programs at once), not written down
-for a machine name; when nd-lang's steps make the count bigger, the refusals end. Same with `.snx`.
-
-A second limit of the same kind, found by reading: **a program that suspends itself stops everyone.** MON 104B sleeps in
+A limit of another kind, found by reading: **a program that suspends itself stops everyone.** MON 104B sleeps in
 the call (`mon_clock_hold`, ndmonlib `mon_clock.c`) and sintranx makes every call on the kernel
 thread, so a service doing "wait a minute, work, wait" stops all calls of all users each minute. Not
 run, only read. ndmonlib has a way for a call to wait off that thread (`mon_wait.h`), which 104B
@@ -410,8 +400,8 @@ S up to half a day, M one to two days (guesses). Each ends with all tests green.
 | V4 | Boot start, `--no-services`, Shutdown order | M | app test: two services with AFTER start in order; one that does not end is named and Shutdown ends in time; the log-in screen is up although one hangs | V3, L8 |
 | V5 | Not touched by Logout and Lock | S | app test: a service of session 0 runs through both | V3, L6, L7 |
 | V6 | MCP tools; the log lines; the services window | M | `test_mcp_app`: start, stop and list; a user not allowed by section 6 is refused | V3; window: its own piece of work after the editor |
-| V7 | ND-100 and ND-500 by hand, the refusals of section 3 | M | `test_services`: BOOT of a :PROG is refused by name; by hand with a free machine works; with a held one is refused with the holder's name | V3 |
-| V8 | Boot services on the ND-100 and ND-500; restart | M | two terminals and a service run together; the refusals of V7 are gone | plan-many-cpus 9 and 15; requests 1, 2 |
+| V7 | ND-100 and ND-500 by hand, the refusals of section 3 | M | `test_services`: by hand with a free place works; with none it is refused by name | V3 |
+| V8 | Boot services on the ND-100 and ND-500; restart | M | two terminals and a service run together | requests 1, 2 |
 | V9 | RT records and SINTRAN's commands | M | by its lane-2 measurements | requests 3, 6 |
 | V10 | INTERVAL and AT through ndmonlib's queue | M | by its lane-2 measurements; a service that is still running when due | request 4 |
 | V11 | Priority: the call queue | S | a full queue with mixed priorities is served in order | request 7 |
@@ -427,8 +417,7 @@ V0 to V2 need nothing that does not exist and touch no file of the editor's or t
   "a service will typically never end, it should shit there and do its things, answering xmsg or
   timers or whatever". If one ND-100 CPU were shared instead, there would have to be scheduling
   with each program's own copy of its 2 x 64 K words of memory and its registers. Built as CPUs of
-  their own: nd-lang plan-many-cpus. Today each ND-500 program has a machine of its own and there is one ND-100 machine for all, so
-  until then such an ND-100 boot service is refused with the reason shown.
+  their own: nd-lang plan-many-cpus. Built 2026-12-02 for both.
 - **Q2, answered (owner, 2026-12-02):** "we need a scheduler with prios". Read as: SINTRAN's rule, the
   higher number wins, also when the host has free CPUs (the option recommended); not asked again.
 - **Q3, answered (owner, 2026-12-02):** the file is closed when the program ends ("i would think close it

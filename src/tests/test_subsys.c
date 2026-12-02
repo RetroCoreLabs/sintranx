@@ -106,7 +106,7 @@ static void test_registry(void)
 static SxProgramEnd run_until_stopped(void *state, SxProgram *p, char *msg, size_t msgn)
 {
     (void)state;
-    while (p->stop == 0)
+    while (__atomic_load_n(&p->stop, __ATOMIC_ACQUIRE) == 0)
     {
         SDL_Delay(1);
     }
@@ -200,7 +200,7 @@ static void *row_create(SxProgram *p, void *host)
 static void row_run(void *program, SxProgram *p)
 {
     (void)program;
-    while (p->stop == 0)
+    while (__atomic_load_n(&p->stop, __ATOMIC_ACQUIRE) == 0)
     {
         SDL_Delay(1);
     }

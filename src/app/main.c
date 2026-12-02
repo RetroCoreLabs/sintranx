@@ -2534,7 +2534,7 @@ int main(int argc, char *argv[])
         core_up ? sx_tasks_add(s_tasks, SX_TASK_SYSTEM, "SINTRAN core", "",
                                (root != NULL) ? root : "root: current folder", 0)
                 : -1;
-    /* The ND-100 machine programs run on, set up as `nd100x --shell` has it. */
+    /* The machines programs run on, set up as `nd100x --shell` has them. */
     char why[512] = "";
     s_runner = core_up ? sx_runner_create(kernel, root, why, sizeof why) : NULL;
     if (core_up && s_runner == NULL)

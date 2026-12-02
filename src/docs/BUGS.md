@@ -150,23 +150,28 @@ hold it, and nd100x names the missing word. Not appended by hand. Open, for the 
 file taken off an image keeps the rest of its last page (norskdata-ndfs / ndtool, or a side
 file beside it). FMAC-1920C stays out of the make run root until then.
 
-## S14 - Only one ND-100 program runs at a time (the ND-500: fixed 2026-12-02)
+## S14 - Only one program of a kind ran at a time - FIXED 2026-12-02
 
 Seen 2026-12-02: with CAT-500 at its prompt in one terminal, LED-NEW:DOM started in another showed
-nothing; after a click on X the whole desktop stopped answering. sintranx has one nd500x machine
-and one nd100x CPU for the process, so a second program waits. No thread stacks were taken of
+nothing; after a click on X the whole desktop stopped answering. sintranx had one nd500x machine
+and one nd100x CPU for the process, so a second program waited. No thread stacks were taken of
 that hang. From the code: the wait was in SDL_LockMutex, which an abort cannot end, and closing
 a window waits for its shell on the UI thread, so the desktop waited for the other program.
 
-Done: the waiting terminal says which program has the machine, and closing it ends the wait (test
-machine_wait). In the real program, three times with no window on screen: a waiting LED, a running
-CAT-500 and a running LED all closed at once, and the program ended with status 0. The X box itself
+The first step: a waiting terminal said what it waited for, and closing it ended the wait. In
+the real program, three times with no window on screen: a waiting LED, a running CAT-500 and a running LED all closed at once, and the program ended with status 0. The X box itself
 and a start from the Files window are not tried.
 
 The ND-500: each run has a machine of its own, 16 at most (`subsys/nd500/nd500.h`); the next program
 waits, says so, and can be stopped (tests `nd500_two_at_once`, `nd500_same_dom`, `nd500_endless`,
-`nd500_fault`, `nd500_limit`). A machine there is no memory for is refused by name; not tested. Open: the
-ND-100, where nd100x has one CPU a process (nd-lang docs/plan-many-cpus.md, steps 11 to 15).
+`nd500_fault`, `nd500_limit`). A machine there is no memory for is refused by name; not tested.
+
+The ND-100: each run has a CPU of its own (nd100x d4e7094, ND100X_CPU_LOCAL), 16 at most
+(`subsys/nd100/nd100.h`), with the same wait above that. Tests `nd100_two_at_once`, `nd100_same_file`,
+`nd100_endless`, `nd100_fault`, `nd100_two_windows`, `nd100_limit`, `gfx_nd100_send_two`: all failed with the one CPU;
+`nd100_and_nd500` did not. Such a CPU has no devices: an IOX ends the program as a privileged
+instruction. A program that starts another (70B, 317B) still stops by name: sintranx gives ndmonlib no
+starter. Not tried: real ND-100 compilers side by side.
 
 ## S15 - LED cannot be used: the window prints its screen control as text
 
@@ -213,6 +218,10 @@ Reported by the nd-lang session, 2026-12-02: one unit_ssh failure in a build-san
 repeated; its log is lost, so which check failed is not known. At f1a909d 24 of 24 sanitizer entries passed
 there. Run 30 times in the sanitizer build on 2026-12-02 (at 708506a): 30 of 30 passed. The cause is still
 unknown. Settled by: the output of a failing run (keep it), then the cause.
+
+Failed once more, 2026-12-02, plain build, with four other tests and another session's valgrind beside it: the
+check was "the client ends with code 0 at LOGOUT" (`test_ssh_client.py`, after the log-out text and
+`test_many_connections`' log-ins; the code it ended with was not printed). The four runs after it passed.
 
 ## S23 - A monitor call that never returns holds up Shutdown, quit and SIGTERM
 

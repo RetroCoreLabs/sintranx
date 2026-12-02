@@ -170,8 +170,6 @@ Left: CHANGE-PASSWORD, CLEAR-PASSWORD and ENTER use the password functions (`mon
 and 326B the word or text they carry. Measured on lane 2: the dialogue texts, ENTER's waiting time and count
 of tries. Which numbers a real system gives its terminals: sintranx gives each terminal session the lowest
 free one from 2, and 30B has an answer in three of them (BUGS.md S21).
-The many-CPU plan (nd-lang `plan-many-cpus.md`) is independent of this one, but one ND-100 program at a
-time (S14) still holds for all sessions together until its ND-100 half is built.
 
 ### 8. Passwords
 
@@ -350,8 +348,8 @@ console and commands. Tests keep it so: `subsys_nd100_includes`, `subsys_nd500_i
 
 - nd100x and nd500x each have a `cpu_protos.h`. A file that includes both compiles with one order of
   include folders only, so the two emulators are never linked into one library's include list.
-- `places` in the table is how many programs of a subsystem run at once. The ND-100 says 1, its one
-  machine, made in `bring_up`; the ND-500 says 16, and each `run` makes a machine of its own.
+- `places` in the table is how many programs of a subsystem run at once. The ND-100 and the
+  ND-500 say 16 each, and each `run` makes a machine of its own.
 - A program on the desktop (the Files window, `SxProgram.on_desktop`) has no thread. `sx_program_stop`
   asks, the desktop closes its window and calls `sx_program_closed`.
 

@@ -61,12 +61,11 @@ for it (a VM console window kind, a start menu item, a task manager group).
 
 - **A MON call that waits** (a terminal read with no key typed) must give the kernel thread
   back and be resumed when its key comes, as SINTRAN III sets a waiting program aside
-  (BUGS.md S6). Needed before two programs can run at once.
+  (BUGS.md S6).
 
 ## Waiting on the nd-lang session
 
-- Several ND-100 programs at once (BUGS.md S14): nd-lang's plan-many-cpus, steps 11 to 15.
-- The number of ND-500 machines is fixed (`SX_ND500_MACHINES`, 16): a setting a system manager can
+- The numbers of ND-100 and ND-500 machines are fixed (`SX_ND100_MACHINES`, `SX_ND500_MACHINES`, 16 each): a setting a system manager can
   change, with the scheduler the owner asked for (plan-rt-services.md Q2).
 - nd500x inside nd100x is still built without its MON libraries (ND500X_WITH_NDMON=OFF);
   nd-lang to switch it on when the parent has a `mon` target.
