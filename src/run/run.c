@@ -40,6 +40,7 @@ struct SxSession
     ConsoleIO io;        /* the window as ndmonlib's console */
     SxConsole *con;
     SxRunner *runner;    /* the runner that made it */
+    bool on_terminal;    /* it has a terminal's number; set when it is made */
     uint32_t login;      /* its log-in session (session.h) */
     char user[MON_USER_NAME_MAX]; /* the user it was logged in as */
     size_t peek_seen;    /* keys waiting at the last peek_waiting (wait_for_new_input) */
@@ -62,7 +63,6 @@ struct SxRunner
     char root[512];
     SxProcTable *procs; /* the records of programs */
     SxSubsystems *subsystems;
-    bool numbers[MAX_TERMINAL_DEVICES]; /* terminal numbers in use; kernel thread only */
 };
 
 /* ---- the window as ndmonlib's console (called on the kernel thread) ---- */
@@ -283,29 +283,18 @@ SxSubsystems *sx_runner_subsystems(SxRunner *r)
 static int session_init_call(void *arg)
 {
     SxSession *s = arg;
-    bool *numbers = s->runner->numbers;
-    uint16_t number = 1; /* as the console; 0 is no terminal */
-    while (number < MAX_TERMINAL_DEVICES && numbers[number])
-    {
-        number++;
-    }
-    if (number >= MAX_TERMINAL_DEVICES)
-    {
-        return -1;
-    }
     mon_session_init(&s->mon);
     s->mon.console = &s->io;
     if (mon_session_set_user(&s->mon, s->user) != MON_PASSWORD_OK)
     {
         return -1;
     }
-    /* A number of its own, so a scratch file of its own (mon_session.h). */
-    mon_session_set_terminal(&s->mon, number);
-    numbers[number] = true;
-    return 0;
+    /* A number of its own, so a scratch file of its own (mon_session.h). 1 is ndmonlib's console. */
+    return (!s->on_terminal || mon_session_add(&s->mon, 0) != 0) ? 0 : -1;
 }
 
-SxSession *sx_session_create(SxRunner *r, SxConsole *con, const char *user, uint32_t login)
+static SxSession *create(SxRunner *r, SxConsole *con, const char *user, uint32_t login,
+                         bool on_terminal)
 {
     if (r == NULL || con == NULL || user == NULL || strlen(user) >= MON_USER_NAME_MAX)
     {
@@ -324,6 +313,7 @@ SxSession *sx_session_create(SxRunner *r, SxConsole *con, const char *user, uint
     }
     s->con = con;
     s->runner = r;
+    s->on_terminal = on_terminal;
     s->login = login;
     (void)snprintf(s->user, sizeof s->user, "%s", user);
     s->result_lock = SDL_CreateMutex();
@@ -354,13 +344,23 @@ SxSession *sx_session_create(SxRunner *r, SxConsole *con, const char *user, uint
     return s;
 }
 
+SxSession *sx_session_create(SxRunner *r, SxConsole *con, const char *user, uint32_t login)
+{
+    return create(r, con, user, login, true);
+}
+
+SxSession *sx_session_create_plain(SxRunner *r, SxConsole *con, const char *user, uint32_t login)
+{
+    return create(r, con, user, login, false);
+}
+
 /* What the session holds is given back (files, reservations, its scratch file). The written pages
  * of an ND-500 file mapped as a segment were brought back by the program's own end. */
 static int session_end_call(void *arg)
 {
     SxSession *s = arg;
     mon_session_end(&s->mon);
-    s->runner->numbers[s->mon.terminal_no] = false;
+    mon_session_remove(&s->mon);
     return 0;
 }
 
@@ -624,7 +624,7 @@ static int who_call(void *arg)
 {
     WhoJob *j = arg;
     (void)snprintf(j->user, sizeof j->user, "%s", j->s->mon.user);
-    j->terminal = j->s->mon.terminal_no;
+    j->terminal = j->s->on_terminal ? j->s->mon.terminal_no : 0;
     return 0;
 }
 

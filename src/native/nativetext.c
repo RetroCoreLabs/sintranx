@@ -56,6 +56,9 @@ static int open_error(int answer, char *why, size_t whyn)
         return MON_ERR_FILE_ALREADY_EXISTS;
     case -78:
         return MON_ERR_OPEN_FOR_WRITE_BY_YOU;
+    case MON_OPEN_NOT_PLAIN:
+        (void)snprintf(why, whyn, "not a plain file on the host");
+        return 0;
     case MON_OPEN_PARITY_FLAG_BAD:
         (void)snprintf(why, whyn, "the file is flagged ndfs.parity but holds a byte with bit 7 "
                                   "set");

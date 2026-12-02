@@ -158,7 +158,7 @@ DirectOpen, 232B RenameFile, 260B UserControl.
 | 50B, 54B, 220B, 221B, 237B, 256B, 257B, 327B, 70B | take a file name |
 
 Reservations (`include/ndmon/mon_session.h`, MonSystem) and open files (per session) know nothing of
-directories; the checks between sessions are missing for every file (sintranx BUGS S17).
+directories; the checks between sessions are ndmonlib's since 59cf22f (sintranx BUGS S17).
 
 ### The programs' loaders
 
@@ -340,7 +340,7 @@ Reading needs nothing new.
 | Quota | USERS.JSON `ndfs.pages_*` | the image's user entry (manual: space is per directory) |
 | Dates, open counts, bytes, pages, slot (217B) | .xat, USERS.JSON `object_indexes` | object entry; section "Every field" |
 | User index (143B, 214B, 217B) | USERS.JSON | `user_index` of the entry on that image |
-| Reservations, "opened by another user" (155B, 156B) | per file | per file, the same table; key is directory, user, name, type, version. Missing for all files today (S17); rules in nd-lang `docs/measurements/log-in-out-2026-12-02.md` |
+| Reservations, "opened by another user" (155B, 156B) | per file | per file, the same table; key is directory, user, name, type, version. Built for all files (S17); rules in nd-lang `docs/measurements/log-in-out-2026-12-02.md` |
 | Text parity | .xat `ndfs.parity` | as stored: bit 7 is on the disc already, so no conversion and no .xat |
 | Scratch | `(SCRATCH)SCRATCHnn` of the native directory | never on an image; lane 2 has it in (PACK-ONE:SCRATCH), its main directory (log-in-out-2026-12-02.md 157) |
 | Crash dumps, settings, logs | native | never |

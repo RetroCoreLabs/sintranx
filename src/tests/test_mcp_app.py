@@ -11,6 +11,7 @@
 
 import atexit
 import hashlib
+import ctypes
 import json
 import os
 import re
@@ -246,19 +247,41 @@ def wait_question(sx, shown, check):
     check(("Shutdown question" in sx.tasks()) == shown, f"the question shown: {not shown}")
 
 
-def wait_stuck(pid):
-    """Until a thread of the process waits for the other end of a pipe, 20 seconds at most (a host
-    that does not tell gives no answer)."""
-    end = time.monotonic() + 20
-    while time.monotonic() < end:
-        for task in os.listdir(f"/proc/{pid}/task"):
-            try:
+class HeldThread:
+    """One thread of a child process held still (Linux ptrace), so a monitor call queued to the kernel
+    thread never returns, as with a host call that never does. PTRACE_SEIZE and PTRACE_INTERRUPT are
+    from linux/ptrace.h, __WALL from linux/wait.h."""
+    SEIZE, INTERRUPT, WALL = 0x4206, 0x4207, 0x40000000
+
+    def __init__(self, pid, name, seconds=20):
+        libc = ctypes.CDLL(None, use_errno=True)
+        libc.ptrace.restype = ctypes.c_long
+        self.tid = 0
+        end = time.monotonic() + seconds
+        while self.tid == 0 and time.monotonic() < end:
+            for task in os.listdir(f"/proc/{pid}/task"):
+                with open(f"/proc/{pid}/task/{task}/comm", encoding="ascii") as f:
+                    if f.read().strip() != name:
+                        continue
                 with open(f"/proc/{pid}/task/{task}/wchan", encoding="ascii") as f:
-                    if f.read() == "wait_for_partner":
-                        return
-            except OSError:
-                pass  # the thread has ended
-        time.sleep(0.02)
+                    if "futex" in f.read():  # it waits for work, and holds no lock
+                        self.tid = int(task)
+            time.sleep(0.02)
+        if self.tid == 0:
+            raise RuntimeError(f"no thread {name} that waits")
+        none = ctypes.c_void_p(0)
+        for request in (self.SEIZE, self.INTERRUPT):
+            if libc.ptrace(ctypes.c_long(request), ctypes.c_long(self.tid), none, none) != 0:
+                raise OSError(ctypes.get_errno(), f"ptrace {request:#x}")
+        os.waitpid(self.tid, self.WALL)  # it stands still now
+
+    def gone(self, seconds=30):
+        """Wait until it has ended with its process, which is not taken away before."""
+        end = time.monotonic() + seconds
+        while time.monotonic() < end:
+            if os.waitpid(self.tid, self.WALL | os.WNOHANG)[0] != 0:
+                return
+            time.sleep(0.02)
 
 
 def shutdown_tests():
@@ -344,26 +367,34 @@ def shutdown_tests():
         check(said == "shutting down", f"anyway: {said}")
         check(ends(proc) == 0, f"exit code {proc.returncode}")
 
-        # A program that does not end is named, and sintranx ends all the same. Its load, of a pipe
-        # nobody writes, holds the kernel thread for ever; it begins after the question is asked, as
-        # nobody could be asked who may shut down then.
-        os.mkfifo(os.path.join(root, "SYSTEM", "STUCK.BPUN"))
+        # A program that does not end is named, and sintranx ends all the same. Its monitor call is
+        # never carried out: the kernel thread is held, after the question is asked, as nobody could
+        # be asked who may shut down then.
+        os.rename(os.path.join(root, "SYSTEM", "ECHO.BPUN"), os.path.join(root, "SYSTEM", "STUCK.BPUN"))
         log = os.path.join(root, "LOG")
         proc, sx = begin(root, "--user", "SYSTEM", log=log)
         sx.waitfor(1, "@", 10000)
-        sx.send(1, "ECHO:BPUN\r")
+        sx.send(1, "STUCK:BPUN\r")
         sx.waitfor(1, "?", 20000)
-        sx.waitfor(sx.open_terminal(), "@", 10000)
-        sx.send(2, "STUCK:BPUN\r")
-        sx.waitfor(2, "waiting for the", 20000)  # for the machine
         said = sx.shutdown()
         check(said.startswith("asking: ") and "STUCK.BPUN" in said, f"a stuck program: {said}")
-        sx.send(1, "q")  # ends the first
-        wait_stuck(proc.pid)
+        kernel = HeldThread(proc.pid, "kernel")
+        sx.send(1, "q")  # its monitor calls go on, to the held thread
         check(sx.shutdown("anyway") == "shutting down", "stuck, anyway")
+        kernel.gone()
         check(ends(proc) == 1, f"stuck: exit code {proc.returncode}")
         with open(log, encoding="utf-8", errors="replace") as f:
             check("not ended: SYSTEM, log-in session 1: STUCK.BPUN" in f.read(), "not named")
+
+        # A pipe named as a program is refused at once.
+        root = make_root()
+        os.mkfifo(os.path.join(root, "SYSTEM", "PIPE.BPUN"))
+        proc, sx = begin(root, "--user", "SYSTEM")
+        sx.waitfor(1, "@", 10000)
+        out = refused(lambda: sx.call("run", terminal=1, line="PIPE:BPUN", timeout_ms=10000)) or ""
+        check("not a plain file" in out, f"a pipe: {out}")
+        sx.quit()
+        check(ends(proc) == 0, f"after a pipe: exit code {proc.returncode}")
 
         # A signal of the host ends it at once, without a question.
         proc, sx = begin(make_root(), "--user", "SYSTEM", "--open", "Text editor")

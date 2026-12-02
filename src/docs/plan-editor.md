@@ -33,9 +33,9 @@ open for editing (LED UPDATE-FILE); a recovery copy that survives a crash (PED, 
 
 ### E1. File in and out: what is left
 
-- The file is held open with access code 2 while it is edited, which keeps out only opens of the
-  same session: ndmonlib has no check between sessions (BUGS S17). Until it has, a save refuses
-  when the file is no longer what was opened.
+- The file is held open with access code 2 while it is edited, which keeps out every open by another
+  session (BUGS S17). A host program knows nothing of that, so a save still refuses when the file is no
+  longer what was opened.
 - A save writes in place (sequential write open, the one whose close sets the length): the file
   layer has no "replace when complete". A failed write puts the old text back; a crash of
   sintranx in the middle of a save can leave the file half written.
@@ -61,8 +61,7 @@ open for editing (LED UPDATE-FILE); a recovery copy that survives a crash (PED, 
 ### E6. Start and tests
 
 - Which more file types open in the editor from the file browser (now :SYMB, :TEXT, :PLNC).
-- Tests: a Norwegian file read and saved unchanged; a file opened by another program refused by
-  its reservation (S17); the recovery copy after a killed editor; the editor
+- Tests: a Norwegian file read and saved unchanged; the recovery copy after a killed editor; the editor
   driven through the MCP server (it has no tools for mouse and keys on a
   program window; the tests use the window call service).
 

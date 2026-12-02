@@ -101,6 +101,12 @@ SxSubsystems *sx_runner_subsystems(SxRunner *r);
 SxSession *sx_session_create(SxRunner *r, SxConsole *con, const char *user, uint32_t login);
 
 /**
+ * @brief A session of a desktop program that only works with files (the file browser, the editor):
+ *        as sx_session_create, but without a terminal's number and not in ndmonlib's session list.
+ */
+SxSession *sx_session_create_plain(SxRunner *r, SxConsole *con, const char *user, uint32_t login);
+
+/**
  * @brief The session's terminal is at the other end of a network line (net/line.h), not a
  *        window. LOGOUT at @ ends it, programs may not make the window call (MON 175B), and a
  *        program waits in room before each monitor call. Before the first program runs.

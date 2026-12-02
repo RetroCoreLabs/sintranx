@@ -180,15 +180,13 @@ started alone, port 5800 refused and bash reported Killed. The same steps then r
 without it. The system log (dmesg) showed no out-of-memory kill of the program. Settled by: a run
 that shows who sent it.
 
-## S17 - A file open in one session is not kept from another
+## S17 - A file open in one session is not kept from another - FIXED 2026-12-02
 
-ndmonlib's open check (`mon_file_table.c`, `open_again_answer`) looks only at the files of the
-same session. SINTRAN III has the texts 155B FILE ALREADY OPENED BY ANOTHER USER and 156B FILE
-ALREADY OPENED FOR WRITE BY ANOTHER USER; nothing in the open path gives them. So two editors, or
-an editor and an ND program in another terminal, can have one file open for writing. The editor
-refuses a save when the file has changed since it was opened. Settled by: nd-lang measuring on
-lane 2 which opens by another user and another terminal of the same user are refused, with which
-code, and ndmonlib checking across sessions.
+Fixed in ndmonlib 59cf22f (pin 9c64654): an open is refused with 155B or 156B, 105B or 116B, as measured
+on lane 2. Tests `text_other_session` and `editor_two` (both failed before: the second open was given).
+The editor holds its file with access code 2 until it is closed or opens another file, so a program in
+any terminal, the user's own too, is refused 155B meanwhile, for reading as well as for writing
+(plan-editor.md, "What we take": LED's UPDATE-FILE). Two sessions is what counts, not two users.
 
 ## S19 - A native program file (.SNX) is not run
 
@@ -200,13 +198,14 @@ to that question, then the loader in `src/subsys/native`.
 
 Built (plan-sessions.md section 4; tests `mcp_app`, `ssh_app`, `unit_logout`, `unit_admin`).
 
-## S21 - MON 30B stops by name in every terminal but the first
+## S21 - MON 30B stops by name in the fourth terminal and later
 
-Each terminal session has a terminal number of its own, the lowest free one from 1, so a scratch file of
-its own. ndmonlib knows the background RT program of terminal 1 only (BAK01), and 30B stops with that
-text on the others (read in ndmonlib `mon_30B_GetOwnRTAddress.c`, not tried). An open Files window or editor
-takes a number too, so the first terminal may not have number 1. Settled by: the addresses of the other
-terminals' background programs, measured on lane 2.
+A terminal session has the lowest free number from 2 (ndmonlib `mon_session_add`; 1 is ndmonlib's own
+console session, which nobody sits at). ndmonlib knows the addresses of BAK01 to BAK04 (lane 2); the
+terminals get BAK02 and up in the order they first open, so 30B has an answer in three of them (read in
+ndmonlib `mon_session.c`, not run here). An open Files window or editor takes no number and is not in
+the session list. Settled by: more background programs' addresses measured on lane 2, and a way for a
+host without a console to give its first terminal number 1 (asked of nd-lang).
 
 ## S22 - unit_ssh failed once in the sanitizer build, cause unknown
 
@@ -217,13 +216,14 @@ unknown. Settled by: the output of a failing run (keep it), then the cause.
 
 ## S23 - A monitor call that never returns holds up Shutdown, quit and SIGTERM
 
-The kernel thread makes every call, and the question who is in ADMIN too. Measured 2026-12-02 (test
-`mcp_app`, before its program was started after the question): with a :BPUN that is a pipe nobody writes,
-the load's host open never returned on the kernel thread, and MCP `shutdown` did not answer. The desktop
-goes on and says after 10 seconds that the SINTRAN core does not answer; the close box and the log-in
-page's Shutdown do nothing more. A shutdown that has begun ends the process after its time limits. Quit
-and SIGTERM wait for the program's thread without end, as before (read in `main()`, not run). Settled by: a host file
-that is not a plain file refused by ndmonlib's file layer, and a time limit for quit.
+The kernel thread makes every call, and the question who is in ADMIN too. Measured 2026-12-02 (with a
+:BPUN that was a pipe nobody wrote, whose open never returned): MCP `shutdown` did not answer. The
+desktop goes on and says after 10 seconds that the SINTRAN core does not answer; the close box and the
+log-in page's Shutdown do nothing more. A shutdown that has begun ends the process after its time
+limits (test `mcp_app`, with the kernel thread held still). Quit and SIGTERM wait for the program's
+thread without end (read in `main()`, not run). A pipe, a socket or a device named as a file is refused
+at once since ndmonlib 9c64654 and nd100x d4e7094 (test `mcp_app`). Still open: a time limit for quit
+and SIGTERM, for a host call that does not return for another reason.
 
 ## S24 - memcheck_unit: password_threads fails when the host is busy
 

@@ -365,6 +365,43 @@ static void test_text_create(void)
     world_down(&w);
 }
 
+/* Between sessions: what one has open for editing the other is refused, with SINTRAN's text, also
+ * for the same user; after the close it is given. A save goes through meanwhile. */
+static void test_text_other_session(void)
+{
+    World w;
+    world_up(&w, "GUEST");
+    SxNative *n = sx_native_open(w.r, w.s);
+    SxConsole *c = sx_console_create();
+    SxSession *s = sx_session_create_plain(w.r, c, "GUEST", 0);
+    SxNative *other = sx_native_open(w.r, s);
+    CHECK(other != NULL);
+    put_host(&w, "T.TEXT", "A\r\n", 3, true);
+    SxNativeText f;
+    uint8_t *got = NULL;
+    size_t len = 0;
+    char why[SX_NATIVE_WHY_MAX] = "";
+    CHECK(sx_native_text_open(n, "T:TEXT", 10, &f, &got, &len, why) == 0);
+    refused(other, "T:TEXT", "FILE ALREADY OPENED BY ANOTHER USER");
+    CHECK(sx_native_text_save(n, &f, (const uint8_t *)"CA\n", 3, why) == 0);
+    refused(other, "T:TEXT", "FILE ALREADY OPENED BY ANOTHER USER");
+    sx_native_text_close(n, &f);
+    edit(other, "T:TEXT", "CA\n", "AC\n");
+    /* A session that ends gives its file back. */
+    SDL_free(got);
+    got = NULL;
+    CHECK(sx_native_text_open(other, "T:TEXT", 10, &f, &got, &len, why) == 0);
+    refused(n, "T:TEXT", "FILE ALREADY OPENED BY ANOTHER USER");
+    sx_native_close(other);
+    sx_session_destroy(w.r, s);
+    sx_console_destroy(c);
+    SDL_free(f.bytes);
+    SDL_free(got);
+    edit(n, "T:TEXT", "AC\n", NULL);
+    sx_native_close(n);
+    world_down(&w);
+}
+
 /* A file whose access word gives the caller nothing to write with: SINTRAN's own text. */
 static void test_text_rights(void)
 {
@@ -397,6 +434,7 @@ const TestCase native_tests[] = {
     {"native_refusals", test_refusals},
     {"text_round_trip", test_text_round_trip},
     {"text_refusals", test_text_refusals},
+    {"text_other_session", test_text_other_session},
     {"text_create", test_text_create},
     {"text_rights", test_text_rights},
     {NULL, NULL},

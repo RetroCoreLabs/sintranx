@@ -169,7 +169,7 @@ The rows Change password, Lock, Logout and Shutdown are there, below a dividing 
 Left: CHANGE-PASSWORD, CLEAR-PASSWORD and ENTER use the password functions (`mon_password.h`); MON 44B, 241B
 and 326B the word or text they carry. Measured on lane 2: the dialogue texts, ENTER's waiting time and count
 of tries. Which numbers a real system gives its terminals: sintranx gives each terminal session the lowest
-free one from 1, and 30B stops by name on every number but 1 (BUGS.md S21).
+free one from 2, and 30B has an answer in three of them (BUGS.md S21).
 The many-CPU plan (nd-lang `plan-many-cpus.md`) is independent of this one, but one ND-100 program at a
 time (S14) still holds for all sessions together until its ND-100 half is built.
 

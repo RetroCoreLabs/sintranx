@@ -1501,7 +1501,7 @@ static void test_nd100_abort_while_waiting(void)
     sx_program_doing(sx_runner_subsystems(r), 1, doing, sizeof doing);
     CHECK(info.state == SX_PROC_RUNNING && strcmp(doing, "reading the keyboard") == 0);
     CHECK(strcmp(info.name, "ECHOPROG.BPUN") == 0 && strcmp(info.user, "SYSTEM") == 0);
-    CHECK(info.machine == SX_MACHINE_ND100 && info.session == 0 && info.terminal == 1);
+    CHECK(info.machine == SX_MACHINE_ND100 && info.session == 0 && info.terminal == 2);
     CHECK(sx_procs_count(procs.t) == 1);
     /* No key: the program is stopped while it waits (S6: the wait is on its own thread). */
     sx_session_abort(s);

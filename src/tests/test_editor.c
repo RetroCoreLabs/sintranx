@@ -396,9 +396,9 @@ static void test_dialogs(void)
     desk_down(&d);
 }
 
-/* Two editors on one file, each with a session of its own: ndmonlib keeps no reservation between
- * sessions (src/docs/BUGS.md S17), the later save finds the file changed and is refused. And a
- * file that cannot be opened is told of with SINTRAN's text in a box. */
+/* Two editors on one file, each with a session of its own: the second is not opened while the first
+ * has the file, and is after it. And a file that cannot be opened is told of with SINTRAN's text in
+ * a box. */
 static void test_two_editors(void)
 {
     Desk d;
@@ -407,16 +407,18 @@ static void test_two_editors(void)
     const SxWinNew wa = next_window(&d, "Text editor");
     title_is(&d, &wa, "Text editor - (GUEST)A:SYMB");
     const uint32_t b = start(&d, "A:SYMB");
-    const SxWinNew wb = next_window(&d, "Text editor");
-    title_is(&d, &wb, "Text editor - (GUEST)A:SYMB");
+    SxWinNew wb = next_window(&d, "Text editor");
+    SxWinNew box = next_window(&d, "Not opened");
+    button(&d, &box, 0);
+    stop(&d, b);
     type(&d, wa.handle, "A");
     sx_win_key(d.w, wa.handle, 0, CTRL_S, SX_WIN_MOD_CTRL);
     WAIT_FOR(host_is(&d, "GUEST/A.SYMB", "AONE\r\nTWO\r\n"));
+    stop(&d, a);
+    const uint32_t again = start(&d, "A:SYMB");
+    wb = next_window(&d, "Text editor");
+    title_is(&d, &wb, "Text editor - (GUEST)A:SYMB");
     type(&d, wb.handle, "B");
-    sx_win_key(d.w, wb.handle, 0, CTRL_S, SX_WIN_MOD_CTRL);
-    SxWinNew box = next_window(&d, "Not saved");
-    button(&d, &box, 0);
-    CHECK(host_is(&d, "GUEST/A.SYMB", "AONE\r\nTWO\r\n"));
     const uint32_t c = start(&d, "NONE:SYMB");
     (void)next_window(&d, "Text editor");
     box = next_window(&d, "Not opened");
@@ -424,8 +426,7 @@ static void test_two_editors(void)
     /* Stopped with a dialog open and text unsaved. */
     sx_win_close_box(d.w, wb.handle);
     (void)next_window(&d, "Text editor");
-    stop(&d, b);
-    stop(&d, a);
+    stop(&d, again);
     stop(&d, c);
     CHECK(sx_win_count(d.w) == 0 && sx_procs_count(d.procs) == 0);
     desk_down(&d);
