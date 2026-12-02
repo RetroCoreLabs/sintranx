@@ -340,7 +340,7 @@ int sx_program_stop(SxSubsystems *ss, uint32_t number)
     return (r != NULL) ? 0 : -1;
 }
 
-int sx_program_end(SxSubsystems *ss, uint32_t number)
+int sx_program_closed(SxSubsystems *ss, uint32_t number)
 {
     if (ss == NULL)
     {

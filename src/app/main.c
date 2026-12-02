@@ -34,6 +34,7 @@
 #include "kernel.h"
 #include "mcp.h"
 #include "native_programs.h"
+#include "notice.h"
 #include "proc.h"
 #include "run.h"
 #include "tasks.h"
@@ -325,7 +326,13 @@ static void draw_taskbar(SDL_Renderer *r, SxWm *wm)
         fill(r, m, 55, 55, 65);
         for (size_t i = 0; i < wm->menu_count; i++)
         {
-            text(r, m.x + 10, m.y + ((int)i * SX_WM_MENU_ITEM_H) + 8, wm->menu_items[i]);
+            const SxRect row = sx_wm_menu_item_rect(wm, i);
+            text(r, row.x + 10, row.y + 8, wm->menu_items[i]);
+            if (wm->menu_line[i])
+            {
+                const SxRect line = {m.x + 6, row.y - (SX_WM_MENU_LINE_H / 2) - 1, m.w - 12, 1};
+                fill(r, line, 120, 120, 135);
+            }
         }
     }
     const SxWindow *front = sx_wm_focused(wm);
@@ -383,7 +390,7 @@ static void close_window(SxWm *wm, int id)
     terminal_free(t);
     if (fw != NULL)
     {
-        (void)sx_program_end(s_subsystems, fw->number); /* started by this window: it is there */
+        (void)sx_program_closed(s_subsystems, fw->number); /* started by this window: it is there */
         SDL_free(fw);
     }
 }
@@ -617,7 +624,7 @@ static void menu_file_browser(SxWm *wm, int *next_number)
     (void)snprintf(title, sizeof title, "Files - %s", sx_files_user(fw->files));
     if (sx_wm_open(wm, title, SX_CONTENT_FILES, fw, FILES_BASE_W, FILES_BASE_H, 1.0f) < 0)
     {
-        (void)sx_program_end(s_subsystems, fw->number); /* just started: it is there */
+        (void)sx_program_closed(s_subsystems, fw->number); /* just started: it is there */
         SDL_free(fw);
     }
 }
@@ -675,7 +682,8 @@ static bool subsystems_up(void)
     }
     return sx_native_add(s_subsystems, sx_files_program(), s_runner) == 0 &&
            sx_native_add(s_subsystems, sx_editor_program(), s_runner) == 0 &&
-           sx_native_add(s_subsystems, sx_windemo_program(), NULL) == 0;
+           sx_native_add(s_subsystems, sx_windemo_program(), NULL) == 0 &&
+           sx_native_add(s_subsystems, sx_notice_program(), NULL) == 0;
 }
 
 /* The task lines of the machines: one a subsystem that has any. */
@@ -742,6 +750,28 @@ static void menu_task_manager(SxWm *wm, int *next_number)
     tasks_open(wm);
 }
 
+/* The rows for the log-in session: refused in a box until they are built (plan-sessions.md). */
+static void menu_lock(SxWm *wm, int *next_number)
+{
+    (void)wm;
+    (void)next_number;
+    (void)start_native(sx_notice_program(), SX_NOTICE_LOCK);
+}
+
+static void menu_logout(SxWm *wm, int *next_number)
+{
+    (void)wm;
+    (void)next_number;
+    (void)start_native(sx_notice_program(), SX_NOTICE_LOGOUT);
+}
+
+static void menu_shutdown(SxWm *wm, int *next_number)
+{
+    (void)wm;
+    (void)next_number;
+    (void)start_native(sx_notice_program(), SX_NOTICE_SHUTDOWN);
+}
+
 /* The start menu, top to bottom: one row a program sintranx can open. A new program (the file
  * browser next, src/docs/PLAN.md) is one more row here; the window manager only shows the
  * labels, and a click calls the row's open function. */
@@ -749,17 +779,33 @@ typedef struct
 {
     const char *label;
     void (*open)(SxWm *wm, int *next_number);
+    bool line_above; /* a dividing line above it */
 } MenuEntry;
 
 static const MenuEntry MENU[] = {
-    {"New terminal", menu_new_terminal},
-    {"File browser", menu_file_browser},
-    {"Text editor", menu_text_editor},
-    {"Window demo", menu_window_demo},
-    {"Task manager", menu_task_manager},
+    {"New terminal", menu_new_terminal, false},
+    {"File browser", menu_file_browser, false},
+    {"Text editor", menu_text_editor, false},
+    {"Window demo", menu_window_demo, false},
+    {"Task manager", menu_task_manager, false},
+    {"Lock", menu_lock, true},
+    {"Logout", menu_logout, false},
+    {"Shutdown", menu_shutdown, false},
 };
 #define MENU_COUNT (sizeof MENU / sizeof MENU[0])
 _Static_assert(MENU_COUNT <= SX_WM_MENU_MAX, "the start menu holds SX_WM_MENU_MAX rows");
+
+static void menu_up(SxWm *wm)
+{
+    const char *labels[MENU_COUNT];
+    bool lines[MENU_COUNT];
+    for (size_t i = 0; i < MENU_COUNT; i++)
+    {
+        labels[i] = MENU[i].label;
+        lines[i] = MENU[i].line_above;
+    }
+    sx_wm_set_menu(wm, labels, MENU_COUNT, lines);
+}
 
 /* The program window (MON 175B) that got the last mouse press, by desktop id, -1 none: it gets
  * the moves and the release too, wherever the mouse is by then. */
@@ -1207,12 +1253,7 @@ int main(int argc, char *argv[])
     static SxWm wm;
     sx_wm_init(&wm, DESK_W, DESK_H);
     sx_win_set_screen(s_win, DESK_W, DESK_H);
-    const char *menu_labels[MENU_COUNT];
-    for (size_t i = 0; i < MENU_COUNT; i++)
-    {
-        menu_labels[i] = MENU[i].label;
-    }
-    sx_wm_set_menu(&wm, menu_labels, MENU_COUNT);
+    menu_up(&wm);
     int next_number = 1;
     if (login_ok && terminal_open(&wm, next_number) != NULL)
     {

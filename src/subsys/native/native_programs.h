@@ -40,7 +40,7 @@ typedef struct
     void *(*create)(SxProgram *p, void *host);
 
     /** @brief Run until it ends, on its own thread. NULL: drawn and driven by the desktop, which
-     *         ends it with sx_program_end when its window is closed. */
+     *         ends it with sx_program_closed when its window is closed. */
     void (*run)(void *program, SxProgram *p);
 
     /** @brief Free it. Its thread is finished and its record ended. */

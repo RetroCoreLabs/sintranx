@@ -511,7 +511,7 @@ SxRect sx_wm_taskbar_rect(const SxWm *wm)
     return r;
 }
 
-void sx_wm_set_menu(SxWm *wm, const char *const *items, size_t count)
+void sx_wm_set_menu(SxWm *wm, const char *const *items, size_t count, const bool *line_above)
 {
     if (wm == NULL || (items == NULL && count > 0))
     {
@@ -521,7 +521,25 @@ void sx_wm_set_menu(SxWm *wm, const char *const *items, size_t count)
     for (size_t i = 0; i < wm->menu_count; i++)
     {
         wm->menu_items[i] = items[i];
+        wm->menu_line[i] = (line_above != NULL) && line_above[i];
     }
+}
+
+SxRect sx_wm_menu_item_rect(const SxWm *wm, size_t item)
+{
+    SxRect r = {0, 0, 0, 0};
+    if (wm == NULL || item >= wm->menu_count)
+    {
+        return r;
+    }
+    r = sx_wm_menu_rect(wm);
+    for (size_t i = 0; i <= item; i++)
+    {
+        r.y += wm->menu_line[i] ? SX_WM_MENU_LINE_H : 0;
+    }
+    r.y += (int)item * SX_WM_MENU_ITEM_H;
+    r.h = SX_WM_MENU_ITEM_H;
+    return r;
 }
 
 SxRect sx_wm_menu_rect(const SxWm *wm)
@@ -533,7 +551,10 @@ SxRect sx_wm_menu_rect(const SxWm *wm)
     }
     SxRect bar = sx_wm_taskbar_rect(wm);
     r.w = SX_WM_MENU_W;
-    r.h = (int)wm->menu_count * SX_WM_MENU_ITEM_H;
+    for (size_t i = 0; i < wm->menu_count; i++)
+    {
+        r.h += SX_WM_MENU_ITEM_H + (wm->menu_line[i] ? SX_WM_MENU_LINE_H : 0);
+    }
     r.x = bar.x + 4;
     r.y = bar.y - r.h;
     return r;
@@ -649,7 +670,13 @@ SxHit sx_wm_hit(const SxWm *wm, int x, int y)
     if (wm->menu_open && rect_has(menu, x, y))
     {
         hit.kind = SX_HIT_MENU_ITEM;
-        hit.item = (y - menu.y) / SX_WM_MENU_ITEM_H;
+        for (size_t i = 0; i < wm->menu_count; i++)
+        {
+            if (rect_has(sx_wm_menu_item_rect(wm, i), x, y))
+            {
+                hit.item = (int)i;
+            }
+        }
         return hit;
     }
     if (rect_has(sx_wm_taskbar_rect(wm), x, y))

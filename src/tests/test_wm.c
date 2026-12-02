@@ -245,7 +245,7 @@ static void test_wm_start_menu(void)
 {
     static const char *const items[] = {"Console", "Other"};
     sx_wm_init(&g_wm, 1600, 1000);
-    sx_wm_set_menu(&g_wm, items, 2);
+    sx_wm_set_menu(&g_wm, items, 2, NULL);
     SxRect m = sx_wm_menu_rect(&g_wm);
     CHECK(m.h == 2 * SX_WM_MENU_ITEM_H && m.y + m.h == 1000 - SX_WM_TASKBAR_H);
     /* Closed: the place of the menu is desktop. */
@@ -262,6 +262,29 @@ static void test_wm_start_menu(void)
     (void)sx_wm_mouse_down(&g_wm, sb.x + 1, sb.y + 1, 1);
     (void)sx_wm_mouse_down(&g_wm, 800, 400, 1);
     CHECK(!g_wm.menu_open); /* a click elsewhere closes it */
+}
+
+/* A dividing line above an item: the rows below it are lower, and a click on it is no item. */
+static void test_wm_menu_line(void)
+{
+    static const char *const items[] = {"A", "B", "C"};
+    static const bool lines[] = {false, false, true};
+    sx_wm_init(&g_wm, 1600, 1000);
+    sx_wm_set_menu(&g_wm, items, 3, lines);
+    const SxRect m = sx_wm_menu_rect(&g_wm);
+    CHECK(m.h == (3 * SX_WM_MENU_ITEM_H) + SX_WM_MENU_LINE_H);
+    CHECK(m.y + m.h == 1000 - SX_WM_TASKBAR_H);
+    const SxRect c = sx_wm_menu_item_rect(&g_wm, 2);
+    CHECK(c.y == m.y + (2 * SX_WM_MENU_ITEM_H) + SX_WM_MENU_LINE_H && c.h == SX_WM_MENU_ITEM_H);
+    CHECK(c.y + c.h == m.y + m.h);
+    g_wm.menu_open = true;
+    CHECK(sx_wm_hit(&g_wm, m.x + 5, c.y - SX_WM_MENU_LINE_H - 1).item == 1);
+    const SxHit on = sx_wm_hit(&g_wm, m.x + 5, c.y - SX_WM_MENU_LINE_H);
+    CHECK(on.kind == SX_HIT_MENU_ITEM && on.item == -1);
+    CHECK(sx_wm_hit(&g_wm, m.x + 5, c.y - 1).item == -1);
+    CHECK(sx_wm_hit(&g_wm, m.x + 5, c.y).item == 2);
+    CHECK(sx_wm_hit(&g_wm, m.x + 5, c.y + c.h - 1).item == 2);
+    CHECK(sx_wm_menu_item_rect(&g_wm, 3).h == 0);
 }
 
 /* A box that is turned off has no width and its place is title bar. */
@@ -547,6 +570,7 @@ static void test_wm_set_title(void)
 const TestCase wm_tests[] = {
     {"wm_boxes", test_wm_boxes},
     {"wm_start_menu", test_wm_start_menu},
+    {"wm_menu_line", test_wm_menu_line},
     {"wm_minimize_and_back_from_taskbar", test_wm_minimize_and_back_from_taskbar},
     {"wm_all_minimized_no_focus", test_wm_all_minimized_no_focus},
     {"wm_maximize_fits_font_and_restores", test_wm_maximize_fits_font_and_restores},

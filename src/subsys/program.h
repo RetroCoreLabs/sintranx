@@ -92,7 +92,7 @@ bool sx_program_stopping(SxSubsystems *ss, uint32_t number);
  *        Where it was started from.
  * @return 0; -1 when there is no such program or it has a thread.
  */
-int sx_program_end(SxSubsystems *ss, uint32_t number);
+int sx_program_closed(SxSubsystems *ss, uint32_t number);
 
 /**
  * @brief A program and its subsystem, for the subsystem's own code. Valid until it is ended.

@@ -25,6 +25,7 @@
 #include "editdialogs.h"
 #include "editor.h"
 #include "kernel.h"
+#include "notice.h"
 #include "program.h"
 #include "run.h"
 #include "test.h"
@@ -160,10 +161,10 @@ static SxWinNew next_window(Desk *d, const char *title)
     return n;
 }
 
-/* Wait for the title; one it had when it was shown counts, so ask only for new ones after. */
-static void title_is(Desk *d, const SxWinNew *win, const char *title)
+/* Wait until the title changes to this one. */
+static void title_becomes(Desk *d, const SxWinNew *win, const char *title)
 {
-    bool ok = strcmp(win->title, title) == 0;
+    bool ok = false;
     const Uint64 end = SDL_GetTicks() + 5000;
     while (!ok && SDL_GetTicks() < end)
     {
@@ -175,6 +176,15 @@ static void title_is(Desk *d, const SxWinNew *win, const char *title)
         SDL_Delay(5);
     }
     CHECK(ok);
+}
+
+/* Wait for the window's first title; it may have had it when it was shown. */
+static void title_is(Desk *d, const SxWinNew *win, const char *title)
+{
+    if (strcmp(win->title, title) != 0)
+    {
+        title_becomes(d, win, title);
+    }
 }
 
 static void type(Desk *d, uint32_t window, const char *text)
@@ -233,12 +243,13 @@ static void test_unsaved(void)
     sx_win_close_box(d.w, win.handle);
     SxWinNew ask = next_window(&d, "Text editor");
     button(&d, &ask, 2);
-    CHECK(sx_program_running(sx_runner_subsystems(d.r), e) && host_is(&d, "GUEST/A.SYMB", "ONE\r\nTWO\r\n"));
+    CHECK(sx_program_running(sx_runner_subsystems(d.r), e));
+    CHECK(host_is(&d, "GUEST/A.SYMB", "ONE\r\nTWO\r\n"));
     sx_win_focus(d.w, win.handle);
     sx_win_key(d.w, win.handle, 0, CTRL_N, SX_WIN_MOD_CTRL);
     ask = next_window(&d, "Text editor");
     button(&d, &ask, 0);
-    title_is(&d, &win, "Text editor");
+    title_becomes(&d, &win, "Text editor");
     CHECK(host_is(&d, "GUEST/A.SYMB", "XONE\r\nTWO\r\n"));
     sx_win_focus(d.w, win.handle);
     type(&d, win.handle, "LOST");
@@ -331,10 +342,39 @@ static void test_two_editors(void)
     desk_down(&d);
 }
 
+/* The start menu's rows for the log-in session refuse by name, in a box that says why. */
+static void test_notice(void)
+{
+    static const char *const texts[3][2] = {{SX_NOTICE_LOCK, "Lock: not in sintranx yet. "},
+                                            {SX_NOTICE_LOGOUT, "Logout: not in sintranx yet. "},
+                                            {SX_NOTICE_SHUTDOWN,
+                                             "Shutdown: not in sintranx yet. "}};
+    Desk d;
+    desk_up(&d);
+    SxSubsystems *ss = sx_runner_subsystems(d.r);
+    CHECK(sx_native_add(ss, sx_notice_program(), NULL) == 0);
+    for (int i = 0; i < 3; i++)
+    {
+        CHECK(strncmp(texts[i][0], texts[i][1], strlen(texts[i][1])) == 0);
+        char why[256] = "";
+        const SxProgramWhere where = {.user = "GUEST"};
+        const uint32_t n = sx_program_start(ss, &where, "Notice", texts[i][0], why, sizeof why);
+        CHECK(n != 0);
+        const SxWinNew box = next_window(&d, "sintranx");
+        button(&d, &box, 0);
+        WAIT_FOR(!sx_program_running(ss, n));
+        CHECK(!sx_program_running(ss, n));
+        sx_programs_reap(ss, false);
+    }
+    CHECK(sx_win_count(d.w) == 0 && sx_procs_count(d.procs) == 0);
+    desk_down(&d);
+}
+
 const TestCase editor_tests[] = {
     {"editor_open_save", test_open_save},
     {"editor_unsaved", test_unsaved},
     {"editor_dialogs", test_dialogs},
     {"editor_two", test_two_editors},
+    {"editor_notice", test_notice},
     {NULL, NULL},
 };

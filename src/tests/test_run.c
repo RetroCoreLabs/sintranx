@@ -320,7 +320,8 @@ typedef enum
 } WinDo;
 
 /* Run one window program in a root of its own; returns the character it printed, 0 none. */
-static char run_window_program(const char *dom, const uint16_t *words, WinDo what, const char *title, int *rc)
+static char run_window_program(const char *dom, const uint16_t *words, WinDo what,
+                               const char *title, int *rc)
 {
     char dir[] = "/tmp/sxwinXXXXXX";
     CHECK(mkdtemp(dir) != NULL);

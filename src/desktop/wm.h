@@ -50,6 +50,7 @@
 #define SX_WM_MENU_MAX    16  /* items in the start menu */
 #define SX_WM_MENU_W      200 /* start menu width, pixels */
 #define SX_WM_MENU_ITEM_H 24  /* height of one start menu item, pixels */
+#define SX_WM_MENU_LINE_H 9   /* room for a dividing line between two items, pixels */
 #define SX_WM_TASK_BTN_W  140 /* width of one window's taskbar button */
 #define SX_WM_GRIP        6   /* resizable windows: this far in from the frame's edge resizes */
 #define SX_WM_BOX         14  /* minimise, maximise and close boxes, pixels square */
@@ -110,7 +111,7 @@ typedef enum
     SX_HIT_CLOSE,        /* a window's close box */
     SX_HIT_CONTENT,      /* a window's contents (or its border) */
     SX_HIT_START,        /* the taskbar's Start button */
-    SX_HIT_MENU_ITEM,    /* an item of the open start menu: SxHit.item */
+    SX_HIT_MENU_ITEM,    /* an item of the open start menu: SxHit.item; -1 a dividing line */
     SX_HIT_TASK_BUTTON,  /* a window's taskbar button */
     SX_HIT_TASKBAR,      /* the taskbar where there is no button */
     SX_HIT_RESIZE        /* a resizable window's right or bottom border or that corner */
@@ -136,6 +137,7 @@ typedef struct
     bool resize_w; /* the drag changes drag_id's width and/or height; both false: it moves. */
     bool resize_h; /* drag_dx, drag_dy are then from the mouse to the right, bottom edge */
     const char *menu_items[SX_WM_MENU_MAX]; /* start menu texts, kept by the caller */
+    bool menu_line[SX_WM_MENU_MAX]; /* a dividing line above the item */
     size_t menu_count;
     bool menu_open;
 } SxWm;
@@ -329,11 +331,20 @@ SxRect sx_wm_taskbar_rect(const SxWm *wm);
  * @param wm    The window manager.
  * @param items The texts; they must stay valid while the window manager is used.
  * @param count How many (at most SX_WM_MENU_MAX are kept).
+ * @param line_above One for each item: is there a dividing line above it? NULL: no lines.
  */
-void sx_wm_set_menu(SxWm *wm, const char *const *items, size_t count);
+void sx_wm_set_menu(SxWm *wm, const char *const *items, size_t count, const bool *line_above);
 
 /**
- * @brief The start menu: above the Start button, one row per item.
+ * @brief One item of the start menu; a dividing line is in the room above it.
+ * @param wm The window manager.
+ * @param item Which, from 0.
+ * @return Its rectangle (whether the menu is open or not); empty when there is none.
+ */
+SxRect sx_wm_menu_item_rect(const SxWm *wm, size_t item);
+
+/**
+ * @brief The start menu: above the Start button, one row per item and the dividing lines.
  * @param wm The window manager.
  * @return The menu rectangle (whether open or not).
  */

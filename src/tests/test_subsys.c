@@ -236,7 +236,7 @@ static void check_drawn(SxSubsystems *ss, SxProcTable *t, int *host)
     CHECK(sx_program_stopping(ss, d));
     sx_programs_reap(ss, true); /* not touched: its window is still there */
     CHECK(sx_procs_count(t) == 1);
-    CHECK(sx_program_end(ss, d) == 0 && sx_program_end(ss, d) == -1);
+    CHECK(sx_program_closed(ss, d) == 0 && sx_program_closed(ss, d) == -1);
     CHECK(sx_procs_count(t) == 0 && s_destroyed == 2);
 }
 
@@ -265,7 +265,7 @@ static void test_native(void)
     CHECK(a != 0 && state_is(t, a, SX_PROC_RUNNING));
     CHECK(sx_program_start(ss, &where, "Runs", "", why, sizeof why) == 0);
     CHECK(strcmp(why, "Runs: 1 already running") == 0 && sx_procs_count(t) == 1);
-    CHECK(sx_program_end(ss, a) == -1); /* it has a thread */
+    CHECK(sx_program_closed(ss, a) == -1); /* it has a thread */
     CHECK(sx_program_stop(ss, a) == 0);
     sx_programs_reap(ss, true);
     CHECK(sx_procs_count(t) == 0 && s_destroyed == 1);
