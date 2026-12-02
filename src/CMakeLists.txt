@@ -275,13 +275,9 @@ if(SX_VALGRIND)
     set(SX_MEMCHECK ${SX_VALGRIND} --tool=memcheck --error-exitcode=99 --leak-check=full
         --errors-for-leak-kinds=definite,indirect --show-leak-kinds=definite,indirect
         --track-origins=yes)
-    # One entry per suite, as for the plain runs, so a slow suite uses up no other's time.
-    foreach(suite IN LISTS SX_SUITES)
-        add_test(NAME memcheck_unit_${suite}
-                 COMMAND ${SX_MEMCHECK} $<TARGET_FILE:sintranx_unit_tests> --suite ${suite})
-        set_tests_properties(memcheck_unit_${suite} PROPERTIES LABELS memcheck TIMEOUT 900
-                                                               ENVIRONMENT "${SX_TEST_ENV}")
-    endforeach()
+    add_test(NAME memcheck_unit COMMAND ${SX_MEMCHECK} $<TARGET_FILE:sintranx_unit_tests>)
+    set_tests_properties(memcheck_unit PROPERTIES LABELS memcheck TIMEOUT 900
+                                   ENVIRONMENT "${SX_TEST_ENV}")
     add_test(NAME memcheck_run_app
              COMMAND ${SX_MEMCHECK} $<TARGET_FILE:sintranx> --root ${SX_RUN_ROOT}
                      --user SYSTEM --exit-after 20000 --mcp-port 0)
