@@ -232,3 +232,11 @@ time, and 6 were answered in a check of 11.3 seconds. Test `password_meanwhile` 
 call to the kernel thread made after the hash has begun is answered before the hash ends. It failed when the
 hash was run on the kernel thread (tried once). Three runs of the password suite under valgrind beside
 memcheck_unit: each ended without a failed check.
+
+## S25 - memcheck_unit does not end within its 900 seconds on a busy host
+
+2026-12-02, load average 14.6 (other builds and valgrind runs beside it): stopped by its 900 second limit in
+the password suite. Before that, ssh_line_flood failed (test_ssh.c 477: its 30 seconds were over before the
+line was full, then 501) and nd100_limit failed in test_run.c as it was being written. Alone it took 484 s at
+a05cc70. Settled by: a run on a quiet host, then the 30 second wait of ssh_line_flood by order of events. Not
+raised: the limit.
