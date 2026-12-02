@@ -26,6 +26,7 @@ from this plan.
 | Logout | ask first (programs asked to close; then Log out anyway / Cancel) | section 3, as it was recommended |
 | Shutdown | "users in admin group, in the beginning that will only be system - and groups are something new i think for sintranx (it maybe similar to friends ?) analyse, as we need to be compatible with the old system but still tr to be modern" | section 9 |
 | Task manager | "sees all, but default only his session - and a switch on the task manaager to \"see all\". Also system can kill all processes (except kernel processes) users can only kill their own programs un their own session and rt prorams in thur name" | section 10. "Sees all" is read as: SYSTEM (inference, as the question asked was about SYSTEM; Q6) |
+| A window that dies (told to nd-lang) | "we need to be aware we are now creatign a more modern os, wrapped aroung old ideas. log-out, hang-up or stop-terminal is equal to one of our console windows dying (normal or not)" | a terminal window is one SINTRAN session: closing it, EXIT and a crash call ndmonlib's one session-end routine (program ended, files closed, reservations freed, scratch file; safe to call twice and after a fault). Desktop Logout does it for every terminal of the log-in session |
 
 What waits for what: the admin group (G1) needs nothing. Shutdown (L8) and "see all" need G1. Ending a
 program from the task manager (K1) needs L1 and G1. The password check (L9) needs request 4 of
