@@ -1,0 +1,147 @@
+% TEKDRAW - one picture, computed in this machine's own REAL, then
+% turned into the two fixed-point forms proposed for sintranx records:
+%   F16 = round(v * 16384)   (16-bit, 1.0 = 16384)
+%   F32 = round(v * 65536)   (32-bit 16.16)
+% Rounding: half up, done here in the program (floor of v*k + 0.5).
+% Tektronix 4010 address from F16 only, in integer arithmetic:
+%   t = (F16 * 779 + 8192) / 16384      (0..779 on both axes)
+% Same source for PLANC-100 (ND-100) and PLANC-500 (ND-500).
+% sin/cos: the same Taylor series as tekdraw.c, so a difference
+% between machines comes from the number format, not the method.
+MODULE tekdraw
+INTEGER ARRAY : stack(0:2000)
+INTEGER4 ARRAY : x16(0:59), y16(0:59), x32(0:59), y32(0:59)
+INTEGER ARRAY : fig(0:59)
+INTEGER : n := 0
+INTEGER : dev := 1
+
+ROUTINE VOID, VOID (INTEGER) : ob(c)
+    INTEGER : ch
+    c =: ch
+    MONITOR_CALL(2B, dev, ch)
+ENDROUTINE
+
+ROUTINE VOID, VOID : nl
+    ob(13)
+    ob(10)
+ENDROUTINE
+
+ROUTINE VOID, INTEGER4 (REAL) : rnd(v)
+    REAL : r
+    INTEGER4 : t
+    v + 0.5 =: r
+    r CONVERT INTEGER4 =: t
+    IF (t CONVERT REAL) > r THEN
+        t - 1 =: t
+    ENDIF
+    t RETURN
+ENDROUTINE
+
+% sin(x) for -pi <= x <= pi, Taylor to x**15, Horner form
+ROUTINE VOID, REAL (REAL) : tsin(x)
+    REAL : x2, s
+    x * x =: x2
+    1.0 - x2 / 210.0 =: s
+    1.0 - x2 / 156.0 * s =: s
+    1.0 - x2 / 110.0 * s =: s
+    1.0 - x2 / 72.0 * s =: s
+    1.0 - x2 / 42.0 * s =: s
+    1.0 - x2 / 20.0 * s =: s
+    1.0 - x2 / 6.0 * s =: s
+    x * s RETURN
+ENDROUTINE
+
+ROUTINE VOID, REAL (REAL) : tcos(x)
+    REAL : x2, s
+    x * x =: x2
+    1.0 - x2 / 182.0 =: s
+    1.0 - x2 / 132.0 * s =: s
+    1.0 - x2 / 90.0 * s =: s
+    1.0 - x2 / 56.0 * s =: s
+    1.0 - x2 / 30.0 * s =: s
+    1.0 - x2 / 12.0 * s =: s
+    1.0 - x2 / 2.0 * s =: s
+    s RETURN
+ENDROUTINE
+
+ROUTINE VOID, VOID (REAL, REAL, INTEGER) : addpt(x, y, nf)
+    rnd(x * 16384.0) =: x16(n)
+    rnd(y * 16384.0) =: y16(n)
+    rnd(x * 65536.0) =: x32(n)
+    rnd(y * 65536.0) =: y32(n)
+    nf =: fig(n)
+    n + 1 =: n
+ENDROUTINE
+
+PROGRAM : main
+    INTEGER : k, tx, ty
+    INTEGER4 : a4, b4
+    REAL : pi, a, cx, cy, r, z
+    INISTACK stack
+    3.14159265358979 =: pi
+
+    % what does CONVERT do with a fraction? (measured, not assumed)
+    2.7 =: z
+    z CONVERT INTEGER4 =: a4
+    -2.7 =: z
+    z CONVERT INTEGER4 =: b4
+    OUTPUT(1, 'I6', a4)
+    OUTPUT(1, 'I6', b4)
+    nl
+
+    % square
+    addpt(0.1, 0.1, 1)
+    addpt(0.4, 0.1, 0)
+    addpt(0.4, 0.4, 0)
+    addpt(0.1, 0.4, 0)
+    addpt(0.1, 0.1, 0)
+    % diagonal
+    addpt(0.05, 0.05, 1)
+    addpt(0.95, 0.95, 0)
+    % circle, 36 segments, centre (0.6, 0.5), radius 0.25
+    0.6 =: cx
+    0.5 =: cy
+    0.25 =: r
+    FOR k IN 0:36 DO
+        (k CONVERT REAL) * pi / 18.0 =: a
+        IF a > pi THEN
+            a - 2.0 * pi =: a
+        ENDIF
+        IF k = 0 THEN
+            addpt(cx + r * tcos(a), cy + r * tsin(a), 1)
+        ELSE
+            addpt(cx + r * tcos(a), cy + r * tsin(a), 0)
+        ENDIF
+    ENDFOR
+
+    % the table: point, figure start, F16 x y, F32 x y, Tek x y
+    FOR k IN 0:n - 1 DO
+        (x16(k) * 779 + 8192) / 16384 CONVERT INTEGER =: tx
+        (y16(k) * 779 + 8192) / 16384 CONVERT INTEGER =: ty
+        OUTPUT(1, 'I3', k)
+        OUTPUT(1, 'I2', fig(k))
+        OUTPUT(1, 'I7', x16(k))
+        OUTPUT(1, 'I7', y16(k))
+        OUTPUT(1, 'I9', x32(k))
+        OUTPUT(1, 'I9', y32(k))
+        OUTPUT(1, 'I5', tx)
+        OUTPUT(1, 'I5', ty)
+        nl
+    ENDFOR
+
+    % the Tektronix 4010 stream: GS starts a figure (first point = move)
+    FOR k IN 0:n - 1 DO
+        IF fig(k) = 1 THEN
+            ob(29)
+        ENDIF
+        (x16(k) * 779 + 8192) / 16384 CONVERT INTEGER =: tx
+        (y16(k) * 779 + 8192) / 16384 CONVERT INTEGER =: ty
+        ob(32 + ty / 32)
+        ob(96 + ty - (ty / 32) * 32)
+        ob(32 + tx / 32)
+        ob(64 + tx - (tx / 32) * 32)
+    ENDFOR
+    ob(31)
+    nl
+ENDROUTINE
+ENDMODULE
