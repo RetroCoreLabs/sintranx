@@ -206,7 +206,7 @@ typedef struct
     char name[SX_NATIVE_FILE_MAX];
     char type[SX_NATIVE_FILE_MAX];
     SxNativeRights out;
-    char why[256];
+    char why[512]; /* room for (USER)NAME:TYPE at their longest and the reason */
 } RightsJob;
 
 static int rights_call(void *arg)

@@ -37,7 +37,7 @@ driver (no symbols). No sintranx or ndmonlib frame is on it. The unit tests, whi
 under the sanitizers, open no window and report no leak. Open: whether SDL or the driver
 should free it; to be checked on a machine with another OpenGL driver.
 
-## S6 - A terminal read that waits for a key would hold the kernel thread
+## S6 - A terminal read that waits for a key would hold the kernel thread - FIXED 2026-12-02
 
 Found 2026-12-01 while wiring the run libraries (not built yet). ndmonlib answers a terminal
 read inside the monitor call: when no key is waiting it calls the console's `wait_for_input` /
@@ -50,6 +50,11 @@ ndmonlib together (a call that must wait gives the kernel thread back and is res
 key comes); it is not to be papered over by running waits on the caller's thread. Until it is
 fixed, only one program at a time may run (nd100x has one CPU per process in any case).
 
+
+Fixed in ndmonlib 73a28d5, nd500x 6db7648, nd100x 772fd42: a call that waits for input returns on
+the kernel thread and the wait is made on the program thread, then the call is made again.
+sintranx: sx_session_abort wakes a blocked console wait (sx_console_wake). Test
+nd100_abort_while_waiting fails without the wake.
 
 ## S7 - A program stopped by a monitor call is reported as ended normally (fixed)
 

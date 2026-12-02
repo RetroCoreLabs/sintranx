@@ -626,6 +626,9 @@ void sx_session_abort(SxSession *s)
     if (s != NULL)
     {
         s->abort = 1;
+        /* A program waiting for a key waits on its own thread in the console (S6, nd100x
+         * 772fd42 / nd500x 6db7648): wake it, so the run library sees the stop flag now. */
+        sx_console_wake(s->con);
     }
 }
 

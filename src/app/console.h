@@ -133,6 +133,14 @@ int sx_console_wait_keys(SxConsole *c, size_t seen);
 uint64_t sx_console_key_waits(SxConsole *c);
 
 /**
+ * @brief Make a reader waiting in sx_console_wait_keys return now (it returns 0 when no new
+ *        key came). For stopping a program that waits for input: the run library looks at the
+ *        stop flag first. Keys and the window are not touched.
+ * @param c The console (NULL: nothing).
+ */
+void sx_console_wake(SxConsole *c);
+
+/**
  * @brief The window is closing: wake a waiting reader (it gets -1) and refuse new keys.
  * @param c The console; NULL does nothing.
  */
