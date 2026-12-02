@@ -53,6 +53,7 @@ extern const TestCase page_tests[];
 extern const TestCase logout_tests[];
 extern const TestCase password_tests[];
 extern const TestCase gfx_tests[];
+extern const TestCase draw_tests[];
 #define CONSOLE_TESTS console_tests
 #define SHELL_TESTS   shell_tests
 #define WM_TESTS      wm_tests

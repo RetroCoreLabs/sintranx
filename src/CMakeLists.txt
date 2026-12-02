@@ -128,10 +128,15 @@ add_library(sxtek STATIC tek/tek_gin.c)
 target_include_directories(sxtek PUBLIC tek)
 target_link_libraries(sxtek PRIVATE house_warnings)
 
+# The drawing core (draw/raster.h).
+add_library(sxdraw STATIC draw/raster.c)
+target_include_directories(sxdraw PUBLIC draw)
+target_link_libraries(sxdraw PRIVATE house_warnings)
+
 # MON 175B, the window call (win/wincall.h).
 add_library(sxwin STATIC win/wincall.c win/textedit.c win/rowlist.c win/cliptext.c)
 target_include_directories(sxwin PUBLIC win)
-target_link_libraries(sxwin PUBLIC sxui PRIVATE house_warnings)
+target_link_libraries(sxwin PUBLIC sxui sxdraw PRIVATE house_warnings)
 # The graphics library, native build (gfx/gfx.h); its ND builds are in gfx/nd.
 add_library(sxgfx STATIC gfx/gfx_block.c gfx/gfx_draw.c)
 target_include_directories(sxgfx PUBLIC gfx)
@@ -216,8 +221,8 @@ set(SX_TEST_ENV "SX_TEST_SRC=${CMAKE_CURRENT_SOURCE_DIR}"
     "SX_TEST_DOM=${CMAKE_CURRENT_SOURCE_DIR}/tests/data/TRAP2.DOM"
     "SX_TEST_WINDOW_DOM=${CMAKE_CURRENT_SOURCE_DIR}/tests/data/WINDOW.DOM")
 
-list(APPEND SX_SUITES gfx)
-target_sources(sintranx_unit_tests PRIVATE tests/test_gfx.c)
+list(APPEND SX_SUITES gfx draw)
+target_sources(sintranx_unit_tests PRIVATE tests/test_gfx.c tests/test_draw.c)
 target_link_libraries(sintranx_unit_tests PRIVATE sxgfx)
 
 foreach(suite IN LISTS SX_SUITES)

@@ -38,6 +38,7 @@ static const Suite SUITES[] = {
     {"subsys", SUBSYS_TESTS},   {"session", SESSION_TESTS}, {"page", PAGE_TESTS},
     {"logout", LOGOUT_TESTS},   {"password", PASSWORD_TESTS},
     {"gfx", gfx_tests},
+    {"draw", draw_tests},
 };
 
 /* Run the tests of one suite that match filter (NULL: all); adds to run and failed. */
