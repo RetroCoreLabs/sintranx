@@ -146,51 +146,94 @@ static void test_password_kinds(void)
     world_down(&w);
 }
 
+/* The order of events around one hash. The linker sends every call of mon_password_check to
+ * __wrap_mon_password_check (--wrap in CMakeLists.txt); with a gate set it says when the hash has
+ * begun, and does not end before a call to the kernel thread has been answered. */
 typedef struct
 {
     World *w;
+    SDL_Semaphore *begun;    /* the hash has begun, or the check ended without one */
+    SDL_Semaphore *answered; /* the call made meanwhile has its answer */
+    SDL_AtomicInt entered;
+    SDL_AtomicInt ended;     /* the hash has ended */
+    SDL_AtomicInt on_kernel; /* the hash ran on the kernel thread */
     SxPasswordAnswer answer;
-    SDL_AtomicInt done;
-} CheckArgs;
+} Gate;
+
+static SDL_AtomicInt s_gate_on;
+static Gate *s_gate; /* set before s_gate_on is */
+
+int __real_mon_password_check(const char *text, const MonPasswordValues *v);
+int __wrap_mon_password_check(const char *text, const MonPasswordValues *v);
+
+int __wrap_mon_password_check(const char *text, const MonPasswordValues *v)
+{
+    if (!SDL_CompareAndSwapAtomicInt(&s_gate_on, 1, 0))
+    {
+        return __real_mon_password_check(text, v);
+    }
+    Gate *g = s_gate;
+    const bool on_kernel = sx_kernel_is_current(g->w->k);
+    SDL_SetAtomicInt(&g->entered, 1);
+    SDL_SetAtomicInt(&g->on_kernel, on_kernel ? 1 : 0);
+    SDL_SignalSemaphore(g->begun);
+    const int rc = __real_mon_password_check(text, v);
+    if (!on_kernel) /* the kernel thread cannot answer while it waits here */
+    {
+        SDL_WaitSemaphore(g->answered);
+    }
+    SDL_SetAtomicInt(&g->ended, 1);
+    return rc;
+}
 
 static int SDLCALL check_thread(void *arg)
 {
-    CheckArgs *a = arg;
-    a->answer = sx_password_check(a->w->r, "SLOW", "SOMETHING");
-    SDL_SetAtomicInt(&a->done, 1);
+    Gate *g = arg;
+    g->answer = sx_password_check(g->w->r, "SLOW", "SOMETHING");
+    SDL_SignalSemaphore(g->begun);
     return 0;
 }
 
-static int nothing_call(void *arg)
+/* The kernel thread answers while a check is running: a call made after the hash has begun is
+ * answered before the hash ends. */
+static void test_password_meanwhile(void)
 {
-    (void)arg;
-    return 0;
+    World w;
+    world_up(&w);
+    Gate g = {.w = &w, .begun = SDL_CreateSemaphore(0), .answered = SDL_CreateSemaphore(0)};
+    CHECK(g.begun != NULL && g.answered != NULL);
+    s_gate = &g;
+    SDL_SetAtomicInt(&s_gate_on, 1);
+    SDL_Thread *t = SDL_CreateThread(check_thread, "check", &g);
+    CHECK(t != NULL);
+    SDL_WaitSemaphore(g.begun);
+    CHECK(SDL_GetAtomicInt(&g.entered) == 1);
+    CHECK(sx_password_is_none(w.r, "BARE")); /* ndmonlib, on the kernel thread */
+    CHECK(SDL_GetAtomicInt(&g.ended) == 0);
+    SDL_SignalSemaphore(g.answered);
+    SDL_WaitThread(t, NULL);
+    CHECK(SDL_GetAtomicInt(&g.ended) == 1 && SDL_GetAtomicInt(&g.on_kernel) == 0);
+    CHECK(g.answer == SX_PASSWORD_WRONG);
+    SDL_SetAtomicInt(&s_gate_on, 0);
+    s_gate = NULL;
+    SDL_DestroySemaphore(g.begun);
+    SDL_DestroySemaphore(g.answered);
+    world_down(&w);
 }
 
-/* The kernel thread answers while a check is running; the check takes as long for a name that is
- * not there as for one with a password. The times are printed. */
+/* The check takes as long for a name that is not there as for one with a password. The times are
+ * printed. */
 static void test_password_threads(void)
 {
     World w;
     world_up(&w);
-    CheckArgs a = {.w = &w};
-    SDL_Thread *t = SDL_CreateThread(check_thread, "check", &a);
-    int answered = 0;
-    while (SDL_GetAtomicInt(&a.done) == 0)
-    {
-        int rc = -1;
-        CHECK(sx_kernel_call(w.k, nothing_call, NULL, &rc) == 0 && rc == 0);
-        answered += (SDL_GetAtomicInt(&a.done) == 0) ? 1 : 0;
-    }
-    SDL_WaitThread(t, NULL);
-    CHECK(answered >= 10 && a.answer == SX_PASSWORD_WRONG);
     const Uint64 t0 = SDL_GetTicksNS();
     CHECK(sx_password_check(w.r, "SLOW", "SECRET") == SX_PASSWORD_RIGHT);
     const Uint64 t1 = SDL_GetTicksNS();
     CHECK(sx_password_check(w.r, "NOBODY", "SECRET") == SX_PASSWORD_NO_USER);
     const Uint64 t2 = SDL_GetTicksNS();
-    printf("password check: %.0f ms, unknown user %.0f ms, %d kernel calls meanwhile\n",
-           (double)(t1 - t0) / 1e6, (double)(t2 - t1) / 1e6, answered);
+    printf("password check: %.0f ms, unknown user %.0f ms\n", (double)(t1 - t0) / 1e6,
+           (double)(t2 - t1) / 1e6);
     CHECK((t2 - t1) > (t1 - t0) / 4 && (t1 - t0) > (t2 - t1) / 4);
     world_down(&w);
 }
@@ -198,6 +241,7 @@ static void test_password_threads(void)
 const TestCase password_tests[] = {
     {"password_words", test_password_words},
     {"password_kinds", test_password_kinds},
+    {"password_meanwhile", test_password_meanwhile},
     {"password_threads", test_password_threads},
     {NULL, NULL},
 };

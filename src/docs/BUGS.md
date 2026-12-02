@@ -225,10 +225,10 @@ thread without end (read in `main()`, not run). A pipe, a socket or a device nam
 at once since ndmonlib 9c64654 and nd100x d4e7094 (test `mcp_app`). Still open: a time limit for quit
 and SIGTERM, for a host call that does not return for another reason.
 
-## S24 - memcheck_unit: password_threads fails when the host is busy
+## S24 - memcheck_unit: password_threads failed when the host was busy - FIXED 2026-12-02
 
-2026-12-02: `answered >= 10` (test_password.c 186) failed once in memcheck_unit with a sanitizer run beside
-it: 6 kernel calls in a check of 11.3 seconds. Three numbers for the same binary: 20410 calls without
-valgrind, 13 under valgrind with one other valgrind run, 6 then. Inference: valgrind runs one thread at a
-time and seldom lets the kernel thread in, so a count of calls is not what the test should ask there.
-Settled by: a test that proves the same without a count that depends on valgrind's turns.
+The test counted the kernel calls answered during a check (`answered >= 10`); valgrind runs one thread at a
+time, and 6 were answered in a check of 11.3 seconds. Test `password_meanwhile` asks for the order instead: a
+call to the kernel thread made after the hash has begun is answered before the hash ends. It failed when the
+hash was run on the kernel thread (tried once). Three runs of the password suite under valgrind beside
+memcheck_unit: each ended without a failed check.
