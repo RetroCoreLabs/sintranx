@@ -7,3 +7,11 @@
 [submodule "src/external/ndmonlib"]
 	path = src/external/ndmonlib
 	url = https://github.com/RetroCoreLabs/ndmonlib.git
+[submodule "src/external/libssh"]
+	path = src/external/libssh
+	url = https://git.libssh.org/projects/libssh.git
+	shallow = true
+[submodule "src/external/mbedtls"]
+	path = src/external/mbedtls
+	url = https://github.com/Mbed-TLS/mbedtls.git
+	shallow = true
