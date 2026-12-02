@@ -84,7 +84,7 @@ version, written before the decisions above. Outstanding:
   layout, text fields (sintranx edits), menus and dialogs, images, clipboard, GKS workstation
   service, windows from other machines over XMSG.
 - **W9. After VM support exists** (whole SINTRAN III systems booted in nd100x/nd500x inside
-  sintranx, `[[sintranx-virtual-machines-idea]]` in the owner's notes): programs inside a VM must
+  sintranx): programs inside a VM must
   reach the window call too, so the VM forwards MON 175B to sintranx (owner, 2026-12-02).
   - **nd100x as a VM:** the real SINTRAN in the VM answers monitor calls, not ndmonlib, so
     nd100x needs a compiled-in hook for exactly this call that hands it out to sintranx. The
