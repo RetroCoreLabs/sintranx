@@ -539,6 +539,7 @@ To nd-lang (ndmonlib, nd100x, nd500x):
      the same file on both; the loop between own directory and SYSTEM (GFILI 159);
      program finding across them; create by a user with space nowhere (073B?).
    - 256B, 143B, 214B, 217B, 213B, 243B, 244B, 245B, 250B, 274B for a file on the second directory.
+   - a friend and a password set for a user of the second directory: which directory's entry decides.
    - friends of the main directory for a file on the second one; a user absent from the second one; a user on the second one only.
    - ENTER-DIRECTORY with files open elsewhere (REF 4686 "All open files are closed"), of a name entered
      already, of a floppy by a plain user; RELEASE-DIRECTORY with a file open, with the user's default, of the
