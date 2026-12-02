@@ -139,3 +139,13 @@ prompt, their typed input not yet checked with the parity console. Checked by nd
 QED's text, CTRL-L (014B) does (manual ND-60.031.04); after it `1,$P` gives `?` everywhere, so
 the sintranx screen was right. Open: a custom escape
 character with odd parity (mon_is_escape_break compares the whole byte) is not measured.
+
+## S13 - FMAC-1920C:PROG taken off a disc image cannot be loaded
+
+Measured by nd-lang 2026-12-02 on SI1.img (read only): the file's object entry records its last
+byte as 28790, so ndtool -x gives the recorded 28,791 bytes, but the program's header needs
+28,792. The next byte on the same disc page is 377B (last word 125377B). SINTRAN III's loader
+reads whole pages, so on lane 2 it gets that byte; a host file of the recorded length cannot
+hold it, and nd100x names the missing word. Not appended by hand. Open, for the owner: how a
+file taken off an image keeps the rest of its last page (norskdata-ndfs / ndtool, or a side
+file beside it). FMAC-1920C stays out of the make run root until then.
