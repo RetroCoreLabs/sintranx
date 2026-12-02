@@ -23,6 +23,23 @@ nd-lang `docs/plan-modern-sintran.md`.
   80 x 24 (BUGS S15).
 - The TDV emulation in C: an agent of its own, from the RetroTermWeb repository.
 
+## Debug windows for SYSTEM (owner, 2026-12-02)
+
+"we shluld add some debug windows in sintranx for system, to list all structures and have a waut to
+navigate the structure arrays or listings". After the subsystems and the log-in sessions, as their
+records are among the things shown. Not designed yet; the first thoughts:
+
+- A start menu row for the admin group (first only SYSTEM); read only.
+- A list of the structures on the left, the entries of the chosen one in the middle, the fields of
+  the chosen entry on the right; a field that points at another entry leads to it, and back.
+- Shown: the SINTRAN records of ndmonlib (system, sessions, programs, open files, reservations), the
+  sintranx records (log-in sessions, program records, subsystems, task list, window call objects and
+  event queues, kernel queue).
+- The kernel's records are read on the kernel thread and copied out, never read from the window's
+  thread. Numbers octal by default, as in the ND tools.
+- Each structure describes its own fields in one table in its own folder; the window knows no
+  structure by name. The same tables serve an MCP tool.
+
 ## Shell
 
 - **TAB completion of programs** in the directory (commands complete already).
