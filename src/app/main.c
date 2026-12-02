@@ -26,6 +26,7 @@
 
 #include "files.h"
 #include "wincall.h"
+#include "windemo.h"
 #include "console.h"
 #include "shell.h"
 #include "core.h"
@@ -71,6 +72,14 @@ static SxRunner *s_runner;
 /* MON 175B: the windows programs open (win/wincall.h). A program window's content pointer is
  * its 175B handle. */
 static SxWinService *s_win;
+
+/* Running demo programs (start menu "Window demo") and their task list lines. Owner numbers
+ * for native programs come from a counter until programs get a process record
+ * (src/docs/plan-native-apps.md); they start high so they never meet a session number. */
+#define DEMOS_MAX 8
+static SxWinDemo *s_demos[DEMOS_MAX];
+static int s_demo_tasks[DEMOS_MAX];
+static uint32_t s_next_owner = 0x10000u;
 
 /* The MCP server (mcp.h): scripts and tests drive the terminals from outside. NULL when port
  * 5800 was taken; the program then runs without it. */
@@ -564,6 +573,41 @@ static void menu_file_browser(SxWm *wm, int *next_number)
                                "native program");
 }
 
+/* The window call demo, a native program on a thread of its own. */
+static void menu_window_demo(SxWm *wm, int *next_number)
+{
+    (void)wm;
+    (void)next_number;
+    for (size_t i = 0; i < DEMOS_MAX; i++)
+    {
+        if (s_demos[i] == NULL)
+        {
+            s_demos[i] = sx_windemo_start(s_win, s_next_owner++);
+            if (s_demos[i] != NULL)
+            {
+                s_demo_tasks[i] = sx_tasks_add(s_tasks, SX_TASK_USER, "Window demo",
+                                               "SYSTEM", "native program, MON 175B");
+            }
+            return;
+        }
+    }
+    SDL_Log("window demo: %d already running", DEMOS_MAX);
+}
+
+/* Demos that ended: free them and take their task lines away. all: stop the running ones too. */
+static void demos_reap(bool all)
+{
+    for (size_t i = 0; i < DEMOS_MAX; i++)
+    {
+        if (s_demos[i] != NULL && (all || !sx_windemo_running(s_demos[i])))
+        {
+            sx_windemo_stop(s_win, s_demos[i]);
+            s_demos[i] = NULL;
+            (void)sx_tasks_remove(s_tasks, s_demo_tasks[i]);
+        }
+    }
+}
+
 /* A program the file browser asked for: a new terminal that types its name. */
 static void start_in_terminal(SxWm *wm, int *next_number, const char *program)
 {
@@ -598,6 +642,7 @@ typedef struct
 static const MenuEntry MENU[] = {
     {"New terminal", menu_new_terminal},
     {"File browser", menu_file_browser},
+    {"Window demo", menu_window_demo},
     {"Task manager", menu_task_manager},
 };
 #define MENU_COUNT (sizeof MENU / sizeof MENU[0])
@@ -856,6 +901,7 @@ int main(int argc, char *argv[])
             } while (SDL_PollEvent(&ev));
         }
         ui_run_queue(&wm, &next_number);
+        demos_reap(false);
         win_sync(&wm);
         if (s_quit)
         {
@@ -869,6 +915,8 @@ int main(int argc, char *argv[])
     }
 
     ui_close_queue();
+    demos_reap(true);
+    win_sync(&wm);
     while (wm.count > 0)
     {
         close_window(&wm, wm.windows[wm.count - 1].id);

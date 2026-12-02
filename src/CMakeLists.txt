@@ -96,9 +96,9 @@ target_link_libraries(sxui PUBLIC sxdesktop SDL3::SDL3-static PRIVATE house_warn
 add_library(sxwin STATIC win/wincall.c)
 target_include_directories(sxwin PUBLIC win)
 target_link_libraries(sxwin PUBLIC sxui PRIVATE house_warnings)
-add_library(sxapps STATIC apps/files.c)
+add_library(sxapps STATIC apps/files.c apps/windemo.c)
 target_include_directories(sxapps PUBLIC apps)
-target_link_libraries(sxapps PUBLIC sxui sxnative sxrun sxconsole PRIVATE house_warnings)
+target_link_libraries(sxapps PUBLIC sxwin sxui sxnative sxrun sxconsole PRIVATE house_warnings)
 
 add_library(sxmcp STATIC mcp/mcp.c)
 target_include_directories(sxmcp PUBLIC mcp)

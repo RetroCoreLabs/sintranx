@@ -16,6 +16,7 @@
 
 #include "test.h"
 #include "wincall.h"
+#include "windemo.h"
 
 static int call(SxWinService *w, uint32_t owner, SxWinCall *c, SxWinFunction f, uint16_t handle,
                 int x, int y, const char *text)
@@ -194,7 +195,62 @@ static void test_wait(void)
     sx_win_destroy(w);
 }
 
+/* Wait up to two seconds for cond. */
+#define WAIT_FOR(cond)                                                                         \
+    do                                                                                         \
+    {                                                                                          \
+        const Uint64 end_ = SDL_GetTicks() + 2000;                                             \
+        while (!(cond) && SDL_GetTicks() < end_)                                               \
+        {                                                                                      \
+            SDL_Delay(5);                                                                      \
+        }                                                                                      \
+    } while (0)
+
+/* The demo program, on its thread, as the desktop sees it: its window appears, two clicks on
+ * "Click me" are counted, "Close" closes the window and ends the program. */
+static void test_demo(void)
+{
+    SxWinService *w = sx_win_create();
+    SxWinDemo *d = sx_windemo_start(w, 21);
+    CHECK(d != NULL);
+    char title[SX_WIN_TEXT_MAX];
+    int ww = 0;
+    int wh = 0;
+    uint16_t win = 0;
+    WAIT_FOR((win = sx_win_next_new(w, title, &ww, &wh)) != 0);
+    CHECK(win != 0 && ww == SX_WINDEMO_W && wh == SX_WINDEMO_H);
+    WAIT_FOR(sx_win_count(w) == 4); /* the window, the label, two buttons */
+    CHECK(sx_win_count(w) == 4);
+    sx_win_set_shown(w, win, 3);
+    sx_win_click(w, win, SX_WINDEMO_CLICK_X + 2, SX_WINDEMO_CLICK_Y + 2);
+    sx_win_click(w, win, SX_WINDEMO_CLICK_X + 2, SX_WINDEMO_CLICK_Y + 2);
+    WAIT_FOR(sx_windemo_clicks(d) == 2);
+    CHECK(sx_windemo_clicks(d) == 2);
+    sx_win_click(w, win, SX_WINDEMO_CLOSE_X + 2, SX_WINDEMO_CLOSE_Y + 2);
+    WAIT_FOR(!sx_windemo_running(d));
+    CHECK(!sx_windemo_running(d));
+    CHECK(sx_win_next_gone(w) == 3);
+    CHECK(sx_win_count(w) == 0);
+    sx_windemo_stop(w, d);
+    sx_win_destroy(w);
+}
+
+/* Stopping the demo while it waits ends it at once and frees all it held. */
+static void test_demo_stop(void)
+{
+    SxWinService *w = sx_win_create();
+    SxWinDemo *d = sx_windemo_start(w, 22);
+    WAIT_FOR(sx_win_count(w) == 4);
+    const Uint64 t0 = SDL_GetTicks();
+    sx_windemo_stop(w, d);
+    CHECK(SDL_GetTicks() - t0 < 900); /* woken, not the wait's 1000 ms running out */
+    CHECK(sx_win_count(w) == 0);
+    sx_win_destroy(w);
+}
+
 const TestCase wincall_tests[] = {
+    {"win_demo", test_demo},
+    {"win_demo_stop", test_demo_stop},
     {"win_slice", test_slice},
     {"win_ownership", test_ownership},
     {"win_limits", test_limits},
