@@ -27,6 +27,7 @@
 #include "files.h"
 #include "wincall.h"
 #include "windemo.h"
+#include "drawdemo.h"
 #include "editor.h"
 #include "cliptext.h"
 #include "console.h"
@@ -1398,6 +1399,14 @@ static void menu_window_demo(SxWm *wm, int *next_number)
     (void)start_native(sx_windemo_program(), "");
 }
 
+/* The drawing demo, a native program on a thread of its own. */
+static void menu_drawing_demo(SxWm *wm, int *next_number)
+{
+    (void)wm;
+    (void)next_number;
+    (void)start_native(sx_drawdemo_program(), "");
+}
+
 /* The text editor, a native program on a thread of its own; spec "": a new text. */
 static void editor_open(const char *spec)
 {
@@ -1430,6 +1439,7 @@ static bool subsystems_up(void)
     return sx_native_add(s_subsystems, sx_files_program(), s_runner) == 0 &&
            sx_native_add(s_subsystems, sx_editor_program(), s_runner) == 0 &&
            sx_native_add(s_subsystems, sx_windemo_program(), NULL) == 0 &&
+           sx_native_add(s_subsystems, sx_drawdemo_program(), NULL) == 0 &&
            sx_native_add(s_subsystems, sx_notice_program(), NULL) == 0 &&
            sx_native_add(s_subsystems, sx_logout_question_program(), &s_logout.answer) == 0;
 }
@@ -1542,6 +1552,7 @@ static const MenuEntry MENU[] = {
     {"File browser", menu_file_browser, false},
     {"Text editor", menu_text_editor, false},
     {"Window demo", menu_window_demo, false},
+    {"Drawing demo", menu_drawing_demo, false},
     {"Task manager", menu_task_manager, false},
     {"Change password", menu_change_password, true},
     {"Lock", menu_lock, false},

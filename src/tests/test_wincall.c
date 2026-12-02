@@ -16,6 +16,7 @@
 #include <SDL3/SDL.h>
 
 #include "cliptext.h"
+#include "drawdemo.h"
 #include "test.h"
 #include "ui.h"
 #include "wincall.h"
@@ -653,6 +654,49 @@ static bool pixel(SDL_Surface *on, int x, int y, SxColour c)
     Uint8 g = 0;
     Uint8 b = 0;
     return SDL_ReadSurfacePixel(on, x, y, &r, &g, &b, NULL) && r == c.r && g == c.g && b == c.b;
+}
+
+/* The drawing demo: it draws and waits, its drawing area follows the window, the close box ends
+ * it. A pixel of its star, hole included (even-odd), in a square of 420 pixels at the left. */
+static void test_drawing_demo(void)
+{
+    SxWinService *w = sx_win_create();
+    SxTasks *tasks = sx_tasks_create(NULL);
+    SxProcTable *procs = sx_procs_create(w, tasks, NULL);
+    char why[256] = "";
+    SxSubsystems *ss = sx_subsystems_create(NULL);
+    CHECK(sx_subsystems_add(ss, sx_native_subsystem(), why, sizeof why) == 0);
+    CHECK(sx_native_add(ss, sx_drawdemo_program(), NULL) == 0);
+    sx_subsystems_set_procs(ss, procs);
+    const SxProgramWhere where = {.user = "GUEST"};
+    const uint32_t number = sx_program_start(ss, &where, "Drawing demo", "", why, sizeof why);
+    CHECK(number != 0);
+    WAIT_FOR(sx_win_waiting(w, number));
+    SxWinNew n;
+    memset(&n, 0, sizeof n);
+    CHECK(sx_win_next_new(w, &n) && n.w == SX_DRAWDEMO_W && n.h == SX_DRAWDEMO_H);
+    sx_win_set_shown(w, n.handle, 3);
+    SDL_Surface *on = SDL_CreateSurface(SX_DRAWDEMO_W, SX_DRAWDEMO_H, SDL_PIXELFORMAT_RGBA32);
+    SDL_Renderer *r = SDL_CreateSoftwareRenderer(on);
+    sx_win_draw(r, w, n.handle, (SxRect){0, 0, SX_DRAWDEMO_W, SX_DRAWDEMO_H});
+    (void)SDL_FlushRenderer(r);
+    /* 0.75,0.9 and 0.75,0.75 of 0 to 419, upwards: 314,42 and 314,105 */
+    CHECK(pixel(on, 314, 42, (SxColour){0xD0, 0x40, 0x40}));
+    CHECK(pixel(on, 314, 105, sx_ui_default_theme()->background));
+    sx_win_resized(w, n.handle, 210, 210);
+    WAIT_FOR(sx_win_waiting(w, number));
+    sx_win_close_box(w, n.handle);
+    WAIT_FOR(!sx_program_running(ss, number));
+    CHECK(!sx_program_running(ss, number));
+    sx_win_forget_renderer(w);
+    SDL_DestroyRenderer(r);
+    SDL_DestroySurface(on);
+    sx_programs_reap(ss, true);
+    CHECK(sx_win_count(w) == 0);
+    sx_subsystems_destroy(ss);
+    sx_procs_destroy(procs);
+    sx_tasks_destroy(tasks);
+    sx_win_destroy(w);
 }
 
 /* Stopping the demo while it waits (with no time limit) ends it and frees all it held. */
@@ -1924,6 +1968,7 @@ const TestCase wincall_tests[] = {
     {"win_edit_call", test_edit_call},
     {"win_clip_meanwhile", test_clip_meanwhile},
     {"win_clip_sdl", test_clip_sdl},
+    {"win_drawing_demo", test_drawing_demo},
     {"win_draw", test_draw},
     {"win_menu", test_menu},
     {"win_menu_rules", test_menu_rules},
