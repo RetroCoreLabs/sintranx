@@ -92,6 +92,11 @@ target_link_libraries(sxnative PUBLIC sxrun PRIVATE mon house_warnings)
 add_library(sxui STATIC ui/ui.c)
 target_include_directories(sxui PUBLIC ui)
 target_link_libraries(sxui PUBLIC sxdesktop SDL3::SDL3-static PRIVATE house_warnings)
+# Tektronix 4010/4014 graphics for the terminal window (tek/, src/docs/plan-tektronix.md).
+add_library(sxtek STATIC tek/tek_gin.c)
+target_include_directories(sxtek PUBLIC tek)
+target_link_libraries(sxtek PRIVATE house_warnings)
+
 # MON 175B, the window call (win/wincall.h).
 add_library(sxwin STATIC win/wincall.c)
 target_include_directories(sxwin PUBLIC win)
@@ -130,12 +135,12 @@ target_link_libraries(sintranx PRIVATE sxwin sxapps sxui sxnative sxmcp sxcore s
                       SDL3::SDL3-static ${SX_PLATFORM_LIBS} house_warnings)
 
 enable_testing()
-add_executable(sintranx_unit_tests tests/test_main.c tests/test_console.c tests/test_shell.c tests/test_wm.c tests/test_tasks.c tests/test_kernel.c tests/test_core.c tests/test_run.c tests/test_mcp.c tests/test_native.c tests/test_files.c tests/test_wincall.c)
-target_link_libraries(sintranx_unit_tests PRIVATE mon sxwin sxapps sxui sxcore sxkernel sxsystem sxdesktop sxshell sxnative sxrun sxmcp sxconsole house_warnings)
+add_executable(sintranx_unit_tests tests/test_main.c tests/test_console.c tests/test_shell.c tests/test_wm.c tests/test_tasks.c tests/test_kernel.c tests/test_core.c tests/test_run.c tests/test_mcp.c tests/test_native.c tests/test_files.c tests/test_wincall.c tests/test_tek.c)
+target_link_libraries(sintranx_unit_tests PRIVATE mon sxtek sxwin sxapps sxui sxcore sxkernel sxsystem sxdesktop sxshell sxnative sxrun sxmcp sxconsole house_warnings)
 
 # One ctest entry per suite (the runner's --suite), as nd100x registers one per test program,
 # so a failure names its suite. Label "unit".
-set(SX_SUITES console shell wm tasks kernel core run mcp native files wincall)
+set(SX_SUITES console shell wm tasks kernel core run mcp native files wincall tek)
 # Test data (tests/data/README.md), handed to the tests by environment.
 set(SX_TEST_ENV "SX_TEST_DOM=${CMAKE_CURRENT_SOURCE_DIR}/tests/data/TRAP2.DOM")
 
