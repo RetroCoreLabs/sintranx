@@ -276,10 +276,10 @@ Project passwords belong to accounting, not to users (section 9); not built, a p
 | Thing | What it decides | Source |
 |---|---|---|
 | Three kinds of user area: public, RT, SYSTEM | which commands; by name, fixed | ND-30.003.007 section 1.3, lines 752-762 |
-| Many people on one user area | several may be logged in on it at once | the same, line 772 |
+| Many people on one user area | several may be logged in on it at once | the same, line 774 |
 | Own, friend and public letters R W A C D on every file | file access only | ND-60.128.5 lines 8742-8757 |
 | Friends: at most 8 a user, of the same main directory, each with letters; they replace public access, also when less | file access only | ND-60.128.5 lines 2186-2191, 8904-8907; user entry bytes 48-63 |
-| SYSTEM is no exception to file rights: to read a user's files it is made a friend | | ND-30.003.007 lines 7441-7446 |
+| SYSTEM is advised to be made a friend to read a user's files; so not above file rights (inference; line 776 says who logs in as SYSTEM can reach everything, for one by CLEAR-PASSWORD) | | ND-30.003.007 lines 7441-7446 |
 | Project name and password (accounting) | who pays; asked at log-in when accounting runs; nothing about access | ND-30.003.007 lines 12435, 12596-12600; ND-10315B line 349 |
 
 | | Friends | Unix or Windows group | Admin group here |
