@@ -1,0 +1,109 @@
+/*
+ * subsys.h - a subsystem: one kind of program sintranx runs (ND-100, ND-500, native), behind
+ * one table of functions, and the registry that keeps them.
+ *
+ * SPDX-License-Identifier: GPL-2.0-only
+ * Copyright (C) 2026 RetroCore Labs
+ *
+ * This program is free software; you can redistribute it and/or modify it under the terms of
+ * the GNU General Public License version 2 as published by the Free Software Foundation.
+ * See the LICENSE file in the repository root.
+ *
+ * src/docs/plan-sessions.md, "The three subsystems". Each subsystem is a library of its own in
+ * a folder of its own; only that folder includes its emulator's headers. Nothing outside asks
+ * which kind a program is: the registry finds the subsystem that runs a file.
+ */
+#ifndef SX_SUBSYS_H
+#define SX_SUBSYS_H
+
+#include <stddef.h>
+
+#include "kernel.h"
+#include "proc.h"
+
+struct MonSession;
+
+#define SX_SUBSYSTEMS_MAX 8
+
+/* How a run ended. */
+typedef enum
+{
+    SX_END_ENDED = 0,  /* the program's own end */
+    SX_END_ABORTED,    /* its stop flag, or ESCAPE */
+    SX_END_MON_STOP,   /* a monitor call stopped it by name */
+    SX_END_FAULT,      /* the CPU stopped it */
+    SX_END_NOT_LOADED, /* not loaded: no such file, not a program, no room */
+    SX_END_UNKNOWN     /* an end this list does not have; the text says which */
+} SxProgramEnd;
+
+/* How well a subsystem knows a file: the best claim gets it. */
+typedef enum
+{
+    SX_CLAIM_NO = 0,
+    SX_CLAIM_OTHER, /* takes a file no other subsystem knows */
+    SX_CLAIM_TYPE   /* knows the file's type */
+} SxClaim;
+
+/* One run of a program, as its subsystem sees it. */
+typedef struct
+{
+    SxKernel *kernel;
+    struct MonSession *mon; /* its terminal session in ndmonlib; its console is the terminal */
+    const char *path;       /* the program file */
+    const char *args;       /* the rest of the command line */
+    volatile int *stop;     /* not 0: the run is to end */
+    unsigned place;         /* the machine it has: 0 .. places-1 */
+} SxProgram;
+
+/* A subsystem. state is what bring_up returned. */
+typedef struct
+{
+    const char *name; /* "ND-100" */
+    SxMachine machine;
+    unsigned places; /* programs that run at the same time */
+
+    /** @brief How well it knows the file. */
+    SxClaim (*claims)(const char *path);
+
+    /** @brief Start its machines. Returns its state, or NULL (why says why). */
+    void *(*bring_up)(SxKernel *k, char *why, size_t whyn);
+
+    /** @brief Stop them and free the state. No program may be running. */
+    void (*take_down)(void *state);
+
+    /**
+     * @brief Run a program on the calling thread until it ends.
+     * @param msg Gets the text for the user when it did not end by itself.
+     */
+    SxProgramEnd (*run)(void *state, SxProgram *p, char *msg, size_t msgn);
+} SxSubsystem;
+
+/* Opaque: only subsys.c sees the fields. */
+typedef struct SxSubsystems SxSubsystems;
+
+/** @brief A registry without subsystems. k is given to each bring_up. NULL: out of memory. */
+SxSubsystems *sx_subsystems_create(SxKernel *k);
+
+/** @brief Take every subsystem down, the last one added first, and free the registry. */
+void sx_subsystems_destroy(SxSubsystems *ss);
+
+/**
+ * @brief Bring a subsystem up and add it.
+ * @param ss The registry.
+ * @param sub The subsystem's table; it must outlive the registry.
+ * @param why Gets the reason when it failed.
+ * @param whyn Room in why.
+ * @return 0; -1 when it did not come up, the registry is full or an argument is bad.
+ */
+int sx_subsystems_add(SxSubsystems *ss, const SxSubsystem *sub, char *why, size_t whyn);
+
+/**
+ * @brief The subsystem that runs a file: the best claim, the first added of equal ones.
+ * @param ss The registry.
+ * @param path The file.
+ * @param state Gets the subsystem's state; may be NULL.
+ * @return The subsystem, or NULL when none claims the file.
+ */
+const SxSubsystem *sx_subsystems_for(const SxSubsystems *ss, const char *path, void **state);
+
+#endif /* SX_SUBSYS_H */

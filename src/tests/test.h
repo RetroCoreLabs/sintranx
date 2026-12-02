@@ -46,6 +46,7 @@ extern const TestCase wincall_tests[];
 extern const TestCase proc_tests[];
 extern const TestCase tek_tests[];
 extern const TestCase editor_tests[];
+extern const TestCase subsys_tests[];
 #define CONSOLE_TESTS console_tests
 #define SHELL_TESTS   shell_tests
 #define WM_TESTS      wm_tests
@@ -60,5 +61,6 @@ extern const TestCase editor_tests[];
 #define PROC_TESTS    proc_tests
 #define TEK_TESTS     tek_tests
 #define EDITOR_TESTS  editor_tests
+#define SUBSYS_TESTS  subsys_tests
 
 #endif
