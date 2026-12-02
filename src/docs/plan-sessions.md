@@ -18,6 +18,20 @@ from this plan.
 - Lock goes to the log-in screen without logging out. Another user logging in there is a new
   session, and the desktop shows only that user's programs.
 
+## Words
+
+SINTRAN III calls a terminal's or batch activity's program a **background program** and an RT program
+a **foreground program** (ND-60.132.03 lines 770-793). The owner's "programs running in the
+foreground" are the terminal's and the desktop's own, so SINTRAN's background programs. In this
+plan and on screen: **the session's programs** for those, **RT programs** for SINTRAN's foreground
+ones. The words foreground and background are not used for them.
+
+SINTRAN's own log-in, log-out and stop do not have these: a Lock that keeps a session while another
+user uses the terminal is not in the manuals looked at, so Lock is sintranx's own; a controlled
+stop is SET-UNAVAILABLE, broadcast, wait and stop the rest, STOP-SYSTEM logs nobody out
+(ND-30.003.007 section 3.1, given by the fact search, not read again here). Files opened by command
+are closed at log-out (ND-60.132.03 line 2994).
+
 ## What the code is today (read at 74fd799)
 
 | Part | Today |
@@ -94,8 +108,8 @@ from the desktop session that opened them.
 
 ### 3. Logout
 
-Foreground = everything the desktop session owns: its terminals and the programs in them, its Files
-windows, editors and other native programs. Not stopped: other sessions, also the same user's
+The session's programs = everything the desktop session owns: its terminals and the programs in them, its
+Files windows, editors and other native programs. Not stopped: other sessions, also the same user's
 telnet or ssh; RT programs; batch (when they exist). Background programs are nothing sintranx has
 yet, so there is nothing to keep (inference: a program is started in a terminal or on the desktop).
 
@@ -131,16 +145,19 @@ Who may: any logged-in user for now; "System actions need SYSTEM" is already dec
 
 ### 5. The log-in screen
 
-- Full desktop, a plain warm colour, in the middle: the name of the system, "User" and "Password"
-  fields, Log in and Shutdown buttons; the users of the locked sessions listed below. TAB, ENTER
+- Full desktop, a plain warm colour, in the middle: the name of the system, a "User" field
+  (a "Password" field when the check exists, L9), Log in and Shutdown buttons; the users of the locked sessions listed below. TAB, ENTER
   and the mouse. Drawn with `ui.h`, not through 175B (no program may draw a log-in window).
 - No start menu, no taskbar.
 - `--user NAME` still skips it at start; without it the desktop starts as SYSTEM as today until the
   password check exists; a start option `--login` shows the screen, so it can be tested now.
-- Password: SINTRAN III's check is not measured. Until it is, a user with a password in the field is
-  refused by name; an empty field logs in a user named in USERS.JSON. The screen says so. A locked
+- Password: SINTRAN III's check is not measured. No password is stored anywhere: not in
+  USERS.JSON, not in ndmonlib, which has no ENTER, LOGOUT, WHO-IS-ON or list of sessions. So before
+  the check exists the screen has **no password field** and says in plain text: "No passwords yet.
+  Anybody can use any user name here." It chooses a user named in USERS.JSON and cannot refuse one
+  for a wrong password; `--password` stays refused by name. A locked
   session is opened again the same way: **Lock does not protect anything before the password check
-  exists**, and the Lock row says that when chosen (it must not be mistaken for security).
+  exists**, and the Lock row says so when chosen (it must not be mistaken for security).
 
 ### 6. The start menu
 
@@ -149,9 +166,11 @@ is drawn; hit testing skips it. The line is above the last group: Lock, Logout, 
 
 ### 7. What is asked of nd-lang (ndmonlib)
 
-1. A program's exit clears the reservations of **every** session: `mon_file_table.c` 269-272 sets
-   the whole `MonSystem.reservations` to 0. A reservation must belong to its session and be freed
-   with it. Needed for step L6; without it a log-out frees other users' reservations.
+1. Reservations carry no session (`ReservationEntry` has no such field), none is freed by a session's
+   end, and a top-level program's exit clears the reservations of **every** session
+   (`mon_file_table.c` 269-272). SINTRAN III keeps a program's device reservation until the user logs
+   out (ND-60.132.03 line 2623) and, by the fact search, per user and terminal (ND-60.128.5 error
+   140B, not read here). Needed for step L6; without it a log-out frees other users' reservations.
 2. A way to close a session: close its files, give back its reservations, clear its scratch file
    (`mon_session_logout` does only the last, and the host must call it itself), in one routine.
 3. Terminal numbers per session: which numbers a desktop's windows get, and whether a window of a
