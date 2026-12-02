@@ -27,7 +27,7 @@ Not found: any ND-100 GKS, any PLANC, Pascal or C binding, any metafile (GKSM/CG
 
 ## 2. Do we have the real ND GKS binaries?
 
-**No - not found.** Method: `ndfs_scan.py` over `D:\ND`: 1511 images, 367 opened as NDFS. Name `*GKS*`: 0 files. User `*GKS*`: 0. Positive control `FTP-CLIEN*` on the same run: 24 hits, so the scan works. Also tried `*GRAPH*` (only `GRAPHIC-TERM-B00:FONT/:TEST`, which is a terminal test, not GKS), `*TEK*`, `*PLOT*`: nothing GKS. No file or folder named `*210753*` or `*gks*` in `D:\ND` or NDInsight apart from the product sheet.
+**No - not found.** Method: `ndfs_scan.py` over `the ND disc-image archive`: 1511 images, 367 opened as NDFS. Name `*GKS*`: 0 files. User `*GKS*`: 0. Positive control `FTP-CLIEN*` on the same run: 24 hits, so the scan works. Also tried `*GRAPH*` (only `GRAPHIC-TERM-B00:FONT/:TEST`, which is a terminal test, not GKS), `*TEK*`, `*PLOT*`: nothing GKS. No file or folder named `*210753*` or `*gks*` in `the ND disc-image archive` or NDInsight apart from the product sheet.
 Not searched: volume labels for "210753" (a distribution floppy would carry that label, skill ndfs-images says so) - worth one more pass. UNVERIFIED.
 
 So option (a) below cannot be done today. It needs the binary from a collector, or the ND-500 FORTRAN library from some tape.

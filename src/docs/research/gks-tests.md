@@ -18,10 +18,10 @@ Research only, 2026-12-02. Nothing in any repository was changed. "Judgement" ma
   (`Installation/Product-Info/ND-9752-A1-EN.md` line 73), and a board slot "RAM/ROM GKS"
   (`Reference-Manuals/ServiceManuals/ND-NDSH02-03-EN.md` line 20406). No manual files named
   65.019 / 65.020 or GKS exist under NDInsight (file-name search, verified).
-- Disc images: `ndfs_scan.py D:\ND --name *GKS*` and `--user *GKS*` found **0 files**. Caveat:
+- Disc images: `ndfs_scan.py the ND disc-image archive --name *GKS*` and `--user *GKS*` found **0 files**. Caveat:
   1511 images found, only 367 opened as NDFS; the other 1144 were not searched (unverified for GKS).
   Searches for `*GRAF*`, `*TEK*`, `*PLOT*` found only unrelated files (GRAFS on a 1981 floppy under
-  `D:\ND\Frode\GRAFS Norsk versjon\`, a game file).
+  `the disc-image archive, folder Frode/GRAFS Norsk versjon`, a game file).
 
 So today **there is no oracle** for GKS: no real ND GKS to run in nd500x. Every "compare against the
 real system" option below waits on finding the library (and the manuals).
@@ -38,7 +38,7 @@ Source for the state columns: `NDInsight Installation/Software/toolchain/README.
 | ND-500 | ND Linker B01 (ND-211224) | runs / runs | Links :NRF objects plus libraries into a :DOM. |
 | ND-100 | FORTRAN-100 F02, FTN-2090I | runs, byte-equal / runs | No ND GKS for ND-100 known. |
 | ND-100 | PLANC-100 F00 | runs, byte-equal / runs | Same. |
-| host | nd-lang `planc` (src/driver) with be-nd500 / be-nd100 / be-c, `ndlink` | per `nd-lang CLAUDE.md` | nd-lang has **no FORTRAN compiler** (`src/` has fe, npl, mac, be-*, ndlink - verified by listing). |
+| host | nd-lang `planc` (src/driver) with be-nd500 / be-nd100 / be-c, `ndlink` | per `the nd-lang project notes` | nd-lang has **no FORTRAN compiler** (`src/` has fe, npl, mac, be-*, ndlink - verified by listing). |
 | native | host C, linked against a host GKS (see 2) | - | Only target with a ready GKS. |
 
 How to link ND GKS: unknown. The product sheet gives no library file name. Judgement: it would be one
