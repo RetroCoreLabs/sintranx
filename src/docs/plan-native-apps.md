@@ -3,8 +3,8 @@
 Outstanding work only; finished items are deleted. Owner's answers of 2026-12-02 are the
 source of every decision written as decided below.
 
-Next: W2, rebuild the window call to src/docs/window-call-design.md (confirmed by the owner
-2026-12-02). Also open: which national variants a terminal can show (check RetroTerm).
+Next: W3, the process record (the window call is rebuilt to src/docs/window-call-design.md; the
+functions it still lacks are W2b). Also open: which national variants a terminal can show (check RetroTerm).
 
 ## What the owner asked for (2026-12-02)
 
@@ -48,21 +48,14 @@ Next: W2, rebuild the window call to src/docs/window-call-design.md (confirmed b
 
 ### W. The window call (MON 175B) - the main track
 
-What exists: `src/win/wincall` (one record, six function codes, ownership, limits, event
-queues, waits), the desktop showing program windows, the native "Window demo"; all a first
-version, written before the decisions above. Outstanding:
+What exists: `src/win/wincall`, built to `window-call-design.md` (its status paragraph names the
+functions), the desktop showing program windows, the native "Window demo". Outstanding:
 
-- **W1. The full design** - one document, from `research/ui-model-research.md`,
-  `ui-model-research-2.md`, `gks-in-the-window-call.md`, `floats/` and the decisions above:
-  the record header (function, size, version, status; 32-bit payload length), the version and
-  feature query (function 0), function code blocks per area (drawing 400-477, GKS 1400-1777
-  reserved), the record layout in ND byte order by word offsets, text by address and length,
-  handles with their kind, nested elements, the event record and the wait (timeout, kinds),
-  the drawing stream (its own opcode table, coordinate space, 16-bit and 16.16 fixed point,
-  colour kind + value, bundles), pixel areas, segments and picking in sintranx, limits per
-  program, refusal of unknown codes and bits. Shown to the owner before code changes.
-- **W2. Rebuild `wincall` to the design**, tests first; the six first functions moved into
-  their blocks; the window demo and its tests follow.
+- **W2b. The rest of the first functions** in the design's blocks 0-377, each with its block
+  added to the design first: 102 SET-TITLE, 103 MOVE-RESIZE, 104 SHOW-HIDE, 201 to 203 and 205
+  (destroy, properties, GET-TEXT), 301 to 304 (event data, timers, flush); events 3 to 13; the
+  resizable flag (the window manager resizes a window only by its scale today) and the maximise
+  button that needs it.
 - **W3. The process record** that owns a program's windows, elements, queues and pixel areas
   (and later memory and files), freed when the program ends (decided above); owner numbers come
   from it instead of the desktop's counter.

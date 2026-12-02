@@ -264,21 +264,30 @@ static void draw_window(SDL_Renderer *r, const SxWindow *win, bool front, bool b
     }
     text(r, title.x + 6, title.y + ((SX_WM_TITLE_H - 8) / 2), win->title);
     SxRect box = sx_wm_box_rect(win, SX_HIT_MINIMIZE);
-    fill(r, box, 80, 80, 100);
-    text(r, box.x + 3, box.y + 3, "_");
+    if (box.w > 0)
+    {
+        fill(r, box, 80, 80, 100);
+        text(r, box.x + 3, box.y + 3, "_");
+    }
     box = sx_wm_box_rect(win, SX_HIT_MAXIMIZE);
-    fill(r, box, 80, 80, 100);
-    text(r, box.x + 3, box.y + 3, win->maximized ? "=" : "#");
+    if (box.w > 0)
+    {
+        fill(r, box, 80, 80, 100);
+        text(r, box.x + 3, box.y + 3, win->maximized ? "=" : "#");
+    }
     box = sx_wm_box_rect(win, SX_HIT_CLOSE);
-    fill(r, box, 170, 40, 40);
-    text(r, box.x + 3, box.y + 3, "x");
+    if (box.w > 0)
+    {
+        fill(r, box, 170, 40, 40);
+        text(r, box.x + 3, box.y + 3, "x");
+    }
     if (win->kind == SX_CONTENT_TASKS)
     {
         draw_tasks(r, sx_wm_content_rect(win), win->scale);
     }
     else if (win->kind == SX_CONTENT_PROGRAM)
     {
-        sx_win_draw(r, s_win, (uint16_t)(uintptr_t)win->content, sx_wm_content_rect(win));
+        sx_win_draw(r, s_win, (uint32_t)(uintptr_t)win->content, sx_wm_content_rect(win));
     }
     else if (win->kind == SX_CONTENT_FILES)
     {
@@ -661,7 +670,7 @@ static void mouse_down(SxWm *wm, int x, int y, int clicks, int *next_number)
         if (win != NULL && win->kind == SX_CONTENT_PROGRAM)
         {
             /* The program owns its window: it gets a CLOSE event and decides. */
-            sx_win_close_box(s_win, (uint16_t)(uintptr_t)win->content);
+            sx_win_close_box(s_win, (uint32_t)(uintptr_t)win->content);
         }
         else
         {
@@ -674,7 +683,7 @@ static void mouse_down(SxWm *wm, int x, int y, int clicks, int *next_number)
         if (win != NULL && win->kind == SX_CONTENT_PROGRAM)
         {
             const SxRect rc = sx_wm_content_rect(win);
-            sx_win_click(s_win, (uint16_t)(uintptr_t)win->content, x - rc.x, y - rc.y);
+            sx_win_click(s_win, (uint32_t)(uintptr_t)win->content, x - rc.x, y - rc.y);
         }
         else if (win != NULL && win->kind == SX_CONTENT_FILES)
         {
@@ -693,15 +702,17 @@ static void mouse_down(SxWm *wm, int x, int y, int clicks, int *next_number)
  * or released. Runs on the UI thread once a frame. */
 static void win_sync(SxWm *wm)
 {
-    char title[SX_WIN_TEXT_MAX];
-    int w = 0;
-    int h = 0;
-    for (uint16_t handle = sx_win_next_new(s_win, title, &w, &h); handle != 0;
-         handle = sx_win_next_new(s_win, title, &w, &h))
+    SxWinNew n;
+    while (sx_win_next_new(s_win, &n))
     {
-        const int id = sx_wm_open(wm, title, SX_CONTENT_PROGRAM, (void *)(uintptr_t)handle, w, h,
-                                  1.0f);
-        sx_win_set_shown(s_win, handle, id); /* id < 0: no room; the program's window stays unseen */
+        const int id = sx_wm_open(wm, n.title, SX_CONTENT_PROGRAM, (void *)(uintptr_t)n.handle,
+                                  n.w, n.h, 1.0f);
+        if (id >= 0)
+        {
+            (void)sx_wm_set_boxes(wm, id, (n.flags & SX_WIN_FLAG_MINIMISE) != 0, false,
+                                  (n.flags & SX_WIN_FLAG_NO_CLOSE) == 0);
+        }
+        sx_win_set_shown(s_win, n.handle, id); /* id < 0: no room; the program's window stays unseen */
     }
     for (int id = sx_win_next_gone(s_win); id >= 0; id = sx_win_next_gone(s_win))
     {
@@ -718,6 +729,7 @@ static bool handle_event(const SDL_Event *ev, SxWm *wm, int *next_number)
         return false;
     case SDL_EVENT_WINDOW_RESIZED:
         sx_wm_resize_desktop(wm, ev->window.data1, ev->window.data2);
+        sx_win_set_screen(s_win, ev->window.data1, ev->window.data2);
         break;
     case SDL_EVENT_MOUSE_BUTTON_DOWN:
         if (ev->button.button == SDL_BUTTON_LEFT)
@@ -878,6 +890,7 @@ int main(int argc, char *argv[])
                            : -1;
     static SxWm wm;
     sx_wm_init(&wm, DESK_W, DESK_H);
+    sx_win_set_screen(s_win, DESK_W, DESK_H);
     const char *menu_labels[MENU_COUNT];
     for (size_t i = 0; i < MENU_COUNT; i++)
     {

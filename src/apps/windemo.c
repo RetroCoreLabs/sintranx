@@ -15,6 +15,10 @@
 
 #include <SDL3/SDL.h>
 
+/* The program's memory as the call sees it: the request block at 0, then its text. */
+#define TEXT_AT   SX_WIN_BLOCK_MAX
+#define TEXT_SIZE 64
+
 struct SxWinDemo
 {
     SxWinService *w;
@@ -22,79 +26,122 @@ struct SxWinDemo
     SDL_Thread *thread;
     SDL_AtomicInt running;
     SDL_AtomicInt clicks;
-    SDL_AtomicInt stop; /* set by sx_windemo_stop: a stop between a poll and a wait is not lost */
+    uint8_t memory[TEXT_AT + TEXT_SIZE];
+    SxWinNativeMemory native;
+    SxWinMemory mem;
 };
 
-/* One call; the record is filled here so the program reads like a list of calls. */
-static int win(SxWinDemo *d, SxWinCall *c, SxWinFunction f, uint16_t handle, int x, int y,
-               const char *text)
+/* ---- one routine a call, so the program below reads like a list of calls ---- */
+
+static void start(SxWinDemo *d, SxWinFunction f, uint32_t size)
 {
-    memset(c, 0, sizeof *c);
-    c->function = (uint16_t)f;
-    c->handle = handle;
-    c->x = (int16_t)x;
-    c->y = (int16_t)y;
-    (void)snprintf(c->text, sizeof c->text, "%s", (text != NULL) ? text : "");
-    return sx_win_call(d->w, d->owner, c);
+    memset(d->memory, 0, SX_WIN_BLOCK_MAX);
+    sx_win_put16(&d->memory[SX_WB_FUNCTION], (uint16_t)f);
+    sx_win_put16(&d->memory[SX_WB_VERSION], SX_WIN_VERSION);
+    sx_win_put32(&d->memory[SX_WB_SIZE], size);
+}
+
+static int call(SxWinDemo *d)
+{
+    return sx_win_mon175(d->w, d->owner, &d->mem, 0);
+}
+
+/* Put the text in the program's memory and its address and length in the block. */
+static void put_text(SxWinDemo *d, size_t address_at, const char *text)
+{
+    const size_t n = strnlen(text, TEXT_SIZE);
+    memcpy(&d->memory[TEXT_AT], text, n);
+    sx_win_put32(&d->memory[address_at], TEXT_AT);
+    sx_win_put16(&d->memory[address_at + 4], (uint16_t)n);
+}
+
+/* The window's handle, 0 when refused. */
+static uint32_t open_window(SxWinDemo *d, int w, int h, uint16_t flags, const char *title)
+{
+    start(d, SX_WIN_OPEN_WINDOW, SX_WB_OPEN_SIZE);
+    sx_win_put16(&d->memory[SX_WB_OPEN_W], (uint16_t)w);
+    sx_win_put16(&d->memory[SX_WB_OPEN_H], (uint16_t)h);
+    sx_win_put16(&d->memory[SX_WB_OPEN_FLAGS], flags);
+    put_text(d, SX_WB_OPEN_TITLE, title);
+    return (call(d) == SX_WIN_OK) ? sx_win_get32(&d->memory[SX_WB_OPEN_HANDLE]) : 0;
+}
+
+/* The element's handle, 0 when refused. */
+static uint32_t create(SxWinDemo *d, SxWinElementKind kind, uint32_t parent, int x, int y,
+                       const char *text)
+{
+    start(d, SX_WIN_CREATE_ELEMENT, SX_WB_CREATE_SIZE);
+    sx_win_put16(&d->memory[SX_WB_CREATE_KIND], (uint16_t)kind);
+    sx_win_put32(&d->memory[SX_WB_CREATE_PARENT], parent);
+    sx_win_put16(&d->memory[SX_WB_CREATE_X], (uint16_t)x);
+    sx_win_put16(&d->memory[SX_WB_CREATE_Y], (uint16_t)y);
+    put_text(d, SX_WB_CREATE_TEXT, text);
+    return (call(d) == SX_WIN_OK) ? sx_win_get32(&d->memory[SX_WB_CREATE_HANDLE]) : 0;
+}
+
+static int set_text(SxWinDemo *d, uint32_t handle, const char *text)
+{
+    start(d, SX_WIN_SET_TEXT, SX_WB_SETTEXT_SIZE);
+    sx_win_put32(&d->memory[SX_WB_SETTEXT_HANDLE], handle);
+    put_text(d, SX_WB_SETTEXT_TEXT, text);
+    return call(d);
+}
+
+static int close_window(SxWinDemo *d, uint32_t window)
+{
+    start(d, SX_WIN_CLOSE_WINDOW, SX_WB_CLOSE_SIZE);
+    sx_win_put32(&d->memory[SX_WB_CLOSE_HANDLE], window);
+    return call(d);
+}
+
+/* Wait with no time limit; the event record is then at SX_WB_WAIT_EVENT. */
+static int wait_event(SxWinDemo *d)
+{
+    start(d, SX_WIN_WAIT_EVENT, SX_WB_WAIT_SIZE);
+    sx_win_put32(&d->memory[SX_WB_WAIT_TIMEOUT], UINT32_MAX); /* -1 */
+    return call(d);
+}
+
+/* ---- the program ---- */
+
+static void demo(SxWinDemo *d)
+{
+    const uint32_t window = open_window(d, SX_WINDEMO_W, SX_WINDEMO_H, SX_WIN_FLAG_MINIMISE,
+                                        "Window demo (MON 175B)");
+    const uint32_t label = create(d, SX_WIN_LABEL, window, SX_WINDEMO_LABEL_X,
+                                  SX_WINDEMO_LABEL_Y, "Clicks: 0");
+    const uint32_t click = create(d, SX_WIN_BUTTON, window, SX_WINDEMO_CLICK_X,
+                                  SX_WINDEMO_CLICK_Y, "Click me");
+    const uint32_t close = create(d, SX_WIN_BUTTON, window, SX_WINDEMO_CLOSE_X,
+                                  SX_WINDEMO_CLOSE_Y, "Close");
+    if (window == 0 || label == 0 || click == 0 || close == 0)
+    {
+        return; /* refused; what was made is released with the program */
+    }
+    while (wait_event(d) == SX_WIN_OK) /* anything else: the program is being stopped */
+    {
+        const uint8_t *ev = &d->memory[SX_WB_WAIT_EVENT];
+        const uint16_t kind = sx_win_get16(ev + SX_WE_KIND);
+        const uint32_t element = sx_win_get32(ev + SX_WE_ELEMENT);
+        if (kind == SX_WIN_EV_CLOSE || (kind == SX_WIN_EV_CLICK && element == close))
+        {
+            (void)close_window(d, window); /* ends either way */
+            return;
+        }
+        if (kind == SX_WIN_EV_CLICK && element == click)
+        {
+            const int n = SDL_AddAtomicInt(&d->clicks, 1) + 1;
+            char text[TEXT_SIZE];
+            (void)snprintf(text, sizeof text, "Clicks: %d", n);
+            (void)set_text(d, label, text); /* a refusal here leaves the old text */
+        }
+    }
 }
 
 static int SDLCALL demo_main(void *arg)
 {
     SxWinDemo *d = arg;
-    SxWinCall c;
-    memset(&c, 0, sizeof c);
-    c.function = SX_WIN_OPEN_WINDOW;
-    c.w = SX_WINDEMO_W;
-    c.h = SX_WINDEMO_H;
-    (void)snprintf(c.text, sizeof c.text, "Window demo (MON 175B)");
-    if (sx_win_call(d->w, d->owner, &c) != SX_WIN_OK)
-    {
-        SDL_SetAtomicInt(&d->running, 0);
-        return 1;
-    }
-    const uint16_t window = c.handle;
-    (void)win(d, &c, SX_WIN_ADD_LABEL, window, SX_WINDEMO_LABEL_X, SX_WINDEMO_LABEL_Y,
-              "Clicks: 0");
-    const uint16_t label = c.handle;
-    (void)win(d, &c, SX_WIN_ADD_BUTTON, window, SX_WINDEMO_CLICK_X, SX_WINDEMO_CLICK_Y,
-              "Click me");
-    const uint16_t click = c.handle;
-    (void)win(d, &c, SX_WIN_ADD_BUTTON, window, SX_WINDEMO_CLOSE_X, SX_WINDEMO_CLOSE_Y, "Close");
-    const uint16_t close = c.handle;
-
-    while (SDL_GetAtomicInt(&d->stop) == 0)
-    {
-        memset(&c, 0, sizeof c);
-        c.function = SX_WIN_WAIT_EVENT;
-        c.flags = SX_WIN_POLL;
-        const int st = sx_win_call(d->w, d->owner, &c);
-        if (st == SX_WIN_NO_EVENT)
-        {
-            /* Nothing yet: wait as a program does, then ask again. Woken means stopped. */
-            if (sx_win_wait(d->w, d->owner, 1000) == SX_WIN_WAKE)
-            {
-                break;
-            }
-            continue;
-        }
-        if (st != SX_WIN_OK)
-        {
-            break; /* released while running: its window is already gone */
-        }
-        if (c.event.kind == SX_WIN_EV_CLOSE ||
-            (c.event.kind == SX_WIN_EV_CLICK && c.event.element == close))
-        {
-            (void)win(d, &c, SX_WIN_CLOSE_WINDOW, window, 0, 0, NULL);
-            break;
-        }
-        if (c.event.kind == SX_WIN_EV_CLICK && c.event.element == click)
-        {
-            const int n = SDL_AddAtomicInt(&d->clicks, 1) + 1;
-            char text[SX_WIN_TEXT_MAX];
-            (void)snprintf(text, sizeof text, "Clicks: %d", n);
-            (void)win(d, &c, SX_WIN_SET_TEXT, label, 0, 0, text);
-        }
-    }
+    demo(d);
     SDL_SetAtomicInt(&d->running, 0);
     return 0;
 }
@@ -112,10 +159,19 @@ SxWinDemo *sx_windemo_start(SxWinService *w, uint32_t owner)
     }
     d->w = w;
     d->owner = owner;
+    d->native.base = d->memory;
+    d->native.size = sizeof d->memory;
+    d->mem = sx_win_native_memory(&d->native);
+    if (sx_win_add_program(w, owner) != SX_WIN_OK)
+    {
+        SDL_free(d);
+        return NULL;
+    }
     SDL_SetAtomicInt(&d->running, 1);
     d->thread = SDL_CreateThread(demo_main, "windemo", d);
     if (d->thread == NULL)
     {
+        sx_win_release_owner(w, owner);
         SDL_free(d);
         return NULL;
     }
@@ -138,12 +194,7 @@ void sx_windemo_stop(SxWinService *w, SxWinDemo *d)
     {
         return;
     }
-    SDL_SetAtomicInt(&d->stop, 1);
-    if (sx_windemo_running(d))
-    {
-        sx_win_release_owner(w, d->owner);
-    }
+    sx_win_release_owner(w, d->owner); /* ends its wait; a later call by it is refused */
     SDL_WaitThread(d->thread, NULL);
-    sx_win_release_owner(w, d->owner); /* anything left after a normal end */
     SDL_free(d);
 }

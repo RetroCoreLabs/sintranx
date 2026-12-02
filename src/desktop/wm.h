@@ -73,6 +73,9 @@ typedef struct
     float default_scale;
     bool minimized;
     bool maximized;
+    bool no_minimize; /* the title bar has no such box (sx_wm_set_boxes) */
+    bool no_maximize;
+    bool no_close;
     SxRect restore_frame; /* frame and scale to go back to from maximised */
     float restore_scale;
     SxContentKind kind;
@@ -176,6 +179,17 @@ int sx_wm_raise(SxWm *wm, int id);
 int sx_wm_minimize(SxWm *wm, int id);
 
 /**
+ * @brief Say which boxes a window's title bar has; a new window has all three.
+ * @param wm       The window manager.
+ * @param id       The window.
+ * @param minimize A minimise box.
+ * @param maximize A maximise box.
+ * @param close    A close box.
+ * @return 0, or -1 when there is no such window.
+ */
+int sx_wm_set_boxes(SxWm *wm, int id, bool minimize, bool maximize, bool close);
+
+/**
  * @brief Maximise a window, or, when it is maximised already, put it back as it was before.
  * @param wm The window manager.
  * @param id The window.
@@ -228,7 +242,7 @@ SxRect sx_wm_content_rect(const SxWindow *win);
  * @brief The minimise, maximise or close box in the right end of a window's title bar.
  * @param win  The window.
  * @param kind SX_HIT_MINIMIZE, SX_HIT_MAXIMIZE or SX_HIT_CLOSE.
- * @return The box rectangle in desktop pixels; w is 0 for another kind.
+ * @return The box rectangle in desktop pixels; w is 0 for another kind or a box turned off.
  */
 SxRect sx_wm_box_rect(const SxWindow *win, SxHitKind kind);
 

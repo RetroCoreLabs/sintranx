@@ -199,6 +199,19 @@ int sx_wm_minimize(SxWm *wm, int id)
     return 0;
 }
 
+int sx_wm_set_boxes(SxWm *wm, int id, bool minimize, bool maximize, bool close)
+{
+    SxWindow *win = sx_wm_find(wm, id);
+    if (win == NULL)
+    {
+        return -1;
+    }
+    win->no_minimize = !minimize;
+    win->no_maximize = !maximize;
+    win->no_close = !close;
+    return 0;
+}
+
 int sx_wm_toggle_maximize(SxWm *wm, int id)
 {
     SxWindow *win = sx_wm_find(wm, id);
@@ -299,6 +312,7 @@ SxRect sx_wm_content_rect(const SxWindow *win)
 SxRect sx_wm_box_rect(const SxWindow *win, SxHitKind kind)
 {
     SxRect r = {0, 0, 0, 0};
+    bool off = false;
     int slot = 0; /* counted from the right: close 0, maximise 1, minimise 2 */
     if (win == NULL)
     {
@@ -308,14 +322,21 @@ SxRect sx_wm_box_rect(const SxWindow *win, SxHitKind kind)
     {
     case SX_HIT_CLOSE:
         slot = 0;
+        off = win->no_close;
         break;
     case SX_HIT_MAXIMIZE:
         slot = 1;
+        off = win->no_maximize;
         break;
     case SX_HIT_MINIMIZE:
         slot = 2;
+        off = win->no_minimize;
         break;
     default:
+        return r;
+    }
+    if (off)
+    {
         return r;
     }
     r.w = SX_WM_BOX;

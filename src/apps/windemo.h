@@ -8,8 +8,8 @@
  * the GNU General Public License version 2 as published by the Free Software Foundation.
  * See the LICENSE file in the repository root.
  *
- * Runs on a thread of its own, as an emulated program would, and talks only through the call
- * record (sx_win_call) and the wait (sx_win_wait): no desktop function is used. It opens a
+ * Runs on a thread of its own, as an emulated program would, and talks only through request
+ * blocks in its own memory (sx_win_mon175): no desktop function is used. It opens a
  * window with a label and two buttons; "Click me" counts clicks into the label; "Close", or the
  * window's close box, closes the window and ends the program.
  */

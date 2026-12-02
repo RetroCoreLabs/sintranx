@@ -1,8 +1,10 @@
 # MON 175B, the window call - design (W1)
 
-**Status: confirmed by the owner (2026-12-02). Nothing here is built yet;** the code in `src/win/wincall`
-is a first version from before these decisions and is rebuilt to this design in W2
-(`plan-native-apps.md`). Sources: the "Decided" rows of `plan-native-apps.md`, and
+**Status: confirmed by the owner (2026-12-02).** Built in `src/win/wincall` (W2): the header and its
+checks, QUERY, HELLO, OPEN-WINDOW, CLOSE-WINDOW, CREATE-ELEMENT (label, button, container),
+SET-TEXT, WAIT-EVENT with events 1 and 2, the window flags no close box and minimise. Every
+other function answers BAD-FUNCTION; what is left is in `plan-native-apps.md`. Section 17 holds
+the details W2 had to settle. Sources: the "Decided" rows of `plan-native-apps.md`, and
 `research/ui-model-research.md`, `ui-model-research-2.md`, `gks-in-the-window-call.md`,
 `floats/README.md`. Where this document chooses something those do not settle, it says so; the
 owner's answers to those are in section 16.
@@ -28,7 +30,7 @@ it is updated in the same piece of work as every change here.
 |---|---|---|
 | ND-100 | register A holds the block's address **(decided; written into the YAML `calling:` block in W4)** | word address |
 | ND-500 | `CALLG` to segment 31 offset 175B, argument 1 = the block address **(decided)** | byte address |
-| native | `sx_mon175(block)` from the SDK; the same bytes | host pointer, never stored |
+| native | `sx_win_mon175` (the SDK's `sx_mon175` later); the same bytes | byte offset into the memory the program hands over (section 17) |
 
 **ND-100 background programs use the call too** (owner, 2026-12-02): a program started from a
 terminal, not only RT programs, may open windows and wait for events. In sintranx the call is
@@ -304,8 +306,7 @@ lost link frees everything it held.
 | a 0/1 lost flag | a lost count |
 | status at the end | the header |
 
-The window demo and its tests are rewritten against the new layout. NDInsight's 175B YAML
-gets the new tables.
+Done in W2, with the window demo, its tests and NDInsight's 175B YAML.
 
 ## 16. Decided by the owner (2026-12-02)
 
@@ -315,3 +316,41 @@ gets the new tables.
 3. **Text is 8-bit ISO 8859-1**; terminals stay 7-bit with a national-variant setting per
    terminal (section 8).
 4. **The first limits** in section 13 are taken.
+
+## 17. Details settled while building W2
+
+Choices the sections above left open; not yet confirmed one by one by the owner.
+
+**Blocks, byte offsets after the header** (a `-` field is reserved and must be 0; handles and
+addresses are 32 bits, the rest 16 unless said):
+
+| Function | Fields | Size |
+|---|---|---|
+| 1 HELLO | 16 version needed, 18 - | 20 |
+| 100 OPEN-WINDOW | 16 width, 18 height, 20 flags, 22 -, 24 title address, 28 title length, 30 -, 32 handle (out) | 36 |
+| 101 CLOSE-WINDOW | 16 window | 20 |
+| 200 CREATE-ELEMENT | 16 kind, 18 -, 20 parent, 24 x, 26 y, 28 width, 30 height, 32 text address, 36 text length, 38 -, 40 handle (out) | 44 |
+| 204 SET-TEXT | 16 element, 20 text address, 24 text length, 26 - | 28 |
+| 300 WAIT-EVENT | 16 timeout (32), 20 mask (32), 24 event record (out, 32 bytes) | 56 |
+
+- **Native addresses.** A host pointer does not fit a 32-bit address field, so a native program
+  hands over one piece of memory and its addresses are byte offsets into it, checked like any
+  program's.
+- **Size.** Under the function's size above, or over 256: BAD-SIZE. Extra bytes must be 0, else
+  RESERVED-NOT-ZERO with their offset. Section 4's "missing fields are taken as 0" has no case
+  while there is one layout version.
+- **Header flags** (offset 10) are 0 for every function built; OPEN-WINDOW's flags are its own
+  field at 20.
+- **Detail for TOO-MANY** is QUERY's offset of the limit: 24 windows, 26 elements, 30 text.
+- **Outputs** are written only when the status is 0; otherwise only the header's status and detail.
+- **Window size** 32 to 2000 pixels each way. **32 programs** may use windows at once.
+- **Text** refuses bytes that are no ISO 8859-1 character (0-37, 177, 200-237 octal):
+  BAD-ARGUMENT. A length of 0 needs no address. A title bar shows as much of a title as fits.
+- **A container** needs a width and a height and has no text. An element starts inside its
+  parent; what reaches outside the parent is not drawn and not clicked. Of overlapping
+  elements the one made last is on top.
+- **Click:** x and y are in the button. The close box event has element 0.
+- **The mask** in WAIT-EVENT: bit n = event kind n. Bit 0 and bits over 13 are refused.
+- **A program is made known** before its first call (`sx_win_add_program`; the process record in
+  W3) and event times count from there. A call by a program not known, or released, answers
+  WOKEN.

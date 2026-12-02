@@ -264,7 +264,26 @@ static void test_wm_start_menu(void)
     CHECK(!g_wm.menu_open); /* a click elsewhere closes it */
 }
 
+/* A box that is turned off has no width and its place is title bar. */
+static void test_wm_boxes(void)
+{
+    sx_wm_init(&g_wm, 1000, 600);
+    const int id = sx_wm_open(&g_wm, "p", SX_CONTENT_PROGRAM, NULL, 300, 100, 1.0f);
+    const SxRect close = sx_wm_box_rect(sx_wm_find(&g_wm, id), SX_HIT_CLOSE);
+    const SxRect mx = sx_wm_box_rect(sx_wm_find(&g_wm, id), SX_HIT_MAXIMIZE);
+    CHECK(sx_wm_set_boxes(&g_wm, id, true, false, false) == 0);
+    CHECK(sx_wm_box_rect(sx_wm_find(&g_wm, id), SX_HIT_CLOSE).w == 0);
+    CHECK(sx_wm_box_rect(sx_wm_find(&g_wm, id), SX_HIT_MAXIMIZE).w == 0);
+    CHECK(sx_wm_hit(&g_wm, close.x + 2, close.y + 2).kind == SX_HIT_TITLE);
+    CHECK(sx_wm_hit(&g_wm, mx.x + 2, mx.y + 2).kind == SX_HIT_TITLE);
+    const SxRect mn = sx_wm_box_rect(sx_wm_find(&g_wm, id), SX_HIT_MINIMIZE);
+    CHECK(mn.w == SX_WM_BOX);
+    CHECK(sx_wm_hit(&g_wm, mn.x + 2, mn.y + 2).kind == SX_HIT_MINIMIZE);
+    CHECK(sx_wm_set_boxes(&g_wm, 999, true, true, true) == -1);
+}
+
 const TestCase wm_tests[] = {
+    {"wm_boxes", test_wm_boxes},
     {"wm_start_menu", test_wm_start_menu},
     {"wm_minimize_and_back_from_taskbar", test_wm_minimize_and_back_from_taskbar},
     {"wm_all_minimized_no_focus", test_wm_all_minimized_no_focus},
