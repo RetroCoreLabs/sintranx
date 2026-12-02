@@ -73,7 +73,10 @@ version, written before the decisions above. Outstanding:
   record from ND memory (word addresses on the ND-100, byte addresses on the ND-500) and the
   175B YAML `calling:` block.
   Done by nd-lang 2026-12-02: the ND-100 host hook (ndmonlib e8c55be) and the lane-2
-  measurement; the wait of a call's own is being built by nd-lang. **ND-100 background
+  measurement; the wait of a call's own is in ndmonlib ce1fcb5 (`ndmon/mon_wait.h`, `mon_request_wait`;
+  nd100x/nd500x glue hashes to follow). Rules from nd-lang: read the queue counter in the same
+  locked look that found no event; to stop, set stop_flag FIRST, then change the counter and
+  wake; pass mon_glue with mon_handler; on a retry use wait_left_ms as the new timeout. **ND-100 background
   programs must be able to do UI through 175B** (owner, 2026-12-02): a W4 test runs a
   background program (started from a terminal) that opens a window, gets a click and closes.
   **The same for ND-500 programs** (owner, 2026-12-02): 175B registered with `mon_register`,
