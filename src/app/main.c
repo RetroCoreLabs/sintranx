@@ -327,6 +327,151 @@ static void close_window(SxWm *wm, int id)
     terminal_free(t);
 }
 
+/* ---- desktop work asked for from other threads (the MCP server) ----
+ * The window manager belongs to this (UI) thread. Another thread puts a request on the queue,
+ * wakes the event loop with an SDL event and waits; the loop runs the queue each round. When
+ * the loop ends the queue is closed and every waiting request gets -1, so no caller waits for
+ * a loop that no longer runs. */
+
+typedef enum
+{
+    UI_OPEN_TERMINAL,
+    UI_CLOSE_TERMINAL,
+    UI_QUIT
+} UiKind;
+
+typedef struct UiRequest
+{
+    UiKind kind;
+    int number;
+    int result;
+    bool done;
+    struct UiRequest *next;
+} UiRequest;
+
+static SDL_Mutex *s_ui_lock;
+static SDL_Condition *s_ui_done;
+static UiRequest *s_ui_queue;
+static bool s_ui_closed;
+static Uint32 s_ui_event;  /* the SDL event type that wakes the loop */
+static bool s_quit;        /* UI thread only: a quit was asked for */
+
+static int ui_call(UiKind kind, int number)
+{
+    UiRequest r = {kind, number, -1, false, NULL};
+    SDL_LockMutex(s_ui_lock);
+    if (s_ui_closed)
+    {
+        SDL_UnlockMutex(s_ui_lock);
+        return -1;
+    }
+    UiRequest **tail = &s_ui_queue;
+    while (*tail != NULL)
+    {
+        tail = &(*tail)->next;
+    }
+    *tail = &r;
+    SDL_UnlockMutex(s_ui_lock);
+    SDL_Event ev;
+    SDL_zero(ev);
+    ev.type = s_ui_event;
+    (void)SDL_PushEvent(&ev);
+    SDL_LockMutex(s_ui_lock);
+    while (!r.done)
+    {
+        SDL_WaitCondition(s_ui_done, s_ui_lock);
+    }
+    SDL_UnlockMutex(s_ui_lock);
+    return r.result;
+}
+
+static int ui_run_one(SxWm *wm, int *next_number, const UiRequest *r)
+{
+    switch (r->kind)
+    {
+    case UI_OPEN_TERMINAL:
+        if (terminal_open(wm, *next_number) == NULL)
+        {
+            return -1;
+        }
+        return (*next_number)++;
+    case UI_CLOSE_TERMINAL:
+        for (size_t i = 0; i < wm->count; i++)
+        {
+            const SxWindow *w = &wm->windows[i];
+            if (w->kind == SX_CONTENT_TERMINAL && ((Terminal *)w->content)->number == r->number)
+            {
+                close_window(wm, w->id);
+                return 0;
+            }
+        }
+        return -1;
+    case UI_QUIT:
+        s_quit = true;
+        return 0;
+    default:
+        return -1;
+    }
+}
+
+/* UI thread: run every waiting request. */
+static void ui_run_queue(SxWm *wm, int *next_number)
+{
+    for (;;)
+    {
+        SDL_LockMutex(s_ui_lock);
+        UiRequest *r = s_ui_queue;
+        if (r != NULL)
+        {
+            s_ui_queue = r->next;
+        }
+        SDL_UnlockMutex(s_ui_lock);
+        if (r == NULL)
+        {
+            return;
+        }
+        const int result = ui_run_one(wm, next_number, r);
+        SDL_LockMutex(s_ui_lock);
+        r->result = result;
+        r->done = true;
+        SDL_BroadcastCondition(s_ui_done);
+        SDL_UnlockMutex(s_ui_lock);
+    }
+}
+
+/* UI thread, after the loop: no more requests; the waiting ones get -1. */
+static void ui_close_queue(void)
+{
+    SDL_LockMutex(s_ui_lock);
+    s_ui_closed = true;
+    while (s_ui_queue != NULL)
+    {
+        UiRequest *r = s_ui_queue;
+        s_ui_queue = r->next; /* read before done: the waiter's request lives on its stack */
+        r->done = true;
+    }
+    SDL_BroadcastCondition(s_ui_done);
+    SDL_UnlockMutex(s_ui_lock);
+}
+
+static int host_open_terminal(void *ctx)
+{
+    (void)ctx;
+    return ui_call(UI_OPEN_TERMINAL, 0);
+}
+
+static int host_close_terminal(void *ctx, int number)
+{
+    (void)ctx;
+    return ui_call(UI_CLOSE_TERMINAL, number);
+}
+
+static int host_quit(void *ctx)
+{
+    (void)ctx;
+    return ui_call(UI_QUIT, 0);
+}
+
 static void send_key(SxWm *wm, uint16_t key)
 {
     SxWindow *win = sx_wm_focused(wm);
@@ -495,7 +640,14 @@ int main(int argc, char *argv[])
         SDL_Log("the ND-100 machine did not start: %s", why);
     }
     char mcp_why[256] = "";
-    s_mcp = sx_mcp_start(SX_MCP_PORT, s_tasks, mcp_why, sizeof mcp_why);
+    s_ui_lock = SDL_CreateMutex();
+    s_ui_done = SDL_CreateCondition();
+    s_ui_event = SDL_RegisterEvents(1);
+    s_mcp = (s_ui_lock != NULL && s_ui_done != NULL && s_ui_event != 0)
+                ? sx_mcp_start(SX_MCP_PORT, s_tasks, mcp_why, sizeof mcp_why)
+                : NULL;
+    const SxMcpHost host = {host_open_terminal, host_close_terminal, host_quit, NULL};
+    sx_mcp_set_host(s_mcp, &host);
     if (s_mcp == NULL)
     {
         SDL_Log("MCP server not started: %s", mcp_why);
@@ -531,6 +683,11 @@ int main(int argc, char *argv[])
                 }
             } while (SDL_PollEvent(&ev));
         }
+        ui_run_queue(&wm, &next_number);
+        if (s_quit)
+        {
+            running = false;
+        }
         draw(ren, &wm, (SDL_GetTicks() / 500) % 2 == 0);
         if (exit_after_ms != 0 && SDL_GetTicks() >= exit_after_ms)
         {
@@ -538,11 +695,14 @@ int main(int argc, char *argv[])
         }
     }
 
+    ui_close_queue();
     while (wm.count > 0)
     {
         close_window(&wm, wm.windows[wm.count - 1].id);
     }
     sx_mcp_stop(s_mcp);
+    SDL_DestroyCondition(s_ui_done);
+    SDL_DestroyMutex(s_ui_lock);
     s_mcp = NULL;
     (void)sx_tasks_remove(s_tasks, mcp_task);
     sx_runner_destroy(s_runner);

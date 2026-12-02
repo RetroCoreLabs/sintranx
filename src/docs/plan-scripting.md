@@ -1,9 +1,10 @@
 # Scripting sintranx from outside
 
-Next: terminal_open/terminal_close and quit through the UI thread (items 1 and 3 below).
+Next: the `run` tool (how a program ended, item 1 below), then terminal_waitidle.
 
 Built: the server on 127.0.0.1:5800 (`src/mcp/mcp.h`) with terminal_list, terminal_send,
-terminal_waitfor, terminal_readscreen and tasks_list; the Python client `src/tools/sintranx_mcp.py`;
+terminal_waitfor, terminal_readscreen, tasks_list, terminal_open, terminal_close and quit
+(the last three done by the UI thread through a request queue in `src/app/main.c`); the Python client `src/tools/sintranx_mcp.py`;
 the ctest entry mcp_app, which drives the real program through it.
 
 Owner request (2026-12-01): sintranx must be scriptable from outside, perhaps as nd100x is from
@@ -61,11 +62,7 @@ state; calls run one at a time; UI changes go through the UI thread.
 The console already gives a read that leaves the window's drawing alone and a wait for the
 next change (`sx_console_read_grid`, `sx_console_wait_change`).
 
-1. Opening and closing a terminal from the MCP thread: the window manager belongs to the UI
-   thread, so the MCP thread asks the UI thread (`SDL_RunOnMainThread` or a user event) and
-   waits for the answer.
-2. How a program ended, per session (normal end, MON stop and its text, aborted), for `run`.
-3. `quit`: a flag the UI loop checks.
+1. How a program ended, per session (normal end, MON stop and its text, aborted), for `run`.
 
 ## Tests it gives
 

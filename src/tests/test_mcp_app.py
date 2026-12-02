@@ -68,6 +68,26 @@ def main():
             failures += 1
         except SintranxError:
             pass
+        # A second window, opened and closed from here; then the program is told to end and
+        # must end by itself, with exit code 0.
+        n = sx.open_terminal()
+        if n != 2 or sx.terminals() != [1, 2]:
+            print(f"open_terminal gave {n}, terminals {sx.terminals()}")
+            failures += 1
+        sx.waitfor(2, "@", 10000)
+        sx.close_terminal(2)
+        if sx.terminals() != [1]:
+            print(f"after close: terminals {sx.terminals()}")
+            failures += 1
+        sx.quit()
+        try:
+            code = proc.wait(timeout=30)
+            if code != 0:
+                print(f"sintranx ended with code {code}")
+                failures += 1
+        except subprocess.TimeoutExpired:
+            print("sintranx did not end after quit")
+            failures += 1
     finally:
         proc.kill()
         proc.wait()

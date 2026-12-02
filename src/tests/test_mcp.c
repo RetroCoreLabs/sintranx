@@ -229,7 +229,82 @@ static void test_mcp_port_taken(void)
     sx_mcp_stop(m);
 }
 
+typedef struct
+{
+    int opened;
+    int closed_number;
+    int quits;
+} FakeDesk;
+
+static int fake_open(void *ctx)
+{
+    FakeDesk *d = ctx;
+    return 10 + d->opened++;
+}
+
+static int fake_close(void *ctx, int number)
+{
+    FakeDesk *d = ctx;
+    d->closed_number = number;
+    return (number == 10) ? 0 : -1;
+}
+
+static int fake_quit(void *ctx)
+{
+    FakeDesk *d = ctx;
+    d->quits++;
+    return 0;
+}
+
+/* terminal_open, terminal_close and quit go to the program's host calls; without a host they
+ * say they are not available. */
+static void test_mcp_desktop_tools(void)
+{
+    char why[256] = "";
+    SxMcp *m = sx_mcp_start(0, NULL, why, sizeof why);
+    CHECK(m != NULL);
+    const int fd = connect_to(sx_mcp_port(m));
+    static char out[65536];
+    memset(out, 0, sizeof out);
+    CHECK(post(fd, "/mcp",
+               "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/call\",\"params\":{\"name\":"
+               "\"terminal_open\",\"arguments\":{}}}",
+               out, sizeof out) == 200);
+    CHECK(strstr(out, "not available") != NULL);
+
+    FakeDesk d = {0, 0, 0};
+    const SxMcpHost host = {fake_open, fake_close, fake_quit, &d};
+    sx_mcp_set_host(m, &host);
+    memset(out, 0, sizeof out);
+    CHECK(post(fd, "/mcp",
+               "{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"tools/call\",\"params\":{\"name\":"
+               "\"terminal_open\",\"arguments\":{}}}",
+               out, sizeof out) == 200);
+    CHECK(strstr(out, "\"text\":\"10\"") != NULL && d.opened == 1);
+    memset(out, 0, sizeof out);
+    CHECK(post(fd, "/mcp",
+               "{\"jsonrpc\":\"2.0\",\"id\":3,\"method\":\"tools/call\",\"params\":{\"name\":"
+               "\"terminal_close\",\"arguments\":{\"terminal\":10}}}",
+               out, sizeof out) == 200);
+    CHECK(strstr(out, "\"text\":\"closed\"") != NULL && d.closed_number == 10);
+    memset(out, 0, sizeof out);
+    CHECK(post(fd, "/mcp",
+               "{\"jsonrpc\":\"2.0\",\"id\":4,\"method\":\"tools/call\",\"params\":{\"name\":"
+               "\"terminal_close\",\"arguments\":{\"terminal\":77}}}",
+               out, sizeof out) == 200);
+    CHECK(strstr(out, "no such terminal") != NULL);
+    memset(out, 0, sizeof out);
+    CHECK(post(fd, "/mcp",
+               "{\"jsonrpc\":\"2.0\",\"id\":5,\"method\":\"tools/call\",\"params\":{\"name\":"
+               "\"quit\",\"arguments\":{}}}",
+               out, sizeof out) == 200);
+    CHECK(strstr(out, "quitting") != NULL && d.quits == 1);
+    (void)close(fd);
+    sx_mcp_stop(m);
+}
+
 const TestCase mcp_tests[] = {
+    {"mcp_desktop_tools", test_mcp_desktop_tools},
     {"mcp_protocol", test_mcp_protocol},
     {"mcp_terminal_tools", test_mcp_terminal_tools},
     {"mcp_port_taken", test_mcp_port_taken},

@@ -59,6 +59,7 @@ struct SxMcp
     SDL_Condition *thread_ended;
 
     SDL_Mutex *call_lock; /* tool calls run one at a time */
+    SxMcpHost host;       /* guarded by lock */
 };
 
 typedef struct
@@ -212,6 +213,12 @@ static const ToolInfo TOOLS[] = {
      "\"required\":[\"terminal\",\"text\"]}"},
     {"tasks_list", "The task manager's list: what runs in sintranx.",
      "{\"type\":\"object\",\"properties\":{}}"},
+    {"terminal_open", "Open a new terminal window; returns its number.",
+     "{\"type\":\"object\",\"properties\":{}}"},
+    {"terminal_close", "Close a terminal window (a program running in it is stopped).",
+     "{\"type\":\"object\",\"properties\":{\"terminal\":{\"type\":\"integer\"}},"
+     "\"required\":[\"terminal\"]}"},
+    {"quit", "End sintranx.", "{\"type\":\"object\",\"properties\":{}}"},
 };
 
 #define TOOL_COUNT (sizeof TOOLS / sizeof TOOLS[0])
@@ -381,6 +388,47 @@ static cJSON *tool_tasks(SxMcp *m)
     return text_result(text, false);
 }
 
+/* The tools that change the desktop: done by the program on its UI thread (SxMcpHost). */
+static cJSON *tool_desktop(SxMcp *m, const char *n, const cJSON *args)
+{
+    SDL_LockMutex(m->lock);
+    const SxMcpHost host = m->host;
+    SDL_UnlockMutex(m->lock);
+    char text[64];
+    if (strcmp(n, "terminal_open") == 0)
+    {
+        if (host.open_terminal == NULL)
+        {
+            return text_result("terminal_open is not available", true);
+        }
+        const int number = host.open_terminal(host.ctx);
+        if (number < 0)
+        {
+            return text_result("no terminal was opened", true);
+        }
+        (void)snprintf(text, sizeof text, "%d", number);
+        return text_result(text, false);
+    }
+    if (strcmp(n, "terminal_close") == 0)
+    {
+        const cJSON *tn = cJSON_GetObjectItemCaseSensitive(args, "terminal");
+        if (host.close_terminal == NULL)
+        {
+            return text_result("terminal_close is not available", true);
+        }
+        if (!cJSON_IsNumber(tn) || host.close_terminal(host.ctx, tn->valueint) != 0)
+        {
+            return text_result("no such terminal", true);
+        }
+        return text_result("closed", false);
+    }
+    if (host.quit == NULL || host.quit(host.ctx) != 0)
+    {
+        return text_result("quit is not available", true);
+    }
+    return text_result("quitting", false);
+}
+
 static cJSON *call_tool(SxMcp *m, const cJSON *params)
 {
     const cJSON *name = cJSON_GetObjectItemCaseSensitive(params, "name");
@@ -399,6 +447,11 @@ static cJSON *call_tool(SxMcp *m, const cJSON *params)
     else if (strcmp(n, "tasks_list") == 0)
     {
         res = tool_tasks(m);
+    }
+    else if (strcmp(n, "terminal_open") == 0 || strcmp(n, "terminal_close") == 0 ||
+             strcmp(n, "quit") == 0)
+    {
+        res = tool_desktop(m, n, args);
     }
     else if (strcmp(n, "terminal_readscreen") == 0 || strcmp(n, "terminal_send") == 0 ||
              strcmp(n, "terminal_waitfor") == 0)
@@ -779,6 +832,24 @@ SxMcp *sx_mcp_start(uint16_t port, SxTasks *tasks, char *why, size_t whyn)
         return NULL;
     }
     return m;
+}
+
+void sx_mcp_set_host(SxMcp *m, const SxMcpHost *host)
+{
+    if (m == NULL)
+    {
+        return;
+    }
+    SDL_LockMutex(m->lock);
+    if (host != NULL)
+    {
+        m->host = *host;
+    }
+    else
+    {
+        memset(&m->host, 0, sizeof m->host);
+    }
+    SDL_UnlockMutex(m->lock);
 }
 
 uint16_t sx_mcp_port(const SxMcp *m)

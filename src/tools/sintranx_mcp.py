@@ -75,3 +75,14 @@ class Sintranx:
 
     def tasks(self):
         return self.call("tasks_list")
+
+    def open_terminal(self):
+        """Open a terminal window; returns its number."""
+        return int(self.call("terminal_open"))
+
+    def close_terminal(self, terminal):
+        self.call("terminal_close", terminal=terminal)
+
+    def quit(self):
+        """End sintranx."""
+        self.call("quit")

@@ -29,6 +29,24 @@
 
 typedef struct SxMcp SxMcp;
 
+/* What the server asks of the program for the tools that change the desktop. Each call is made
+ * on a connection's thread and returns when the program has done it (on its UI thread). */
+typedef struct
+{
+    int (*open_terminal)(void *ctx);             /* returns the new number, or -1 */
+    int (*close_terminal)(void *ctx, int number); /* 0, or -1 when there is no such terminal */
+    int (*quit)(void *ctx);                       /* 0: the program ends */
+    void *ctx;
+} SxMcpHost;
+
+/**
+ * @brief Give the server the program's desktop calls (terminal_open, terminal_close, quit).
+ *        Without them those tools answer that they are not available.
+ * @param m    The server; NULL does nothing.
+ * @param host Copied; NULL takes them away.
+ */
+void sx_mcp_set_host(SxMcp *m, const SxMcpHost *host);
+
 /**
  * @brief Start the server.
  * @param port  The TCP port on 127.0.0.1 (SX_MCP_PORT; 0: any free port, for tests).
