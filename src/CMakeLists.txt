@@ -119,17 +119,8 @@ target_link_libraries(sintranx_unit_tests PRIVATE mon sxcore sxkernel sxsystem s
 # One ctest entry per suite (the runner's --suite), as nd100x registers one per test program,
 # so a failure names its suite. Label "unit".
 set(SX_SUITES console shell wm tasks kernel core run mcp)
-# Test data kept packed (tests/data/README.md): unpacked into the build folder when CMake sets
-# the build up, and handed to the tests by environment. TRAP2.DOM is a file with holes; the
-# sparse tar keeps them, so it takes 16 KB on disk, not 6.3 MB.
-set(SX_TEST_DATA ${CMAKE_BINARY_DIR}/testdata)
-file(MAKE_DIRECTORY ${SX_TEST_DATA})
-execute_process(COMMAND ${CMAKE_COMMAND} -E tar xf ${CMAKE_CURRENT_SOURCE_DIR}/tests/data/TRAP2.DOM.tar.xz
-                WORKING_DIRECTORY ${SX_TEST_DATA} RESULT_VARIABLE SX_UNPACK_RC)
-if(NOT SX_UNPACK_RC EQUAL 0)
-    message(FATAL_ERROR "tests/data/TRAP2.DOM.tar.xz could not be unpacked (${SX_UNPACK_RC})")
-endif()
-set(SX_TEST_ENV "SX_TEST_DOM=${SX_TEST_DATA}/TRAP2.DOM")
+# Test data (tests/data/README.md), handed to the tests by environment.
+set(SX_TEST_ENV "SX_TEST_DOM=${CMAKE_CURRENT_SOURCE_DIR}/tests/data/TRAP2.DOM")
 
 foreach(suite IN LISTS SX_SUITES)
     add_test(NAME unit_${suite} COMMAND sintranx_unit_tests --suite ${suite})
