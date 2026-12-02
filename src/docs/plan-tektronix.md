@@ -8,6 +8,20 @@ from RetroTerm (C#, MIT), which already has it (`src/RetroTerm.Core/Terminal/Gra
 Tektronix 4014 manual (Appendix F, tables F-2, F-5), DEC's VT330/VT340 Graphics Programming,
 chapter "4010/4014 Mode", and its own study of an ND graphic terminal test program.
 
+## Owner decisions (2026-12-02)
+
+- Resolution as RetroTerm: the 5-byte 4014 form decoded, the two extra bits dropped, a
+  1024x780 picture. RetroTerm's tests copy across unchanged.
+- Character size codes accepted and ignored (grid stays 80x25); margins 1 and 2 only once
+  graphics are on the page; beam and write-through left out until a real ND program uses them;
+  hard copy (ESC ETB) skipped until sintranx has a printer. Each skipped code is counted.
+- ND's graphics extras (7-byte crosshair reply, the plane hidden until shown, filled rectangles,
+  circles - RetroTerm's NorskDataGraphicsModule) are ported NOW, with the plain Tektronix part.
+- RetroTerm is the owner's own code: the port is GPL-2.0-only like the rest of sintranx, no MIT
+  notice. RetroTerm's sample files may be copied into the test data.
+- GKS: the owner wants native GKS support, possibly as a high-level API that does not go through
+  Tektronix codes, for speed. Being analysed (src/docs/research/).
+
 ## What is ported
 
 Alpha, graph, point plot and incremental modes; omitted unchanged coordinate bytes; line styles
@@ -35,6 +49,6 @@ ENQ status; the text cursor moved to the last point when graph mode ends.
 6. GIN input: crosshair, the reply in place of a key.
 7. Drawing in `main.c` `draw_terminal` (a texture per terminal).
 8. Corpus tests: RetroTerm's gnuplot `.tek40xx` files, exact pixels.
-9. Later: 12-bit addressing, the ND `ESC "` graphics module (with the TDV 2200 work).
+9. The ND `ESC "` graphics module, 7-byte GIN reply, plane hidden until mode 17 (now, by owner decision).
 
 Not ported: RetroTerm's polygon area test (a tolerance gate), its rendering tests judged by eye.
