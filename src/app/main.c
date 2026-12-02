@@ -27,6 +27,7 @@
 #include "files.h"
 #include "wincall.h"
 #include "windemo.h"
+#include "editor.h"
 #include "console.h"
 #include "shell.h"
 #include "core.h"
@@ -81,6 +82,8 @@ static SxProcTable *s_procs;
 /* Running demo programs (start menu "Window demo"). */
 #define DEMOS_MAX 8
 static SxWinDemo *s_demos[DEMOS_MAX];
+#define EDITORS_MAX 16
+static SxEditor *s_editors[EDITORS_MAX];
 
 /* The MCP server (mcp.h): scripts and tests drive the terminals from outside. NULL when port
  * 5800 was taken; the program then runs without it. */
@@ -624,6 +627,44 @@ static void menu_window_demo(SxWm *wm, int *next_number)
     SDL_Log("window demo: %d already running", DEMOS_MAX);
 }
 
+/* The text editor, a native program on a thread of its own; spec NULL: a new text. */
+static void editor_open(const char *spec)
+{
+    for (size_t i = 0; i < EDITORS_MAX; i++)
+    {
+        if (s_editors[i] == NULL)
+        {
+            s_editors[i] = sx_editor_start(s_procs, s_win, s_runner, spec);
+            if (s_editors[i] == NULL)
+            {
+                SDL_Log("text editor: not started (no SINTRAN core, or no memory)");
+            }
+            return;
+        }
+    }
+    SDL_Log("text editor: %d already running", EDITORS_MAX);
+}
+
+static void menu_text_editor(SxWm *wm, int *next_number)
+{
+    (void)wm;
+    (void)next_number;
+    editor_open(NULL);
+}
+
+/* Editors that ended: end their records and free them. all: stop the running ones too. */
+static void editors_reap(bool all)
+{
+    for (size_t i = 0; i < EDITORS_MAX; i++)
+    {
+        if (s_editors[i] != NULL && (all || !sx_editor_running(s_editors[i])))
+        {
+            sx_editor_stop(s_editors[i]);
+            s_editors[i] = NULL;
+        }
+    }
+}
+
 /* Demos that ended: end their records and free them. all: stop the running ones too. */
 static void demos_reap(bool all)
 {
@@ -671,6 +712,7 @@ typedef struct
 static const MenuEntry MENU[] = {
     {"New terminal", menu_new_terminal},
     {"File browser", menu_file_browser},
+    {"Text editor", menu_text_editor},
     {"Window demo", menu_window_demo},
     {"Task manager", menu_task_manager},
 };
@@ -866,6 +908,10 @@ static void mouse_down(SxWm *wm, int x, int y, int clicks, int *next_number)
             if (act.kind == SX_FILES_START_PROGRAM)
             {
                 start_in_terminal(wm, next_number, act.program);
+            }
+            else if (act.kind == SX_FILES_EDIT)
+            {
+                editor_open(act.program);
             }
         }
     }
@@ -1164,6 +1210,7 @@ int main(int argc, char *argv[])
         ui_run_queue(&wm, &next_number);
         close_exited(&wm);
         demos_reap(false);
+        editors_reap(false);
         win_sync(&wm);
         if (s_quit)
         {
@@ -1178,6 +1225,7 @@ int main(int argc, char *argv[])
 
     ui_close_queue();
     demos_reap(true);
+    editors_reap(true);
     win_sync(&wm);
     while (wm.count > 0)
     {

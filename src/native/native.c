@@ -75,6 +75,17 @@ static int upper_user(const char *user, char out[SX_NATIVE_USER_MAX])
     return 0;
 }
 
+int sx_native_job(SxNative *n, int (*call)(void *), void *arg)
+{
+    int rc = -1;
+    if (n == NULL || call == NULL ||
+        sx_session_kernel_call(n->runner, n->session, call, arg, &rc) != 0)
+    {
+        return -1;
+    }
+    return rc;
+}
+
 /* ---- users ---- */
 
 typedef struct

@@ -112,6 +112,7 @@ static void test_browser(void)
     SxSession *s = sx_session_create(r, c);
     CHECK(sx_session_command(r, s, "CREATE-FILE", "SXDOC:DATA,0", why, sizeof why) == 0);
     CHECK(sx_session_command(r, s, "CREATE-FILE", "SXPRG:BPUN,0", why, sizeof why) == 0);
+    CHECK(sx_session_command(r, s, "CREATE-FILE", "SXTXT:SYMB,0", why, sizeof why) == 0);
 
     SxFiles *f = sx_files_create(r);
     CHECK(f != NULL);
@@ -134,12 +135,14 @@ static void test_browser(void)
     const char *const *files = sx_files_file_rows(f, &n);
     int doc = -1;
     int prg = -1;
+    int txt = -1;
     for (size_t i = 0; i < n; i++)
     {
         doc = (strcmp(files[i], "SXDOC:DATA") == 0) ? (int)i : doc;
         prg = (strcmp(files[i], "SXPRG:BPUN") == 0) ? (int)i : prg;
+        txt = (strcmp(files[i], "SXTXT:SYMB") == 0) ? (int)i : txt;
     }
-    CHECK(doc >= 0 && prg >= 0);
+    CHECK(doc >= 0 && prg >= 0 && txt >= 0);
 
     row_point(fr, doc, &x, &y);
     sx_files_click(f, content, x, y, 2, &act);
@@ -163,6 +166,11 @@ static void test_browser(void)
     sx_files_click(f, content, x, y, 2, &act);
     CHECK(act.kind == SX_FILES_START_PROGRAM);
     CHECK(strcmp(act.program, "(GUEST)SXPRG:BPUN") == 0);
+    row_point(fr, txt, &x, &y);
+    sx_files_click(f, content, x, y, 2, &act);
+    CHECK(act.kind == SX_FILES_EDIT && strcmp(act.program, "(GUEST)SXTXT:SYMB") == 0);
+    sx_files_click(f, content, x, y, 1, &act);
+    CHECK(act.kind == SX_FILES_NOTHING);
 
     sx_files_destroy(r, f);
     sx_console_close(c);

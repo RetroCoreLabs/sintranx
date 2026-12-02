@@ -38,7 +38,8 @@ typedef struct SxFiles SxFiles;
 typedef enum
 {
     SX_FILES_NOTHING = 0,
-    SX_FILES_START_PROGRAM /* start SxFilesAction.program in a new terminal */
+    SX_FILES_START_PROGRAM, /* start SxFilesAction.program in a new terminal */
+    SX_FILES_EDIT           /* open SxFilesAction.program, a text file, in the text editor */
 } SxFilesActionKind;
 
 typedef struct

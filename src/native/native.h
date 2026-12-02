@@ -159,4 +159,11 @@ int sx_native_file_info(SxNative *n, const char *user, const char *name_type, Sx
  */
 void sx_native_fact_text(const SxNativeFact *f, bool is_date, char *out, size_t size);
 
+/**
+ * @brief Run a job on the kernel thread with the door's session served (the other parts of the
+ *        native door are made of this).
+ * @return What the job returned; -1 also when the kernel did not answer.
+ */
+int sx_native_job(SxNative *n, int (*call)(void *), void *arg);
+
 #endif /* NATIVE_H */

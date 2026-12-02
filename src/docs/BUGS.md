@@ -175,3 +175,13 @@ phase 1) and does not carry out cursor and erase sequences. Settled by: the term
 started alone, port 5800 refused and bash reported Killed. The same steps then ran three times
 without it. The system log (dmesg) showed no out-of-memory kill of the program. Settled by: a run
 that shows who sent it.
+
+## S17 - A file open in one session is not kept from another
+
+ndmonlib's open check (`mon_file_table.c`, `open_again_answer`) looks only at the files of the
+same session. SINTRAN III has the texts 155B FILE ALREADY OPENED BY ANOTHER USER and 156B FILE
+ALREADY OPENED FOR WRITE BY ANOTHER USER; nothing in the open path gives them. So two editors, or
+an editor and an ND program in another terminal, can have one file open for writing. The editor
+refuses a save when the file has changed since it was opened. Settled by: nd-lang measuring on
+lane 2 which opens by another user and another terminal of the same user are refused, with which
+code, and ndmonlib checking across sessions.

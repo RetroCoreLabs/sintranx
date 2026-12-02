@@ -2,8 +2,8 @@
 
 Outstanding work only; finished items are deleted.
 
-**Next:** now (owner, 2026-12-02), before the graphics library: first the window call's menu bar,
-text area and dialogs (W8, only these), then E1.
+**Next:** E4 (clipboard and undo) or E2 (national variants). Open, edit and save of 7-bit text is
+built (`native/nativetext.h`, `apps/editor.h`); the menus have no Cut, Copy, Paste or Undo yet.
 
 ## What the owner asked for (2026-12-02)
 
@@ -32,22 +32,18 @@ open for editing (LED UPDATE-FILE); a recovery copy that survives a crash (PED, 
 
 ## Steps
 
-### E1. File in and out through the monitor calls
+### E1. File in and out: what is left
 
-- Open with the caller's rights through ndmonlib's file layer (the same open check a MON call
-  gets); reserve the file while it is open for editing, as LED UPDATE-FILE does; a refused open
-  or reservation is shown with SINTRAN's own error text.
-- Read: bytes as the monitor calls give them: a flagged file (`"ndfs.parity": true` in its .xat)
-  is plain text on the host and the call **adds** even parity in bit 7, a raw file is read as it
-  is (ndmonlib `docs/parity.md`, `mon_file_table.h`). So the editor, like an ND program, takes bit
-  7 off what it reads and puts even parity on what it writes; a byte with odd parity written to a
-  flagged file takes the flag off the file.
-- Save: written back through the same calls, so a flagged file keeps its flag. **To check
-  first:** how a monitor call makes a file shorter when the new text is shorter than the old
-  (the SINTRAN way to set the end of file); measured on lane 2 by nd-lang if ndmonlib has no
-  call for it yet. No host file I/O in the editor.
-- Line ends: SINTRAN text files end lines with CR LF or CR; read both, write what the file had
-  (to check on real files from the disc images before deciding the default for a new file).
+- The file is held open with access code 2 while it is edited, which keeps out only opens of the
+  same session: ndmonlib has no check between sessions (BUGS S17). Until it has, a save refuses
+  when the file is no longer what was opened.
+- A save writes in place (sequential write open, the one whose close sets the length): the file
+  layer has no "replace when complete". A failed write puts the old text back; a crash of
+  sintranx in the middle of a save can leave the file half written.
+- Refused by name: a raw file whose bytes do not show if they have parity (saving text that
+  would differ), line ends of more than one kind, control characters other than TAB, over 1 MiB,
+  a new file in another user's directory, a scratch file, a version in the name.
+- A file the user may read but not write cannot be opened: a read only open is not built.
 
 ### E2. Characters: 7-bit file, 8-bit window
 
@@ -57,15 +53,6 @@ open for editing (LED UPDATE-FILE); a recovery copy that survives a crash (PED, 
 - A character the variant cannot write in 7 bits is refused on save, by name and with its
   line and column - never replaced silently.
 
-### E3. The window
-
-Built on the window call (MON 175B) as a native program, so it is the first real user of the
-element kinds the call does not have yet (`plan-native-apps.md` W8). The window has maximise
-and minimise buttons beside the close box (owner, 2026-12-02), and is resizable. Elements: a menu bar, a multi-line
-text area (sintranx edits it, as decided for text fields), a file dialog (users and
-directories the caller may see, from the native door), a yes/no box, a status line (file name,
-line, column, "changed").
-
 ### E4. Cut, copy, paste
 
 The sintranx clipboard (`plan-native-apps.md` OS part 11): Ctrl+X, Ctrl+C, Ctrl+V and the Edit
@@ -74,25 +61,20 @@ and UTF-8 there. Undo of the last change (Ctrl+Z), at least one step.
 
 ### E5. Safety
 
-- Unsaved text: asked before New, Open, Exit and closing the window (PED, LED).
+- Closing sintranx itself stops the editors without asking: unsaved text is lost.
 - A recovery copy written to the user's scratch file while editing, offered on the next start
   after a crash (PED and LED's `@`).
-- The program's process record frees the reservation and the window when the editor ends or
-  crashes.
 
 ### E6. Start and tests
 
-- Start menu row "Text editor"; in the file browser, double-click on a text file (:SYMB, :TEXT,
-  :PLNC, ...) opens it in the editor.
-- Tests: read and save round trip on flagged and raw files (bytes equal); a Norwegian file
-  read and saved unchanged; a refused character named; a file opened by another program
-  refused by its reservation; the recovery copy after a killed editor; cut and paste through
-  the clipboard; all driven through the MCP server, no desktop automation.
+- Which more file types open in the editor from the file browser (now :SYMB, :TEXT, :PLNC).
+- Tests: a Norwegian file read and saved unchanged; a file opened by another program refused by
+  its reservation (S17); the recovery copy after a killed editor; cut and paste through the
+  clipboard; the editor driven through the MCP server (it has no tools for mouse and keys on a
+  program window; the tests use the window call service).
 
 ## Depends on
 
-- W2 (the rebuilt window call) and W8 (menu bar, text area, dialogs): the editor is built after
-  them, on 175B (owner, 2026-12-02).
 - The `.snx` format (step 6 of `plan-native-apps.md`); until then the editor is a native
   program inside sintranx, like the file browser.
 
@@ -100,5 +82,3 @@ and UTF-8 there. Undo of the last change (Ctrl+Z), at least one step.
 
 - National variant: each user has a default in their settings; a View menu switches it for the
   open file and redraws. Not stored with the file.
-- Built after W2 and the menus / text area / dialogs of the window call, not before.
-- Maximise and minimise buttons on the editor window.

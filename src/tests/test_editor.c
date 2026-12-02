@@ -1,0 +1,316 @@
+/*
+ * test_editor.c - the text editor (apps/editor.h) as the desktop sees it: its windows, keys and
+ * clicks given to the window call service. No window is opened on the host.
+ *
+ * SPDX-License-Identifier: GPL-2.0-only
+ * Copyright (C) 2026 RetroCore Labs
+ *
+ * This program is free software; you can redistribute it and/or modify it under the terms of
+ * the GNU General Public License version 2 as published by the Free Software Foundation.
+ * See the LICENSE file in the repository root.
+ *
+ * Each test makes a SINTRAN root of its own in /tmp and removes the whole folder at the end.
+ */
+#define _XOPEN_SOURCE 700
+
+#include <ftw.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/stat.h>
+
+#include <SDL3/SDL.h>
+
+#include "core.h"
+#include "editdialogs.h"
+#include "editor.h"
+#include "kernel.h"
+#include "run.h"
+#include "test.h"
+
+#define CTRL_F 006
+#define CTRL_N 016
+#define CTRL_O 017
+#define CTRL_S 023
+
+#define WAIT_FOR(cond)                                                                         \
+    do                                                                                         \
+    {                                                                                          \
+        const Uint64 end_ = SDL_GetTicks() + 5000;                                             \
+        while (!(cond) && SDL_GetTicks() < end_)                                               \
+        {                                                                                      \
+            SDL_Delay(5);                                                                      \
+        }                                                                                      \
+    } while (0)
+
+static int remove_entry(const char *path, const struct stat *st, int flag, struct FTW *ftw)
+{
+    (void)st;
+    (void)flag;
+    (void)ftw;
+    return remove(path);
+}
+
+typedef struct
+{
+    char dir[32];
+    SxKernel *k;
+    SxRunner *r;
+    SxWinService *w;
+    SxTasks *tasks;
+    SxProcTable *procs;
+} Desk;
+
+static void put_host(const Desk *d, const char *name, const char *text)
+{
+    char path[200];
+    (void)snprintf(path, sizeof path, "%s/%s", d->dir, name);
+    FILE *f = fopen(path, "wb");
+    CHECK(f != NULL && fputs(text, f) >= 0 && fclose(f) == 0);
+}
+
+static bool host_is(const Desk *d, const char *name, const char *text)
+{
+    char path[200];
+    char got[256] = "";
+    (void)snprintf(path, sizeof path, "%s/%s", d->dir, name);
+    FILE *f = fopen(path, "rb");
+    if (f == NULL)
+    {
+        return false;
+    }
+    got[fread(got, 1, sizeof got - 1, f)] = '\0';
+    (void)fclose(f);
+    return strcmp(got, text) == 0;
+}
+
+static void desk_up(Desk *d)
+{
+    (void)snprintf(d->dir, sizeof d->dir, "/tmp/sxedtXXXXXX");
+    CHECK(mkdtemp(d->dir) != NULL);
+    put_host(d, "USERS.JSON",
+             "{\"users\":[{\"name\":\"SYSTEM\",\"directory_index\":0,\"user_index\":0},"
+             "{\"name\":\"GUEST\",\"directory_index\":0,\"user_index\":9}]}\n");
+    char path[60];
+    (void)snprintf(path, sizeof path, "%s/GUEST", d->dir);
+    CHECK(mkdir(path, 0777) == 0);
+    put_host(d, "GUEST/A.SYMB", "ONE\r\nTWO\r\n");
+    put_host(d, "GUEST/A.SYMB.xat", "{\"ndfs.parity\": true}\n");
+    d->k = sx_kernel_start();
+    CHECK(sx_core_start(d->k, d->dir) == 0);
+    char why[512] = "";
+    d->r = sx_runner_create(d->k, d->dir, why, sizeof why);
+    CHECK(d->r != NULL);
+    CHECK(sx_runner_set_user(d->r, "GUEST", why, sizeof why) == 0);
+    d->w = sx_win_create();
+    d->tasks = sx_tasks_create();
+    d->procs = sx_procs_create(d->w, d->tasks);
+}
+
+static void desk_down(Desk *d)
+{
+    sx_procs_destroy(d->procs);
+    sx_tasks_destroy(d->tasks);
+    sx_win_destroy(d->w);
+    sx_runner_destroy(d->r);
+    CHECK(sx_core_stop(d->k) == 0);
+    sx_kernel_stop(d->k);
+    (void)nftw(d->dir, remove_entry, 16, FTW_DEPTH | FTW_PHYS);
+}
+
+static int s_shown; /* the desktop's window ids */
+
+/* The next window, put on screen; its title must begin so (a file name may already be in it). */
+static SxWinNew next_window(Desk *d, const char *title)
+{
+    SxWinNew n;
+    memset(&n, 0, sizeof n);
+    WAIT_FOR(sx_win_next_new(d->w, &n));
+    CHECK(n.handle != 0 && strncmp(n.title, title, strlen(title)) == 0);
+    if (strncmp(n.title, title, strlen(title)) != 0)
+    {
+        printf("window '%s', expected '%s'\n", n.title, title);
+    }
+    sx_win_set_shown(d->w, n.handle, ++s_shown);
+    sx_win_focus(d->w, n.handle);
+    return n;
+}
+
+/* Wait for the title; one it had when it was shown counts, so ask only for new ones after. */
+static void title_is(Desk *d, const SxWinNew *win, const char *title)
+{
+    bool ok = strcmp(win->title, title) == 0;
+    const Uint64 end = SDL_GetTicks() + 5000;
+    while (!ok && SDL_GetTicks() < end)
+    {
+        SxWinChange c;
+        while (sx_win_next_change(d->w, &c))
+        {
+            ok = ok || (c.handle == win->handle && c.title_changed && strcmp(c.title, title) == 0);
+        }
+        SDL_Delay(5);
+    }
+    CHECK(ok);
+}
+
+static void type(Desk *d, uint32_t window, const char *text)
+{
+    for (; *text != '\0'; text++)
+    {
+        sx_win_key(d->w, window, 0, (uint16_t)(unsigned char)*text, 0);
+    }
+}
+
+/* Click a dialog's button. The service puts elements a moment after the window. */
+static void button(Desk *d, const SxWinNew *n, int index)
+{
+    const size_t before = sx_win_count(d->w);
+    const Uint64 end = SDL_GetTicks() + 5000;
+    while (sx_win_count(d->w) >= before && SDL_GetTicks() < end)
+    {
+        sx_win_click(d->w, n->handle, SX_DLG_BUTTON_X + (index * SX_DLG_BUTTON_STEP) + 8,
+                     n->h - SX_DLG_BUTTON_FROM_BOTTOM + 8, 1, 0);
+        SDL_Delay(20);
+    }
+}
+
+/* Opened with a file, changed, saved with Ctrl+S, closed with the close box. */
+static void test_open_save(void)
+{
+    Desk d;
+    desk_up(&d);
+    SxEditor *e = sx_editor_start(d.procs, d.w, d.r, "(GUEST)A:SYMB");
+    CHECK(e != NULL);
+    const SxWinNew win = next_window(&d, "Text editor");
+    CHECK(win.flags == (SX_WIN_FLAG_RESIZABLE | SX_WIN_FLAG_MAXIMISE | SX_WIN_FLAG_MINIMISE));
+    title_is(&d, &win, "Text editor - (GUEST)A:SYMB");
+    type(&d, win.handle, "X\r");
+    sx_win_resized(d.w, win.handle, 500, 300);
+    sx_win_key(d.w, win.handle, 0, CTRL_S, SX_WIN_MOD_CTRL);
+    WAIT_FOR(host_is(&d, "GUEST/A.SYMB", "X\r\nONE\r\nTWO\r\n"));
+    CHECK(host_is(&d, "GUEST/A.SYMB", "X\r\nONE\r\nTWO\r\n"));
+    sx_win_close_box(d.w, win.handle); /* nothing unsaved: not asked */
+    WAIT_FOR(!sx_editor_running(e));
+    CHECK(!sx_editor_running(e));
+    sx_editor_stop(e);
+    CHECK(sx_win_count(d.w) == 0 && sx_procs_count(d.procs) == 0);
+    desk_down(&d);
+}
+
+/* Unsaved text: Cancel goes on, Save saves, Do not save loses. */
+static void test_unsaved(void)
+{
+    Desk d;
+    desk_up(&d);
+    SxEditor *e = sx_editor_start(d.procs, d.w, d.r, "A");
+    const SxWinNew win = next_window(&d, "Text editor");
+    title_is(&d, &win, "Text editor - (GUEST)A:SYMB");
+    type(&d, win.handle, "X");
+    sx_win_close_box(d.w, win.handle);
+    SxWinNew ask = next_window(&d, "Text editor");
+    button(&d, &ask, 2);
+    CHECK(sx_editor_running(e) && host_is(&d, "GUEST/A.SYMB", "ONE\r\nTWO\r\n"));
+    sx_win_focus(d.w, win.handle);
+    sx_win_key(d.w, win.handle, 0, CTRL_N, SX_WIN_MOD_CTRL);
+    ask = next_window(&d, "Text editor");
+    button(&d, &ask, 0);
+    title_is(&d, &win, "Text editor");
+    CHECK(host_is(&d, "GUEST/A.SYMB", "XONE\r\nTWO\r\n"));
+    sx_win_focus(d.w, win.handle);
+    type(&d, win.handle, "LOST");
+    sx_win_close_box(d.w, win.handle);
+    ask = next_window(&d, "Text editor");
+    button(&d, &ask, 1);
+    WAIT_FOR(!sx_editor_running(e));
+    CHECK(!sx_editor_running(e));
+    sx_editor_stop(e);
+    CHECK(host_is(&d, "GUEST/A.SYMB", "XONE\r\nTWO\r\n"));
+    desk_down(&d);
+}
+
+/* A new text saved under a name; opened again from the Open dialog's list. */
+static void test_dialogs(void)
+{
+    Desk d;
+    desk_up(&d);
+    SxEditor *e = sx_editor_start(d.procs, d.w, d.r, NULL);
+    const SxWinNew win = next_window(&d, "Text editor");
+    WAIT_FOR(sx_win_count(d.w) >= 13);
+    type(&d, win.handle, "C\r");
+    sx_win_key(d.w, win.handle, 0, CTRL_S, SX_WIN_MOD_CTRL);
+    SxWinNew dlg = next_window(&d, "Save as");
+    WAIT_FOR(sx_win_count(d.w) >= 19);
+    SDL_Delay(100); /* the keyboard is put in the name field after the elements are made */
+    type(&d, dlg.handle, "NEW");
+    button(&d, &dlg, 0);
+    title_is(&d, &win, "Text editor - (GUEST)NEW:SYMB");
+    CHECK(host_is(&d, "GUEST/NEW.SYMB", "C\r\n"));
+    sx_win_focus(d.w, win.handle);
+    sx_win_key(d.w, win.handle, 0, CTRL_O, SX_WIN_MOD_CTRL);
+    dlg = next_window(&d, "Open");
+    WAIT_FOR(sx_win_count(d.w) >= 19);
+    SDL_Delay(100);
+    sx_win_click(d.w, dlg.handle, SX_DLG_FILES_X + 8, SX_DLG_LISTS_Y + 10, 1, 0);
+    SDL_Delay(100);
+    button(&d, &dlg, 0);
+    title_is(&d, &win, "Text editor - (GUEST)A:SYMB");
+    /* Find, in the opened text: "two" is found and typed over. */
+    sx_win_focus(d.w, win.handle);
+    sx_win_key(d.w, win.handle, 0, CTRL_F, SX_WIN_MOD_CTRL);
+    dlg = next_window(&d, "Find");
+    SDL_Delay(100);
+    type(&d, dlg.handle, "two\r");
+    SDL_Delay(100);
+    button(&d, &dlg, 1);
+    SDL_Delay(100);
+    sx_win_focus(d.w, win.handle);
+    type(&d, win.handle, "2");
+    sx_win_key(d.w, win.handle, 0, CTRL_S, SX_WIN_MOD_CTRL);
+    WAIT_FOR(host_is(&d, "GUEST/A.SYMB", "ONE\r\n2\r\n"));
+    CHECK(host_is(&d, "GUEST/A.SYMB", "ONE\r\n2\r\n"));
+    sx_editor_stop(e);
+    desk_down(&d);
+}
+
+/* Two editors on one file, each with a session of its own: ndmonlib keeps no reservation between
+ * sessions (src/docs/BUGS.md S17), the later save finds the file changed and is refused. And a
+ * file that cannot be opened is told of with SINTRAN's text in a box. */
+static void test_two_editors(void)
+{
+    Desk d;
+    desk_up(&d);
+    SxEditor *a = sx_editor_start(d.procs, d.w, d.r, "A:SYMB");
+    const SxWinNew wa = next_window(&d, "Text editor");
+    title_is(&d, &wa, "Text editor - (GUEST)A:SYMB");
+    SxEditor *b = sx_editor_start(d.procs, d.w, d.r, "A:SYMB");
+    const SxWinNew wb = next_window(&d, "Text editor");
+    title_is(&d, &wb, "Text editor - (GUEST)A:SYMB");
+    type(&d, wa.handle, "A");
+    sx_win_key(d.w, wa.handle, 0, CTRL_S, SX_WIN_MOD_CTRL);
+    WAIT_FOR(host_is(&d, "GUEST/A.SYMB", "AONE\r\nTWO\r\n"));
+    type(&d, wb.handle, "B");
+    sx_win_key(d.w, wb.handle, 0, CTRL_S, SX_WIN_MOD_CTRL);
+    SxWinNew box = next_window(&d, "Not saved");
+    button(&d, &box, 0);
+    CHECK(host_is(&d, "GUEST/A.SYMB", "AONE\r\nTWO\r\n"));
+    SxEditor *c = sx_editor_start(d.procs, d.w, d.r, "NONE:SYMB");
+    (void)next_window(&d, "Text editor");
+    box = next_window(&d, "Not opened");
+    button(&d, &box, 0);
+    /* Stopped with a dialog open and text unsaved. */
+    sx_win_close_box(d.w, wb.handle);
+    (void)next_window(&d, "Text editor");
+    sx_editor_stop(b);
+    sx_editor_stop(a);
+    sx_editor_stop(c);
+    CHECK(sx_win_count(d.w) == 0 && sx_procs_count(d.procs) == 0);
+    desk_down(&d);
+}
+
+const TestCase editor_tests[] = {
+    {"editor_open_save", test_open_save},
+    {"editor_unsaved", test_unsaved},
+    {"editor_dialogs", test_dialogs},
+    {"editor_two", test_two_editors},
+    {NULL, NULL},
+};

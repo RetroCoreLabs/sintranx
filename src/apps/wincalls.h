@@ -1,0 +1,92 @@
+/*
+ * wincalls.h - MON 175B for a native program: one routine a call (window-call-design.md).
+ *
+ * SPDX-License-Identifier: GPL-2.0-only
+ * Copyright (C) 2026 RetroCore Labs
+ *
+ * This program is free software; you can redistribute it and/or modify it under the terms of
+ * the GNU General Public License version 2 as published by the Free Software Foundation.
+ * See the LICENSE file in the repository root.
+ *
+ * The program's call memory (proc/proc.h) has the request block at 0 and a text at
+ * SX_CALLS_TEXT_AT; each routine fills both and makes the call on the calling thread, which is
+ * the program's own.
+ */
+#ifndef WINCALLS_H
+#define WINCALLS_H
+
+#include <stdbool.h>
+#include <stddef.h>
+#include <stdint.h>
+
+#include "ui.h"
+#include "wincall.h"
+
+#define SX_CALLS_TEXT_AT SX_WIN_BLOCK_MAX
+#define SX_CALLS_MEMORY  (SX_CALLS_TEXT_AT + SX_WIN_TEXT_MAX)
+
+/** Who calls. */
+typedef struct
+{
+    SxWinService *w;
+    uint32_t number;        /* the process record's */
+    uint8_t *memory;        /* SX_CALLS_MEMORY bytes, the record's */
+    const SxWinMemory *mem; /* access to it, the record's */
+} SxCalls;
+
+/** An event. */
+typedef struct
+{
+    uint16_t kind; /* SxWinEventKind */
+    uint32_t window;
+    uint32_t element;
+    uint16_t x;
+    uint16_t y;
+    uint16_t character;
+    uint32_t value;
+} SxCallsEvent;
+
+/** @brief OPEN-WINDOW. The handle, 0 when refused. */
+uint32_t sx_calls_open(SxCalls *c, int w, int h, uint16_t flags, const char *title);
+
+/** @brief CLOSE-WINDOW; what is in it goes too. */
+void sx_calls_close(SxCalls *c, uint32_t window);
+
+/** @brief SET-TITLE. */
+void sx_calls_title(SxCalls *c, uint32_t window, const char *title);
+
+/** @brief CREATE-ELEMENT; w and h 0: natural. The handle, 0 when refused. */
+uint32_t sx_calls_create(SxCalls *c, SxWinElementKind kind, uint32_t parent, SxRect r,
+                         const char *text);
+
+/** @brief SET-TEXT of a label, button or field. */
+void sx_calls_set_text(SxCalls *c, uint32_t handle, const char *text);
+
+/** @brief GET-TEXT of a field into out, ended with a zero, cut at size. */
+void sx_calls_get_text(SxCalls *c, uint32_t field, char *out, size_t size);
+
+/** @brief SET-PROPERTY. The status. */
+int sx_calls_set(SxCalls *c, uint32_t handle, SxWinProperty property, uint32_t value);
+
+/** @brief GET-PROPERTY; 0 when refused. */
+uint32_t sx_calls_get(SxCalls *c, uint32_t handle, SxWinProperty property);
+
+/** @brief Replace the whole text of a text area. 0, or -1 when a piece was refused. */
+int sx_calls_put_area(SxCalls *c, uint32_t area, const uint8_t *text, size_t length);
+
+/** @brief Read the whole text of a text area (SDL_free it; never NULL on success). 0 or -1. */
+int sx_calls_read_area(SxCalls *c, uint32_t area, uint8_t **text, size_t *length);
+
+/** @brief Put a row last in a list. */
+void sx_calls_add_row(SxCalls *c, uint32_t list, const char *text);
+
+/** @brief Take all rows out of a list. */
+void sx_calls_clear_rows(SxCalls *c, uint32_t list);
+
+/** @brief SET-TIMER, repeating. */
+void sx_calls_timer(SxCalls *c, uint32_t ms);
+
+/** @brief WAIT-EVENT with no time limit. False: the program is being stopped. */
+bool sx_calls_wait(SxCalls *c, SxCallsEvent *out);
+
+#endif /* WINCALLS_H */

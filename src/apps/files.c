@@ -253,6 +253,15 @@ static bool is_program(const char *name_type)
                              SDL_strcasecmp(colon, ":DOM") == 0);
 }
 
+/* A text file, opened in the editor (src/docs/plan-editor.md). */
+static bool is_text(const char *name_type)
+{
+    const char *colon = strrchr(name_type, ':');
+    return colon != NULL && (SDL_strcasecmp(colon, ":SYMB") == 0 ||
+                             SDL_strcasecmp(colon, ":TEXT") == 0 ||
+                             SDL_strcasecmp(colon, ":PLNC") == 0);
+}
+
 void sx_files_click(SxFiles *f, SxRect content, int x, int y, int clicks, SxFilesAction *out)
 {
     if (out == NULL)
@@ -288,9 +297,9 @@ void sx_files_click(SxFiles *f, SxRect content, int x, int y, int clicks, SxFile
     f->file_sel = i;
     load_info(f);
     const char *nt = f->files[i].name_type;
-    if (clicks >= 2 && is_program(nt))
+    if (clicks >= 2 && (is_program(nt) || is_text(nt)))
     {
-        out->kind = SX_FILES_START_PROGRAM;
+        out->kind = is_program(nt) ? SX_FILES_START_PROGRAM : SX_FILES_EDIT;
         (void)snprintf(out->program, sizeof out->program, "(%s)%s", f->users[f->user_sel], nt);
     }
 }
