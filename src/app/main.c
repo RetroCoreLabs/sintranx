@@ -21,8 +21,10 @@
  */
 #include <SDL3/SDL.h>
 #include <SDL3/SDL_main.h>
+#include <signal.h>
 #include <stdint.h>
 #include <stdio.h>
+#include <stdlib.h>
 
 #include "files.h"
 #include "wincall.h"
@@ -32,6 +34,7 @@
 #include "cliptext.h"
 #include "console.h"
 #include "shell.h"
+#include "admin.h"
 #include "core.h"
 #include "kernel.h"
 #include "logout.h"
@@ -89,8 +92,13 @@ typedef enum
 {
     PAGE_LOGIN,  /* user and password */
     PAGE_CHOOSE, /* his password has only SINTRAN's word: he must choose one */
-    PAGE_CHANGE  /* Change password, from the start menu */
+    PAGE_CHANGE, /* Change password, from the start menu */
+    PAGE_SHUTDOWN, /* user and password of an admin who wants a shutdown */
+    PAGE_ASK,      /* a shutdown asks about what still runs */
+    PAGE_DOWN      /* shutting down: nothing to do */
 } PageMode;
+
+#define PAGE_NOTE_FIT 51u /* characters in a note that the page shows (login/page.c) */
 
 static SxPage s_page;
 static PageMode s_page_mode;
@@ -121,6 +129,52 @@ static SxSubsystems *s_subsystems;
 /* The program window (MON 175B) that got the last mouse press, by desktop id, -1 none: it gets
  * the moves and the release too, wherever the mouse is by then. */
 static int s_mouse_window = -1;
+
+/* The ssh server (ssh.h); NULL: none, or a shutdown has it. */
+static SxSsh *s_ssh;
+
+/* A shutdown (plan-sessions.md section 4). */
+static struct
+{
+    enum
+    {
+        SHUTDOWN_NONE,
+        SHUTDOWN_ASKING, /* programs close, or a question is shown */
+        SHUTDOWN_ENDING,
+        SHUTDOWN_DONE,  /* all has ended: the loop ends */
+        SHUTDOWN_FORCED /* not all has ended in time: the process ends as it is */
+    } phase;
+    uint32_t session; /* asking: the session shown when it began */
+    uint32_t box;     /* the question's program number, 0 not yet */
+    Uint64 ask_at;
+    SxLogoutAsked asked;
+    SDL_AtomicInt answer; /* SX_QUESTION_ */
+    Uint64 since;         /* ending: the stage's start */
+    bool system;          /* ending: the sessions have ended, session 0's programs are next */
+    uint64_t asked_at;
+    SDL_AtomicInt ssh_gone;
+} s_shutdown;
+
+/* The question whether the desktop's user is an admin, on its thread. */
+static struct
+{
+    SDL_Thread *thread; /* NULL: none */
+    SDL_AtomicInt done;
+    char user[SX_LOGIN_USER_MAX];
+    uint32_t session;
+    Uint64 since;
+    bool told; /* that it takes long */
+    bool yes;
+} s_admin;
+
+/* SIGINT or SIGTERM came: the host wants sintranx to end now, without a question. */
+static volatile sig_atomic_t s_signal;
+
+static void on_signal(int number)
+{
+    (void)number;
+    s_signal = 1;
+}
 
 /* The MCP server (mcp.h): scripts and tests drive the terminals from outside. NULL when port
  * 5800 was taken; the program then runs without it. */
@@ -463,14 +517,17 @@ typedef enum
     UI_QUIT,
     UI_LOCK,
     UI_LOGIN,
-    UI_LOGOUT
+    UI_LOGOUT,
+    UI_SHUTDOWN,       /* session: the one whose user may */
+    UI_SHUTDOWN_ANSWER /* to a shutdown that asks */
 } UiKind;
 
 typedef struct UiRequest
 {
     UiKind kind;
     int number;
-    const char *user; /* UI_LOGIN; UI_LOGOUT: the answer, "" none */
+    uint32_t session; /* UI_SHUTDOWN */
+    const char *user; /* UI_LOGIN; UI_LOGOUT, UI_SHUTDOWN: the answer, "" none */
     char *out;        /* gets the answer, or why it was refused; NULL: none */
     size_t outn;
     int result;
@@ -484,6 +541,15 @@ static UiRequest *s_ui_queue;
 static bool s_ui_closed;
 static Uint32 s_ui_event;  /* the SDL event type that wakes the loop */
 static bool s_quit;        /* UI thread only: a quit was asked for */
+
+/* Any thread: the loop makes a round. */
+static void wake_loop(void)
+{
+    SDL_Event ev;
+    SDL_zero(ev);
+    ev.type = s_ui_event;
+    (void)SDL_PushEvent(&ev);
+}
 
 static int ui_send(UiRequest *request)
 {
@@ -502,10 +568,7 @@ static int ui_send(UiRequest *request)
     }
     *tail = r;
     SDL_UnlockMutex(s_ui_lock);
-    SDL_Event ev;
-    SDL_zero(ev);
-    ev.type = s_ui_event;
-    (void)SDL_PushEvent(&ev);
+    wake_loop();
     SDL_LockMutex(s_ui_lock);
     while (!r->done)
     {
@@ -589,6 +652,11 @@ static void capitals(char *out, size_t outn, const char *user)
  * terminal. Returns 0; -1 when refused (why says why). */
 static int desktop_enter(SxWm *wm, int *next_number, const char *user, char *why, size_t whyn)
 {
+    if (s_shutdown.phase >= SHUTDOWN_ENDING)
+    {
+        (void)snprintf(why, whyn, "sintranx is shutting down");
+        return -1;
+    }
     if (s_login != 0)
     {
         (void)snprintf(why, whyn, "%s is logged in on the desktop", login_user_name());
@@ -709,6 +777,7 @@ static struct
     char old[SX_PAGE_TEXT_MAX + 1]; /* the typed password; kept while the user must choose one */
     char text[SX_PAGE_TEXT_MAX + 1];
     SxPasswordAnswer answer;
+    bool admin; /* for a shutdown */
     int rc; /* the change */
     char why[SX_PAGE_LINE_MAX + 1];
 } s_check;
@@ -716,9 +785,12 @@ static struct
 static int SDLCALL check_thread(void *arg)
 {
     (void)arg;
-    if (s_check.mode == PAGE_LOGIN)
+    if (s_check.mode == PAGE_LOGIN || s_check.mode == PAGE_SHUTDOWN)
     {
         s_check.answer = check_password(s_check.user, s_check.old);
+        /* Who may is told only to who knows the password. */
+        s_check.admin = s_check.mode == PAGE_SHUTDOWN && may_enter(s_check.answer) &&
+                        sx_admin(s_runner, s_check.user);
     }
     else
     {
@@ -727,10 +799,7 @@ static int SDLCALL check_thread(void *arg)
     }
     sx_password_wipe(s_check.text, sizeof s_check.text);
     SDL_SetAtomicInt(&s_check.done, 1);
-    SDL_Event ev;
-    SDL_zero(ev);
-    ev.type = s_ui_event;
-    (void)SDL_PushEvent(&ev);
+    wake_loop();
     return 0;
 }
 
@@ -774,6 +843,30 @@ static void login_checked(SxWm *wm, int *next_number)
     sx_page_set_focus(&s_page, 1);
 }
 
+static void shutdown_begin(SxWm *wm);
+
+/* The page's thread has ended with the check of who wants a shutdown. */
+static void shutdown_checked(SxWm *wm)
+{
+    char why[256] = "";
+    if (may_enter(s_check.answer) && s_check.admin)
+    {
+        shutdown_begin(wm);
+        return;
+    }
+    if (may_enter(s_check.answer))
+    {
+        (void)snprintf(why, sizeof why, SX_NOTICE_NOT_ADMIN, s_check.user);
+    }
+    else
+    {
+        (void)snprintf(why, sizeof why, "%s", refused_text(s_check.answer));
+    }
+    sx_page_wipe(&s_page, 1);
+    sx_page_set_error(&s_page, why);
+    sx_page_set_focus(&s_page, 1);
+}
+
 /* Once a frame: the page's thread, when it has ended. */
 static void check_tick(SxWm *wm, int *next_number)
 {
@@ -788,6 +881,10 @@ static void check_tick(SxWm *wm, int *next_number)
     if (!late && s_check.mode == PAGE_LOGIN)
     {
         login_checked(wm, next_number);
+    }
+    else if (!late && s_check.mode == PAGE_SHUTDOWN)
+    {
+        shutdown_checked(wm);
     }
     else if (!late && s_check.rc != 0)
     {
@@ -886,12 +983,10 @@ static void logout_forget(void)
     SDL_SetAtomicInt(&s_logout.answer, SX_QUESTION_OPEN);
 }
 
-/* The log-out itself: nothing starts in the session any more, its terminals and windows go, its
- * programs are told to end, the page shows. */
-static void logout_go(SxWm *wm)
+/* End a desktop session: nothing starts in it any more, its terminals and windows go, its programs
+ * are told to end. */
+static void session_end(SxWm *wm, uint32_t session)
 {
-    const uint32_t session = s_login;
-    logout_forget();
     (void)sx_login_set_ending(s_logins, session);
     for (size_t i = 0; i < SX_LOGINS_MAX; i++)
     {
@@ -912,8 +1007,17 @@ static void logout_go(SxWm *wm)
         }
     }
     sx_logout_stop(s_subsystems, s_procs, session);
+}
+
+/* The log-out itself; the page shows. */
+static void logout_go(SxWm *wm)
+{
+    logout_forget();
+    session_end(wm, s_login);
     page_show(wm);
 }
+
+static void shutdown_forget(SxWm *wm);
 
 static void logout_begin(SxWm *wm)
 {
@@ -922,6 +1026,7 @@ static void logout_begin(SxWm *wm)
     {
         return;
     }
+    shutdown_forget(wm);
     logout_forget();
     if (sx_logout_left(s_subsystems, s_procs, s_login, 0, names, sizeof names) == 0)
     {
@@ -1044,6 +1149,373 @@ static int desktop_logout(SxWm *wm, const char *answer, char *why, size_t whyn)
     return 0;
 }
 
+/* ---- shutdown (plan-sessions.md section 4) ---- */
+
+#define SHUTDOWN_LIMIT_MS 10000 /* the sessions; after them the programs of no session */
+#define SSH_FAREWELL      "\r\nsintranx is shutting down.\r\n"
+
+/* Give up a shutdown that is asking. */
+static void shutdown_forget(SxWm *wm)
+{
+    if (s_shutdown.phase != SHUTDOWN_ASKING)
+    {
+        return;
+    }
+    if (s_shutdown.box != 0)
+    {
+        (void)sx_program_stop(s_subsystems, s_shutdown.box); /* -1: answered, so it has ended */
+    }
+    s_shutdown.phase = SHUTDOWN_NONE;
+    s_shutdown.box = 0;
+    SDL_SetAtomicInt(&s_shutdown.answer, SX_QUESTION_OPEN);
+    if (s_login == 0 && s_page_mode == PAGE_ASK)
+    {
+        page_show(wm);
+    }
+}
+
+/* The ssh server's end, on the reaper's thread: it waits for its lines. */
+static void ssh_end(void *arg)
+{
+    sx_ssh_shut_down(arg, SSH_FAREWELL);
+    SDL_SetAtomicInt(&s_shutdown.ssh_gone, 1);
+}
+
+/* The shutdown itself: nobody gets in any more, every session ends. */
+static void shutdown_go(SxWm *wm)
+{
+    logout_forget();
+    shutdown_forget(wm);
+    s_shutdown.phase = SHUTDOWN_ENDING;
+    s_shutdown.since = SDL_GetTicks();
+    s_shutdown.system = false;
+    s_shutdown.asked_at = 0;
+    SDL_Log("shutting down");
+    SxSsh *ssh = s_ssh;
+    s_ssh = NULL;
+    SDL_SetAtomicInt(&s_shutdown.ssh_gone, (ssh == NULL) ? 1 : 0);
+    if (ssh != NULL)
+    {
+        sx_reaper_add(s_reaper, ssh_end, ssh);
+    }
+    SxLoginInfo list[SX_LOGINS_MAX];
+    const size_t n = sx_logins_list(s_logins, list, SX_LOGINS_MAX);
+    for (size_t i = 0; i < n; i++)
+    {
+        if (list[i].kind == SX_LOGIN_DESKTOP && list[i].state != SX_LOGIN_ENDING)
+        {
+            session_end(wm, list[i].number);
+        }
+        else if (list[i].kind != SX_LOGIN_DESKTOP)
+        {
+            (void)sx_login_set_ending(s_logins, list[i].number); /* its line removes it */
+        }
+    }
+    page_show(wm);
+    s_page_mode = PAGE_DOWN;
+    sx_page_init(&s_page, "Shutting down");
+}
+
+/* What is left, on the log-in page: nobody is logged in to ask in a box. */
+static void page_show_left(const char *names)
+{
+    if (s_page_mode != PAGE_ASK)
+    {
+        s_page_mode = PAGE_ASK;
+        s_mouse_window = -1;
+        page_wipe();
+        sx_page_init(&s_page, "Shut down?");
+        (void)sx_page_add_button(&s_page, "Shut down");
+        (void)sx_page_add_button(&s_page, "Cancel");
+        sx_page_set_focus(&s_page, 1); /* a key typed too many presses Cancel */
+        (void)snprintf(s_page.notes[0], sizeof s_page.notes[0],
+                       "Still running. Unsaved text is lost:");
+    }
+    /* A note is cut at the panel's width, so the names get two. */
+    size_t n = SDL_strlen(names);
+    if (n > PAGE_NOTE_FIT)
+    {
+        n = PAGE_NOTE_FIT;
+        while (n > 0 && names[n] != ' ')
+        {
+            n--;
+        }
+        n = (n > 0) ? n : PAGE_NOTE_FIT;
+    }
+    (void)snprintf(s_page.notes[1], sizeof s_page.notes[1], "%.*s", (int)n, names);
+    (void)snprintf(s_page.notes[2], sizeof s_page.notes[2], "%s",
+                   names + n + ((names[n] == ' ') ? 1 : 0));
+}
+
+/* An admin wants it: ask the programs of every session to close, then ask about what is left. */
+static void shutdown_begin(SxWm *wm)
+{
+    char names[LOGOUT_NAMES];
+    if (s_shutdown.phase != SHUTDOWN_NONE)
+    {
+        return;
+    }
+    logout_forget();
+    if (s_page_mode == PAGE_CHANGE && s_check.thread == NULL)
+    {
+        s_page_mode = PAGE_LOGIN; /* the desktop, so that the question is seen */
+        page_wipe();
+    }
+    if (sx_shutdown_left(s_subsystems, s_procs, s_logins, s_login, 0, names, sizeof names) == 0)
+    {
+        shutdown_go(wm);
+        return;
+    }
+    s_shutdown.phase = SHUTDOWN_ASKING;
+    s_shutdown.session = s_login;
+    s_shutdown.box = 0;
+    s_shutdown.ask_at = SDL_GetTicks() + LOGOUT_ASK_MS;
+    SDL_zero(s_shutdown.asked);
+    SDL_SetAtomicInt(&s_shutdown.answer, SX_QUESTION_OPEN);
+    sx_shutdown_ask(wm, s_win, s_logins, &s_shutdown.asked);
+}
+
+/* A shutdown that asks. */
+static void shutdown_asking(SxWm *wm)
+{
+    char names[LOGOUT_NAMES];
+    if (s_shutdown.session != s_login)
+    {
+        shutdown_forget(wm); /* locked, logged in or logged out meanwhile */
+        return;
+    }
+    const bool shown = s_shutdown.box != 0 || s_page_mode == PAGE_ASK;
+    if (!shown)
+    {
+        sx_shutdown_ask(wm, s_win, s_logins, &s_shutdown.asked);
+    }
+    const size_t left = sx_shutdown_left(s_subsystems, s_procs, s_logins, s_login, s_shutdown.box,
+                                         names, sizeof names);
+    const int answer = SDL_GetAtomicInt(&s_shutdown.answer);
+    if (left == 0 || answer == SX_QUESTION_YES)
+    {
+        shutdown_go(wm);
+    }
+    else if (answer == SX_QUESTION_CANCEL)
+    {
+        shutdown_forget(wm);
+    }
+    else if (s_login == 0 && (shown || SDL_GetTicks() >= s_shutdown.ask_at))
+    {
+        page_show_left(names);
+    }
+    else if (!shown && SDL_GetTicks() >= s_shutdown.ask_at)
+    {
+        char text[LOGOUT_NAMES + 64];
+        char why[256] = "";
+        (void)snprintf(text, sizeof text, "Still running: %s. Unsaved text is lost.", names);
+        const SxProgramWhere where = {.user = login_user_name(), .session = s_login};
+        s_shutdown.box = sx_program_start(
+            s_subsystems, &where, sx_shutdown_question_program()->name, text, why, sizeof why);
+        if (s_shutdown.box == 0)
+        {
+            SDL_Log("shutdown: %s", why);
+            shutdown_forget(wm);
+        }
+    }
+}
+
+/* The time is up: say in the log what has not ended. It is not freed. */
+static void shutdown_name_left(void)
+{
+    SxLoginInfo list[SX_LOGINS_MAX];
+    char names[LOGOUT_NAMES];
+    const size_t n = sx_logins_list(s_logins, list, SX_LOGINS_MAX);
+    for (size_t i = 0; i < n; i++)
+    {
+        const bool none =
+            sx_logout_left(s_subsystems, s_procs, list[i].number, 0, names, sizeof names) == 0;
+        SDL_Log("shutdown: not ended: %s, log-in session %u: %s", list[i].user,
+                (unsigned)list[i].number, none ? "a terminal" : names);
+    }
+    uint32_t numbers[16];
+    size_t count = sx_procs_system(s_procs, numbers, SDL_arraysize(numbers));
+    count = SDL_min(count, SDL_arraysize(numbers));
+    for (size_t i = 0; i < count; i++)
+    {
+        SxProcInfo info;
+        if (sx_proc_info(s_procs, numbers[i], &info) == 0)
+        {
+            SDL_Log("shutdown: not ended: %s", info.name);
+        }
+    }
+    if (SDL_GetAtomicInt(&s_shutdown.ssh_gone) == 0)
+    {
+        SDL_Log("shutdown: not ended: the ssh server");
+    }
+}
+
+/* A shutdown that ends things: the sessions and the ssh server, then the programs of session 0. */
+static void shutdown_ending(void)
+{
+    const Uint64 now = SDL_GetTicks();
+    SxLoginInfo one;
+    if (!s_shutdown.system && sx_logins_list(s_logins, &one, 1) == 0 &&
+        SDL_GetAtomicInt(&s_shutdown.ssh_gone) != 0 && sx_reaper_wait(s_reaper, 0) == 0)
+    {
+        s_shutdown.system = true;
+        s_shutdown.since = now;
+    }
+    if (s_shutdown.system &&
+        sx_shutdown_stop_system(s_subsystems, s_procs, now, &s_shutdown.asked_at) == 0)
+    {
+        s_shutdown.phase = SHUTDOWN_DONE;
+    }
+    else if (now - s_shutdown.since >= SHUTDOWN_LIMIT_MS)
+    {
+        shutdown_name_left();
+        s_shutdown.phase = SHUTDOWN_FORCED;
+    }
+}
+
+/* Is the user an admin? Asked on a thread of its own, as the kernel thread may be slow. */
+static int SDLCALL admin_thread(void *arg)
+{
+    (void)arg;
+    s_admin.yes = sx_admin(s_runner, s_admin.user);
+    SDL_SetAtomicInt(&s_admin.done, 1);
+    wake_loop();
+    return 0;
+}
+
+/* Shutdown was asked for on this machine: the menu, the page's button, the window's close box. */
+static void shutdown_want(SxWm *wm)
+{
+    if (s_shutdown.phase != SHUTDOWN_NONE || s_admin.thread != NULL)
+    {
+        return;
+    }
+    if (s_runner == NULL)
+    {
+        shutdown_go(wm); /* no SINTRAN core: there are no users to ask, and nobody is logged in */
+        return;
+    }
+    if (s_login == 0)
+    {
+        if (s_check.thread == NULL && s_page_mode != PAGE_SHUTDOWN)
+        {
+            sx_password_wipe(s_check.old, sizeof s_check.old);
+            page_show(wm);
+            s_page_mode = PAGE_SHUTDOWN;
+            sx_page_init(&s_page, "Shut down");
+            (void)sx_page_add_field(&s_page, "User", false);
+            (void)sx_page_add_field(&s_page, "Password", true);
+            (void)sx_page_add_button(&s_page, "Shut down");
+            (void)sx_page_add_button(&s_page, "Cancel");
+        }
+        return;
+    }
+    (void)snprintf(s_admin.user, sizeof s_admin.user, "%s", login_user_name());
+    s_admin.session = s_login;
+    s_admin.since = SDL_GetTicks();
+    s_admin.told = false;
+    SDL_SetAtomicInt(&s_admin.done, 0);
+    s_admin.thread = SDL_CreateThread(admin_thread, "admin", NULL);
+    if (s_admin.thread == NULL)
+    {
+        SDL_Log("shutdown: no thread to ask who may: %s", SDL_GetError());
+    }
+}
+
+/* Why there is no shutdown, in a box and in the log. */
+static void shutdown_notice(const char *text)
+{
+    char why[256] = "";
+    const SxProgramWhere where = {.user = login_user_name(), .session = s_login};
+    SDL_Log("%s", text);
+    if (sx_program_start(s_subsystems, &where, sx_notice_program()->name, text, why, sizeof why) ==
+        0)
+    {
+        SDL_Log("%s", why);
+    }
+}
+
+/* Once a frame: a question who may shut down, and a shutdown that is going on. */
+static void shutdown_tick(SxWm *wm)
+{
+    if (s_admin.thread != NULL && SDL_GetAtomicInt(&s_admin.done) != 0)
+    {
+        SDL_WaitThread(s_admin.thread, NULL);
+        s_admin.thread = NULL;
+        if (s_admin.session == s_login && s_admin.yes)
+        {
+            shutdown_begin(wm);
+        }
+        else if (s_admin.session == s_login)
+        {
+            char text[256];
+            (void)snprintf(text, sizeof text, SX_NOTICE_NOT_ADMIN, s_admin.user);
+            shutdown_notice(text);
+        }
+    }
+    else if (s_admin.thread != NULL && !s_admin.told && s_admin.session == s_login &&
+             SDL_GetTicks() - s_admin.since >= SHUTDOWN_LIMIT_MS)
+    {
+        s_admin.told = true;
+        shutdown_notice("Shutdown: the SINTRAN core does not answer, so it is not known who is in "
+                        "the group ADMIN.");
+    }
+    if (s_shutdown.phase == SHUTDOWN_ASKING)
+    {
+        shutdown_asking(wm);
+    }
+    else if (s_shutdown.phase == SHUTDOWN_ENDING)
+    {
+        shutdown_ending();
+    }
+}
+
+/* An answer to a shutdown that asks, from MCP. */
+static int shutdown_answer(SxWm *wm, const char *answer, char *why, size_t whyn)
+{
+    if (s_shutdown.phase != SHUTDOWN_ASKING)
+    {
+        (void)snprintf(why, whyn, "no shutdown is waiting");
+        return -1;
+    }
+    if (SDL_strcmp(answer, "cancel") == 0)
+    {
+        shutdown_forget(wm);
+        (void)snprintf(why, whyn, "not shut down");
+    }
+    else
+    {
+        shutdown_go(wm);
+        (void)snprintf(why, whyn, "shutting down");
+    }
+    return 0;
+}
+
+/* A shutdown from MCP: the user of the session, an admin, wants it. */
+static int shutdown_from_mcp(SxWm *wm, uint32_t session, const char *answer, char *why, size_t whyn)
+{
+    if (session != s_login)
+    {
+        (void)snprintf(why, whyn, "the desktop's user has changed meanwhile");
+        return -1;
+    }
+    shutdown_begin(wm);
+    if (s_shutdown.phase == SHUTDOWN_ASKING && SDL_strcmp(answer, "anyway") == 0)
+    {
+        shutdown_go(wm);
+    }
+    if (s_shutdown.phase != SHUTDOWN_ASKING)
+    {
+        (void)snprintf(why, whyn, "shutting down");
+        return 0;
+    }
+    char names[LOGOUT_NAMES];
+    (void)sx_shutdown_left(s_subsystems, s_procs, s_logins, s_login, s_shutdown.box, names,
+                           sizeof names);
+    (void)snprintf(why, whyn, "asking: %s", names);
+    return 0;
+}
+
 /* A button of the log-in page was pressed. */
 static void page_press(SxWm *wm, int button)
 {
@@ -1051,9 +1523,17 @@ static void page_press(SxWm *wm, int button)
     {
         return;
     }
-    if (s_page_mode != PAGE_LOGIN)
+    if (s_page_mode == PAGE_CHOOSE || s_page_mode == PAGE_CHANGE)
     {
         password_press(wm, button);
+    }
+    else if (s_page_mode == PAGE_ASK)
+    {
+        SDL_SetAtomicInt(&s_shutdown.answer, (button == 0) ? SX_QUESTION_YES : SX_QUESTION_CANCEL);
+    }
+    else if (s_page_mode == PAGE_DOWN)
+    {
+        /* no buttons */
     }
     else if (button == 0)
     {
@@ -1061,9 +1541,13 @@ static void page_press(SxWm *wm, int button)
         (void)snprintf(s_check.old, sizeof s_check.old, "%s", s_page.fields[1].text);
         check_start();
     }
+    else if (s_page_mode == PAGE_SHUTDOWN)
+    {
+        page_show(wm);
+    }
     else
     {
-        sx_page_set_error(&s_page, SX_NOTICE_SHUTDOWN);
+        shutdown_want(wm);
     }
 }
 
@@ -1152,6 +1636,10 @@ static int ui_run_one(SxWm *wm, int *next_number, const UiRequest *r)
         return desktop_logout(wm, r->user, r->out, r->outn);
     case UI_LOGIN:
         return desktop_enter(wm, next_number, r->user, r->out, r->outn);
+    case UI_SHUTDOWN:
+        return shutdown_from_mcp(wm, r->session, r->user, r->out, r->outn);
+    case UI_SHUTDOWN_ANSWER:
+        return shutdown_answer(wm, r->user, r->out, r->outn);
     default:
         return -1;
     }
@@ -1277,6 +1765,44 @@ static int host_login(void *ctx, const char *user, const char *password, char *o
     }
     (void)snprintf(out, outn, "logged in");
     UiRequest r = {.kind = UI_LOGIN, .user = user, .out = out, .outn = outn};
+    return ui_send(&r);
+}
+
+/* As the start menu does: the desktop's user, or on the log-in page the one whose name and password
+ * are given, must be an admin. */
+static int host_shutdown(void *ctx, const char *answer, const char *user, const char *password,
+                         char *out, size_t outn)
+{
+    (void)ctx;
+    UiRequest r = {.kind = UI_SHUTDOWN_ANSWER, .user = answer, .out = out, .outn = outn};
+    if (answer[0] != '\0' && (ui_send(&r) == 0 || SDL_strcmp(answer, "cancel") == 0))
+    {
+        return r.result;
+    }
+    char name[SX_PAGE_TEXT_MAX + 1] = "";
+    SxLoginInfo info;
+    const uint32_t session = sx_login_desktop(s_logins);
+    if (sx_login_info(s_logins, session, &info) == 0)
+    {
+        (void)snprintf(name, sizeof name, "%s", info.user);
+    }
+    else if (s_runner != NULL)
+    {
+        capitals(name, sizeof name, user);
+        const SxPasswordAnswer a = check_password(name, password);
+        if (!may_enter(a))
+        {
+            (void)snprintf(out, outn, "%s", refused_text(a));
+            return -1;
+        }
+    }
+    if (s_runner != NULL && !sx_admin(s_runner, name))
+    {
+        (void)snprintf(out, outn, SX_NOTICE_NOT_ADMIN, name);
+        return -1;
+    }
+    r = (UiRequest){
+        .kind = UI_SHUTDOWN, .session = session, .user = answer, .out = out, .outn = outn};
     return ui_send(&r);
 }
 
@@ -1419,7 +1945,8 @@ static bool subsystems_up(void)
            sx_native_add(s_subsystems, sx_windemo_program(), NULL) == 0 &&
            sx_native_add(s_subsystems, sx_drawdemo_program(), NULL) == 0 &&
            sx_native_add(s_subsystems, sx_notice_program(), NULL) == 0 &&
-           sx_native_add(s_subsystems, sx_logout_question_program(), &s_logout.answer) == 0;
+           sx_native_add(s_subsystems, sx_logout_question_program(), &s_logout.answer) == 0 &&
+           sx_native_add(s_subsystems, sx_shutdown_question_program(), &s_shutdown.answer) == 0;
 }
 
 /* The task lines of the machines: one a subsystem that has any. */
@@ -1486,8 +2013,7 @@ static void menu_task_manager(SxWm *wm, int *next_number)
     tasks_open(wm);
 }
 
-/* The rows for the log-in session. Shutdown is refused in a box until it is built
- * (plan-sessions.md). */
+/* The rows for the log-in session. */
 static void menu_lock(SxWm *wm, int *next_number)
 {
     char why[256] = "";
@@ -1510,9 +2036,8 @@ static void menu_logout(SxWm *wm, int *next_number)
 
 static void menu_shutdown(SxWm *wm, int *next_number)
 {
-    (void)wm;
     (void)next_number;
-    (void)start_native(sx_notice_program(), SX_NOTICE_SHUTDOWN);
+    shutdown_want(wm);
 }
 
 /* The start menu, top to bottom: one row a program sintranx can open. A new program (the file
@@ -1812,8 +2337,8 @@ static void clipboard_up(void)
     sx_win_clipboard_has(s_win, SDL_HasClipboardText());
 }
 
-/* One SDL event. Returns false when the program should end. */
-static bool handle_event(const SDL_Event *ev, SxWm *wm, int *next_number)
+/* One SDL event. */
+static void handle_event(const SDL_Event *ev, SxWm *wm, int *next_number)
 {
     switch (ev->type)
     {
@@ -1825,7 +2350,7 @@ static bool handle_event(const SDL_Event *ev, SxWm *wm, int *next_number)
         if (page_is_shown())
         {
             page_event(ev, wm);
-            return true;
+            return;
         }
         break;
     default:
@@ -1833,8 +2358,9 @@ static bool handle_event(const SDL_Event *ev, SxWm *wm, int *next_number)
     }
     switch (ev->type)
     {
-    case SDL_EVENT_QUIT:
-        return false;
+    case SDL_EVENT_QUIT: /* the window's close box */
+        shutdown_want(wm);
+        break;
     case SDL_EVENT_WINDOW_RESIZED:
         sx_wm_resize_desktop(wm, ev->window.data1, ev->window.data2);
         sx_win_set_screen(s_win, ev->window.data1, ev->window.data2);
@@ -1898,7 +2424,6 @@ static bool handle_event(const SDL_Event *ev, SxWm *wm, int *next_number)
     default:
         break;
     }
-    return true;
 }
 
 /* --user NAME [--password TEXT]: log in without the page. Returns false when refused. */
@@ -1924,6 +2449,8 @@ static bool desktop_start(SxWm *wm, int *next_number, const char *user, const ch
 
 int main(int argc, char *argv[])
 {
+    (void)signal(SIGINT, on_signal); /* before SDL, which would make them the close box */
+    (void)signal(SIGTERM, on_signal);
     if (!SDL_Init(SDL_INIT_VIDEO))
     {
         SDL_Log("SDL_Init failed: %s", SDL_GetError());
@@ -2032,7 +2559,8 @@ int main(int argc, char *argv[])
                             .session_list = host_session_list,
                             .lock = host_lock,
                             .logout = host_logout,
-                            .login = host_login};
+                            .login = host_login,
+                            .shutdown = host_shutdown};
     sx_mcp_set_host(s_mcp, &host);
     if (s_mcp == NULL)
     {
@@ -2048,7 +2576,7 @@ int main(int argc, char *argv[])
         SDL_Log("native programs cannot be started");
     }
     const SxSshHost ssh_host = {.runner = s_runner, .tasks = s_tasks, .logins = s_logins};
-    SxSsh *ssh = sx_ssh_begin(argc, argv, &ssh_host); /* NULL: not asked for, or it said why */
+    s_ssh = sx_ssh_begin(argc, argv, &ssh_host); /* NULL: not asked for, or it said why */
     machine_lines_add();
     sx_win_set_screen(s_win, DESK_W, DESK_H);
     clipboard_up();
@@ -2094,10 +2622,7 @@ int main(int argc, char *argv[])
         {
             do
             {
-                if (!handle_event(&ev, &wm, &next_number))
-                {
-                    running = false;
-                }
+                handle_event(&ev, &wm, &next_number);
             } while (SDL_PollEvent(&ev));
         }
         ui_run_queue(&wm, &next_number);
@@ -2108,19 +2633,29 @@ int main(int argc, char *argv[])
         check_tick(&wm, &next_number);
         logout_tick(&wm);
         logout_reap();
-        if (s_quit)
+        shutdown_tick(&wm);
+        if (s_quit || s_signal != 0 || s_shutdown.phase == SHUTDOWN_DONE)
         {
             running = false;
         }
         draw(ren, &wm, (SDL_GetTicks() / 500) % 2 == 0);
+        if (s_shutdown.phase == SHUTDOWN_FORCED)
+        {
+            /* Threads run on that never end, and nothing may be freed under them. */
+            _Exit(1);
+        }
         if (exit_after_ms != 0 && SDL_GetTicks() >= exit_after_ms)
         {
             running = false;
         }
     }
 
-    sx_ssh_stop(ssh);
+    sx_ssh_stop(s_ssh);
     ui_close_queue();
+    if (s_admin.thread != NULL)
+    {
+        SDL_WaitThread(s_admin.thread, NULL);
+    }
     if (s_check.thread != NULL)
     {
         SDL_WaitThread(s_check.thread, NULL); /* ui_close_queue ended its waiting */

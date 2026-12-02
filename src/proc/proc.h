@@ -141,6 +141,15 @@ SxLogins *sx_procs_logins(SxProcTable *t);
 size_t sx_procs_of(SxProcTable *t, uint32_t session, uint32_t *out, size_t max);
 
 /**
+ * @brief The programs of session 0 (RT programs, sintranx's own), newest first.
+ * @param t The table.
+ * @param out Gets at most max numbers; may be NULL when max is 0.
+ * @param max Room in out.
+ * @return How many there are, also when more than max.
+ */
+size_t sx_procs_system(SxProcTable *t, uint32_t *out, size_t max);
+
+/**
  * @brief Make a program's record, its call memory and its task list line, and make the program
  *        known to the window call.
  * @param t The table.

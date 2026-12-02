@@ -44,6 +44,8 @@ typedef struct
     int (*lock)(void *ctx, char *out, size_t outn);
     int (*logout)(void *ctx, const char *answer, char *out, size_t outn);
     int (*login)(void *ctx, const char *user, const char *password, char *out, size_t outn);
+    int (*shutdown)(void *ctx, const char *answer, const char *user, const char *password,
+                    char *out, size_t outn);
 } SxMcpHost;
 
 /**

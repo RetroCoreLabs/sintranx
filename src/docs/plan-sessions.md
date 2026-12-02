@@ -4,8 +4,8 @@ Outstanding work only; finished items are deleted. Owner's request of 2026-12-02
 is marked so. The facts about SINTRAN III's own ENTER, LOGOUT and password check are collected apart
 from this plan.
 
-**Next:** G1 (the admin group), then K1 and L8. Built: the log-in sessions, the page, Lock, Logout, the
-password check; their rules below are what the code does.
+**Next:** K1 (the task manager). Built: the log-in sessions, the page, Lock, Logout, the password check, the
+admin group, Shutdown; their rules below are what the code does.
 
 ## What the owner asked for (2026-12-02)
 
@@ -29,9 +29,6 @@ password check; their rules below are what the code does.
 | Task manager | "sees all, but default only his session - and a switch on the task manaager to \"see all\". Also system can kill all processes (except kernel processes) users can only kill their own programs un their own session and rt prorams in thur name" | section 10. "Sees all" is read as: SYSTEM (inference, as the question asked was about SYSTEM; Q6) |
 | A window that dies (told to nd-lang) | "we need to be aware we are now creatign a more modern os, wrapped aroung old ideas. log-out, hang-up or stop-terminal is equal to one of our console windows dying (normal or not)", corrected: a window closing "is not 'the log-out' but its similar as a 'log out' in the way it releases resources" | only that window's resources are released; the user stays logged in and the other windows are left alone, nothing is printed. A terminal window is one SINTRAN session: closing it, EXIT and a crash call ndmonlib's one session-end routine (program ended, files closed, reservations freed, scratch file; safe to call twice and after a fault). Desktop Logout does it for every terminal of the log-in session |
 
-What waits for what: the admin group (G1) needs nothing. Shutdown (L8) and "see all" need G1. Ending a
-program from the task manager (K1) needs G1.
-
 ## Words
 
 SINTRAN III calls a terminal's or batch activity's program a **background program** and an RT program
@@ -51,7 +48,6 @@ are closed at log-out (ND-60.132.03 line 2994).
 | Part | Today |
 |---|---|
 | Closing a 175B window | CLOSE event; the program decides. |
-| Ending sintranx | window close, MCP `quit`, `--exit-after`: the loop ends, demos are stopped and joined, windows closed one by one with the joins above. Nobody is asked. |
 | Remote users | ssh ([ssh-server.md](ssh-server.md)): a log-in session of kind ssh each. No telnet. |
 
 ## Design
@@ -137,15 +133,23 @@ Order:
 ### 4. Shutdown
 
 1. Every desktop session's programs are asked as in 3.1; only the shown session can answer, so
-   programs in locked sessions are asked but shown in the list as "locked session of USER". The
-   list offers "Shut down anyway" and "Cancel". Remote users, when they exist, get a message and a
-   time limit (later).
-2. All sessions to ending, all reaped, time limit 10 seconds; then the RT programs (session 0), in
-   the order `plan-rt-services.md` gives; then the program ends as `main()` does now. Programs that do not end are named in the log; the process then ends without freeing them.
-3. MCP `quit` and `--exit-after` keep their meaning: no question, at once, as tests use it. The new
+   programs in locked sessions are asked but shown in the list as "locked session of USER", and each remote
+   user as "USER over ssh" (chosen: he loses his line). The list offers "Shut down" and "Cancel"; with
+   nothing to list there is no question. On the log-in page the question is on the page.
+2. The ssh server takes no new connections; each remote user gets the line "sintranx is shutting down." and his
+   line ends as at LOGOUT. All sessions to ending, all reaped, time limit 10 seconds. Nobody can log in, and the
+   page says "Shutting down".
+3. The programs of session 0 (RT programs, when there are any), the newest first, each when the one before has
+   ended or after 2 seconds (chosen), time limit 10 seconds together; the services' order of
+   `plan-rt-services.md` comes with them. Then the program ends as at quit, with status 0. What does not end is
+   named in the log; the process then ends without freeing it, with status 1 (chosen).
+4. MCP `quit` and `--exit-after`: no question, at once. SIGINT and SIGTERM too (chosen: the host wants it). The
    MCP tool `shutdown` asks like the menu. The host window's close box asks as Shutdown does.
+
 Who may: members of the admin group (section 9), at first only SYSTEM; others are refused by name. On the
-log-in screen nobody is logged in: its Shutdown button asks for the name and password of an admin.
+log-in screen nobody is logged in: its Shutdown button asks for the name and password of an admin, and so does
+MCP `shutdown`. Who may is told only to who gave a right password. When the SINTRAN core did not start there are no users, and
+Shutdown ends sintranx.
 
 ### 5. The log-in screen
 
@@ -158,8 +162,7 @@ log-in screen nobody is logged in: its Shutdown button asks for the name and pas
 
 ### 6. The start menu
 
-The rows Change password, Lock, Logout and Shutdown are there, below a dividing line. Shutdown refuses in a
-box with the reason (`apps/notice.h`, BUGS.md S20) until L8.
+The rows Change password, Lock, Logout and Shutdown are there, below a dividing line.
 
 ### 7. What is asked of nd-lang (ndmonlib)
 
@@ -388,9 +391,7 @@ Sizes: S a few hours, M a day or two. Each ends with all tests green.
 
 | # | Step | Size | What proves it |
 |---|---|---|---|
-| G1 | The admin group: file, `sx_admin` | S | unit tests: no file, SYSTEM alone, second member, unknown user, file that a friend may write refused; a SINTRAN file open as a member of ADMIN is still refused 111B |
-| K1 | Task manager: own session, "See all", End; `sx_program_end` with the table of section 10 (after L1, G1) | M | each cell of the table as a case, with a refusal for every "no"; kernel lines have no number; a busy native program is shown as not ending and nothing is freed |
-| L8 | Shutdown (after G1), window close box, `shutdown` in MCP | S | app test: a program with a CLOSE answer is asked; quit still at once; a user outside ADMIN is refused by name |
+| K1 | Task manager: own session, "See all", End; `sx_program_end` with the table of section 10 | M | each cell of the table as a case, with a refusal for every "no"; kernel lines have no number; a busy native program is shown as not ending and nothing is freed |
 
 ## Questions for the owner
 

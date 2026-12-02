@@ -103,12 +103,9 @@ SxLogins *sx_procs_logins(SxProcTable *t)
     return (t != NULL) ? t->logins : NULL; /* set once, at the table's start */
 }
 
-size_t sx_procs_of(SxProcTable *t, uint32_t session, uint32_t *out, size_t max)
+/* The programs of a session, 0 too. */
+static size_t list_of(SxProcTable *t, uint32_t session, uint32_t *out, size_t max)
 {
-    if (t == NULL || session == 0)
-    {
-        return 0;
-    }
     size_t n = 0;
     SDL_LockMutex(t->lock);
     for (const Proc *p = t->first; p != NULL; p = p->next)
@@ -124,6 +121,16 @@ size_t sx_procs_of(SxProcTable *t, uint32_t session, uint32_t *out, size_t max)
     }
     SDL_UnlockMutex(t->lock);
     return n;
+}
+
+size_t sx_procs_of(SxProcTable *t, uint32_t session, uint32_t *out, size_t max)
+{
+    return (t == NULL || session == 0) ? 0 : list_of(t, session, out, max);
+}
+
+size_t sx_procs_system(SxProcTable *t, uint32_t *out, size_t max)
+{
+    return (t == NULL) ? 0 : list_of(t, 0, out, max);
 }
 
 size_t sx_procs_count(SxProcTable *t)

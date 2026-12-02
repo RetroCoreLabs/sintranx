@@ -29,3 +29,9 @@ void sx_ssh_stop(SxSsh *s)
 {
     (void)s;
 }
+
+void sx_ssh_shut_down(SxSsh *s, const char *text)
+{
+    (void)s;
+    (void)text;
+}

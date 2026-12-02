@@ -187,10 +187,40 @@ static void test_page_password_form(void)
     SDL_DestroySurface(s);
 }
 
+/* The question of a shutdown on the log-in page: no fields, the keyboard on Cancel, two notes of
+ * names that fit the panel. */
+static void test_page_shutdown_question(void)
+{
+    SDL_Surface *s = SDL_CreateSurface(W, H, SDL_PIXELFORMAT_RGBA32);
+    SDL_Renderer *r = SDL_CreateSoftwareRenderer(s);
+    CHECK(r != NULL);
+    sx_page_init(&g_page, "Shut down?");
+    (void)sx_page_add_button(&g_page, "Shut down");
+    (void)sx_page_add_button(&g_page, "Cancel");
+    sx_page_set_focus(&g_page, 1);
+    (void)snprintf(g_page.notes[0], sizeof g_page.notes[0], "Still running. Unsaved text is lost:");
+    (void)snprintf(g_page.notes[1], sizeof g_page.notes[1],
+                   "locked session of GUEST, SYSTEM over ssh, LANE1");
+    sx_page_draw(r, &g_page, W, H, true);
+    CHECK(SDL_RenderPresent(r));
+    picture(s, "shutdown_page.bmp");
+    CHECK(sx_page_key(&g_page, SX_PAGE_KEY_ENTER) == 1);
+    CHECK(click(sx_page_button_rect(&g_page, W, H, 0)) == 0);
+    /* Shutting down: nothing to press, and no key does anything. */
+    sx_page_init(&g_page, "Shutting down");
+    CHECK(sx_page_key(&g_page, SX_PAGE_KEY_ENTER) == -1);
+    CHECK(sx_page_key(&g_page, SX_PAGE_KEY_TAB) == -1);
+    sx_page_draw(r, &g_page, W, H, true);
+    CHECK(SDL_RenderPresent(r));
+    SDL_DestroyRenderer(r);
+    SDL_DestroySurface(s);
+}
+
 const TestCase page_tests[] = {
     {"page_keys", test_page_keys},
     {"page_mouse", test_page_mouse},
     {"page_draw", test_page_draw},
     {"page_password_form", test_page_password_form},
+    {"page_shutdown_question", test_page_shutdown_question},
     {NULL, NULL},
 };

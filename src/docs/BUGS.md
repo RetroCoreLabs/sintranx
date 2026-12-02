@@ -192,9 +192,9 @@ What is in one is not designed (plan-native-apps.md, question 1). The native sub
 type and refuses: "native files: not in sintranx yet" (test `subsys_native`). Settled by: the answer
 to that question, then the loader in `src/subsys/native`.
 
-## S20 - Shutdown in the start menu and on the log-in page is refused
+## S20 - Shutdown in the start menu and on the log-in page is refused - FIXED 2026-12-02
 
-It says why (`src/apps/notice.h`, test `editor_notice`). Settled by: plan-sessions.md L8.
+Built (plan-sessions.md section 4; tests `mcp_app`, `ssh_app`, `unit_logout`, `unit_admin`).
 
 ## S21 - MON 30B stops by name in every terminal but the first
 
@@ -209,3 +209,13 @@ terminals' background programs, measured on lane 2.
 Reported by the nd-lang session, 2026-12-02: one unit_ssh failure in a build-san run before f1a909d, not
 repeated; its log is lost, so which check failed is not known. At f1a909d 24 of 24 sanitizer entries passed
 there. Settled by: the output of a failing run (keep it), then the cause.
+
+## S23 - A monitor call that never returns holds up Shutdown, quit and SIGTERM
+
+The kernel thread makes every call, and the question who is in ADMIN too. Measured 2026-12-02 (test
+`mcp_app`, before its program was started after the question): with a :BPUN that is a pipe nobody writes,
+the load's host open never returned on the kernel thread, and MCP `shutdown` did not answer. The desktop
+goes on and says after 10 seconds that the SINTRAN core does not answer; the close box and the log-in
+page's Shutdown do nothing more. A shutdown that has begun ends the process after its time limits. Quit
+and SIGTERM wait for the program's thread without end, as before (read in `main()`, not run). Settled by: a host file
+that is not a plain file refused by ndmonlib's file layer, and a time limit for quit.

@@ -13,6 +13,7 @@ import atexit
 import hashlib
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -215,6 +216,205 @@ def login_lock_login():
     return len(bad)
 
 
+def add_hash(root, user, text):
+    """Give a user a password in USERS.JSON, with a hash of few rounds."""
+    users = os.path.join(root, "USERS.JSON")
+    with open(users, encoding="ascii") as f:
+        data = json.load(f)
+    salt = bytes(range(16))
+    digest = hashlib.pbkdf2_hmac("sha256", text.upper().encode("ascii"), salt, 1000)
+    for u in data["users"]:
+        if u["name"] == user:
+            u["password"] = f"pbkdf2-sha256:1000:{salt.hex()}:{digest.hex()}"
+    with open(users, "w", encoding="ascii") as f:
+        json.dump(data, f)
+
+
+def ends(proc, seconds=30):
+    """Its exit code; None: it runs on."""
+    try:
+        return proc.wait(timeout=seconds)
+    except subprocess.TimeoutExpired:
+        return None
+
+
+def wait_question(sx, shown, check):
+    """The shutdown's question is shown, or is gone, within 20 seconds."""
+    end = time.monotonic() + 20
+    while ("Shutdown question" in sx.tasks()) != shown and time.monotonic() < end:
+        time.sleep(0.02)
+    check(("Shutdown question" in sx.tasks()) == shown, f"the question shown: {not shown}")
+
+
+def wait_stuck(pid):
+    """Until a thread of the process waits for the other end of a pipe, 20 seconds at most (a host
+    that does not tell gives no answer)."""
+    end = time.monotonic() + 20
+    while time.monotonic() < end:
+        for task in os.listdir(f"/proc/{pid}/task"):
+            try:
+                with open(f"/proc/{pid}/task/{task}/wchan", encoding="ascii") as f:
+                    if f.read() == "wait_for_partner":
+                        return
+            except OSError:
+                pass  # the thread has ended
+        time.sleep(0.02)
+
+
+def shutdown_tests():
+    """Who may shut down, the question, cancel, locked sessions, the log-in page, a signal."""
+    bad = []
+    procs = []
+
+    def check(ok, what):
+        if not ok:
+            bad.append(what)
+
+    def begin(root, *options, log=os.devnull):
+        proc, sx = start(root, *options, log=log)
+        procs.append(proc)
+        return proc, sx
+
+    try:
+        # A user outside ADMIN is refused by name, and all goes on; so is he on the log-in page.
+        root = make_root()
+        add_hash(root, "SYSTEM", "TIGER42")
+        add_hash(root, "GUEST", "LION42")
+        proc, sx = begin(root, "--user", "GUEST", "--password", "LION42")
+        check("GUEST is not in the group ADMIN" in (refused(sx.shutdown) or ""), "GUEST, refused")
+        check("no shutdown" in (refused(sx.shutdown, "cancel") or ""), "nothing to cancel")
+        sx.waitfor(1, "@", 10000)
+        sx.lock()
+        for user, text in (("SYSTEM", "X"), ("SYSTEM", ""), ("NOBODY", "X"), ("", "")):
+            said = refused(sx.shutdown, None, user, text)
+            check(said == "Wrong user or password.", f"shutdown by '{user}': {said}")
+        check("GUEST is not in" in (refused(sx.shutdown, None, "GUEST", "LION42") or ""), "page")
+        check(sx.sessions() == [(1, "GUEST", "desktop", "locked")], f"{sx.sessions()}")
+        # SYSTEM's password on the page: GUEST's locked session, with a shell only, ends with it.
+        check(sx.shutdown(user="system", password="tiger42") == "shutting down", "page, SYSTEM")
+        check(ends(proc) == 0, f"exit code {proc.returncode}")
+        # GUEST as a second member.
+        with open(os.path.join(root, "SYSTEM", "GROUPS.SXGR"), "w", encoding="ascii") as f:
+            f.write("ADMIN=SYSTEM,GUEST\n")
+        proc, sx = begin(root, "--user", "GUEST", "--password", "LION42")
+        check(sx.shutdown() == "shutting down", "GUEST in ADMIN")
+        check(ends(proc) == 0, f"exit code {proc.returncode}")
+
+        # The start menu's row, by both.
+        proc, sx = begin(root, "--user", "SYSTEM", "--password", "TIGER42", "--open", "Shutdown")
+        check(ends(proc) == 0, f"menu, SYSTEM: exit code {proc.returncode}")
+        os.unlink(os.path.join(root, "SYSTEM", "GROUPS.SXGR"))
+        proc, sx = begin(root, "--user", "GUEST", "--password", "LION42", "--open", "Shutdown")
+        end = time.monotonic() + 20
+        while "Notice" not in sx.tasks() and time.monotonic() < end:
+            time.sleep(0.02)
+        check("Notice" in sx.tasks(), "menu, GUEST: no box")
+        sx.quit()
+        check(ends(proc) == 0, f"quit: exit code {proc.returncode}")
+
+        # An editor with an unchanged text answers CLOSE by ending, and the shutdown goes on.
+        proc, sx = begin(make_root(), "--user", "SYSTEM", "--open", "Text editor")
+        check("asking: " in sx.shutdown(), "shutdown with an editor open did not ask")
+        check(ends(proc) == 0, f"asked editor: exit code {proc.returncode}")
+
+        # A program that cannot be asked: the question, cancel, all goes on; then anyway.
+        root = make_root()
+        with open(os.path.join(root, "SYSTEM", "ECHO.BPUN"), "wb") as f:
+            f.write(WAITING_BPUN)
+        proc, sx = begin(root, "--user", "SYSTEM")
+        sx.waitfor(1, "@", 10000)
+        sx.send(1, "ECHO:BPUN\r")
+        sx.waitfor(1, "?", 20000)
+        check(sx.shutdown() == "asking: ECHO.BPUN", "asking with a program")
+        wait_question(sx, True, check)
+        check(sx.shutdown("cancel") == "not shut down", "cancel")
+        sx.send(1, "q")  # the program goes on
+        sx.waitfor(1, "q", 10000)
+        out = sx.call("run", terminal=1, line="who-is-on", timeout_ms=10000)
+        check("WHO-IS-ON" in out, "after cancel")
+        wait_question(sx, False, check)
+        # The same in a locked session, asked about on the log-in page.
+        sx.send(1, "ECHO:BPUN\r")
+        sx.waitfor(1, "?", 20000)
+        sx.lock()
+        said = sx.shutdown(user="SYSTEM")
+        check(said == "asking: locked session of SYSTEM", f"locked: {said}")
+        check(sx.shutdown("cancel") == "not shut down", "cancel on the page")
+        said = sx.shutdown("anyway", user="SYSTEM")
+        check(said == "shutting down", f"anyway: {said}")
+        check(ends(proc) == 0, f"exit code {proc.returncode}")
+
+        # A program that does not end is named, and sintranx ends all the same. Its load, of a pipe
+        # nobody writes, holds the kernel thread for ever; it begins after the question is asked, as
+        # nobody could be asked who may shut down then.
+        os.mkfifo(os.path.join(root, "SYSTEM", "STUCK.BPUN"))
+        log = os.path.join(root, "LOG")
+        proc, sx = begin(root, "--user", "SYSTEM", log=log)
+        sx.waitfor(1, "@", 10000)
+        sx.send(1, "ECHO:BPUN\r")
+        sx.waitfor(1, "?", 20000)
+        sx.waitfor(sx.open_terminal(), "@", 10000)
+        sx.send(2, "STUCK:BPUN\r")
+        sx.waitfor(2, "waiting for the", 20000)  # for the machine
+        said = sx.shutdown()
+        check(said.startswith("asking: ") and "STUCK.BPUN" in said, f"a stuck program: {said}")
+        sx.send(1, "q")  # ends the first
+        wait_stuck(proc.pid)
+        check(sx.shutdown("anyway") == "shutting down", "stuck, anyway")
+        check(ends(proc) == 1, f"stuck: exit code {proc.returncode}")
+        with open(log, encoding="utf-8", errors="replace") as f:
+            check("not ended: SYSTEM, log-in session 1: STUCK.BPUN" in f.read(), "not named")
+
+        # A signal of the host ends it at once, without a question.
+        proc, sx = begin(make_root(), "--user", "SYSTEM", "--open", "Text editor")
+        proc.terminate()
+        check(ends(proc) == 0, f"SIGTERM: exit code {proc.returncode}")
+    finally:
+        for proc in procs:
+            proc.kill()
+            proc.wait()
+    for what in bad:
+        print("shutdown_tests: " + what)
+    return len(bad)
+
+
+# Asks with ? and echoes a key: test_run.c's ECHO_PROGRAM, as a :BPUN that starts at 1000B.
+WAITING_WORDS = (0o171001, 0o170400 | ord("?"), 0o153002, 0o170400, 0o171001, 0o153001, 0o170400,
+                 0o171001, 0o153002, 0o170400, 0o153000)
+
+
+def bpun(words):
+    data = b"".join(w.to_bytes(2, "big") for w in words)
+    return (b"\r\n001000/000000\r\n000000\r\n000001!" + (0o1000).to_bytes(2, "big")
+            + len(words).to_bytes(2, "big") + data + (sum(words) & 0xFFFF).to_bytes(2, "big")
+            + b"\0\0")
+
+
+WAITING_BPUN = bpun(WAITING_WORDS)
+
+
+def silent_about_passwords(folder):
+    """Nothing the screens and the network say may tell that a user has no password (owner). Every
+    string in the code of the screens, ssh and MCP is looked at; the two exceptions are log lines."""
+    log_only = ("the user has no password, which is not enough over the network",
+                "sintranx has no password check yet")
+    tells = re.compile(r"(no|without( a| any)?|lacks a|has(n't| not)( a| any)?|empty|blank|not set a?) "
+                       r"password|password (is|was) (empty|blank|not set|missing)", re.I)
+    bad = 0
+    for part in ("app", "apps", "login", "net", "mcp", "session", "shell", "desktop", "ui"):
+        for name in sorted(os.listdir(os.path.join(folder, part))):
+            if not name.endswith((".c", ".h")):
+                continue
+            with open(os.path.join(folder, part, name), encoding="ascii") as f:
+                code = re.sub(r"/\*.*?\*/", "", f.read(), flags=re.S)
+            for m in re.finditer(r'"(?:[^"\\\n]|\\.)*"(?:\s*"(?:[^"\\\n]|\\.)*")*', code):
+                text = re.sub(r'"\s*"', "", m.group(0))
+                if tells.search(text) and not any(t in text for t in log_only):
+                    print(f"silent_about_passwords: {part}/{name}: {text}")
+                    bad += 1
+    return bad
+
+
 def main():
     # A root of its own: ndmonlib makes the terminal's scratch file there, and without --root
     # that would be the folder ctest runs in.
@@ -275,6 +475,8 @@ def main():
     failures += login_lock_login()
     failures += logout_asks()
     failures += passwords()
+    failures += shutdown_tests()
+    failures += silent_about_passwords(os.path.dirname(os.path.abspath(sys.argv[2])))
     print("mcp_app: " + ("passed" if failures == 0 else f"{failures} failed"))
     return 1 if failures else 0
 

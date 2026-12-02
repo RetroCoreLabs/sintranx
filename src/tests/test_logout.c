@@ -113,6 +113,7 @@ static void desk_up(Desk *d)
     sx_subsystems_set_procs(d->ss, d->t);
     CHECK(sx_native_add(d->ss, &ROW, NULL) == 0);
     CHECK(sx_native_add(d->ss, sx_logout_question_program(), &d->answer) == 0);
+    CHECK(sx_native_add(d->ss, sx_shutdown_question_program(), &d->answer) == 0);
     sx_wm_init(&d->wm, 1600, 1000);
     sx_win_set_screen(d->w, 1600, 1000);
     /* The same user twice: on the desktop, and from outside. */
@@ -200,8 +201,112 @@ static void test_logout_question(void)
     desk_down(&d);
 }
 
+/* Draw the question as the desktop does: is there anything beside its background? A picture of it
+ * is kept where SX_TEST_PICTURES says. */
+static void draw_question(Desk *d, uint32_t box)
+{
+    const SxWindow *win = &d->wm.windows[0];
+    for (size_t i = 0; i < d->wm.count; i++)
+    {
+        const SxWindow *one = &d->wm.windows[i];
+        win = (sx_win_owner(d->w, (uint32_t)(uintptr_t)one->content) == box) ? one : win;
+    }
+    const SxRect rc = {0, 0, win->base_w, win->base_h};
+    SDL_Surface *s = SDL_CreateSurface(rc.w, rc.h, SDL_PIXELFORMAT_RGBA32);
+    SDL_Renderer *r = SDL_CreateSoftwareRenderer(s);
+    CHECK(r != NULL);
+    sx_win_draw(r, d->w, (uint32_t)(uintptr_t)win->content, rc);
+    CHECK(SDL_RenderPresent(r));
+    const Uint32 *pixels = s->pixels;
+    bool drawn = false;
+    for (size_t i = 1; i < (size_t)s->pitch / 4u * (size_t)rc.h; i++)
+    {
+        drawn = drawn || pixels[i] != pixels[0];
+    }
+    CHECK(drawn);
+    const char *folder = SDL_getenv("SX_TEST_PICTURES");
+    if (folder != NULL)
+    {
+        char path[512];
+        (void)snprintf(path, sizeof path, "%s/shutdown_question.bmp", folder);
+        CHECK(SDL_SaveBMP(s, path));
+    }
+    SDL_DestroyRenderer(r);
+    SDL_DestroySurface(s);
+}
+
+/* A shutdown: what it has to ask about, with a locked session and a remote user; the locked
+ * session's program is asked too, the remote user's is not. */
+static void test_shutdown_left(void)
+{
+    static Desk d;
+    char why[256] = "";
+    char names[128];
+    desk_up(&d);
+    SDL_SetAtomicInt(&s_refused, 0);
+    CHECK(sx_login_lock(d.logins, d.session[0]) == 0);
+    const uint32_t shown = sx_login_start(d.logins, "SYSTEM", SX_LOGIN_DESKTOP, why, sizeof why);
+    CHECK(sx_shutdown_left(d.ss, d.t, d.logins, shown, 0, names, sizeof names) == 1);
+    CHECK(strcmp(names, "GUEST over ssh") == 0);
+    (void)run(&d, 0, "Window", "stay");
+    (void)run(&d, 1, "Window", "stay");
+    const SxProgramWhere where = {.user = "SYSTEM", .session = shown};
+    const uint32_t box = sx_program_start(d.ss, &where, "Shutdown question",
+                                          "Still running: Text editor, locked session of GUEST, "
+                                          "GUEST over ssh. Unsaved text is lost.",
+                                          why, sizeof why);
+    CHECK(box != 0);
+    WAIT_FOR(d.wm.count == 3);
+    WAIT_FOR(sx_win_waiting(d.w, box)); /* its elements are made */
+    draw_question(&d, box);
+    CHECK(sx_shutdown_left(d.ss, d.t, d.logins, shown, box, names, sizeof names) == 2);
+    CHECK(strcmp(names, "locked session of GUEST, GUEST over ssh") == 0);
+    CHECK(sx_shutdown_left(d.ss, d.t, d.logins, shown, 0, names, sizeof names) == 3);
+    /* On the log-in page nothing is shown. */
+    CHECK(sx_shutdown_left(d.ss, d.t, d.logins, 0, 0, names, sizeof names) == 3);
+    SxLogoutAsked asked = {.count = 0};
+    sx_shutdown_ask(&d.wm, d.w, d.logins, &asked);
+    WAIT_FOR(SDL_GetAtomicInt(&s_refused) == 1);
+    WAIT_FOR(SDL_GetAtomicInt(&d.answer) == SX_QUESTION_CANCEL);
+    CHECK(asked.count == 2 && SDL_GetAtomicInt(&s_refused) == 1);
+    /* Sessions that are ending are not asked about. */
+    CHECK(sx_login_set_ending(d.logins, d.session[0]) == 0);
+    CHECK(sx_login_set_ending(d.logins, d.session[1]) == 0);
+    CHECK(sx_shutdown_left(d.ss, d.t, d.logins, shown, 0, names, sizeof names) == 0);
+    desk_down(&d);
+}
+
+/* The programs of no session: the newest first, the next when it has ended, or after a time. */
+static void test_shutdown_system(void)
+{
+    static Desk d;
+    char why[256] = "";
+    uint32_t list[4];
+    desk_up(&d);
+    const SxProgramWhere where = {.user = "SYSTEM", .session = 0};
+    const uint32_t first = sx_program_start(d.ss, &where, "Window", "a", why, sizeof why);
+    const uint32_t second = sx_program_start(d.ss, &where, "Window", "b", why, sizeof why);
+    (void)run(&d, 0, "Window", "session");
+    WAIT_FOR(d.wm.count == 3);
+    CHECK(sx_procs_system(d.t, list, 4) == 2 && list[0] == second && list[1] == first);
+    CHECK(sx_procs_system(NULL, list, 4) == 0);
+    uint64_t asked_at = 0;
+    CHECK(sx_shutdown_stop_system(d.ss, d.t, 10000, &asked_at) == 2);
+    CHECK(sx_program_stopping(d.ss, second) && !sx_program_stopping(d.ss, first));
+    /* It is not reaped here, so it has not ended: the next is asked only when the time is up. */
+    CHECK(sx_shutdown_stop_system(d.ss, d.t, 10000 + SX_SHUTDOWN_NEXT_MS - 1, &asked_at) == 2);
+    CHECK(!sx_program_stopping(d.ss, first));
+    CHECK(sx_shutdown_stop_system(d.ss, d.t, 10000 + SX_SHUTDOWN_NEXT_MS, &asked_at) == 2);
+    CHECK(sx_program_stopping(d.ss, first));
+    WAIT_FOR(sx_shutdown_stop_system(d.ss, d.t, 20000, &asked_at) == 0);
+    CHECK(sx_procs_count(d.t) == 1); /* the session's is not touched */
+    desk_down(&d);
+}
+
 const TestCase logout_tests[] = {
     {"logout_programs", test_logout_programs},
     {"logout_question", test_logout_question},
+    {"shutdown_left", test_shutdown_left},
+    {"shutdown_system", test_shutdown_system},
     {NULL, NULL},
 };

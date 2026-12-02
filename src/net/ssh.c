@@ -99,6 +99,7 @@ struct SxSsh
     char print[128];
     int task_id;
     SDL_Thread *accept_thread;
+    const char *farewell; /* set before stopping: for the clients; NULL none */
     SDL_AtomicInt stopping;
 
     SDL_Mutex *lock; /* the connections */
@@ -529,6 +530,33 @@ static void run_terminal(Conn *c)
     }
 }
 
+/* Let what was written go out, within the time. */
+static void flush_out(Conn *c)
+{
+    const uint64_t end = SDL_GetTicks() + CLOSE_MS;
+    while ((ssh_get_status(c->ses) & (SSH_WRITE_PENDING | SSH_CLOSED | SSH_CLOSED_ERROR)) ==
+               SSH_WRITE_PENDING &&
+           SDL_GetTicks() < end && (!stopping(c) || c->srv->farewell != NULL))
+    {
+        if (ssh_event_dopoll(c->ev, 50) == SSH_ERROR)
+        {
+            return;
+        }
+    }
+}
+
+/* At a shutdown: the text for the client, before its line ends. A client that does not read does
+ * not get it. */
+static void say_farewell(Conn *c)
+{
+    if (!stopping(c) || c->srv->farewell == NULL || gone(c))
+    {
+        return;
+    }
+    (void)ssh_channel_write(c->ch, c->srv->farewell, (uint32_t)strlen(c->srv->farewell));
+    flush_out(c);
+}
+
 /* Say good-bye in the ssh way, if anybody is there. */
 static void end_channel(Conn *c)
 {
@@ -539,16 +567,7 @@ static void end_channel(Conn *c)
     (void)ssh_channel_request_send_exit_status(c->ch, 0);
     (void)ssh_channel_send_eof(c->ch);
     (void)ssh_channel_close(c->ch);
-    const uint64_t end = SDL_GetTicks() + CLOSE_MS;
-    while ((ssh_get_status(c->ses) & (SSH_WRITE_PENDING | SSH_CLOSED | SSH_CLOSED_ERROR)) ==
-               SSH_WRITE_PENDING &&
-           SDL_GetTicks() < end && !stopping(c))
-    {
-        if (ssh_event_dopoll(c->ev, 50) == SSH_ERROR)
-        {
-            return;
-        }
-    }
+    flush_out(c);
 }
 
 static void serve(Conn *c)
@@ -573,6 +592,7 @@ static void serve(Conn *c)
     if (log_in(c, deadline))
     {
         run_terminal(c);
+        say_farewell(c);
         sx_line_close(c->line);
         c->line = NULL;
         end_channel(c);
@@ -904,13 +924,21 @@ SxSsh *sx_ssh_start(const SxSshOptions *opt, const SxSshHost *host, char *why, s
 
 void sx_ssh_stop(SxSsh *s)
 {
+    sx_ssh_shut_down(s, NULL);
+}
+
+void sx_ssh_shut_down(SxSsh *s, const char *text)
+{
     if (s == NULL)
     {
         return;
     }
+    s->farewell = text;
     SDL_SetAtomicInt(&s->stopping, 1);
     (void)!write(s->stop_pipe[1], "", 1);
     SDL_WaitThread(s->accept_thread, NULL);
+    (void)close(s->listen_fd); /* connections that wait are refused now, not when all have ended */
+    ssh_bind_set_fd(s->bind, SSH_INVALID_SOCKET);
     SDL_LockMutex(s->lock);
     for (Conn *c = s->first; c != NULL; c = c->next)
     {

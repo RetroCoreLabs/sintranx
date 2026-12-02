@@ -44,7 +44,7 @@ const SxNativeProgram *sx_notice_program(void)
     return &ROW;
 }
 
-/* ---- the log-out question ---- */
+/* ---- the log-out and shutdown questions ---- */
 
 typedef struct
 {
@@ -63,19 +63,28 @@ static void *question_create(SxProgram *p, void *host)
     return q;
 }
 
-static void question_run(void *program, SxProgram *p)
+static void question_ask(Question *q, SxProgram *p, const char *title, const char *yes)
 {
-    static const char *const BUTTONS[3] = {"Log out anyway", "Cancel", NULL};
-    Question *q = program;
+    const char *const buttons[3] = {yes, "Cancel", NULL};
     SxCalls *c = &q->calls;
     c->w = sx_procs_win(p->procs);
     c->number = p->number;
     c->mem = sx_proc_memory(p->procs, p->number, &c->memory);
-    const int answer = sx_dlg_ask(c, "Log out", p->args, BUTTONS);
+    const int answer = sx_dlg_ask(c, title, p->args, buttons);
     if (answer != SX_DLG_STOPPED)
     {
         SDL_SetAtomicInt(q->answer, (answer == 0) ? SX_QUESTION_YES : SX_QUESTION_CANCEL);
     }
+}
+
+static void logout_run(void *program, SxProgram *p)
+{
+    question_ask(program, p, "Log out", "Log out anyway");
+}
+
+static void shutdown_run(void *program, SxProgram *p)
+{
+    question_ask(program, p, "Shutdown", "Shut down");
 }
 
 const SxNativeProgram *sx_logout_question_program(void)
@@ -85,7 +94,19 @@ const SxNativeProgram *sx_logout_question_program(void)
                                         .memory_size = SX_CALLS_MEMORY,
                                         .most = 8,
                                         .create = question_create,
-                                        .run = question_run,
+                                        .run = logout_run,
+                                        .destroy = SDL_free};
+    return &ROW;
+}
+
+const SxNativeProgram *sx_shutdown_question_program(void)
+{
+    static const SxNativeProgram ROW = {.name = "Shutdown question",
+                                        .what = "native program, MON 175B",
+                                        .memory_size = SX_CALLS_MEMORY,
+                                        .most = 8,
+                                        .create = question_create,
+                                        .run = shutdown_run,
                                         .destroy = SDL_free};
     return &ROW;
 }

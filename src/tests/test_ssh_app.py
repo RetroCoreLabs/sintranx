@@ -18,6 +18,9 @@ import tempfile
 
 import test_ssh_client as client
 
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "tools"))
+from sintranx_mcp import Sintranx, SintranxError  # noqa: E402
+
 NOT_RUN = 77
 PASSWORD = "Remote-9"
 
@@ -52,6 +55,9 @@ def fill(root, dom):
     with open(os.path.join(root, "SYSTEM", "OK.BPUN"), "wb") as f:
         f.write(bpun([0o171001, 0o170400 | ord("O"), 0o153002, 0o170400, 0o170400 | ord("K"),
                       0o153002, 0o170400, 0o153000]))
+    with open(os.path.join(root, "SYSTEM", "ECHO.BPUN"), "wb") as f:
+        f.write(bpun([0o171001, 0o170400 | ord("?"), 0o153002, 0o170400, 0o171001, 0o153001,
+                      0o170400, 0o171001, 0o153002, 0o170400, 0o153000]))
     shutil.copy(dom, os.path.join(root, "SYSTEM", "TRAP2.DOM"))
     # The setting, not an option, switches ssh on.
     with open(os.path.join(root, "SYSTEM", "SSH.SXCF"), "w", encoding="ascii") as f:
@@ -76,6 +82,62 @@ def talk():
     client.check(s.wait("START AFTER   2147483647") is not None, "an ND-500 program")
     client.log_out(s)
     print(s.text)
+
+
+def desktop(root, env, *options):
+    """sintranx with its MCP server: the process, the client, its log after it has ended."""
+    app = subprocess.Popen([sys.argv[1], "--root", root, "--mcp-port", "0", *options], env=env,
+                           stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                           stderr=subprocess.PIPE, text=True)
+    for line in app.stderr:
+        m = re.search(r"MCP server on port (\d+)", line)
+        if m:
+            return app, Sintranx(int(m.group(1))), client.drain(app.stderr)
+        m = re.search(r"ssh: listening on 127\.0\.0\.1 port (\d+),", line)
+        if m:
+            client.PORT = int(m.group(1))
+    raise RuntimeError("sintranx ended early")
+
+
+def shut_down(root, env):
+    """A shutdown with two ssh users, one in a program, and a locked session: the question names
+    them, their lines get a text and end in order, and nobody else gets in."""
+    app, sx, log = desktop(root, env, "--user", "SYSTEM")
+    try:
+        a = client.logged_in("lane1", PASSWORD)
+        b = client.logged_in("lane1", PASSWORD)
+        b.send("ECHO:BPUN\r")
+        client.check(b.wait(r"\?") is not None, "a program waits for a key")
+        client.check(sx.shutdown() == "asking: LANE1 over ssh, LANE1 over ssh", "the remote users")
+        client.check(sx.shutdown("cancel") == "not shut down", "cancelled")
+        a.send("WHO-IS-ON\r")
+        client.check(a.wait("WHO-IS-ON: not in sintranx yet") is not None, "a line goes on")
+        sx.lock()
+        sx.login("NOPASS")
+        client.check("NOPASS is not in the group ADMIN" in refusal(sx), "refused by name")
+        sx.logout()
+        said = sx.shutdown("anyway", user="SYSTEM")
+        client.check(said == "shutting down", "shutdown: " + said)
+        for s in (a, b):
+            client.check(s.wait("\r\nsintranx is shutting down\\.\r\n") is not None, "the text")
+            client.check(s.ended() == 0, "the line ends in order: %s" % s.code)
+        app.wait(30)
+        client.check(app.returncode == 0, "exit code %s" % app.returncode)
+        text = log()
+        client.check("not ended" not in text and "could not be ended" not in text, text)
+        code, out, _ = client.refused("lane1", PASSWORD)
+        client.check(code == 255 and out == "", "nobody gets in any more")
+    finally:
+        if app.poll() is None:
+            app.kill()
+        app.wait()
+
+
+def refusal(sx):
+    try:
+        return sx.shutdown()
+    except SintranxError as e:
+        return str(e)
 
 
 def main():
@@ -113,6 +175,7 @@ def main():
             if app.poll() is None:
                 app.kill()
             app.wait()
+        shut_down(root, env)
     return 1 if client.FAILED else 0
 
 

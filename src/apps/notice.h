@@ -13,10 +13,9 @@
 
 #include "native_programs.h"
 
-/* Why the row Shutdown is refused (src/docs/plan-sessions.md). */
-#define SX_NOTICE_SHUTDOWN                                                                     \
-    "Shutdown: not in sintranx yet. It is for users in the group ADMIN, and there are no "      \
-    "groups."
+/* Why Shutdown is refused; the user's name goes in (session/admin.h). */
+#define SX_NOTICE_NOT_ADMIN                                                                        \
+    "Shutdown: %s is not in the group ADMIN. Only its users may shut sintranx down."
 
 /** @brief The box as a row of the native subsystem; its parameters are the text. */
 const SxNativeProgram *sx_notice_program(void);
@@ -29,5 +28,8 @@ const SxNativeProgram *sx_notice_program(void);
 /** @brief The log-out question: its parameters are the text, its buttons "Log out anyway" and
  *         "Cancel". A box that is stopped gives no answer. */
 const SxNativeProgram *sx_logout_question_program(void);
+
+/** @brief The shutdown question, as the log-out one; "Shut down" and "Cancel". */
+const SxNativeProgram *sx_shutdown_question_program(void);
 
 #endif /* SX_NOTICE_H */

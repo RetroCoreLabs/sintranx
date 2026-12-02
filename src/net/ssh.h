@@ -94,6 +94,14 @@ SxSsh *sx_ssh_begin(int argc, char *const argv[], const SxSshHost *host);
 /** @brief End every connection, as a dropped line, and stop. Waits. NULL does nothing. */
 void sx_ssh_stop(SxSsh *s);
 
+/**
+ * @brief As sx_ssh_stop, for a shutdown: no new connections from now on, also none that wait;
+ *        each client with a terminal gets a text, then its line ends as at LOGOUT. Waits.
+ * @param s The server; NULL does nothing.
+ * @param text The text, with its line ends (CR LF); kept by the caller until the return.
+ */
+void sx_ssh_shut_down(SxSsh *s, const char *text);
+
 /** @brief The port it listens on; 0 when s is NULL. */
 unsigned sx_ssh_port(const SxSsh *s);
 

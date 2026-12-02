@@ -102,3 +102,73 @@ void sx_logout_stop(SxSubsystems *ss, SxProcTable *t, uint32_t session)
         (void)sx_program_stop(ss, list[i]); /* -1: it has ended meanwhile */
     }
 }
+
+/* ---- shutdown ---- */
+
+void sx_shutdown_ask(const SxWm *wm, SxWinService *w, SxLogins *logins, SxLogoutAsked *asked)
+{
+    SxLoginInfo list[SX_LOGINS_MAX];
+    const size_t n = sx_logins_list(logins, list, SX_LOGINS_MAX);
+    for (size_t i = 0; i < n; i++)
+    {
+        if (list[i].kind == SX_LOGIN_DESKTOP && list[i].state != SX_LOGIN_ENDING)
+        {
+            sx_logout_ask(wm, w, list[i].number, asked);
+        }
+    }
+}
+
+size_t sx_shutdown_left(SxSubsystems *ss, SxProcTable *t, SxLogins *logins, uint32_t shown,
+                        uint32_t except, char *names, size_t size)
+{
+    SxLoginInfo list[SX_LOGINS_MAX];
+    const size_t n = sx_logins_list(logins, list, SX_LOGINS_MAX);
+    size_t left = sx_logout_left(ss, t, shown, except, names, size);
+    for (size_t i = 0; i < n; i++)
+    {
+        char other[64]; /* the names in it are not shown */
+        char what[SX_LOGIN_USER_MAX + 32] = "";
+        if (list[i].number == shown || list[i].state == SX_LOGIN_ENDING)
+        {
+            continue;
+        }
+        if (list[i].kind != SX_LOGIN_DESKTOP)
+        {
+            (void)snprintf(what, sizeof what, "%s over %s", list[i].user,
+                           (list[i].kind == SX_LOGIN_SSH) ? "ssh" : "telnet");
+        }
+        else if (sx_logout_left(ss, t, list[i].number, 0, other, sizeof other) > 0)
+        {
+            (void)snprintf(what, sizeof what, "locked session of %s", list[i].user);
+        }
+        if (what[0] != '\0')
+        {
+            add_name(names, size, what);
+            left++;
+        }
+    }
+    return left;
+}
+
+size_t sx_shutdown_stop_system(SxSubsystems *ss, SxProcTable *t, uint64_t now, uint64_t *asked_at)
+{
+    uint32_t list[LOGOUT_PROGRAMS_MAX];
+    size_t n = sx_procs_system(t, list, LOGOUT_PROGRAMS_MAX);
+    const size_t have = (n > LOGOUT_PROGRAMS_MAX) ? LOGOUT_PROGRAMS_MAX : n;
+    bool ending = false;
+    for (size_t i = 0; i < have; i++)
+    {
+        if (sx_program_stopping(ss, list[i]))
+        {
+            ending = true;
+            continue;
+        }
+        if (!ending || now - *asked_at >= SX_SHUTDOWN_NEXT_MS)
+        {
+            *asked_at = now;
+            (void)sx_program_stop(ss, list[i]); /* -1: it has ended meanwhile */
+        }
+        break;
+    }
+    return n;
+}

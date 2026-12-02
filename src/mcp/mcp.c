@@ -265,7 +265,13 @@ static const ToolInfo TOOLS[] = {
      "one.",
      "{\"type\":\"object\",\"properties\":{\"user\":{\"type\":\"string\"},"
      "\"password\":{\"type\":\"string\"}},\"required\":[\"user\"]}"},
-    {"quit", "End sintranx.", "{\"type\":\"object\",\"properties\":{}}"},
+    {"shutdown",
+     "Shut sintranx down, as the start menu does: as the desktop's user, who must be in the group "
+     "ADMIN, or on the log-in page as the user and password given. Programs get CLOSE. Says "
+     "\"shutting down\", or \"asking\" and what is left, which answer decides: anyway or cancel.",
+     "{\"type\":\"object\",\"properties\":{\"answer\":{\"type\":\"string\",\"enum\":[\"anyway\","
+     "\"cancel\"]},\"user\":{\"type\":\"string\"},\"password\":{\"type\":\"string\"}}}"},
+    {"quit", "End sintranx at once.", "{\"type\":\"object\",\"properties\":{}}"},
 };
 
 #define TOOL_COUNT (sizeof TOOLS / sizeof TOOLS[0])
@@ -593,19 +599,26 @@ static cJSON *tool_session(SxMcp *m, const char *n, const cJSON *args)
         rc = (host.login != NULL) ? host.login(host.ctx, string_arg(args, "user"),
                                                string_arg(args, "password"), text, sizeof text)
                                   : -1;
-        cJSON *typed = cJSON_GetObjectItemCaseSensitive(args, "password");
-        if (cJSON_IsString(typed))
-        {
-            wipe_text(typed->valuestring, strlen(typed->valuestring));
-        }
+    }
+    else if (strcmp(n, "shutdown") == 0)
+    {
+        rc = (host.shutdown != NULL)
+                 ? host.shutdown(host.ctx, string_arg(args, "answer"), string_arg(args, "user"),
+                                 string_arg(args, "password"), text, sizeof text)
+                 : -1;
+    }
+    cJSON *typed = cJSON_GetObjectItemCaseSensitive(args, "password");
+    if (cJSON_IsString(typed))
+    {
+        wipe_text(typed->valuestring, strlen(typed->valuestring));
     }
     return text_result(text, rc != 0);
 }
 
 static bool is_session_tool(const char *n)
 {
-    return strcmp(n, "session_list") == 0 || strcmp(n, "lock") == 0 ||
-           strcmp(n, "login") == 0 || strcmp(n, "logout") == 0;
+    return strcmp(n, "session_list") == 0 || strcmp(n, "lock") == 0 || strcmp(n, "login") == 0 ||
+           strcmp(n, "logout") == 0 || strcmp(n, "shutdown") == 0;
 }
 
 static cJSON *call_tool(SxMcp *m, const cJSON *params)

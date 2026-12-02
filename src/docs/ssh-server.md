@@ -46,6 +46,8 @@ as administrator, sintranx started with --ssh-address 0.0.0.0, and a rule in the
 - ESCAPE is the ESC key. `LOGOUT` ends the connection, with SINTRAN's log-out text. A line that drops
   ends the program running and gives back what the session holds (`mon_session_end`); what was typed
   ahead is not carried out.
+- At a shutdown of sintranx the client gets the line "sintranx is shutting down.", its program is ended
+  and the line ends as at LOGOUT.
 
 ## Security
 

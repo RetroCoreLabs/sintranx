@@ -431,18 +431,19 @@ static void test_two_editors(void)
     desk_down(&d);
 }
 
-/* The start menu's row Shutdown refuses by name, in a box that says why. */
+/* Shutdown by a user who may not is refused by name, in a box that says why. */
 static void test_notice(void)
 {
     Desk d;
     desk_up(&d);
     SxSubsystems *ss = sx_runner_subsystems(d.r);
     CHECK(sx_native_add(ss, sx_notice_program(), NULL) == 0);
-    static const char START[] = "Shutdown: not in sintranx yet. ";
-    CHECK(strncmp(SX_NOTICE_SHUTDOWN, START, strlen(START)) == 0);
+    char text[256];
+    (void)snprintf(text, sizeof text, SX_NOTICE_NOT_ADMIN, "GUEST");
+    CHECK(strstr(text, "GUEST is not in the group ADMIN") != NULL);
     char why[256] = "";
     const SxProgramWhere where = {.user = "GUEST"};
-    const uint32_t n = sx_program_start(ss, &where, "Notice", SX_NOTICE_SHUTDOWN, why, sizeof why);
+    const uint32_t n = sx_program_start(ss, &where, "Notice", text, why, sizeof why);
     CHECK(n != 0);
     const SxWinNew box = next_window(&d, "sintranx");
     button(&d, &box, 0);

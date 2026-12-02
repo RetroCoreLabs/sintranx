@@ -100,6 +100,12 @@ class Sintranx:
         """Log out: "logged out", or "asking: " and the programs left. answer: anyway, cancel."""
         return self.call("logout", **({"answer": answer} if answer else {}))
 
+    def shutdown(self, answer=None, user=None, password=None):
+        """Shut down: "shutting down", or "asking: " and what is left. answer: anyway, cancel.
+        With nobody logged in on the desktop: the name and password of an admin."""
+        given = {"answer": answer, "user": user, "password": password}
+        return self.call("shutdown", **{k: v for k, v in given.items() if v is not None})
+
     def quit(self):
-        """End sintranx."""
+        """End sintranx at once."""
         self.call("quit")
