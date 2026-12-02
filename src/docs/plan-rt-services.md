@@ -389,6 +389,9 @@ Also used, from plan-many-cpus: nd-lang steps 2 to 8, 11 to 13 and 16, and its s
 
 ## 9. Steps
 
+TADADM, as soon as XMSG works, is the first real RT program to run as a service: its monitor calls and needs
+are analysed first (PLAN.md, "TADADM and CONNECT-TO"), and may change the steps below.
+
 S up to half a day, M one to two days (guesses). Each ends with all tests green. Each test is shown to fail first.
 
 | # | Step | Size | What proves it | Waits for |

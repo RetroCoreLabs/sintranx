@@ -51,6 +51,28 @@ records are among the things shown. Not designed yet; the first thoughts:
   reads and writes behave as SINTRAN III's (ndmonlib's terminal driver), not as the shell's.
 - Program completion needs the file system in the core; until then TAB completes commands only.
 
+## TADADM and CONNECT-TO (as soon as XMSG is up; owner, 2026-12-02)
+
+"we shoukd queue up that we need to het tadadm to work as soon as we have xmsg up and running, then
+connect-to can connect to local machine or over the network, and we could probably learn what tadadm
+running as a rt program needs to be able to work. maybe we should analyse tadadm and connect to and
+thei mon usage asap afer xmsg is implemented."
+
+In order, the first one straight after XMSG works:
+
+1. Analyse TADADM and CONNECT-TO: every monitor call each makes, with which parameters, and what the RT
+   program TADADM needs from the system (RT description, segments, priority, its XMSG ports, the TAD
+   device numbers and data fields). From the real programs (carve, disassembly, a run under lane 2) and the
+   manuals; what is missing in ndmonlib is listed call by call.
+2. What that says about RT programs in general goes into [plan-rt-services.md](plan-rt-services.md):
+   TADADM is the first real RT program to run as a service.
+3. TADADM runs as a service; it answers CONNECT-TO and gives the caller a TAD (1400B and up, kept for this:
+   [plan-sessions.md](plan-sessions.md)) with a log-in session of its own.
+4. CONNECT-TO to the local machine, then to another machine over the network.
+
+Tests: CONNECT-TO on the local machine reaches the log-in prompt and WHO-IS-ON shows the TAD number; the
+same between two machines. Nothing here starts before XMSG is there.
+
 ## Later phase: virtual ND machines
 
 Full SINTRAN III machines inside sintranx, a VM manager, virtual cables for XMSG lines and
