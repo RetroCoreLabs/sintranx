@@ -80,7 +80,7 @@ scratch file SCRATCH01 (`plan-sessions.md`), so two programs would share one scr
 **Open files.** In SINTRAN all RT programs share ONE list of open files, with numbers from 100B, and the
 end of an RT program does not close them, so that one program may go on with another's file (RTG 7818,
 7949; Fortran that is not reentrant closes its own files at a normal end). The owner's decision for a process record is the opposite (open files are given back when the
-program ends). Which holds for ND services is Q3. Native services have files of their own.
+program ends). Files are closed at the end (Q3, section 10). Native services have files of their own.
 
 ## 2. The service record
 
@@ -185,7 +185,7 @@ mode file is run first, then the BOOT services.
   the `nd100_run.h` tick and nd-lang's plan-many-cpus). A native thread cannot be ended safely by force; it
   becomes "not ending".
 - **Restart** is stop, then start when it has ended.
-- Reservations, and files unless Q3 says otherwise, are given back by ndmonlib at the end of the program (`plan-sessions.md`
+- Reservations, and files (Q3), are given back by ndmonlib at the end of the program (`plan-sessions.md`
   section 7: today a top-level program's end clears the reservations of every session; request 2).
 
 ### A service that fails
@@ -432,9 +432,9 @@ V0 to V2 need nothing that does not exist and touch no file of the editor's or t
   until then such a boot service is refused with the reason shown.
 - **Q2, answered (owner, 2026-12-02):** "we need a scheduler with prios". Read as: SINTRAN's rule, the
   higher number wins, also when the host has free CPUs (the option recommended); not asked again.
-- **Q3.** A program of yours that runs with no terminal leaves a file open when it ends. In SINTRAN the file stays open,
-  any other such program can go on using it, and it must be closed by hand (recommended for ND-100 and ND-500
-  programs, as old programs rely on it); or it is closed at once when the program ends, as you decided
-  for programs in general (tidier, but programs that hand files to each other fail). Needed at V8.
+- **Q3, answered (owner, 2026-12-02):** the file is closed when the program ends ("i would think close it
+  is the corrrect"). This differs from SINTRAN, where RT programs share one list of open files and reach
+  a file by its number (RTG 7818-7838). Two running services do not share file numbers unless a
+  program is found that needs it.
 
 `.snx`'s format stays the open question 1 of `plan-native-apps.md`.
