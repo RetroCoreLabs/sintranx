@@ -3,7 +3,8 @@
 Outstanding work only; finished items are deleted. Owner's answers of 2026-12-02 are the
 source of every decision written as decided below.
 
-Next: step 1, the default user SYSTEM and log-in from the command line.
+Next: step 2, the kernel gateway and the native call layer. Step 1 is in (sessions start as
+SYSTEM, `--user NAME`; `--password` refused by name until passwords are measured).
 
 ## What the owner asked for (2026-12-02)
 
@@ -31,17 +32,13 @@ Next: step 1, the default user SYSTEM and log-in from the command line.
 | Log-in | First thing on start, before the desktop: a log-in screen with user name and password in the middle and a warm, colourful backdrop (configurable later, like Windows 11). A shortcut for now: user and optional password on the command line (auto log-in). |
 | Screen elements | Our own, simple for now, written so the look can change once the UI style guide exists (colours, sizes and fonts in one place, not in each element). |
 | After a program started from the browser ends | The window stays open at the @ prompt. Later a system setting (stay / close). |
+| A native program in SINTRAN (2026-12-02) | It IS a SINTRAN program: a program record in its session (a background program of its terminal, or an RT program when it has none), in SINTRAN's program lists and the task manager, under the user's rights and quotas, stopped by ABORT. One new field: the machine it runs on (ND-100, ND-500, native). |
+| What desktop actions need (2026-12-02) | SINTRAN file rights only: seeing a file needs read, deleting needs delete, under the owner / friend / public rules, the same check a MON call gets. System actions (shut down, make users, install for everyone) need SYSTEM. No per-app permission list. |
+| Messages between programs (2026-12-02) | XMSG, local part first (named ports, send, receive, wait) inside sintranx; native and emulated programs and later the VMs all use it. The owner lifted the XMSG hold for this. |
+| Where settings and logs live (2026-12-02) | As SINTRAN files: system settings owned by SYSTEM (all read, SYSTEM writes), each user's settings in their own directory, the system and audit logs the same way; file rights decide who changes what. |
 | System settings | A central configuration, like the control panel: one place that holds settings such as the backdrop, what a program window does when it ends, the default user. |
 
 ## Steps, in order
-
-### 1. The default user SYSTEM and log-in from the command line
-
-Today every session is GUEST (ndmonlib's session default). Change: a session starts as the
-desktop's user; `--user NAME [--password TEXT]` on the command line sets it; with neither,
-SYSTEM. The user must be in the root's USERS.JSON, else sintranx says so and does not start
-the desktop. Password check: not measured how SINTRAN III stores or checks passwords; until it
-is, a given password is refused by name rather than ignored (no silent acceptance).
 
 ### 2. The kernel gateway and the native call layer
 
@@ -101,4 +98,46 @@ when its program ends, the default user.
    sandboxed byte code (for example WebAssembly) run by sintranx: safe and the same file on
    every host CPU, but slower and a bigger job. The answer decides the format.
 2. The name and suffix for native programs (`.snx` or another).
-3. Where system settings are stored.
+
+## OS parts not asked for yet (planner, 2026-12-02)
+
+Each built on SINTRAN III's own model. Order after the steps above, roughly as listed:
+
+1. **Crash wrapper:** a fault in a native program ends that program only and frees its files and
+   reservations as ABORT does; watchdogs log a kernel call that takes too long and offer "end
+   program" for a hung window.
+2. **Native call table:** versioned, new calls only at the end; a `.snx` states the oldest
+   version it needs. Handles are small numbers into the session's own table (never pointers);
+   calls answer through the gateway without holding the kernel thread (BUGS S6).
+3. **Events:** one queue a program (keys, mouse, window closed, file changed, log-in), sent as
+   XMSG letters, each checked against the receiver's rights; notices in a corner of the desktop.
+4. **Audit log:** log-ins, failed passwords, rights changes, program starts as another user,
+   shutdowns; read by SYSTEM only.
+5. **Boot order:** kernel, file system and images, settings, the start-up mode file as SYSTEM
+   (starts RT programs: print, batch, telnet), log-in screen, desktop, the user's log-in mode
+   file. A failing step names itself on a text screen.
+6. **Packages:** an archive of `.snx` files, a manifest and an install mode file, installed the
+   way SINTRAN products are (a product user, pages, start menu rows); for everyone needs SYSTEM.
+7. **Batch and timed jobs:** SINTRAN's batch queue and the RT time queue, not a new scheduler.
+8. **Scripts:** the SINTRAN command language and mode files, extended as XCOM did (measure XCOM
+   first).
+9. **Remote log-in:** telnet, then ssh; each line a terminal with its own session and log-in;
+   what SINTRAN does with a hung-up user's programs is to be measured.
+10. **Printing:** a print server as an RT program over SINTRAN spool queues; out to PDF, a host
+    printer or a VM's line printer.
+11. **Clipboard and drag-and-drop:** paste into terminal programs as typed keys; a dragged file
+    passes its SINTRAN name and is opened with the receiver's rights.
+12. **Mounts:** host folders, disk and floppy images, later COSMOS directories, all as SINTRAN
+    directories; mounting needs SYSTEM or the image's owner.
+13. **Limits:** page quotas as now, plus per-user limits on sessions, programs, windows and
+    native memory in USERS.JSON; a refusal names the limit.
+14. **Clock:** the core clock follows the host clock, time zone in settings; setting it needs
+    SYSTEM; a VM may run a shifted clock.
+15. **Shutdown:** warn sessions, close programs with a time limit, flush files, save window
+    layouts; a restart brings back layouts and settings, not running programs.
+16. **SDK and debugging:** the call-table header, a build template, a packager, a test kernel;
+    the MCP server lists native programs, their handles and queues.
+
+Still open for the owner: how a `.snx` runs (question 1 above, which is also how much a crash
+takes down), batch on SINTRAN's queue or a new scheduler, what survives a restart, and whether
+remote users get the same limits from the start.
