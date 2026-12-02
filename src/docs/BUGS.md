@@ -203,3 +203,9 @@ its own. ndmonlib knows the background RT program of terminal 1 only (BAK01), an
 text on the others (read in ndmonlib `mon_30B_GetOwnRTAddress.c`, not tried). An open Files window or editor
 takes a number too, so the first terminal may not have number 1. Settled by: the addresses of the other
 terminals' background programs, measured on lane 2.
+
+## S22 - unit_ssh failed once in the sanitizer build, cause unknown
+
+Reported by the nd-lang session, 2026-12-02: one unit_ssh failure in a build-san run before f1a909d, not
+repeated; its log is lost, so which check failed is not known. At f1a909d 24 of 24 sanitizer entries passed
+there. Settled by: the output of a failing run (keep it), then the cause.
