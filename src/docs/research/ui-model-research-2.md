@@ -8,7 +8,7 @@ checked this session. **[judgement]** = my own opinion. **[UNVERIFIED]** = I hav
 check it.
 
 Repository paths: sintranx = WSL `~/repos/sintranx`, ndmonlib = `~/repos/ndmonlib`,
-nd500x = `~/repos/nd500x`. NDInsight = `the NDInsight repository` (named, not located, when quoted).
+nd500x = `~/repos/nd500x`. NDInsight = the NDInsight repository.
 
 ---
 
