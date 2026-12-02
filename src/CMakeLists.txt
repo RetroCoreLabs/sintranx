@@ -89,12 +89,17 @@ add_library(sxnd500 STATIC subsys/nd500/nd500.c subsys/nd500/nd500_window.c)
 target_include_directories(sxnd500 PUBLIC subsys/nd500)
 target_link_libraries(sxnd500 PUBLIC sxsubsys PRIVATE nd500_run mon house_warnings)
 
+# The native subsystem (subsys/native/native_programs.h); the programs are given to it.
+add_library(sxnativesub STATIC subsys/native/native_programs.c)
+target_include_directories(sxnativesub PUBLIC subsys/native)
+target_link_libraries(sxnativesub PUBLIC sxsubsys PRIVATE house_warnings)
+
 # The sintranx shell: line editing, command lookup, the command loop.
 # Running programs: the program lookup, the terminal sessions, nd100x's run library with its
 # MON calls queued to the kernel thread (run/run.h).
 add_library(sxrun STATIC run/run.c run/mon175.c run/program_find.c)
 target_include_directories(sxrun PUBLIC run)
-target_link_libraries(sxrun PUBLIC sxconsole sxkernel sxproc sxsubsys PRIVATE sxnd100 sxnd500 mon house_warnings)
+target_link_libraries(sxrun PUBLIC sxconsole sxkernel sxproc sxsubsys PRIVATE sxnd100 sxnd500 sxnativesub mon house_warnings)
 
 # The MCP server (mcp/mcp.h): TCP port 5800 on 127.0.0.1, MCP over HTTP; cJSON from ndmonlib's
 # submodule (target cjson_objects), the one copy in the program.
@@ -122,7 +127,7 @@ target_include_directories(sxproc PUBLIC proc)
 target_link_libraries(sxproc PUBLIC sxwin sxsystem SDL3::SDL3-static PRIVATE house_warnings)
 add_library(sxapps STATIC apps/files.c apps/windemo.c apps/wincalls.c apps/editdialogs.c apps/editor.c)
 target_include_directories(sxapps PUBLIC apps)
-target_link_libraries(sxapps PUBLIC sxproc sxwin sxui sxnative sxrun sxconsole PRIVATE house_warnings)
+target_link_libraries(sxapps PUBLIC sxnativesub sxproc sxwin sxui sxnative sxrun sxconsole PRIVATE house_warnings)
 
 add_library(sxmcp STATIC mcp/mcp.c)
 target_include_directories(sxmcp PUBLIC mcp)

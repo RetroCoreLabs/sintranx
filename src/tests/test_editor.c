@@ -25,6 +25,7 @@
 #include "editdialogs.h"
 #include "editor.h"
 #include "kernel.h"
+#include "program.h"
 #include "run.h"
 #include "test.h"
 
@@ -105,6 +106,29 @@ static void desk_up(Desk *d)
     d->w = sx_win_create();
     d->tasks = sx_tasks_create();
     d->procs = sx_procs_create(d->w, d->tasks);
+    sx_runner_set_procs(d->r, d->procs);
+    CHECK(sx_native_add(sx_runner_subsystems(d->r), sx_editor_program(), d->r) == 0);
+}
+
+/* Start an editor as the desktop does, on a file or "" for a new text; its number. */
+static uint32_t start(const Desk *d, const char *spec)
+{
+    char why[256] = "";
+    const SxProgramWhere where = {.user = "GUEST"};
+    const uint32_t number = sx_program_start(sx_runner_subsystems(d->r), &where, "Text editor",
+                                             spec, why, sizeof why);
+    CHECK(number != 0 && why[0] == '\0');
+    return number;
+}
+
+/* Stop one by its number, and end the record of it and of any that has finished. */
+static void stop(const Desk *d, uint32_t number)
+{
+    SxSubsystems *ss = sx_runner_subsystems(d->r);
+    (void)sx_program_stop(ss, number);
+    WAIT_FOR(!sx_program_running(ss, number));
+    CHECK(!sx_program_running(ss, number));
+    sx_programs_reap(ss, false);
 }
 
 static void desk_down(Desk *d)
@@ -179,8 +203,8 @@ static void test_open_save(void)
 {
     Desk d;
     desk_up(&d);
-    SxEditor *e = sx_editor_start(d.procs, d.w, d.r, "(GUEST)A:SYMB");
-    CHECK(e != NULL);
+    const uint32_t e = start(&d, "(GUEST)A:SYMB");
+    CHECK(e != 0);
     const SxWinNew win = next_window(&d, "Text editor");
     CHECK(win.flags == (SX_WIN_FLAG_RESIZABLE | SX_WIN_FLAG_MAXIMISE | SX_WIN_FLAG_MINIMISE));
     title_is(&d, &win, "Text editor - (GUEST)A:SYMB");
@@ -190,9 +214,9 @@ static void test_open_save(void)
     WAIT_FOR(host_is(&d, "GUEST/A.SYMB", "X\r\nONE\r\nTWO\r\n"));
     CHECK(host_is(&d, "GUEST/A.SYMB", "X\r\nONE\r\nTWO\r\n"));
     sx_win_close_box(d.w, win.handle); /* nothing unsaved: not asked */
-    WAIT_FOR(!sx_editor_running(e));
-    CHECK(!sx_editor_running(e));
-    sx_editor_stop(e);
+    WAIT_FOR(!sx_program_running(sx_runner_subsystems(d.r), e));
+    CHECK(!sx_program_running(sx_runner_subsystems(d.r), e));
+    stop(&d, e);
     CHECK(sx_win_count(d.w) == 0 && sx_procs_count(d.procs) == 0);
     desk_down(&d);
 }
@@ -202,14 +226,14 @@ static void test_unsaved(void)
 {
     Desk d;
     desk_up(&d);
-    SxEditor *e = sx_editor_start(d.procs, d.w, d.r, "A");
+    const uint32_t e = start(&d, "A");
     const SxWinNew win = next_window(&d, "Text editor");
     title_is(&d, &win, "Text editor - (GUEST)A:SYMB");
     type(&d, win.handle, "X");
     sx_win_close_box(d.w, win.handle);
     SxWinNew ask = next_window(&d, "Text editor");
     button(&d, &ask, 2);
-    CHECK(sx_editor_running(e) && host_is(&d, "GUEST/A.SYMB", "ONE\r\nTWO\r\n"));
+    CHECK(sx_program_running(sx_runner_subsystems(d.r), e) && host_is(&d, "GUEST/A.SYMB", "ONE\r\nTWO\r\n"));
     sx_win_focus(d.w, win.handle);
     sx_win_key(d.w, win.handle, 0, CTRL_N, SX_WIN_MOD_CTRL);
     ask = next_window(&d, "Text editor");
@@ -221,9 +245,9 @@ static void test_unsaved(void)
     sx_win_close_box(d.w, win.handle);
     ask = next_window(&d, "Text editor");
     button(&d, &ask, 1);
-    WAIT_FOR(!sx_editor_running(e));
-    CHECK(!sx_editor_running(e));
-    sx_editor_stop(e);
+    WAIT_FOR(!sx_program_running(sx_runner_subsystems(d.r), e));
+    CHECK(!sx_program_running(sx_runner_subsystems(d.r), e));
+    stop(&d, e);
     CHECK(host_is(&d, "GUEST/A.SYMB", "XONE\r\nTWO\r\n"));
     desk_down(&d);
 }
@@ -233,7 +257,7 @@ static void test_dialogs(void)
 {
     Desk d;
     desk_up(&d);
-    SxEditor *e = sx_editor_start(d.procs, d.w, d.r, NULL);
+    const uint32_t e = start(&d, "");
     const SxWinNew win = next_window(&d, "Text editor");
     WAIT_FOR(sx_win_count(d.w) >= 13);
     type(&d, win.handle, "C\r");
@@ -268,7 +292,7 @@ static void test_dialogs(void)
     sx_win_key(d.w, win.handle, 0, CTRL_S, SX_WIN_MOD_CTRL);
     WAIT_FOR(host_is(&d, "GUEST/A.SYMB", "ONE\r\n2\r\n"));
     CHECK(host_is(&d, "GUEST/A.SYMB", "ONE\r\n2\r\n"));
-    sx_editor_stop(e);
+    stop(&d, e);
     desk_down(&d);
 }
 
@@ -279,10 +303,10 @@ static void test_two_editors(void)
 {
     Desk d;
     desk_up(&d);
-    SxEditor *a = sx_editor_start(d.procs, d.w, d.r, "A:SYMB");
+    const uint32_t a = start(&d, "A:SYMB");
     const SxWinNew wa = next_window(&d, "Text editor");
     title_is(&d, &wa, "Text editor - (GUEST)A:SYMB");
-    SxEditor *b = sx_editor_start(d.procs, d.w, d.r, "A:SYMB");
+    const uint32_t b = start(&d, "A:SYMB");
     const SxWinNew wb = next_window(&d, "Text editor");
     title_is(&d, &wb, "Text editor - (GUEST)A:SYMB");
     type(&d, wa.handle, "A");
@@ -293,16 +317,16 @@ static void test_two_editors(void)
     SxWinNew box = next_window(&d, "Not saved");
     button(&d, &box, 0);
     CHECK(host_is(&d, "GUEST/A.SYMB", "AONE\r\nTWO\r\n"));
-    SxEditor *c = sx_editor_start(d.procs, d.w, d.r, "NONE:SYMB");
+    const uint32_t c = start(&d, "NONE:SYMB");
     (void)next_window(&d, "Text editor");
     box = next_window(&d, "Not opened");
     button(&d, &box, 0);
     /* Stopped with a dialog open and text unsaved. */
     sx_win_close_box(d.w, wb.handle);
     (void)next_window(&d, "Text editor");
-    sx_editor_stop(b);
-    sx_editor_stop(a);
-    sx_editor_stop(c);
+    stop(&d, b);
+    stop(&d, a);
+    stop(&d, c);
     CHECK(sx_win_count(d.w) == 0 && sx_procs_count(d.procs) == 0);
     desk_down(&d);
 }

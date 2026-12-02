@@ -19,6 +19,7 @@
 #include "editdialogs.h"
 #include "native.h"
 #include "nativetext.h"
+#include "run.h"
 #include "ui.h"
 #include "wincalls.h"
 
@@ -41,15 +42,12 @@ enum
     ITEMS
 };
 
-struct SxEditor
+typedef struct SxEditor
 {
-    SxProcTable *procs;
     SxRunner *runner;
     SxConsole *con; /* the session's console, never shown */
     SxSession *session;
     SxNative *door;
-    SDL_Thread *thread;
-    SDL_AtomicInt running;
     SxCalls c;
     char me[SX_NATIVE_USER_MAX];
     char first[SX_NATIVE_SPEC_MAX]; /* the file to open at the start, "" none */
@@ -69,7 +67,7 @@ struct SxEditor
     char shown[SX_NATIVE_SPEC_MAX + 80]; /* the status line's text */
     char find[128];
     bool stopped;
-};
+} SxEditor;
 
 /* ---- the text and the status line ---- */
 
@@ -561,18 +559,11 @@ static void run(SxEditor *e)
     sx_calls_close(&e->c, e->window);
 }
 
-static int SDLCALL editor_main(void *arg)
-{
-    SxEditor *e = arg;
-    run(e);
-    SDL_SetAtomicInt(&e->running, 0);
-    return 0;
-}
-
 /* ---- start and stop ---- */
 
-static void free_editor(SxEditor *e)
+static void editor_destroy(void *program)
 {
+    SxEditor *e = program;
     if (e->door != NULL)
     {
         sx_native_text_close(e->door, &e->file);
@@ -592,58 +583,45 @@ static void free_editor(SxEditor *e)
     SDL_free(e);
 }
 
-SxEditor *sx_editor_start(SxProcTable *t, SxWinService *w, SxRunner *r, const char *spec)
+static void *editor_create(SxProgram *p, void *host)
 {
-    SxEditor *e = (t != NULL && w != NULL && r != NULL) ? SDL_calloc(1, sizeof *e) : NULL;
+    SxRunner *r = host;
+    SxEditor *e = (r != NULL) ? SDL_calloc(1, sizeof *e) : NULL;
     if (e == NULL)
     {
         return NULL;
     }
-    e->procs = t;
     e->runner = r;
     (void)snprintf(e->me, sizeof e->me, "%s", sx_runner_user(r));
-    (void)snprintf(e->first, sizeof e->first, "%s", (spec != NULL) ? spec : "");
+    (void)snprintf(e->first, sizeof e->first, "%.*s", (int)sizeof e->first - 1, p->args);
     e->con = sx_console_create();
     e->session = (e->con != NULL) ? sx_session_create(r, e->con) : NULL;
     e->door = (e->session != NULL) ? sx_native_open(r, e->session) : NULL;
-    const SxProcStart s = {.name = "Text editor",
-                           .user = e->me,
-                           .what = "native program, MON 175B",
-                           .machine = SX_MACHINE_NATIVE,
-                           .session = 0, /* its own, which has no number */
-                           .memory_size = SX_CALLS_MEMORY};
-    e->c.w = w;
-    e->c.number = (e->door != NULL) ? sx_proc_start(t, &s) : 0;
-    if (e->c.number == 0)
+    if (e->door == NULL)
     {
-        free_editor(e);
-        return NULL;
-    }
-    e->c.mem = sx_proc_memory(t, e->c.number, &e->c.memory);
-    SDL_SetAtomicInt(&e->running, 1);
-    e->thread = SDL_CreateThread(editor_main, "editor", e);
-    if (e->thread == NULL)
-    {
-        (void)sx_proc_end(t, e->c.number); /* just started: it is there */
-        free_editor(e);
+        editor_destroy(e);
         return NULL;
     }
     return e;
 }
 
-bool sx_editor_running(const SxEditor *e)
+static void editor_run(void *program, SxProgram *p)
 {
-    return e != NULL && SDL_GetAtomicInt((SDL_AtomicInt *)&e->running) != 0;
+    SxEditor *e = program;
+    e->c.w = sx_procs_win(p->procs);
+    e->c.number = p->number;
+    e->c.mem = sx_proc_memory(p->procs, p->number, &e->c.memory);
+    run(e);
 }
 
-void sx_editor_stop(SxEditor *e)
+const SxNativeProgram *sx_editor_program(void)
 {
-    if (e == NULL)
-    {
-        return;
-    }
-    (void)sx_proc_stop(e->procs, e->c.number); /* ends its wait; a later call by it is refused */
-    SDL_WaitThread(e->thread, NULL);
-    (void)sx_proc_end(e->procs, e->c.number); /* only here, so it is there */
-    free_editor(e);
+    static const SxNativeProgram ROW = {.name = "Text editor",
+                                        .what = "native program, MON 175B",
+                                        .memory_size = SX_CALLS_MEMORY,
+                                        .most = 16,
+                                        .create = editor_create,
+                                        .run = editor_run,
+                                        .destroy = editor_destroy};
+    return &ROW;
 }

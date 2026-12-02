@@ -235,6 +235,35 @@ void sx_files_destroy(SxRunner *r, SxFiles *f)
     SDL_free(f);
 }
 
+static void *files_create(SxProgram *p, void *host)
+{
+    SxFiles *f = sx_files_create(host);
+    if (f != NULL)
+    {
+        (void)snprintf(p->name, sizeof p->name, "Files - %s", f->me);
+    }
+    return f;
+}
+
+static void files_destroy(void *program)
+{
+    SxFiles *f = program;
+    sx_files_destroy(f->runner, f);
+}
+
+const SxNativeProgram *sx_files_program(void)
+{
+    /* As many as the desktop has windows. */
+    static const SxNativeProgram ROW = {.name = "File browser",
+                                        .what = "native program",
+                                        .memory_size = 0,
+                                        .most = SX_WM_MAX_WINDOWS,
+                                        .create = files_create,
+                                        .run = NULL,
+                                        .destroy = files_destroy};
+    return &ROW;
+}
+
 void sx_files_layout(SxRect content, SxRect *users, SxRect *files, SxRect *info)
 {
     const int gap = 2;

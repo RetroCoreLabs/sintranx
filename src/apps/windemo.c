@@ -21,11 +21,8 @@
 
 struct SxWinDemo
 {
-    SxProcTable *procs;
     SxWinService *w;
     uint32_t number; /* its process record */
-    SDL_Thread *thread;
-    SDL_AtomicInt running;
     SDL_AtomicInt clicks;
     uint8_t *memory;        /* TEXT_AT + TEXT_SIZE bytes, the record's */
     const SxWinMemory *mem; /* access to it, the record's */
@@ -138,69 +135,35 @@ static void demo(SxWinDemo *d)
     }
 }
 
-static int SDLCALL demo_main(void *arg)
+static void *demo_create(SxProgram *p, void *host)
 {
-    SxWinDemo *d = arg;
+    (void)p;
+    (void)host;
+    return SDL_calloc(1, sizeof(SxWinDemo));
+}
+
+static void demo_run(void *program, SxProgram *p)
+{
+    SxWinDemo *d = program;
+    d->w = sx_procs_win(p->procs);
+    d->number = p->number;
+    d->mem = sx_proc_memory(p->procs, p->number, &d->memory);
     demo(d);
-    SDL_SetAtomicInt(&d->running, 0);
-    return 0;
 }
 
-SxWinDemo *sx_windemo_start(SxProcTable *t, SxWinService *w, const char *user)
+const SxNativeProgram *sx_windemo_program(void)
 {
-    if (t == NULL || w == NULL || user == NULL)
-    {
-        return NULL;
-    }
-    SxWinDemo *d = SDL_calloc(1, sizeof *d);
-    if (d == NULL)
-    {
-        return NULL;
-    }
-    d->procs = t;
-    d->w = w;
-    const SxProcStart s = {.name = "Window demo",
-                           .user = user,
-                           .what = "native program, MON 175B",
-                           .machine = SX_MACHINE_NATIVE,
-                           .session = 0, /* started from the desktop, in no session */
-                           .memory_size = TEXT_AT + TEXT_SIZE};
-    d->number = sx_proc_start(t, &s);
-    if (d->number == 0)
-    {
-        SDL_free(d);
-        return NULL;
-    }
-    d->mem = sx_proc_memory(t, d->number, &d->memory);
-    SDL_SetAtomicInt(&d->running, 1);
-    d->thread = SDL_CreateThread(demo_main, "windemo", d);
-    if (d->thread == NULL)
-    {
-        (void)sx_proc_end(t, d->number); /* just started: it is there */
-        SDL_free(d);
-        return NULL;
-    }
-    return d;
-}
-
-bool sx_windemo_running(const SxWinDemo *d)
-{
-    return d != NULL && SDL_GetAtomicInt((SDL_AtomicInt *)&d->running) != 0;
+    static const SxNativeProgram ROW = {.name = "Window demo",
+                                        .what = "native program, MON 175B",
+                                        .memory_size = TEXT_AT + TEXT_SIZE,
+                                        .most = 8,
+                                        .create = demo_create,
+                                        .run = demo_run,
+                                        .destroy = SDL_free};
+    return &ROW;
 }
 
 int sx_windemo_clicks(const SxWinDemo *d)
 {
     return (d != NULL) ? SDL_GetAtomicInt((SDL_AtomicInt *)&d->clicks) : 0;
-}
-
-void sx_windemo_stop(SxWinDemo *d)
-{
-    if (d == NULL)
-    {
-        return;
-    }
-    (void)sx_proc_stop(d->procs, d->number); /* ends its wait; a later call by it is refused */
-    SDL_WaitThread(d->thread, NULL);
-    (void)sx_proc_end(d->procs, d->number); /* only here, so it is there */
-    SDL_free(d);
 }

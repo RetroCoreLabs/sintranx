@@ -17,6 +17,7 @@
 
 #include <SDL3/SDL.h>
 
+#include "native_programs.h"
 #include "program.h"
 #include "test.h"
 
@@ -34,13 +35,15 @@ static void note(char c)
     }
 }
 
-static SxClaim claims_a(const char *path)
+static SxClaim claims_a(void *state, const char *path)
 {
+    (void)state;
     return (strstr(path, ".A") != NULL) ? SX_CLAIM_TYPE : SX_CLAIM_OTHER;
 }
 
-static SxClaim claims_b(const char *path)
+static SxClaim claims_b(void *state, const char *path)
 {
+    (void)state;
     return (strstr(path, ".B") != NULL) ? SX_CLAIM_TYPE : SX_CLAIM_NO;
 }
 
@@ -170,6 +173,103 @@ static void test_places(void)
     CHECK(sx_program_wait(ss, c, msg, sizeof msg) == SX_END_NOT_LOADED); /* ended once */
     sx_programs_reap(ss, true);
     CHECK(sx_procs_count(t) == 0 && sx_tasks_count(tasks, SX_TASK_USER) == 0);
+    sx_subsystems_destroy(ss);
+    sx_procs_destroy(t);
+    sx_tasks_destroy(tasks);
+    sx_win_destroy(w);
+}
+
+/* ---- native programs ---- */
+
+static void *row_create(SxProgram *p, void *host)
+{
+    if (strcmp(p->args, "no") == 0)
+    {
+        return NULL;
+    }
+    (void)snprintf(p->name, sizeof p->name, "named");
+    return host;
+}
+
+static void row_run(void *program, SxProgram *p)
+{
+    (void)program;
+    while (p->stop == 0)
+    {
+        SDL_Delay(1);
+    }
+}
+
+static int s_destroyed;
+
+static void row_destroy(void *program)
+{
+    (void)program;
+    s_destroyed++;
+}
+
+static const SxNativeProgram ROW_RUN = {.name = "Runs",
+                                        .what = "a test",
+                                        .memory_size = 64,
+                                        .most = 1,
+                                        .create = row_create,
+                                        .run = row_run,
+                                        .destroy = row_destroy};
+static const SxNativeProgram ROW_DESK = {.name = "Drawn",
+                                         .what = "a test",
+                                         .memory_size = 0,
+                                         .most = 1,
+                                         .create = row_create,
+                                         .run = NULL,
+                                         .destroy = row_destroy};
+
+static void check_drawn(SxSubsystems *ss, SxProcTable *t, int *host)
+{
+    const SxProgramWhere where = {.user = "GUEST"};
+    char why[256] = "";
+    SxProcInfo info;
+    const uint32_t d = sx_program_start(ss, &where, "Drawn", "", why, sizeof why);
+    CHECK(d != 0 && sx_native_instance(ss, d) == host);
+    CHECK(sx_proc_info(t, d, &info) == 0 && info.state == SX_PROC_RUNNING);
+    CHECK(strcmp(info.name, "named") == 0);
+    CHECK(!sx_program_stopping(ss, d) && sx_program_stop(ss, d) == 0);
+    CHECK(sx_program_stopping(ss, d));
+    sx_programs_reap(ss, true); /* not touched: its window is still there */
+    CHECK(sx_procs_count(t) == 1);
+    CHECK(sx_program_end(ss, d) == 0 && sx_program_end(ss, d) == -1);
+    CHECK(sx_procs_count(t) == 0 && s_destroyed == 2);
+}
+
+/* Started by name, stopped by number; one the desktop drives is ended by it; a .snx file and one
+ * too many are refused by name. */
+static void test_native(void)
+{
+    SxWinService *w = sx_win_create();
+    SxTasks *tasks = sx_tasks_create();
+    SxProcTable *t = sx_procs_create(w, tasks);
+    SxSubsystems *ss = sx_subsystems_create(NULL);
+    char why[256] = "";
+    int host = 0;
+    s_destroyed = 0;
+    CHECK(sx_native_add(ss, &ROW_RUN, &host) == -1); /* no native subsystem yet */
+    CHECK(sx_subsystems_add(ss, sx_native_subsystem(), why, sizeof why) == 0);
+    sx_subsystems_set_procs(ss, t);
+    CHECK(sx_native_add(ss, &ROW_RUN, &host) == 0 && sx_native_add(ss, &ROW_RUN, &host) == -1);
+    CHECK(sx_native_add(ss, &ROW_DESK, &host) == 0);
+    CHECK(sx_subsystems_know(ss, "/x/CHAT.SNX") && !sx_subsystems_know(ss, "/x/CHAT.PROG"));
+    const SxProgramWhere where = {.user = "GUEST"};
+    CHECK(sx_program_start(ss, &where, "/x/CHAT.snx", "", why, sizeof why) == 0);
+    CHECK(strcmp(why, "/x/CHAT.snx: native files: not in sintranx yet") == 0);
+    CHECK(sx_program_start(ss, &where, "Runs", "no", why, sizeof why) == 0);
+    const uint32_t a = sx_program_start(ss, &where, "Runs", "", why, sizeof why);
+    CHECK(a != 0 && state_is(t, a, SX_PROC_RUNNING));
+    CHECK(sx_program_start(ss, &where, "Runs", "", why, sizeof why) == 0);
+    CHECK(strcmp(why, "Runs: 1 already running") == 0 && sx_procs_count(t) == 1);
+    CHECK(sx_program_end(ss, a) == -1); /* it has a thread */
+    CHECK(sx_program_stop(ss, a) == 0);
+    sx_programs_reap(ss, true);
+    CHECK(sx_procs_count(t) == 0 && s_destroyed == 1);
+    check_drawn(ss, t, &host);
     sx_subsystems_destroy(ss);
     sx_procs_destroy(t);
     sx_tasks_destroy(tasks);
@@ -345,6 +445,7 @@ static void test_no_kinds(void)
 const TestCase subsys_tests[] = {
     {"subsys_registry", test_registry},
     {"subsys_places", test_places},
+    {"subsys_native", test_native},
     {"subsys_nd100_includes", test_nd100_includes},
     {"subsys_nd500_includes", test_nd500_includes},
     {"subsys_no_kinds", test_no_kinds},

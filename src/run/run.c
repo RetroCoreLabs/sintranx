@@ -27,6 +27,7 @@
 #include "mon_terminal_state.h"
 #include "mon175.h"
 #include "nd100.h"
+#include "native_programs.h"
 #include "nd500.h"
 #include "program.h"
 
@@ -166,12 +167,14 @@ static int install_window_call(void *arg)
     return sx_mon175_install(find_caller);
 }
 
-/* The two machines, as `nd100x --shell` and `nd500x --shell` have them, and the window call. */
+/* The machines, as `nd100x --shell` and `nd500x --shell` have them, the native subsystem, and
+ * the window call. */
 static int bring_up(SxRunner *r, char *why, size_t whyn)
 {
     r->subsystems = sx_subsystems_create(r->kernel);
     if (sx_subsystems_add(r->subsystems, sx_nd100_subsystem(), why, whyn) != 0 ||
-        sx_subsystems_add(r->subsystems, sx_nd500_subsystem(), why, whyn) != 0)
+        sx_subsystems_add(r->subsystems, sx_nd500_subsystem(), why, whyn) != 0 ||
+        sx_subsystems_add(r->subsystems, sx_native_subsystem(), why, whyn) != 0)
     {
         return -1;
     }

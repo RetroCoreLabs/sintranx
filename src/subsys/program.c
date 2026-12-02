@@ -84,7 +84,7 @@ static bool take_place(SxSubsystems *ss, Running *r)
     bool told = false;
     SDL_LockMutex(ss->lock);
     int place = free_place(ss, r);
-    while (place < 0 && r->p.stop == 0)
+    while (place < 0 && r->sub->places > 0 && r->p.stop == 0)
     {
         if (!told)
         {
@@ -95,7 +95,7 @@ static bool take_place(SxSubsystems *ss, Running *r)
         place = free_place(ss, r);
     }
     const bool got = (r->p.stop == 0);
-    if (got)
+    if (got && place >= 0)
     {
         ss->entries[r->entry].places[place] = r;
         r->p.place = (unsigned)place;
@@ -106,6 +106,10 @@ static bool take_place(SxSubsystems *ss, Running *r)
 
 static void leave_place(SxSubsystems *ss, const Running *r)
 {
+    if (r->sub->places == 0)
+    {
+        return;
+    }
     SDL_LockMutex(ss->lock);
     ss->entries[r->entry].places[r->p.place] = NULL;
     SDL_BroadcastCondition(ss->changed);
@@ -120,9 +124,7 @@ static int SDLCALL program_thread(void *arg)
     SxSubsystems *ss = r->ss;
     if (take_place(ss, r))
     {
-        char what[SX_TASK_WHAT_MAX + 1];
-        (void)snprintf(what, sizeof what, "%s program", r->sub->name);
-        (void)sx_proc_set_state(ss->procs, r->p.number, SX_PROC_RUNNING, what);
+        (void)sx_proc_set_state(ss->procs, r->p.number, SX_PROC_RUNNING, r->p.what);
         r->end = r->sub->run(r->state, &r->p, r->msg, sizeof r->msg);
         leave_place(ss, r);
     }
@@ -184,26 +186,40 @@ static Running *new_running(SxSubsystems *ss, const SxProgramWhere *where, const
     r->entry = (size_t)entry;
     r->sub = ss->entries[entry].sub;
     r->state = ss->entries[entry].state;
+    (void)snprintf(r->p.name, sizeof r->p.name, "%s", base_name(path));
+    (void)snprintf(r->p.what, sizeof r->p.what, "%s program", r->sub->name);
+    if (r->sub->prepare != NULL && r->sub->prepare(r->state, &r->p, why, whyn) != 0)
+    {
+        SDL_free(r);
+        return NULL;
+    }
     return r;
 }
 
 /* Make the record. Returns false when refused (why says why). */
 static bool make_record(Running *r, char *why, size_t whyn)
 {
-    char what[SX_TASK_WHAT_MAX + 1];
-    (void)snprintf(what, sizeof what, "%s program", r->sub->name);
-    const SxProcStart start = {.name = base_name(r->p.path),
+    const SxProcStart start = {.name = r->p.name,
                                .user = r->where.user,
-                               .what = what,
+                               .what = r->p.what,
                                .machine = r->sub->machine,
                                .session = r->where.session,
-                               .memory_size = 0};
+                               .memory_size = r->p.memory_size};
     r->p.number = sx_proc_start(r->p.procs, &start);
     if (r->p.number == 0)
     {
         (void)snprintf(why, whyn, "%s: no room for another running program", start.name);
     }
     return r->p.number != 0;
+}
+
+static void free_running(Running *r)
+{
+    if (r->sub->release != NULL)
+    {
+        r->sub->release(&r->p);
+    }
+    SDL_free(r);
 }
 
 /* Take the program out of the list, tell its starter, end its record and free it. Its thread is
@@ -223,7 +239,7 @@ static void end_program(SxSubsystems *ss, Running *r)
         r->where.known(r->where.host, NULL);
     }
     (void)sx_proc_end(ss->procs, r->p.number); /* ended only here, so it is there */
-    SDL_free(r);
+    free_running(r);
 }
 
 uint32_t sx_program_start(SxSubsystems *ss, const SxProgramWhere *where, const char *path,
@@ -241,9 +257,13 @@ uint32_t sx_program_start(SxSubsystems *ss, const SxProgramWhere *where, const c
         return 0;
     }
     Running *r = new_running(ss, where, path, args, why, whyn);
-    if (r == NULL || !make_record(r, why, whyn))
+    if (r == NULL)
     {
-        SDL_free(r);
+        return 0;
+    }
+    if (!make_record(r, why, whyn))
+    {
+        free_running(r);
         return 0;
     }
     r->where.user = NULL; /* the record has it; the caller's text need not stay */
@@ -255,6 +275,11 @@ uint32_t sx_program_start(SxSubsystems *ss, const SxProgramWhere *where, const c
     if (where->known != NULL)
     {
         where->known(where->host, &r->p);
+    }
+    if (r->p.on_desktop)
+    {
+        (void)sx_proc_set_state(ss->procs, number, SX_PROC_RUNNING, r->p.what);
+        return number;
     }
     SDL_LockMutex(ss->lock); /* finished is set under it, so never before thread is set */
     r->thread = SDL_CreateThread(program_thread, "program", r);
@@ -280,7 +305,7 @@ SxProgramEnd sx_program_wait(SxSubsystems *ss, uint32_t number, char *msg, size_
     SDL_LockMutex(ss->lock);
     Running *r = find(ss, number);
     SDL_UnlockMutex(ss->lock);
-    if (r == NULL || !r->where.waits)
+    if (r == NULL || !r->where.waits || r->thread == NULL)
     {
         (void)snprintf(msg, msgn, "no such program");
         return SX_END_NOT_LOADED;
@@ -313,6 +338,56 @@ int sx_program_stop(SxSubsystems *ss, uint32_t number)
     }
     SDL_UnlockMutex(ss->lock);
     return (r != NULL) ? 0 : -1;
+}
+
+int sx_program_end(SxSubsystems *ss, uint32_t number)
+{
+    if (ss == NULL)
+    {
+        return -1;
+    }
+    SDL_LockMutex(ss->lock);
+    Running *r = find(ss, number);
+    SDL_UnlockMutex(ss->lock);
+    if (r == NULL || !r->p.on_desktop)
+    {
+        return -1;
+    }
+    end_program(ss, r);
+    return 0;
+}
+
+const SxProgram *sx_program_look(SxSubsystems *ss, uint32_t number, const SxSubsystem **sub)
+{
+    if (ss == NULL)
+    {
+        return NULL;
+    }
+    SDL_LockMutex(ss->lock);
+    const Running *r = find(ss, number);
+    SDL_UnlockMutex(ss->lock);
+    if (r == NULL)
+    {
+        return NULL;
+    }
+    if (sub != NULL)
+    {
+        *sub = r->sub;
+    }
+    return &r->p;
+}
+
+bool sx_program_stopping(SxSubsystems *ss, uint32_t number)
+{
+    if (ss == NULL)
+    {
+        return false;
+    }
+    SDL_LockMutex(ss->lock);
+    const Running *r = find(ss, number);
+    const bool stopping = (r != NULL) && (r->p.stop != 0);
+    SDL_UnlockMutex(ss->lock);
+    return stopping;
 }
 
 bool sx_program_running(SxSubsystems *ss, uint32_t number)
@@ -383,7 +458,7 @@ void sx_programs_reap(SxSubsystems *ss, bool all)
     {
         SDL_LockMutex(ss->lock);
         Running *r = ss->first;
-        while (r != NULL && (r->where.waits || !(all || r->finished)))
+        while (r != NULL && (r->where.waits || r->p.on_desktop || !(all || r->finished)))
         {
             r = r->next;
         }

@@ -323,8 +323,17 @@ static void test_demo_record(void)
 {
     World o;
     world_up(&o);
-    SxWinDemo *d = sx_windemo_start(o.t, o.w, "GUEST");
-    CHECK(d != NULL);
+    char why[256] = "";
+    SxSubsystems *ss = sx_subsystems_create(NULL);
+    CHECK(sx_subsystems_add(ss, sx_native_subsystem(), why, sizeof why) == 0);
+    CHECK(sx_native_add(ss, sx_windemo_program(), NULL) == 0);
+    sx_subsystems_set_procs(ss, o.t);
+    const SxProgramWhere where = {.user = "GUEST"};
+    const uint32_t d = sx_program_start(ss, &where, "Window demo", "", why, sizeof why);
+    CHECK(d != 0);
+    SxProcInfo info;
+    CHECK(sx_proc_info(o.t, d, &info) == 0 && strcmp(info.name, "Window demo") == 0);
+    CHECK(info.machine == SX_MACHINE_NATIVE && strcmp(info.user, "GUEST") == 0);
     CHECK(sx_procs_count(o.t) == 1 && sx_tasks_count(o.tasks, SX_TASK_USER) == 1);
     const Uint64 end = SDL_GetTicks() + 2000;
     while (sx_win_count(o.w) != 4 && SDL_GetTicks() < end) /* window, label, two buttons */
@@ -332,9 +341,11 @@ static void test_demo_record(void)
         SDL_Delay(5);
     }
     CHECK(sx_win_count(o.w) == 4);
-    sx_windemo_stop(d);
+    CHECK(sx_program_stop(ss, d) == 0);
+    sx_programs_reap(ss, true);
     CHECK(sx_procs_count(o.t) == 0 && sx_tasks_count(o.tasks, SX_TASK_USER) == 0);
     CHECK(sx_win_count(o.w) == 0);
+    sx_subsystems_destroy(ss);
     world_down(&o);
 }
 

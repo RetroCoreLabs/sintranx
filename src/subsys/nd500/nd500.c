@@ -90,8 +90,9 @@ typedef struct
     Place500 *places[ND500_PLACES];
 } Nd500;
 
-static SxClaim nd500_claims(const char *path)
+static SxClaim nd500_claims(void *state, const char *path)
 {
+    (void)state;
     const char *dot = strrchr(path, '.');
     return (dot != NULL && strcasecmp(dot, ".dom") == 0) ? SX_CLAIM_TYPE : SX_CLAIM_NO;
 }
@@ -197,6 +198,7 @@ static SxProgramEnd run_nd500(void *state, SxProgram *p, char *msg, size_t msgn)
 }
 
 static const SxSubsystem SUBSYSTEM = {.name = "ND-500",
+                                      .engine = "nd500x",
                                       .machine = SX_MACHINE_ND500,
                                       .places = ND500_PLACES,
                                       .claims = nd500_claims,

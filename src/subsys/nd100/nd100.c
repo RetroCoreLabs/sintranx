@@ -84,8 +84,9 @@ typedef struct
     Nd100RunResult results[ND100_PLACES];
 } Nd100;
 
-static SxClaim nd100_claims(const char *path)
+static SxClaim nd100_claims(void *state, const char *path)
 {
+    (void)state;
     const char *dot = strrchr(path, '.');
     if (dot != NULL && (strcasecmp(dot, ".prog") == 0 || strcasecmp(dot, ".bpun") == 0))
     {
@@ -173,6 +174,7 @@ static SxProgramEnd run_nd100(void *state, SxProgram *p, char *msg, size_t msgn)
 }
 
 static const SxSubsystem SUBSYSTEM = {.name = "ND-100",
+                                      .engine = "nd100x",
                                       .machine = SX_MACHINE_ND100,
                                       .places = ND100_PLACES,
                                       .claims = nd100_claims,

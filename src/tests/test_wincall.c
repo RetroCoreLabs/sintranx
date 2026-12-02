@@ -595,6 +595,20 @@ static void test_wait(void)
         }                                                                                      \
     } while (0)
 
+/* The native subsystem with the demo in it, and one started. */
+static SxSubsystems *demo_up(SxProcTable *procs, uint32_t *number)
+{
+    char why[256] = "";
+    SxSubsystems *ss = sx_subsystems_create(NULL);
+    CHECK(sx_subsystems_add(ss, sx_native_subsystem(), why, sizeof why) == 0);
+    CHECK(sx_native_add(ss, sx_windemo_program(), NULL) == 0);
+    sx_subsystems_set_procs(ss, procs);
+    const SxProgramWhere where = {.user = "GUEST"};
+    *number = sx_program_start(ss, &where, "Window demo", "", why, sizeof why);
+    CHECK(*number != 0);
+    return ss;
+}
+
 /* The demo program, on its thread, as the desktop sees it: its window appears, two clicks on
  * "Click me" are counted, "Close" closes the window and ends the program. */
 static void test_demo(void)
@@ -602,7 +616,9 @@ static void test_demo(void)
     SxWinService *w = sx_win_create();
     SxTasks *tasks = sx_tasks_create();
     SxProcTable *procs = sx_procs_create(w, tasks);
-    SxWinDemo *d = sx_windemo_start(procs, w, "GUEST");
+    uint32_t number = 0;
+    SxSubsystems *ss = demo_up(procs, &number);
+    const SxWinDemo *d = sx_native_instance(ss, number);
     CHECK(d != NULL);
     SxWinNew n;
     memset(&n, 0, sizeof n);
@@ -617,11 +633,13 @@ static void test_demo(void)
     WAIT_FOR(sx_windemo_clicks(d) == 2);
     CHECK(sx_windemo_clicks(d) == 2);
     sx_win_click(w, n.handle, SX_WINDEMO_CLOSE_X + 2, SX_WINDEMO_CLOSE_Y + 2, 1, 0);
-    WAIT_FOR(!sx_windemo_running(d));
-    CHECK(!sx_windemo_running(d));
+    WAIT_FOR(!sx_program_running(ss, number));
+    CHECK(!sx_program_running(ss, number));
     CHECK(sx_win_next_gone(w) == 3);
     CHECK(sx_win_count(w) == 0);
-    sx_windemo_stop(d);
+    sx_programs_reap(ss, false);
+    CHECK(sx_procs_count(procs) == 0);
+    sx_subsystems_destroy(ss);
     sx_procs_destroy(procs);
     sx_tasks_destroy(tasks);
     sx_win_destroy(w);
@@ -633,13 +651,16 @@ static void test_demo_stop(void)
     SxWinService *w = sx_win_create();
     SxTasks *tasks = sx_tasks_create();
     SxProcTable *procs = sx_procs_create(w, tasks);
-    SxWinDemo *d = sx_windemo_start(procs, w, "GUEST");
+    uint32_t number = 0;
+    SxSubsystems *ss = demo_up(procs, &number);
     WAIT_FOR(sx_win_count(w) == 4);
     const Uint64 t0 = SDL_GetTicks();
-    sx_windemo_stop(d);
+    CHECK(sx_program_stop(ss, number) == 0); /* by its number */
+    sx_programs_reap(ss, true);
     CHECK(SDL_GetTicks() - t0 < 900); /* woken at once */
     CHECK(sx_win_count(w) == 0);
     CHECK(sx_win_add_program(w, 1) == SX_WIN_OK); /* the first number is forgotten again */
+    sx_subsystems_destroy(ss);
     sx_procs_destroy(procs);
     sx_tasks_destroy(tasks);
     sx_win_destroy(w);

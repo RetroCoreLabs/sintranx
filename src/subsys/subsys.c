@@ -83,7 +83,7 @@ const SxSubsystem *sx_subsystems_for(const SxSubsystems *ss, const char *path, v
     SxClaim claim = SX_CLAIM_NO;
     for (size_t i = 0; i < ss->count; i++)
     {
-        const SxClaim c = ss->entries[i].sub->claims(path);
+        const SxClaim c = ss->entries[i].sub->claims(ss->entries[i].state, path);
         if (c > claim)
         {
             claim = c;
@@ -99,6 +99,24 @@ const SxSubsystem *sx_subsystems_for(const SxSubsystems *ss, const char *path, v
 
 bool sx_subsystems_know(const SxSubsystems *ss, const char *path)
 {
-    const SxSubsystem *sub = sx_subsystems_for(ss, path, NULL);
-    return sub != NULL && sub->claims(path) == SX_CLAIM_TYPE;
+    void *state = NULL;
+    const SxSubsystem *sub = sx_subsystems_for(ss, path, &state);
+    return sub != NULL && sub->claims(state, path) == SX_CLAIM_TYPE;
+}
+
+const SxSubsystem *sx_subsystems_at(const SxSubsystems *ss, size_t index)
+{
+    return (ss != NULL && index < ss->count) ? ss->entries[index].sub : NULL;
+}
+
+void *sx_subsystems_state(const SxSubsystems *ss, const SxSubsystem *sub)
+{
+    for (size_t i = 0; ss != NULL && i < ss->count; i++)
+    {
+        if (ss->entries[i].sub == sub)
+        {
+            return ss->entries[i].state;
+        }
+    }
+    return NULL;
 }

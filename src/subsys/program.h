@@ -54,7 +54,7 @@ void sx_subsystems_set_procs(SxSubsystems *ss, SxProcTable *t);
  * @brief Start a program: its record, then its thread.
  * @param ss The registry.
  * @param where Where it is started from; its host must outlive the program.
- * @param path The program file.
+ * @param path The program file, or a native program's name.
  * @param args The rest of the command line.
  * @param why Gets the reason when refused.
  * @param whyn Room in why.
@@ -84,6 +84,23 @@ int sx_program_stop(SxSubsystems *ss, uint32_t number);
 /** @brief True from the start of a program until its thread is finished. */
 bool sx_program_running(SxSubsystems *ss, uint32_t number);
 
+/** @brief Has the program been asked to end, and not ended yet? */
+bool sx_program_stopping(SxSubsystems *ss, uint32_t number);
+
+/**
+ * @brief End a program that the desktop drives (SxProgram.on_desktop): its window is closed.
+ *        Where it was started from.
+ * @return 0; -1 when there is no such program or it has a thread.
+ */
+int sx_program_end(SxSubsystems *ss, uint32_t number);
+
+/**
+ * @brief A program and its subsystem, for the subsystem's own code. Valid until it is ended.
+ * @param sub Gets the subsystem; may be NULL.
+ * @return The program, or NULL.
+ */
+const SxProgram *sx_program_look(SxSubsystems *ss, uint32_t number, const SxSubsystem **sub);
+
 /**
  * @brief What a program is doing: "waiting for the ND-500 machine", "reading the keyboard",
  *        "waiting for a window event", "starting", "stopping", "running".
@@ -95,7 +112,8 @@ bool sx_program_running(SxSubsystems *ss, uint32_t number);
 void sx_program_doing(SxSubsystems *ss, uint32_t number, char *out, size_t size);
 
 /**
- * @brief End the records of programs that have finished and that nobody waits for.
+ * @brief End the records of programs that have finished and that nobody waits for. Programs the
+ *        desktop drives are not touched.
  * @param ss The registry.
  * @param all Stop the running ones too, and wait for them.
  */

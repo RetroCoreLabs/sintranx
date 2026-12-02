@@ -17,10 +17,7 @@
 #ifndef WINDEMO_H
 #define WINDEMO_H
 
-#include <stdbool.h>
-
-#include "proc.h"
-#include "wincall.h"
+#include "native_programs.h"
 
 /* Where the demo puts its elements, window content pixels (tests click there). */
 #define SX_WINDEMO_W         480
@@ -34,25 +31,10 @@
 
 typedef struct SxWinDemo SxWinDemo;
 
-/**
- * @brief Start the demo program: make its process record, then run it on its own thread.
- * @param t The process table the record is made in; it must outlive the program.
- * @param w The window service (the table's).
- * @param user The user it runs as.
- * @return The program, or NULL (bad arguments, no record, out of memory, no thread).
- */
-SxWinDemo *sx_windemo_start(SxProcTable *t, SxWinService *w, const char *user);
+/** @brief The demo as a row of the native subsystem; started by its name, "Window demo". */
+const SxNativeProgram *sx_windemo_program(void);
 
-/** @brief True while the program runs. */
-bool sx_windemo_running(const SxWinDemo *d);
-
-/** @brief Clicks counted so far. */
+/** @brief Clicks counted so far, of a running demo (sx_native_instance). */
 int sx_windemo_clicks(const SxWinDemo *d);
-
-/**
- * @brief Stop the program if it still runs (sx_proc_stop), wait for its thread, end its record
- *        (sx_proc_end: all it holds is released) and free it (NULL: nothing).
- */
-void sx_windemo_stop(SxWinDemo *d);
 
 #endif /* WINDEMO_H */

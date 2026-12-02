@@ -25,6 +25,7 @@
 #include <stddef.h>
 
 #include "native.h"
+#include "native_programs.h"
 #include "run.h"
 #include "ui.h"
 
@@ -58,6 +59,13 @@ SxFiles *sx_files_create(SxRunner *r);
 
 /** @brief End a browser and its session (NULL: nothing). */
 void sx_files_destroy(SxRunner *r, SxFiles *f);
+
+/**
+ * @brief The browser as a row of the native subsystem; started by its name, "File browser". The
+ *        host given to sx_native_add is the SxRunner. The desktop draws it: sx_native_instance
+ *        gives the SxFiles.
+ */
+const SxNativeProgram *sx_files_program(void);
 
 /** @brief The user the browser runs as. */
 const char *sx_files_user(const SxFiles *f);

@@ -33,7 +33,9 @@
 #include "core.h"
 #include "kernel.h"
 #include "mcp.h"
+#include "native_programs.h"
 #include "proc.h"
+#include "run.h"
 #include "tasks.h"
 #include "wm.h"
 
@@ -57,11 +59,11 @@ typedef struct
     SDL_AtomicInt exited; /* EXIT was typed: the main loop closes the window */
 } Terminal;
 
-/* A file browser window: the program and its line in the task list. */
+/* A file browser window: the program's number (program.h) and what it draws. */
 typedef struct
 {
     SxFiles *files;
-    int task_id;
+    uint32_t number;
 } FilesWin;
 
 /* Everything that runs, for the task manager (system/tasks.h). Made before any terminal and
@@ -79,11 +81,9 @@ static SxWinService *s_win;
 /* The process records of running programs (proc/proc.h): their numbers and what they hold. */
 static SxProcTable *s_procs;
 
-/* Running demo programs (start menu "Window demo"). */
-#define DEMOS_MAX 8
-static SxWinDemo *s_demos[DEMOS_MAX];
-#define EDITORS_MAX 16
-static SxEditor *s_editors[EDITORS_MAX];
+/* The subsystems and the programs they run (subsys/program.h): the runner's, or one with the
+ * native programs only when the SINTRAN core did not start. */
+static SxSubsystems *s_subsystems;
 
 /* The MCP server (mcp.h): scripts and tests drive the terminals from outside. NULL when port
  * 5800 was taken; the program then runs without it. */
@@ -383,8 +383,7 @@ static void close_window(SxWm *wm, int id)
     terminal_free(t);
     if (fw != NULL)
     {
-        sx_files_destroy(s_runner, fw->files);
-        (void)sx_tasks_remove(s_tasks, fw->task_id);
+        (void)sx_program_end(s_subsystems, fw->number); /* started by this window: it is there */
         SDL_free(fw);
     }
 }
@@ -581,7 +580,24 @@ static void menu_new_terminal(SxWm *wm, int *next_number)
     }
 }
 
-/* The file browser, a native program, as the desktop's user (src/docs/plan-native-apps.md). */
+/* Start a native program by its name, as the desktop's user. SYSTEM is the default user until
+ * the log-in exists (plan-native-apps.md). Its number, 0 when refused. */
+static uint32_t start_native(const SxNativeProgram *program, const char *args)
+{
+    char why[256] = "";
+    const SxProgramWhere where = {.user = (s_runner != NULL) ? sx_runner_user(s_runner)
+                                                             : "SYSTEM"};
+    const uint32_t number =
+        sx_program_start(s_subsystems, &where, program->name, args, why, sizeof why);
+    if (number == 0)
+    {
+        SDL_Log("%s", why);
+    }
+    return number;
+}
+
+/* The file browser, a native program drawn by the desktop, as the desktop's user
+ * (src/docs/plan-native-apps.md). */
 static void menu_file_browser(SxWm *wm, int *next_number)
 {
     (void)next_number;
@@ -590,10 +606,10 @@ static void menu_file_browser(SxWm *wm, int *next_number)
     {
         return;
     }
-    fw->files = sx_files_create(s_runner);
+    fw->number = start_native(sx_files_program(), "");
+    fw->files = sx_native_instance(s_subsystems, fw->number);
     if (fw->files == NULL)
     {
-        SDL_Log("file browser: no SINTRAN core to ask");
         SDL_free(fw);
         return;
     }
@@ -601,12 +617,23 @@ static void menu_file_browser(SxWm *wm, int *next_number)
     (void)snprintf(title, sizeof title, "Files - %s", sx_files_user(fw->files));
     if (sx_wm_open(wm, title, SX_CONTENT_FILES, fw, FILES_BASE_W, FILES_BASE_H, 1.0f) < 0)
     {
-        sx_files_destroy(s_runner, fw->files);
+        (void)sx_program_end(s_subsystems, fw->number); /* just started: it is there */
         SDL_free(fw);
-        return;
     }
-    fw->task_id = sx_tasks_add(s_tasks, SX_TASK_USER, title, sx_files_user(fw->files),
-                               "native program");
+}
+
+/* Close the file browsers that were asked to end (sx_program_stop). */
+static void files_close_stopped(SxWm *wm)
+{
+    for (size_t i = wm->count; i > 0; i--)
+    {
+        const SxWindow *win = &wm->windows[i - 1];
+        if (win->kind == SX_CONTENT_FILES &&
+            sx_program_stopping(s_subsystems, ((const FilesWin *)win->content)->number))
+        {
+            close_window(wm, win->id);
+        }
+    }
 }
 
 /* The window call demo, a native program on a thread of its own. */
@@ -614,68 +641,83 @@ static void menu_window_demo(SxWm *wm, int *next_number)
 {
     (void)wm;
     (void)next_number;
-    for (size_t i = 0; i < DEMOS_MAX; i++)
-    {
-        if (s_demos[i] == NULL)
-        {
-            /* SYSTEM is the default user until the log-in exists (plan-native-apps.md). */
-            s_demos[i] = sx_windemo_start(
-                s_procs, s_win, (s_runner != NULL) ? sx_runner_user(s_runner) : "SYSTEM");
-            return;
-        }
-    }
-    SDL_Log("window demo: %d already running", DEMOS_MAX);
+    (void)start_native(sx_windemo_program(), "");
 }
 
-/* The text editor, a native program on a thread of its own; spec NULL: a new text. */
+/* The text editor, a native program on a thread of its own; spec "": a new text. */
 static void editor_open(const char *spec)
 {
-    for (size_t i = 0; i < EDITORS_MAX; i++)
-    {
-        if (s_editors[i] == NULL)
-        {
-            s_editors[i] = sx_editor_start(s_procs, s_win, s_runner, spec);
-            if (s_editors[i] == NULL)
-            {
-                SDL_Log("text editor: not started (no SINTRAN core, or no memory)");
-            }
-            return;
-        }
-    }
-    SDL_Log("text editor: %d already running", EDITORS_MAX);
+    (void)start_native(sx_editor_program(), spec);
 }
 
 static void menu_text_editor(SxWm *wm, int *next_number)
 {
     (void)wm;
     (void)next_number;
-    editor_open(NULL);
+    editor_open("");
 }
 
-/* Editors that ended: end their records and free them. all: stop the running ones too. */
-static void editors_reap(bool all)
+/* The subsystems for the desktop: the native programs are added. Returns false when there are
+ * none (out of memory); programs cannot be started then. */
+static bool subsystems_up(void)
 {
-    for (size_t i = 0; i < EDITORS_MAX; i++)
+    s_subsystems = sx_runner_subsystems(s_runner);
+    if (s_subsystems == NULL)
     {
-        if (s_editors[i] != NULL && (all || !sx_editor_running(s_editors[i])))
+        char why[256] = "";
+        s_subsystems = sx_subsystems_create(NULL);
+        if (sx_subsystems_add(s_subsystems, sx_native_subsystem(), why, sizeof why) != 0)
         {
-            sx_editor_stop(s_editors[i]);
-            s_editors[i] = NULL;
+            SDL_Log("native programs: %s", why);
+            return false;
+        }
+        sx_subsystems_set_procs(s_subsystems, s_procs);
+    }
+    return sx_native_add(s_subsystems, sx_files_program(), s_runner) == 0 &&
+           sx_native_add(s_subsystems, sx_editor_program(), s_runner) == 0 &&
+           sx_native_add(s_subsystems, sx_windemo_program(), NULL) == 0;
+}
+
+/* The task lines of the machines: one a subsystem that has any. */
+static int s_machine_lines[SX_SUBSYSTEMS_MAX];
+
+static void machine_lines_add(void)
+{
+    const SxSubsystem *sub;
+    for (size_t i = 0; (sub = sx_subsystems_at(s_subsystems, i)) != NULL; i++)
+    {
+        s_machine_lines[i] = -1;
+        if (sub->places > 0)
+        {
+            char name[SX_TASK_NAME_MAX + 1];
+            char what[64];
+            (void)snprintf(name, sizeof name, "%s machine", sub->name);
+            (void)snprintf(what, sizeof what,
+                           (sub->places == 1) ? "%s, one program at a time" : "%s, %u programs",
+                           sub->engine, sub->places);
+            s_machine_lines[i] = sx_tasks_add(s_tasks, SX_TASK_SYSTEM, name, "", what);
         }
     }
 }
 
-/* Demos that ended: end their records and free them. all: stop the running ones too. */
-static void demos_reap(bool all)
+static void machine_lines_remove(void)
 {
-    for (size_t i = 0; i < DEMOS_MAX; i++)
+    for (size_t i = 0; i < SX_SUBSYSTEMS_MAX; i++)
     {
-        if (s_demos[i] != NULL && (all || !sx_windemo_running(s_demos[i])))
-        {
-            sx_windemo_stop(s_demos[i]);
-            s_demos[i] = NULL;
-        }
+        (void)sx_tasks_remove(s_tasks, s_machine_lines[i]); /* 0 or -1: there is none */
     }
+}
+
+/* Take the subsystems and the runner down. No program may be running. */
+static void subsystems_down(void)
+{
+    if (s_runner == NULL)
+    {
+        sx_subsystems_destroy(s_subsystems);
+    }
+    s_subsystems = NULL;
+    sx_runner_destroy(s_runner);
+    s_runner = NULL;
 }
 
 /* A program the file browser asked for: a new terminal that types its name. */
@@ -1157,10 +1199,11 @@ int main(int argc, char *argv[])
     const int mcp_task = (s_mcp != NULL) ? sx_tasks_add(s_tasks, SX_TASK_SYSTEM, "MCP server", "",
                                                         "127.0.0.1:5800, MCP over HTTP /mcp")
                                          : -1;
-    const int nd100_task =
-        (s_runner != NULL) ? sx_tasks_add(s_tasks, SX_TASK_SYSTEM, "ND-100 machine", "",
-                                          "nd100x, one program at a time")
-                           : -1;
+    if (!subsystems_up())
+    {
+        SDL_Log("native programs cannot be started");
+    }
+    machine_lines_add();
     static SxWm wm;
     sx_wm_init(&wm, DESK_W, DESK_H);
     sx_win_set_screen(s_win, DESK_W, DESK_H);
@@ -1209,8 +1252,8 @@ int main(int argc, char *argv[])
         }
         ui_run_queue(&wm, &next_number);
         close_exited(&wm);
-        demos_reap(false);
-        editors_reap(false);
+        sx_programs_reap(s_subsystems, false);
+        files_close_stopped(&wm);
         win_sync(&wm);
         if (s_quit)
         {
@@ -1224,8 +1267,7 @@ int main(int argc, char *argv[])
     }
 
     ui_close_queue();
-    demos_reap(true);
-    editors_reap(true);
+    sx_programs_reap(s_subsystems, true);
     win_sync(&wm);
     while (wm.count > 0)
     {
@@ -1236,13 +1278,12 @@ int main(int argc, char *argv[])
     SDL_DestroyMutex(s_ui_lock);
     s_mcp = NULL;
     (void)sx_tasks_remove(s_tasks, mcp_task);
-    sx_runner_destroy(s_runner);
-    s_runner = NULL;
+    subsystems_down();
     sx_procs_destroy(s_procs);
     s_procs = NULL;
     sx_win_destroy(s_win);
     s_win = NULL;
-    (void)sx_tasks_remove(s_tasks, nd100_task);
+    machine_lines_remove();
     if (core_up)
     {
         (void)sx_core_stop(kernel);

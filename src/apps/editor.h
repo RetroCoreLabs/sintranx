@@ -15,34 +15,17 @@
 #ifndef EDITOR_H
 #define EDITOR_H
 
-#include <stdbool.h>
-
-#include "proc.h"
-#include "run.h"
-#include "wincall.h"
+#include "native_programs.h"
 
 #define SX_EDITOR_W 800
 #define SX_EDITOR_H 480
 
-typedef struct SxEditor SxEditor;
-
 /**
- * @brief Start the editor (UI thread).
- * @param t The process table; it must outlive the program.
- * @param w The window service (the table's).
- * @param r The runner; its current user is who the editor runs as.
- * @param spec A file to open, or NULL for a new text.
- * @return The program, or NULL (bad arguments, no session, no record, no thread).
+ * @brief The editor as a row of the native subsystem; started by its name, "Text editor", with a
+ *        file to open as its parameters, or none for a new text. The host given to sx_native_add
+ *        is the SxRunner; its current user is who the editor runs as. Stopped, it loses text
+ *        that is not saved.
  */
-SxEditor *sx_editor_start(SxProcTable *t, SxWinService *w, SxRunner *r, const char *spec);
-
-/** @brief True while the program runs. */
-bool sx_editor_running(const SxEditor *e);
-
-/**
- * @brief Stop the program if it still runs, wait for its thread, close its file, end its record
- *        and its session and free it (NULL: nothing). Text not saved is lost.
- */
-void sx_editor_stop(SxEditor *e);
+const SxNativeProgram *sx_editor_program(void);
 
 #endif /* EDITOR_H */

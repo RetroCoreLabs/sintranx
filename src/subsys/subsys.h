@@ -55,27 +55,43 @@ typedef struct
     SxProcTable *procs;     /* where its record is */
     uint32_t number;        /* its number in there */
     struct MonSession *mon; /* its terminal session in ndmonlib; its console is the terminal */
-    char path[1024];        /* the program file */
+    char path[1024];        /* the program file, or a native program's name */
     char args[1024];        /* the rest of the command line */
     volatile int stop;      /* not 0: the program is to end */
     unsigned place;         /* the machine it has: 0 .. places-1 */
+
+    /* Set by the start, may be changed by the subsystem's prepare; then as they are. */
+    char name[SX_PROC_NAME_MAX + 1]; /* for its record */
+    char what[SX_TASK_WHAT_MAX + 1]; /* for its task line, while it runs */
+    size_t memory_size;              /* bytes of call memory (proc.h); 0: none */
+    bool on_desktop;                 /* it has no thread: the desktop drives and ends it */
+    void *instance;                  /* the subsystem's own */
 } SxProgram;
 
 /* A subsystem. state is what bring_up returned. */
 typedef struct
 {
-    const char *name; /* "ND-100" */
+    const char *name;   /* "ND-100" */
+    const char *engine; /* what it runs on, "nd100x"; NULL: no machine */
     SxMachine machine;
-    unsigned places; /* programs that run at the same time, at most SX_PLACES_MAX */
+    unsigned places; /* machines: programs that run at the same time, at most SX_PLACES_MAX;
+                      * 0: it has no machine and no limit */
 
     /** @brief How well it knows the file. */
-    SxClaim (*claims)(const char *path);
+    SxClaim (*claims)(void *state, const char *path);
 
     /** @brief Start its machines. Returns its state, or NULL (why says why). */
     void *(*bring_up)(SxKernel *k, char *why, size_t whyn);
 
     /** @brief Stop them and free the state. No program may be running. */
     void (*take_down)(void *state);
+
+    /**
+     * @brief Make a program ready before its record and its thread are made. NULL function:
+     *        nothing to do.
+     * @return 0; -1 refused (why says why), and release is not called.
+     */
+    int (*prepare)(void *state, SxProgram *p, char *why, size_t whyn);
 
     /**
      * @brief Run a program on its own thread until it ends.
@@ -88,6 +104,9 @@ typedef struct
      *        set already and its terminal woken. Any thread; does not wait.
      */
     void (*stop)(SxProgram *p);
+
+    /** @brief Free what prepare made. The thread is finished, the record ended. NULL: nothing. */
+    void (*release)(SxProgram *p);
 
     /**
      * @brief Access to the memory of a program of this subsystem that makes the window call
@@ -124,6 +143,12 @@ int sx_subsystems_add(SxSubsystems *ss, const SxSubsystem *sub, char *why, size_
  * @return The subsystem, or NULL when none claims the file.
  */
 const SxSubsystem *sx_subsystems_for(const SxSubsystems *ss, const char *path, void **state);
+
+/** @brief The state of a subsystem of the registry; NULL when it is not in it. */
+void *sx_subsystems_state(const SxSubsystems *ss, const SxSubsystem *sub);
+
+/** @brief The subsystem at an index, in the order added; NULL after the last. */
+const SxSubsystem *sx_subsystems_at(const SxSubsystems *ss, size_t index);
 
 /** @brief Does a subsystem know the file's type (SX_CLAIM_TYPE)? */
 bool sx_subsystems_know(const SxSubsystems *ss, const char *path);
