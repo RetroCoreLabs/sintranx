@@ -654,6 +654,9 @@ void sx_win_click(SxWinService *w, uint32_t window, int x, int y, int clicks,
 /** @brief The mouse wheel over a program window's content; steps above 0: away from the user. */
 void sx_win_wheel(SxWinService *w, uint32_t window, int x, int y, int steps);
 
+/** @brief The number of the program that opened a window; 0 when there is no such window. */
+uint32_t sx_win_owner(SxWinService *w, uint32_t window);
+
 /** @brief The close box of a program window was clicked: a CLOSE event for its program. */
 void sx_win_close_box(SxWinService *w, uint32_t window);
 

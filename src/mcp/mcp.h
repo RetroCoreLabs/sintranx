@@ -42,6 +42,7 @@ typedef struct
      * refused, into out, and returns 0 or -1. */
     int (*session_list)(void *ctx, char *out, size_t outn);
     int (*lock)(void *ctx, char *out, size_t outn);
+    int (*logout)(void *ctx, const char *answer, char *out, size_t outn);
     int (*login)(void *ctx, const char *user, const char *password, char *out, size_t outn);
 } SxMcpHost;
 

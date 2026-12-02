@@ -96,6 +96,10 @@ class Sintranx:
         """Log in on the log-in page. Raises SintranxError when refused."""
         return self.call("login", user=user, password=password)
 
+    def logout(self, answer=None):
+        """Log out: "logged out", or "asking: " and the programs left. answer: anyway, cancel."""
+        return self.call("logout", **({"answer": answer} if answer else {}))
+
     def quit(self):
         """End sintranx."""
         self.call("quit")

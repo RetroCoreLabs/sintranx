@@ -254,6 +254,12 @@ static const ToolInfo TOOLS[] = {
      "{\"type\":\"object\",\"properties\":{}}"},
     {"lock", "Lock the desktop: the log-in page is shown, the session's programs run on.",
      "{\"type\":\"object\",\"properties\":{}}"},
+    {"logout",
+     "Log the desktop's user out, as the start menu does: the session's programs get CLOSE. "
+     "Says \"logged out\", or \"asking\" and the programs left, which answer decides: anyway or "
+     "cancel. It goes on by itself when they have ended (see session_list).",
+     "{\"type\":\"object\",\"properties\":{\"answer\":{\"type\":\"string\",\"enum\":[\"anyway\","
+     "\"cancel\"]}}}"},
     {"login",
      "Log in on the log-in page: a user's locked session is shown again, another user gets a new "
      "one.",
@@ -566,6 +572,12 @@ static cJSON *tool_session(SxMcp *m, const char *n, const cJSON *args)
     {
         rc = (host.lock != NULL) ? host.lock(host.ctx, text, sizeof text) : -1;
     }
+    else if (strcmp(n, "logout") == 0)
+    {
+        rc = (host.logout != NULL)
+                 ? host.logout(host.ctx, string_arg(args, "answer"), text, sizeof text)
+                 : -1;
+    }
     else if (strcmp(n, "login") == 0)
     {
         rc = (host.login != NULL) ? host.login(host.ctx, string_arg(args, "user"),
@@ -577,7 +589,8 @@ static cJSON *tool_session(SxMcp *m, const char *n, const cJSON *args)
 
 static bool is_session_tool(const char *n)
 {
-    return strcmp(n, "session_list") == 0 || strcmp(n, "lock") == 0 || strcmp(n, "login") == 0;
+    return strcmp(n, "session_list") == 0 || strcmp(n, "lock") == 0 ||
+           strcmp(n, "login") == 0 || strcmp(n, "logout") == 0;
 }
 
 static cJSON *call_tool(SxMcp *m, const cJSON *params)

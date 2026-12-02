@@ -17,6 +17,7 @@ import subprocess
 import sys
 import tempfile
 import threading
+import time
 
 sys.path.insert(0, sys.argv[2])
 from sintranx_mcp import Sintranx, SintranxError  # noqa: E402
@@ -62,6 +63,39 @@ def make_root():
     return root
 
 
+def wait_sessions(sx, want, check):
+    """The sessions become the wanted ones within 20 seconds."""
+    end = time.monotonic() + 20
+    while sx.sessions() != want and time.monotonic() < end:
+        time.sleep(0.02)
+    check(sx.sessions() == want, f"sessions {sx.sessions()}, not {want}")
+
+
+def logout_asks():
+    """Log out with an editor open: cancel keeps all, an unchanged text closes by itself."""
+    bad = []
+
+    def check(ok, what):
+        if not ok:
+            bad.append(what)
+
+    proc, sx = start(make_root(), "--user", "SYSTEM", "--open", "Text editor")
+    try:
+        check("asking: " in sx.logout(), "logout with an editor open did not ask")
+        wait_sessions(sx, [], check)
+        sx.login("SYSTEM")
+        check(refused(sx.logout, "cancel"), "cancel with no log-out waiting")
+        check(sx.logout("anyway") == "logged out", "logout anyway")
+        sx.quit()
+        check(proc.wait(timeout=30) == 0, "exit code")
+    finally:
+        proc.kill()
+        proc.wait()
+    for what in bad:
+        print("logout_asks: " + what)
+    return len(bad)
+
+
 def login_lock_login():
     """The log-in page: log in, lock, log in as another user, and the first one back."""
     bad = []
@@ -96,6 +130,16 @@ def login_lock_login():
         check(sx.sessions() == [(1, "SYSTEM", "desktop", "active"),
                                 (2, "GUEST", "desktop", "locked")], f"4: {sx.sessions()}")
         check(sx.terminals() == [1, 2], "SYSTEM got a new terminal when it came back")
+        # Log out SYSTEM; GUEST's locked session is not touched.
+        check(sx.logout() == "logged out", "logout with nothing running")
+        wait_sessions(sx, [(2, "GUEST", "desktop", "locked")], check)
+        check(sx.terminals() == [2], f"after logout: {sx.terminals()}")
+        sx.login("SYSTEM")
+        check(sx.sessions()[-1] == (3, "SYSTEM", "desktop", "active"), f"5: {sx.sessions()}")
+        sx.logout()
+        wait_sessions(sx, [(2, "GUEST", "desktop", "locked")], check)
+        sx.login("GUEST")
+        check(sx.terminals() == [2], "GUEST's terminal is gone")
         sx.quit()
         check(proc.wait(timeout=30) == 0, "exit code")
     finally:
@@ -170,6 +214,7 @@ def main():
         proc.kill()
         proc.wait()
     failures += login_lock_login()
+    failures += logout_asks()
     print("mcp_app: " + ("passed" if failures == 0 else f"{failures} failed"))
     return 1 if failures else 0
 

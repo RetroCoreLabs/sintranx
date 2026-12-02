@@ -130,9 +130,9 @@ target_include_directories(sxapps PUBLIC apps)
 target_link_libraries(sxapps PUBLIC sxnativesub sxproc sxwin sxui sxnative sxrun sxconsole PRIVATE house_warnings)
 
 # The log-in page (login/page.h).
-add_library(sxlogin STATIC login/page.c)
+add_library(sxlogin STATIC login/page.c login/logout.c)
 target_include_directories(sxlogin PUBLIC login)
-target_link_libraries(sxlogin PUBLIC sxui SDL3::SDL3-static PRIVATE house_warnings)
+target_link_libraries(sxlogin PUBLIC sxui sxdesktop sxwin sxproc sxsubsys SDL3::SDL3-static PRIVATE house_warnings)
 
 add_library(sxmcp STATIC mcp/mcp.c)
 target_include_directories(sxmcp PUBLIC mcp)
@@ -170,12 +170,12 @@ target_link_libraries(sintranx PRIVATE sxproc sxwin sxapps sxui sxnative sxmcp s
 target_link_libraries(sintranx PRIVATE sxlogin)
 
 enable_testing()
-add_executable(sintranx_unit_tests tests/test_main.c tests/test_console.c tests/test_shell.c tests/test_wm.c tests/test_tasks.c tests/test_kernel.c tests/test_core.c tests/test_run.c tests/test_mcp.c tests/test_native.c tests/test_files.c tests/test_wincall.c tests/test_proc.c tests/test_tek.c tests/test_editor.c tests/test_subsys.c tests/test_session.c tests/test_page.c)
+add_executable(sintranx_unit_tests tests/test_main.c tests/test_console.c tests/test_shell.c tests/test_wm.c tests/test_tasks.c tests/test_kernel.c tests/test_core.c tests/test_run.c tests/test_mcp.c tests/test_native.c tests/test_files.c tests/test_wincall.c tests/test_proc.c tests/test_tek.c tests/test_editor.c tests/test_subsys.c tests/test_session.c tests/test_page.c tests/test_logout.c)
 target_link_libraries(sintranx_unit_tests PRIVATE mon sxlogin sxsubsys sxtek sxproc sxwin sxapps sxui sxcore sxkernel sxsystem sxdesktop sxshell sxnative sxrun sxmcp sxconsole house_warnings)
 
 # One ctest entry per suite (the runner's --suite), as nd100x registers one per test program,
 # so a failure names its suite. Label "unit".
-set(SX_SUITES console shell wm tasks kernel core run mcp native files wincall proc tek editor subsys session page)
+set(SX_SUITES console shell wm tasks kernel core run mcp native files wincall proc tek editor subsys session page logout)
 # Test data (tests/data/README.md), handed to the tests by environment.
 set(SX_TEST_ENV "SX_TEST_SRC=${CMAKE_CURRENT_SOURCE_DIR}"
     "SX_TEST_DOM=${CMAKE_CURRENT_SOURCE_DIR}/tests/data/TRAP2.DOM"

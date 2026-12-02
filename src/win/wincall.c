@@ -2893,6 +2893,19 @@ void sx_win_wheel(SxWinService *w, uint32_t window, int x, int y, int steps)
     SDL_UnlockMutex(w->lock);
 }
 
+uint32_t sx_win_owner(SxWinService *w, uint32_t window)
+{
+    if (w == NULL)
+    {
+        return 0;
+    }
+    SDL_LockMutex(w->lock);
+    const Obj *win = window_any(w, window);
+    const uint32_t owner = (win != NULL) ? win->owner : 0;
+    SDL_UnlockMutex(w->lock);
+    return owner;
+}
+
 void sx_win_close_box(SxWinService *w, uint32_t window)
 {
     if (w == NULL)

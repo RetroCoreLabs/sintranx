@@ -30,6 +30,8 @@
 #include "console.h"
 #include "core.h"
 #include "kernel.h"
+#include "mon_file_table.h"
+#include "mon_session.h"
 #include "proc.h"
 #include "program.h"
 #include "program_find.h"
@@ -1046,6 +1048,128 @@ static void test_reaper(void)
     remove_tree(dir);
 }
 
+/* A machine whose programs reserve the input part of device 42 plus the digit their name starts
+ * with, as MON 122B does, and end. */
+static SxClaim reserver_claims(void *state, const char *path)
+{
+    (void)state;
+    return (strstr(path, ".RES") != NULL) ? SX_CLAIM_TYPE : SX_CLAIM_NO;
+}
+
+static void *reserver_up(SxKernel *k, char *why, size_t whyn)
+{
+    (void)k;
+    (void)why;
+    (void)whyn;
+    static int state;
+    return &state;
+}
+
+static void reserver_down(void *state)
+{
+    (void)state;
+}
+
+static int reserve_call(void *arg)
+{
+    const SxProgram *p = arg;
+    const char *name = strrchr(p->path, '/') + 1;
+    MonSession *before = mon_session_serve(p->mon);
+    const int rc = mon_reserve_device(42u + (uint32_t)(name[0] - '0'), 0, false);
+    (void)mon_session_serve(before);
+    return rc;
+}
+
+static SxProgramEnd reserver_run(void *state, SxProgram *p, char *msg, size_t msgn)
+{
+    (void)state;
+    int rc = -1;
+    CHECK(sx_kernel_call(p->kernel, reserve_call, p, &rc) == 0 && rc == 0);
+    msg[0] = (msgn > 0) ? '\0' : msg[0];
+    return SX_END_ENDED;
+}
+
+static void reserver_stop(SxProgram *p)
+{
+    (void)p;
+}
+
+static int device_reserved_call(void *arg)
+{
+    const uint32_t *device = arg;
+    return mon_is_device_reserved(*device, 0) ? 1 : 0;
+}
+
+static bool device_reserved(SxKernel *k, uint32_t device)
+{
+    int res = -1;
+    CHECK(sx_kernel_call(k, device_reserved_call, &device, &res) == 0);
+    return res == 1;
+}
+
+/* The log-out of one session gives back what its terminals reserved, and nothing else's; a
+ * program's end gives nothing back (ND-60.132.03: a reservation is kept until log-out). */
+static void test_logout_reservations(void)
+{
+    char dir[] = "/tmp/sxresXXXXXX";
+    CHECK(mkdtemp(dir) != NULL);
+    CHECK(write_users(dir) == 0);
+    char path[2][600];
+    for (int i = 0; i < 2; i++)
+    {
+        (void)snprintf(path[i], sizeof path[i], "%s/%d.RES", dir, i);
+    }
+    SxKernel *k = sx_kernel_start();
+    CHECK(sx_core_start(k, dir) == 0);
+    char why[512] = "";
+    SxRunner *r = sx_runner_create(k, dir, why, sizeof why);
+    Procs p;
+    SxLogins *l = sx_logins_create();
+    p.w = sx_win_create();
+    p.tasks = sx_tasks_create(l);
+    p.t = sx_procs_create(p.w, p.tasks, l);
+    sx_runner_set_procs(r, p.t);
+    static const SxSubsystem RESERVER = {.name = "RESERVER",
+                                         .places = 1,
+                                         .claims = reserver_claims,
+                                         .bring_up = reserver_up,
+                                         .take_down = reserver_down,
+                                         .run = reserver_run,
+                                         .stop = reserver_stop};
+    CHECK(sx_subsystems_add(sx_runner_subsystems(r), &RESERVER, why, sizeof why) == 0);
+    SxConsole *c = sx_console_create();
+    SxSession *s[2];
+    const char *const users[2] = {"GUEST", "SYSTEM"};
+    uint32_t login[2];
+    for (int i = 0; i < 2; i++)
+    {
+        login[i] = sx_login_start(l, users[i], SX_LOGIN_SSH, why, sizeof why);
+        s[i] = sx_session_create(r, c, users[i], login[i]);
+        char msg[256] = "";
+        CHECK(sx_run_program(r, s[i], path[i], "", msg, sizeof msg) == 0);
+        if (msg[0] != '\0')
+        {
+            printf("%s\n", msg);
+        }
+    }
+    CHECK(device_reserved(k, 42) && device_reserved(k, 43));
+    CHECK(sx_login_set_ending(l, login[0]) == 0);
+    sx_session_destroy(r, s[0]);
+    CHECK(sx_login_end(l, login[0]) == 0);
+    CHECK(!device_reserved(k, 42) && device_reserved(k, 43));
+    sx_session_destroy(r, s[1]);
+    CHECK(!device_reserved(k, 43));
+    sx_console_destroy(c);
+    sx_runner_destroy(r);
+    sx_procs_destroy(p.t);
+    sx_tasks_destroy(p.tasks);
+    sx_win_destroy(p.w);
+    sx_logins_destroy(l);
+    CHECK(sx_core_stop(k) == 0);
+    sx_kernel_stop(k);
+    remove_tree(dir);
+}
+
 /* An ND-100 program reading the keyboard waits for its own window and gets the key typed there
  * (BUGS S11: it stopped with "this shell has no terminal input" before nd100x 0342132). */
 static void test_nd100_reads_keyboard(void)
@@ -1318,5 +1442,6 @@ const TestCase run_tests[] = {
     {"run_nd100_program", test_run_nd100_program},
     {"session_users", test_session_users},
     {"reaper", test_reaper},
+    {"logout_reservations", test_logout_reservations},
     {NULL, NULL},
 };

@@ -33,6 +33,7 @@
 #include "shell.h"
 #include "core.h"
 #include "kernel.h"
+#include "logout.h"
 #include "mcp.h"
 #include "native_programs.h"
 #include "notice.h"
@@ -444,14 +445,15 @@ typedef enum
     UI_CLOSE_TERMINAL,
     UI_QUIT,
     UI_LOCK,
-    UI_LOGIN
+    UI_LOGIN,
+    UI_LOGOUT
 } UiKind;
 
 typedef struct UiRequest
 {
     UiKind kind;
     int number;
-    const char *user; /* UI_LOGIN */
+    const char *user; /* UI_LOGIN; UI_LOGOUT: the answer, "" none */
     char *out;        /* gets the answer, or why it was refused; NULL: none */
     size_t outn;
     int result;
@@ -591,6 +593,199 @@ static int desktop_lock(SxWm *wm, char *why, size_t whyn)
     return 0;
 }
 
+/* ---- log out (plan-sessions.md section 3) ---- */
+
+#define LOGOUT_ASK_MS  300   /* programs that close at once give no question */
+#define LOGOUT_SLOW_MS 10000 /* what has not ended by then is named */
+#define LOGOUT_NAMES   512
+
+/* A log-out that waits for programs to close or for an answer; session 0: none. */
+static struct
+{
+    uint32_t session;
+    uint32_t box; /* the question's program number, 0 not yet */
+    Uint64 ask_at;
+    SxLogoutAsked asked;
+    SDL_AtomicInt answer; /* SX_QUESTION_ */
+} s_logout;
+
+/* Sessions that are ending: since when, and whether the log has named what is left. */
+static struct
+{
+    uint32_t session;
+    Uint64 since;
+    bool told;
+} s_ending[SX_LOGINS_MAX];
+
+static void logout_forget(void)
+{
+    if (s_logout.box != 0)
+    {
+        (void)sx_program_stop(s_subsystems, s_logout.box); /* -1: answered, so it has ended */
+    }
+    s_logout.session = 0;
+    s_logout.box = 0;
+    SDL_SetAtomicInt(&s_logout.answer, SX_QUESTION_OPEN);
+}
+
+/* The log-out itself: nothing starts in the session any more, its terminals and windows go, its
+ * programs are told to end, the page shows. */
+static void logout_go(SxWm *wm)
+{
+    const uint32_t session = s_login;
+    logout_forget();
+    (void)sx_login_set_ending(s_logins, session);
+    for (size_t i = 0; i < SX_LOGINS_MAX; i++)
+    {
+        if (s_ending[i].session == 0)
+        {
+            s_ending[i].session = session;
+            s_ending[i].since = SDL_GetTicks();
+            s_ending[i].told = false;
+            break;
+        }
+    }
+    for (size_t i = wm->count; i > 0; i--)
+    {
+        const SxWindow *win = &wm->windows[i - 1];
+        if (win->session == session && win->kind != SX_CONTENT_PROGRAM)
+        {
+            close_window(wm, win->id);
+        }
+    }
+    sx_logout_stop(s_subsystems, s_procs, session);
+    page_show(wm);
+}
+
+static void logout_begin(SxWm *wm)
+{
+    char names[LOGOUT_NAMES];
+    if (s_login == 0 || s_logout.session == s_login)
+    {
+        return;
+    }
+    logout_forget();
+    if (sx_logout_left(s_subsystems, s_procs, s_login, 0, names, sizeof names) == 0)
+    {
+        logout_go(wm);
+        return;
+    }
+    s_logout.session = s_login;
+    s_logout.ask_at = SDL_GetTicks() + LOGOUT_ASK_MS;
+    SDL_zero(s_logout.asked);
+    sx_logout_ask(wm, s_win, s_login, &s_logout.asked);
+}
+
+/* Once a frame: a log-out that waits. */
+static void logout_tick(SxWm *wm)
+{
+    if (s_logout.session == 0)
+    {
+        return;
+    }
+    if (s_logout.session != s_login)
+    {
+        logout_forget(); /* locked meanwhile */
+        return;
+    }
+    if (s_logout.box == 0)
+    {
+        sx_logout_ask(wm, s_win, s_login, &s_logout.asked);
+    }
+    char names[LOGOUT_NAMES];
+    const size_t left = sx_logout_left(s_subsystems, s_procs, s_login, s_logout.box, names,
+                                       sizeof names);
+    const int answer = SDL_GetAtomicInt(&s_logout.answer);
+    if (left == 0 || answer == SX_QUESTION_YES)
+    {
+        logout_go(wm);
+    }
+    else if (answer == SX_QUESTION_CANCEL)
+    {
+        logout_forget();
+    }
+    else if (s_logout.box == 0 && SDL_GetTicks() >= s_logout.ask_at)
+    {
+        char text[LOGOUT_NAMES + 64];
+        char why[256] = "";
+        (void)snprintf(text, sizeof text, "Still running: %s. Unsaved text in them is lost.", names);
+        const SxProgramWhere where = {.user = login_user_name(), .session = s_login};
+        s_logout.box = sx_program_start(s_subsystems, &where, sx_logout_question_program()->name,
+                                        text, why, sizeof why);
+        if (s_logout.box == 0)
+        {
+            SDL_Log("log out: %s", why);
+            logout_forget();
+        }
+    }
+}
+
+/* Once a frame: sessions that are ending. Their programs are told again (one may have been
+ * starting), and the session is removed when nothing is in it. */
+static void logout_reap(void)
+{
+    s_page.notes[SX_PAGE_NOTES_MAX - 1][0] = '\0';
+    for (size_t i = 0; i < SX_LOGINS_MAX; i++)
+    {
+        const uint32_t session = s_ending[i].session;
+        SxLoginInfo info;
+        if (session == 0)
+        {
+            continue;
+        }
+        sx_logout_stop(s_subsystems, s_procs, session);
+        if (sx_login_end(s_logins, session) == 0 || sx_login_info(s_logins, session, &info) != 0)
+        {
+            s_ending[i].session = 0;
+            continue;
+        }
+        if (SDL_GetTicks() - s_ending[i].since < LOGOUT_SLOW_MS)
+        {
+            continue;
+        }
+        char names[LOGOUT_NAMES];
+        const bool none = sx_logout_left(s_subsystems, s_procs, session, 0, names, sizeof names) == 0;
+        (void)snprintf(s_page.notes[SX_PAGE_NOTES_MAX - 1], sizeof s_page.notes[0],
+                       "Not ended yet, log-out of %s: %.36s", info.user, none ? "a terminal" : names);
+        if (!s_ending[i].told)
+        {
+            s_ending[i].told = true;
+            SDL_Log("%s", s_page.notes[SX_PAGE_NOTES_MAX - 1]);
+        }
+    }
+}
+
+/* Log out, with an answer to the question when one is given ("anyway", "cancel"). */
+static int desktop_logout(SxWm *wm, const char *answer, char *why, size_t whyn)
+{
+    if (s_login == 0)
+    {
+        (void)snprintf(why, whyn, "nobody is logged in on the desktop");
+        return -1;
+    }
+    if (SDL_strcmp(answer, "cancel") == 0)
+    {
+        const bool waiting = s_logout.session != 0;
+        logout_forget();
+        (void)snprintf(why, whyn, waiting ? "not logged out" : "no log-out is waiting");
+        return waiting ? 0 : -1;
+    }
+    logout_begin(wm);
+    if (s_login != 0 && SDL_strcmp(answer, "anyway") == 0)
+    {
+        logout_go(wm);
+    }
+    if (s_login == 0)
+    {
+        (void)snprintf(why, whyn, "logged out");
+        return 0;
+    }
+    char names[LOGOUT_NAMES];
+    (void)sx_logout_left(s_subsystems, s_procs, s_login, s_logout.box, names, sizeof names);
+    (void)snprintf(why, whyn, "asking: %s", names);
+    return 0;
+}
+
 /* A button of the log-in page was pressed. */
 static void page_press(SxWm *wm, int *next_number, int button)
 {
@@ -692,6 +887,8 @@ static int ui_run_one(SxWm *wm, int *next_number, const UiRequest *r)
         return 0;
     case UI_LOCK:
         return desktop_lock(wm, r->out, r->outn);
+    case UI_LOGOUT:
+        return desktop_logout(wm, r->user, r->out, r->outn);
     case UI_LOGIN:
         return desktop_enter(wm, next_number, r->user, r->out, r->outn);
     default:
@@ -795,6 +992,14 @@ static int host_lock(void *ctx, char *out, size_t outn)
     (void)ctx;
     (void)snprintf(out, outn, "locked");
     UiRequest r = {.kind = UI_LOCK, .out = out, .outn = outn};
+    return ui_send(&r);
+}
+
+static int host_logout(void *ctx, const char *answer, char *out, size_t outn)
+{
+    (void)ctx;
+    out[0] = '\0';
+    UiRequest r = {.kind = UI_LOGOUT, .user = answer, .out = out, .outn = outn};
     return ui_send(&r);
 }
 
@@ -936,7 +1141,8 @@ static bool subsystems_up(void)
     return sx_native_add(s_subsystems, sx_files_program(), s_runner) == 0 &&
            sx_native_add(s_subsystems, sx_editor_program(), s_runner) == 0 &&
            sx_native_add(s_subsystems, sx_windemo_program(), NULL) == 0 &&
-           sx_native_add(s_subsystems, sx_notice_program(), NULL) == 0;
+           sx_native_add(s_subsystems, sx_notice_program(), NULL) == 0 &&
+           sx_native_add(s_subsystems, sx_logout_question_program(), &s_logout.answer) == 0;
 }
 
 /* The task lines of the machines: one a subsystem that has any. */
@@ -1013,9 +1219,8 @@ static void menu_lock(SxWm *wm, int *next_number)
 
 static void menu_logout(SxWm *wm, int *next_number)
 {
-    (void)wm;
     (void)next_number;
-    (void)start_native(sx_notice_program(), SX_NOTICE_LOGOUT);
+    logout_begin(wm);
 }
 
 static void menu_shutdown(SxWm *wm, int *next_number)
@@ -1550,6 +1755,7 @@ int main(int argc, char *argv[])
                             .quit = host_quit,
                             .session_list = host_session_list,
                             .lock = host_lock,
+                            .logout = host_logout,
                             .login = host_login};
     sx_mcp_set_host(s_mcp, &host);
     if (s_mcp == NULL)
@@ -1616,6 +1822,8 @@ int main(int argc, char *argv[])
         sx_programs_reap(s_subsystems, false);
         files_close_stopped(&wm);
         win_sync(&wm);
+        logout_tick(&wm);
+        logout_reap();
         if (s_quit)
         {
             running = false;

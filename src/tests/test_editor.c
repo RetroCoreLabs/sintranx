@@ -434,15 +434,14 @@ static void test_two_editors(void)
 /* The start menu's rows for the log-in session refuse by name, in a box that says why. */
 static void test_notice(void)
 {
-    static const char *const texts[3][2] = {{SX_NOTICE_LOCK, "Lock: not in sintranx yet. "},
-                                            {SX_NOTICE_LOGOUT, "Logout: not in sintranx yet. "},
+    static const char *const texts[2][2] = {{SX_NOTICE_LOCK, "Lock: not in sintranx yet. "},
                                             {SX_NOTICE_SHUTDOWN,
                                              "Shutdown: not in sintranx yet. "}};
     Desk d;
     desk_up(&d);
     SxSubsystems *ss = sx_runner_subsystems(d.r);
     CHECK(sx_native_add(ss, sx_notice_program(), NULL) == 0);
-    for (int i = 0; i < 3; i++)
+    for (int i = 0; i < 2; i++)
     {
         CHECK(strncmp(texts[i][0], texts[i][1], strlen(texts[i][1])) == 0);
         char why[256] = "";

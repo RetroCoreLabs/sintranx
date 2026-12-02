@@ -17,14 +17,20 @@
 #define SX_NOTICE_LOCK                                                                         \
     "Lock: not in sintranx yet. Opening a locked desktop needs a password check, and there is " \
     "none."
-#define SX_NOTICE_LOGOUT                                                                       \
-    "Logout: not in sintranx yet. It needs to know which programs a log-in started, and there " \
-    "is no log-in screen to go to."
 #define SX_NOTICE_SHUTDOWN                                                                     \
     "Shutdown: not in sintranx yet. It is for users in the group ADMIN, and there are no "      \
     "groups."
 
 /** @brief The box as a row of the native subsystem; its parameters are the text. */
 const SxNativeProgram *sx_notice_program(void);
+
+/* What a question box was answered; its host (sx_native_add) is an SDL_AtomicInt that gets it. */
+#define SX_QUESTION_OPEN   0    /* not yet */
+#define SX_QUESTION_YES    1    /* the first button */
+#define SX_QUESTION_CANCEL (-1) /* the second button, ESC or the close box */
+
+/** @brief The log-out question: its parameters are the text, its buttons "Log out anyway" and
+ *         "Cancel". A box that is stopped gives no answer. */
+const SxNativeProgram *sx_logout_question_program(void);
 
 #endif /* SX_NOTICE_H */

@@ -49,6 +49,7 @@ extern const TestCase editor_tests[];
 extern const TestCase subsys_tests[];
 extern const TestCase session_tests[];
 extern const TestCase page_tests[];
+extern const TestCase logout_tests[];
 #define CONSOLE_TESTS console_tests
 #define SHELL_TESTS   shell_tests
 #define WM_TESTS      wm_tests
@@ -66,5 +67,6 @@ extern const TestCase page_tests[];
 #define SUBSYS_TESTS  subsys_tests
 #define SESSION_TESTS session_tests
 #define PAGE_TESTS    page_tests
+#define LOGOUT_TESTS  logout_tests
 
 #endif
