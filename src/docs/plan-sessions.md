@@ -136,8 +136,8 @@ Order:
    programs in locked sessions are asked but shown in the list as "locked session of USER". The
    list offers "Shut down anyway" and "Cancel". Remote users, when they exist, get a message and a
    time limit (later).
-2. All sessions to ending, all reaped, time limit 10 seconds, then the program ends as `main()`
-   does now. Programs that do not end are named in the log; the process then ends without freeing them.
+2. All sessions to ending, all reaped, time limit 10 seconds; then the RT programs (session 0), in
+   the order `plan-rt-services.md` gives; then the program ends as `main()` does now. Programs that do not end are named in the log; the process then ends without freeing them.
 3. MCP `quit` and `--exit-after` keep their meaning: no question, at once, as tests use it. The new
    MCP tool `shutdown` asks like the menu. The host window's close box asks as Shutdown does.
 Who may: any logged-in user for now; "System actions need SYSTEM" is already decided in
@@ -287,9 +287,16 @@ loader then goes in there, and the others do not change. No stand-in is made.
 | the same, waiting for the machine | its own | the terminal's | program record, state waiting |
 | editor, Files window, window demo | native | the session that opened it | program record |
 | ND machines, kernel thread, MCP server, desktop | none | 0: no session, shown in the system group | task line |
-| RT programs (later) | their machine | 0, with their owner's name | record |
+| RT programs and boot services (`plan-rt-services.md`) | their own | 0, with an owner user | program record |
 
-A line without a session can only be a system part: `sx_tasks_add` refuses a user line with session 0.
+Session 0 is only for system parts and for RT programs: `sx_tasks_add` refuses a line of the user
+group with session 0, and one of the RT group with a session.
+
+**RT programs and boot services.** Room only; what they are is in `plan-rt-services.md`. One is a
+program record like any other, on any of the three subsystems, with session 0 and an owner user,
+started by `sx_program_start` with session 0 (which no log-in session can ask for) and stopped by
+`sx_program_stop`. No log-in session owns it: Logout and Lock do not touch it
+(`sx_programs_of(session)` never gives it), and Shutdown ends it in order. It has no terminal window.
 
 ## Steps
 
@@ -307,7 +314,7 @@ committed.
 | S4 | The window call's memory checks to their subsystem; `mon175.c` keeps the two handlers | S | `nd100_window`, `nd500_window`, bad-address tests | no |
 | S5 | `sx_program_start/stop`, record before the wait; shell and Files use it; the branches on the kind are gone | M | a waiting program has a record and state waiting, and can be stopped by number (fails first); `grep` test: no `SX_PROG_` outside `subsys` and the shell's answer | apps/files.c |
 | S6 | Native table; window demo through it, then the editor; Files window gets a record; machine lines of ND-500 in the task list | M | start and stop of each by number; the demo tests | app/main.c, apps, the editor's files: after its commit |
-| L1 | Session table; number in the program record and task line; refused when unknown or ending | M | `unit_session`; a start in an ending session is refused; lines carry the session | |
+| L1 | Session table; number in the program record and task line; refused when unknown or ending | M | `unit_session`; a start in an ending session is refused; lines carry the session; a record with session 0 and an owner user is not in any session's list | |
 | L2 | `wm` shows one session; task manager filtered | M | `test_wm`: windows of another session are not drawn (count, hit, focus, button) | |
 | L3 | Session's user goes to `SxSession`, Files and demo; runner no longer holds the user | M | a terminal in user A's session lists A's files, at the same time one in B's lists B's | apps/files.c |
 | L4 | Start menu separator; rows Lock, Logout, Shutdown (each refuses by name until its step) | S | `test_wm` hit test around the line; unit test of the rows. Independent of S0-S6 | app/main.c |
