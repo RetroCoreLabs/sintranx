@@ -53,6 +53,7 @@ typedef struct
     int number;  /* TERM <number> in the title */
     int task_id; /* its entry in the task list; -1 when it has none */
     SxSession *session; /* its SINTRAN session (run.h); NULL when programs cannot run */
+    SDL_AtomicInt exited; /* EXIT was typed: the main loop closes the window */
 } Terminal;
 
 /* A file browser window: the program and its line in the task list. */
@@ -91,7 +92,12 @@ static SxMcp *s_mcp;
 static int SDLCALL shell_thread(void *arg)
 {
     Terminal *t = arg;
-    return sx_shell_run(t->con, s_runner, t->session);
+    const int rc = sx_shell_run(t->con, s_runner, t->session);
+    if (rc == 1)
+    {
+        SDL_SetAtomicInt(&t->exited, 1); /* closing joins this thread, so the loop does it */
+    }
+    return rc;
 }
 
 /* Turn one SDL key event into the byte a terminal sends, or an SX_KEY_ code for a cursor or
@@ -489,6 +495,20 @@ static void ui_run_queue(SxWm *wm, int *next_number)
         r->done = true;
         SDL_BroadcastCondition(s_ui_done);
         SDL_UnlockMutex(s_ui_lock);
+    }
+}
+
+/* Close the terminals EXIT was typed in. */
+static void close_exited(SxWm *wm)
+{
+    for (size_t i = wm->count; i > 0; i--)
+    {
+        const SxWindow *win = &wm->windows[i - 1];
+        if (win->kind == SX_CONTENT_TERMINAL &&
+            SDL_GetAtomicInt(&((Terminal *)win->content)->exited) != 0)
+        {
+            close_window(wm, win->id);
+        }
     }
 }
 
@@ -1123,6 +1143,7 @@ int main(int argc, char *argv[])
             } while (SDL_PollEvent(&ev));
         }
         ui_run_queue(&wm, &next_number);
+        close_exited(&wm);
         demos_reap(false);
         win_sync(&wm);
         if (s_quit)

@@ -107,6 +107,13 @@ void sx_procs_destroy(SxProcTable *t);
 size_t sx_procs_count(SxProcTable *t);
 
 /**
+ * @brief The window call service the table was made with.
+ * @param t The table (NULL: NULL).
+ * @return The service.
+ */
+SxWinService *sx_procs_win(SxProcTable *t);
+
+/**
  * @brief Make a program's record, its call memory and its task list line, and make the program
  *        known to the window call.
  * @param t The table.

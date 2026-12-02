@@ -77,7 +77,7 @@ add_custom_command(OUTPUT ${SX_COMMANDS_C}
 # The sintranx shell: line editing, command lookup, the command loop.
 # Running programs: the program lookup, the terminal sessions, nd100x's run library with its
 # MON calls queued to the kernel thread (run/run.h).
-add_library(sxrun STATIC run/run.c)
+add_library(sxrun STATIC run/run.c run/mon175.c)
 target_include_directories(sxrun PUBLIC run)
 target_link_libraries(sxrun PUBLIC sxconsole sxkernel sxproc PRIVATE nd100_run nd500_run mon house_warnings)
 
@@ -146,7 +146,8 @@ target_link_libraries(sintranx_unit_tests PRIVATE mon sxtek sxproc sxwin sxapps 
 # so a failure names its suite. Label "unit".
 set(SX_SUITES console shell wm tasks kernel core run mcp native files wincall proc tek)
 # Test data (tests/data/README.md), handed to the tests by environment.
-set(SX_TEST_ENV "SX_TEST_DOM=${CMAKE_CURRENT_SOURCE_DIR}/tests/data/TRAP2.DOM")
+set(SX_TEST_ENV "SX_TEST_DOM=${CMAKE_CURRENT_SOURCE_DIR}/tests/data/TRAP2.DOM"
+    "SX_TEST_WINDOW_DOM=${CMAKE_CURRENT_SOURCE_DIR}/tests/data/WINDOW.DOM")
 
 foreach(suite IN LISTS SX_SUITES)
     add_test(NAME unit_${suite} COMMAND sintranx_unit_tests --suite ${suite})

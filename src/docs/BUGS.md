@@ -149,3 +149,29 @@ reads whole pages, so on lane 2 it gets that byte; a host file of the recorded l
 hold it, and nd100x names the missing word. Not appended by hand. Open, for the owner: how a
 file taken off an image keeps the rest of its last page (norskdata-ndfs / ndtool, or a side
 file beside it). FMAC-1920C stays out of the make run root until then.
+
+## S14 - Only one ND-500 program and one ND-100 program run at a time
+
+Seen 2026-12-02: with CAT-500 at its prompt in one terminal, LED-NEW:DOM started in another showed
+nothing; after a click on X the whole desktop stopped answering. sintranx has one nd500x machine
+and one nd100x CPU for the process, so a second program waits. No thread stacks were taken of
+that hang. From the code: the wait was in SDL_LockMutex, which an abort cannot end, and closing
+a window waits for its shell on the UI thread, so the desktop waited for the other program.
+
+Done: the waiting terminal says which program has the machine, and closing it ends the wait (test
+machine_wait). In the real program, three times with no window on screen: a waiting LED, a running
+CAT-500 and a running LED all closed at once, and the program ended with status 0. The X box itself
+and a start from the Files window are not tried. Open: several programs at once; nd-lang's plan is
+docs/plan-many-cpus.md in nd-lang. No second machine a run before its step 2.
+
+## S15 - LED cannot be used: the window prints its screen control as text
+
+LED-NEW:DOM runs, but its screen is `<[?3l=(B)0[1;1H[2J...`: the console is plain text (console.h,
+phase 1) and does not carry out cursor and erase sequences. Settled by: the terminal emulation.
+
+## S16 - A test run of the program ended with signal 9, cause not known
+
+2026-12-02, with no window on screen: after CAT-500 and a waiting LED were closed and LED was
+started alone, port 5800 refused and bash reported Killed. The same steps then ran three times
+without it. The system log (dmesg) showed no out-of-memory kill of the program. Settled by: a run
+that shows who sent it.

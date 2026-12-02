@@ -15,3 +15,13 @@ LINKLOCK (0 here).
 
 Run on nd500x it prints the three lines of nd-lang's `tests/oracle/traps/TRAP2.out`, which
 the test `run_nd500_program` checks in the window.
+
+## WINDOW.DOM
+
+The ND-500 program `WINDOW.s` of this folder, which uses the window call (MON 175B): assembled
+with `nd500-as` and linked by nd-lang's `ndlink` (nd-lang commit 8408e0d6), no library:
+
+    nd500-as -o WINDOW.o WINDOW.s
+    ndlink --compress -o WINDOW.DOM WINDOW.o
+
+The tests `nd500_window` and `machine_wait` run it.

@@ -288,7 +288,24 @@ static void test_shell_history_and_edit(void)
     sx_console_destroy(c);
 }
 
+/* EXIT, written in full and in any case, ends the shell with 1 while the window is open. */
+static void test_shell_exit(void)
+{
+    static const char *const LINES[] = {"exit\r", "@EXIT\r", "Exit  \r"};
+    for (size_t i = 0; i < 3; i++)
+    {
+        SxConsole *c = sx_console_create();
+        for (const char *p = LINES[i]; *p != '\0'; p++)
+        {
+            CHECK(sx_console_put_key(c, (uint16_t)(unsigned char)*p) == 0);
+        }
+        CHECK(sx_shell_run(c, NULL, NULL) == 1);
+        sx_console_destroy(c);
+    }
+}
+
 const TestCase shell_tests[] = {
+    {"shell_exit", test_shell_exit},
     {"lookup_guide_examples", test_lookup_guide_examples},
     {"lookup_case_and_misses", test_lookup_case_and_misses},
     {"lookup_full_name_wins", test_lookup_full_name_wins},

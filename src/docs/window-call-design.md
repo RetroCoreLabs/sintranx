@@ -1,6 +1,6 @@
 # MON 175B, the window call - design (W1)
 
-**Status: confirmed by the owner (2026-12-02).** Built in `src/win/wincall` (W2, W2b): the header and
+**Status: confirmed by the owner (2026-12-02).** Built in `src/win/wincall` (W2, W2b) and `src/run/mon175` (W4, ND programs): the header and
 its checks and every function of blocks 0-377 except 301 GET-EVENT-DATA (no event built has data
 too big for its record); the element kinds label, button and container; events 1 to 10. Every
 other function answers BAD-FUNCTION; what is left is in `plan-native-apps.md`. Section 17 holds
@@ -28,7 +28,7 @@ it is updated in the same piece of work as every change here.
 
 | Program | How it names its request block | Address unit |
 |---|---|---|
-| ND-100 | register A holds the block's address **(decided; written into the YAML `calling:` block in W4)** | word address |
+| ND-100 | register A holds the block's address **(decided)** | word address |
 | ND-500 | `CALLG` to segment 31 offset 175B, argument 1 = the block address **(decided)** | byte address |
 | native | `sx_win_mon175` (the SDK's `sx_mon175` later); the same bytes | byte offset into the memory the program hands over (section 17) |
 
@@ -381,3 +381,10 @@ addresses are 32 bits, the rest 16 unless said):
 - **Buttons and modifiers:** 1 left, 2 right, 4 middle; 400 shift, 1000 ctrl, 2000 alt (octal).
 - **RESIZE:** x and y are the content's new width and height; only the latest waits.
 - **Click and mouse down** both come for a press on a button, mouse down first.
+- **ND-100 return:** one return, at P+1, the status in A, never the skip return.
+- **ND-500 return:** K is cleared; the status is in the block and also in W1. A block that
+  cannot be read or written leaves the status in A or W1 only.
+- **Addresses of ND programs** are looked up without a trap first; one that is not there, or on
+  the ND-500 may not be written, gives BAD-ADDRESS.
+- **A program being aborted** in its wait does not get an answer; one stopped by its process
+  record gets WOKEN.

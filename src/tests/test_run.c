@@ -188,6 +188,316 @@ static void remove_in(const char *dir, const char *name)
     (void)remove(path);
 }
 
+/* ---- MON 175B from ND programs (run/mon175.c) ---- */
+
+/* Where the ND-100 program's parts are, in words from its start (1000B). */
+enum
+{
+    W100_OPEN = 32,
+    W100_MAKE = W100_OPEN + SX_WB_OPEN_SIZE / 2,
+    W100_WAIT = W100_MAKE + SX_WB_CREATE_SIZE / 2,
+    W100_CLOSE = W100_WAIT + SX_WB_WAIT_SIZE / 2,
+    W100_TITLE = W100_CLOSE + SX_WB_CLOSE_SIZE / 2,
+    W100_PTR = W100_TITLE + 2, /* the addresses of the four blocks */
+    W100_WORDS = W100_PTR + 4
+};
+
+static uint16_t *w100_put(uint16_t *p, unsigned opcode, uint16_t *program, int to)
+{
+    *p = (uint16_t)(opcode | ((uint32_t)(to - (int)(p - program)) & 0xFFu)); /* P relative */
+    return p + 1;
+}
+
+/* The program: open a window with a button, wait for a click, close, print K; F when a call
+ * gives a status other than 0. timeout: of the wait, in ms. bad_block: the address of the OPEN
+ * block is 177777B, which has no room for a block. Registers: window-call-design.md 2. */
+static void window_program(uint16_t program[W100_WORDS], uint32_t timeout, bool bad_block)
+{
+    enum
+    {
+        LDA = 0044000,
+        STA = 0004000,
+        JAF = 0131400,
+        MON175 = 0153175,
+        FAIL = 24
+    };
+    memset(program, 0, W100_WORDS * sizeof program[0]);
+    static const int BLOCKS[] = {W100_OPEN, W100_MAKE, W100_WAIT, W100_CLOSE};
+    uint16_t *p = program;
+    for (int i = 0; i < 4; i++)
+    {
+        p = w100_put(p, LDA, program, W100_PTR + i);
+        *p++ = MON175;
+        p = w100_put(p, JAF, program, FAIL);
+        if (i == 0) /* the window's handle into the two blocks that name it */
+        {
+            p = w100_put(p, LDA, program, W100_OPEN + SX_WB_OPEN_HANDLE / 2);
+            p = w100_put(p, STA, program, W100_MAKE + SX_WB_CREATE_PARENT / 2);
+            p = w100_put(p, STA, program, W100_CLOSE + SX_WB_CLOSE_HANDLE / 2);
+            p = w100_put(p, LDA, program, W100_OPEN + SX_WB_OPEN_HANDLE / 2 + 1);
+            p = w100_put(p, STA, program, W100_MAKE + SX_WB_CREATE_PARENT / 2 + 1);
+            p = w100_put(p, STA, program, W100_CLOSE + SX_WB_CLOSE_HANDLE / 2 + 1);
+        }
+    }
+    static const uint16_t END[] = {0171001, 0170400 | 'K', 0153002, 0170400, 0153000};
+    static const uint16_t BAD[] = {0171001, 0170400 | 'F', 0153002, 0170400, 0153000};
+    memcpy(p, END, sizeof END);
+    memcpy(&program[FAIL], BAD, sizeof BAD);
+
+    static uint8_t bytes[W100_WORDS * 2];
+    memset(bytes, 0, sizeof bytes);
+    static const struct
+    {
+        int at;
+        uint16_t function;
+        uint32_t size;
+    } HEAD[] = {{W100_OPEN, SX_WIN_OPEN_WINDOW, SX_WB_OPEN_SIZE},
+                {W100_MAKE, SX_WIN_CREATE_ELEMENT, SX_WB_CREATE_SIZE},
+                {W100_WAIT, SX_WIN_WAIT_EVENT, SX_WB_WAIT_SIZE},
+                {W100_CLOSE, SX_WIN_CLOSE_WINDOW, SX_WB_CLOSE_SIZE}};
+    for (size_t i = 0; i < 4; i++)
+    {
+        uint8_t *block = &bytes[(size_t)HEAD[i].at * 2];
+        sx_win_put16(block + SX_WB_FUNCTION, HEAD[i].function);
+        sx_win_put16(block + SX_WB_VERSION, SX_WIN_VERSION);
+        sx_win_put32(block + SX_WB_SIZE, HEAD[i].size);
+    }
+    uint8_t *open = &bytes[W100_OPEN * 2];
+    sx_win_put16(open + SX_WB_OPEN_W, 200);
+    sx_win_put16(open + SX_WB_OPEN_H, 100);
+    sx_win_put32(open + SX_WB_OPEN_TITLE, 01000 + W100_TITLE);
+    sx_win_put16(open + SX_WB_OPEN_TITLE + 4, 3); /* an odd length */
+    uint8_t *make = &bytes[W100_MAKE * 2];
+    sx_win_put16(make + SX_WB_CREATE_KIND, SX_WIN_BUTTON);
+    sx_win_put16(make + SX_WB_CREATE_X, 10);
+    sx_win_put16(make + SX_WB_CREATE_Y, 10);
+    sx_win_put32(make + SX_WB_CREATE_TEXT, 01000 + W100_TITLE);
+    sx_win_put16(make + SX_WB_CREATE_TEXT + 4, 3);
+    uint8_t *wait = &bytes[W100_WAIT * 2];
+    sx_win_put32(wait + SX_WB_WAIT_TIMEOUT, timeout);
+    sx_win_put32(wait + SX_WB_WAIT_MASK, 1u << SX_WIN_EV_CLICK);
+    memcpy(&bytes[W100_TITLE * 2], "N10?", 4);
+    for (int i = W100_OPEN; i < W100_PTR; i++)
+    {
+        program[i] = sx_win_get16(&bytes[(size_t)i * 2]);
+    }
+    for (int i = 0; i < 4; i++)
+    {
+        program[W100_PTR + i] = (uint16_t)(01000 + BLOCKS[i]);
+    }
+    if (bad_block)
+    {
+        program[W100_PTR] = 0177777;
+    }
+}
+
+typedef struct
+{
+    SxRunner *r;
+    SxSession *s;
+    SxProgKind kind;
+    const char *path;
+    char msg[1024];
+    int rc;
+    SDL_AtomicInt done;
+} WinRun;
+
+static int SDLCALL win_run_thread(void *arg)
+{
+    WinRun *w = arg;
+    w->rc = sx_run_program(w->r, w->s, w->kind, w->path, "", w->msg, sizeof w->msg);
+    SDL_SetAtomicInt(&w->done, 1);
+    return 0;
+}
+
+typedef enum
+{
+    WIN_CLICK,
+    WIN_ABORT,
+    WIN_STOP,   /* sx_proc_stop: the desktop stops it */
+    WIN_NOTHING /* it must end by itself */
+} WinDo;
+
+/* Run one window program in a root of its own; returns the character it printed, 0 none. */
+static char run_window_program(SxProgKind kind, const char *dom, const uint16_t *words,
+                               WinDo what, const char *title, int *rc)
+{
+    char dir[] = "/tmp/sxwinXXXXXX";
+    CHECK(mkdtemp(dir) != NULL);
+    char path[600];
+    (void)snprintf(path, sizeof path, "%s/SYSTEM", dir);
+    CHECK(mkdir(path, 0755) == 0);
+    (void)snprintf(path, sizeof path, "%s/SYSTEM/WIN.BPUN", dir);
+    CHECK(words == NULL || write_bpun(path, words, W100_WORDS) == 0);
+    CHECK(write_users(dir) == 0);
+    SxKernel *k = sx_kernel_start();
+    CHECK(sx_core_start(k, dir) == 0);
+    char why[512] = "";
+    SxRunner *r = sx_runner_create(k, dir, why, sizeof why);
+    CHECK(r != NULL);
+    Procs procs;
+    procs_up(&procs, r);
+    SxConsole *c = sx_console_create();
+    SxSession *s = sx_session_create(r, c);
+    WinRun run = {.r = r, .s = s, .kind = kind, .path = (dom != NULL) ? dom : path};
+    SDL_SetAtomicInt(&run.done, 0);
+    SDL_Thread *t = SDL_CreateThread(win_run_thread, "window program", &run);
+    CHECK(t != NULL);
+    SxWinNew n;
+    memset(&n, 0, sizeof n);
+    for (int i = 0; i < 1000 && SDL_GetAtomicInt(&run.done) == 0 && n.handle == 0; i++)
+    {
+        if (!sx_win_next_new(procs.w, &n))
+        {
+            SDL_Delay(5);
+        }
+    }
+    if (title != NULL)
+    {
+        CHECK(n.handle != 0 && strcmp(n.title, title) == 0 && n.w == 200 && n.h == 100);
+    }
+    sx_win_set_shown(procs.w, n.handle, 1);
+    for (int i = 0; i < 1000 && what != WIN_NOTHING && SDL_GetAtomicInt(&run.done) == 0; i++)
+    {
+        if (what == WIN_CLICK)
+        {
+            sx_win_click(procs.w, n.handle, 12, 12); /* no button yet: nothing happens */
+        }
+        else if (sx_win_count(procs.w) == 2) /* the button is made; its wait is next */
+        {
+            SDL_Delay(50);
+            if (what == WIN_ABORT)
+            {
+                sx_session_abort(s);
+            }
+            else
+            {
+                CHECK(sx_proc_stop(procs.t, 1) == 0);
+            }
+            what = WIN_NOTHING;
+        }
+        SDL_Delay(5);
+    }
+    SDL_WaitThread(t, NULL);
+    CHECK(sx_win_count(procs.w) == 0); /* closed by the program or with its record */
+    static char grid[SX_CONSOLE_ROWS][SX_CONSOLE_COLS];
+    (void)sx_console_read_grid(c, grid, NULL, NULL);
+    if (run.rc != 0)
+    {
+        printf("run: %s\n", run.msg);
+    }
+    *rc = run.rc;
+    sx_session_destroy(r, s);
+    sx_console_destroy(c);
+    sx_runner_destroy(r);
+    procs_check_and_free(&procs, 1);
+    CHECK(sx_core_stop(k) == 0);
+    sx_kernel_stop(k);
+    remove_tree(dir);
+    return grid[0][0];
+}
+
+/* An ND-100 program started from a terminal uses the window call: its window has its title
+ * (word addresses, an odd length), it gets the click, its wait can time out and be stopped. */
+static void test_nd100_window(void)
+{
+    static uint16_t program[W100_WORDS];
+    int rc = -1;
+    window_program(program, 0xFFFFFFFFu, false);
+    CHECK(run_window_program(SX_PROG_ND100, NULL, program, WIN_CLICK, "N10", &rc) == 'K');
+    CHECK(rc == 0);
+    CHECK(run_window_program(SX_PROG_ND100, NULL, program, WIN_ABORT, "N10", &rc) != 'K');
+    CHECK(rc == -1);
+    CHECK(run_window_program(SX_PROG_ND100, NULL, program, WIN_STOP, "N10", &rc) == 'F');
+    CHECK(rc == 0); /* the call gave WOKEN, the program ended by itself */
+    window_program(program, 50, false);
+    CHECK(run_window_program(SX_PROG_ND100, NULL, program, WIN_NOTHING, "N10", &rc) == 'F');
+    CHECK(rc == 0); /* NO-EVENT */
+    window_program(program, 0xFFFFFFFFu, true);
+    CHECK(run_window_program(SX_PROG_ND100, NULL, program, WIN_NOTHING, NULL, &rc) == 'F');
+    CHECK(rc == 0); /* BAD-ADDRESS, in A only */
+}
+
+/* The same from an ND-500 program (tests/data/WINDOW.s). */
+static void test_nd500_window(void)
+{
+    const char *dom = getenv("SX_TEST_WINDOW_DOM");
+    CHECK(dom != NULL && dom[0] != '\0');
+    if (dom == NULL || dom[0] == '\0')
+    {
+        return;
+    }
+    int rc = -1;
+    CHECK(run_window_program(SX_PROG_ND500, dom, NULL, WIN_CLICK, "N500", &rc) == 'K');
+    CHECK(rc == 0);
+    CHECK(run_window_program(SX_PROG_ND500, dom, NULL, WIN_ABORT, "N500", &rc) != 'K');
+    CHECK(rc == -1);
+    CHECK(run_window_program(SX_PROG_ND500, dom, NULL, WIN_STOP, "N500", &rc) == 'F');
+    CHECK(rc == 0);
+}
+
+/* A second ND-500 program says whose machine it waits for, and its wait can be aborted. */
+static void test_machine_wait(void)
+{
+    const char *dom = getenv("SX_TEST_WINDOW_DOM");
+    CHECK(dom != NULL);
+    char dir[] = "/tmp/sxwaitXXXXXX";
+    CHECK(mkdtemp(dir) != NULL);
+    CHECK(write_users(dir) == 0);
+    SxKernel *k = sx_kernel_start();
+    CHECK(sx_core_start(k, dir) == 0);
+    char why[512] = "";
+    SxRunner *r = sx_runner_create(k, dir, why, sizeof why);
+    Procs procs;
+    procs_up(&procs, r);
+    SxConsole *c[2] = {sx_console_create(), sx_console_create()};
+    WinRun run[2];
+    SDL_Thread *t[2];
+    for (int i = 0; i < 2; i++)
+    {
+        memset(&run[i], 0, sizeof run[i]);
+        run[i].r = r;
+        run[i].s = sx_session_create(r, c[i]);
+        run[i].kind = SX_PROG_ND500;
+        run[i].path = dom;
+        t[i] = SDL_CreateThread(win_run_thread, "window program", &run[i]);
+        for (int n = 0; i == 0 && n < 1000 && sx_win_count(procs.w) < 2; n++)
+        {
+            SDL_Delay(5); /* the first has the machine and is at its wait */
+        }
+    }
+    static char grid[SX_CONSOLE_ROWS][SX_CONSOLE_COLS];
+    static const char TOLD[] = "WINDOW.DOM: waiting for the ND-500 machine; WINDOW.DOM is";
+    bool told = false;
+    for (int n = 0; n < 500 && !told; n++)
+    {
+        const uint64_t gen = sx_console_read_grid(c[1], grid, NULL, NULL);
+        told = strncmp(grid[0], TOLD, sizeof TOLD - 1) == 0;
+        if (!told)
+        {
+            (void)sx_console_wait_change(c[1], gen, 20);
+        }
+    }
+    CHECK(told);
+    CHECK(sx_procs_count(procs.t) == 1); /* the waiting one does not run */
+    sx_session_abort(run[1].s);
+    SDL_WaitThread(t[1], NULL);
+    CHECK(run[1].rc == -1 && strcmp(run[1].msg, "aborted") == 0);
+    CHECK(SDL_GetAtomicInt(&run[0].done) == 0); /* the other goes on */
+    sx_session_abort(run[0].s);
+    SDL_WaitThread(t[0], NULL);
+    for (int i = 0; i < 2; i++)
+    {
+        sx_session_destroy(r, run[i].s);
+        sx_console_destroy(c[i]);
+    }
+    sx_runner_destroy(r);
+    procs_check_and_free(&procs, 1);
+    CHECK(sx_core_stop(k) == 0);
+    sx_kernel_stop(k);
+    remove_tree(dir);
+}
+
 /* The lookup: exact name, then .BPUN, .PROG, .DOM, any case; .xat side files never. */
 static void test_program_find(void)
 {
@@ -753,6 +1063,9 @@ const TestCase run_tests[] = {
     {"nd100_reads_keyboard", test_nd100_reads_keyboard},
     {"nd100_key_parity", test_nd100_key_parity},
     {"nd100_abort_while_waiting", test_nd100_abort_while_waiting},
+    {"nd100_window", test_nd100_window},
+    {"nd500_window", test_nd500_window},
+    {"machine_wait", test_machine_wait},
     {"shell_file_commands", test_shell_file_commands},
     {"run_nd500_program", test_run_nd500_program},
     {"program_find", test_program_find},

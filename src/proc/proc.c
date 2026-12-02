@@ -90,6 +90,11 @@ void sx_procs_destroy(SxProcTable *t)
     SDL_free(t);
 }
 
+SxWinService *sx_procs_win(SxProcTable *t)
+{
+    return (t != NULL) ? t->w : NULL; /* set once, at the table's start */
+}
+
 size_t sx_procs_count(SxProcTable *t)
 {
     if (t == NULL)

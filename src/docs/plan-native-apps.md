@@ -3,7 +3,7 @@
 Outstanding work only; finished items are deleted. Owner's answers of 2026-12-02 are the
 source of every decision written as decided below.
 
-Next: W4, ND programs reach the window call (the call is built to src/docs/window-call-design.md,
+Next: W5, the graphics library (ND-100 and ND-500 programs reach the window call, src/run/mon175,
 the process record is src/proc). Also open: which national variants a terminal can show (check RetroTerm).
 
 ## What the owner asked for (2026-12-02)
@@ -53,23 +53,8 @@ functions), the desktop showing program windows, the native "Window demo", the p
 `src/proc` (every native, ND-100 and ND-500 program has a number from it, and the window call
 knows that number). Outstanding:
 
-- **W4. ND programs reach the call** - waits on nd-lang (agent started 2026-12-02): the
-  ndmonlib host hook for an ND-100 entry, confirmation that a host may `mon_register` 175B for
-  the ND-500, the name of the "wait requested" hook, and the lane-2 measurement of what 175B
-  does today (ND-100 background program, ND-500 CALLG). Then the copy-in/copy-out of the
-  record from ND memory (word addresses on the ND-100, byte addresses on the ND-500) and the
-  175B YAML `calling:` block.
-  Done by nd-lang 2026-12-02: the ND-100 host hook (ndmonlib e8c55be) and the lane-2
-  measurement; the wait of a call's own is in ndmonlib ce1fcb5 (`ndmon/mon_wait.h`, `mon_request_wait`);
-  the glue is in nd500x d3f6bf8 (+ b1b0119) and nd100x ff3e311 (+ ec6d261), pushed; sintranx
-  moves its submodule pins to them in W4. nd100x ec6d261 also ends a program on an illegal
-  instruction with SINTRAN's "ERROR 24 ... ILLEGAL INSTRUCTION" line (ND100_RUN_MON_STOP). Rules from nd-lang: read the queue counter in the same
-  locked look that found no event; to stop, set stop_flag FIRST, then change the counter and
-  wake; pass mon_glue with mon_handler; on a retry use wait_left_ms as the new timeout. **ND-100 background
-  programs must be able to do UI through 175B** (owner, 2026-12-02): a W4 test runs a
-  background program (started from a terminal) that opens a window, gets a click and closes.
-  **The same for ND-500 programs** (owner, 2026-12-02): 175B registered with `mon_register`,
-  and the same test as an ND-500 program started from a terminal.
+- **W4, what is left** of ND programs reaching the call (built: `src/run/mon175`): the 175B
+  YAML's `calling:` block.
 - **W5. The graphics library**, one description, three builds: native C (SDK), ND-100 and
   ND-500 from one PLANC source with the real compilers; float-to-fixed rounding to nearest,
   too-big values refused; record helpers; the drawing batch buffer. One shared test program
@@ -122,6 +107,15 @@ Built: users, files, the details box (owner, rights, size, pages, dates, times o
 double-click starts :PROG / :BPUN / :DOM in a new terminal. Left: users and directories as a
 tree; .snx files once step 6 exists; a test that the terminal stays at the @ prompt after the
 program ends.
+
+Later (owner, 2026-12-02, seen on screen):
+
+- The Files window cannot be resized. The window manager can resize a window
+  (`sx_wm_set_resizable`); the browser does not use it yet.
+- No other directory can be selected. This waits for mounted directories (OS part 12 below) or
+  for XMSG/COSMOS to reach remote COSMOS servers (owner's assumption).
+  It needs a level over the directory: the machine or node (owner). The tree is then
+  node, directory, user, file.
 
 ### 5. One loader for every binary format
 

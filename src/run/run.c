@@ -32,6 +32,7 @@
 #include "mon_file_table.h"
 #include "mon_session.h"
 #include "mon_terminal_state.h"
+#include "mon175.h"
 #include "nd100_run.h"
 #include "nd500_run.h"
 
@@ -44,6 +45,7 @@ struct SxSession
     SxRunner *runner;    /* the runner that made it (its start user) */
     size_t peek_seen;    /* keys waiting at the last peek_waiting (wait_for_new_input) */
     volatile int abort;  /* sx_session_abort */
+    SxMon175Caller caller; /* the program running; owner 0: none. Under result_lock */
 
     /* The line results (sx_session_line_done / sx_session_result), under result_lock: the
      * shell's thread writes them, the MCP server's threads read them. */
@@ -52,6 +54,13 @@ struct SxSession
     SxLineResult published; /* the last finished line */
 };
 
+/* Who has a machine. Its program runs with no lock held. */
+typedef struct
+{
+    bool taken;
+    char program[64];
+} Holder;
+
 struct SxRunner
 {
     SxKernel *kernel;
@@ -59,9 +68,11 @@ struct SxRunner
     char user[MON_USER_NAME_MAX]; /* the user every new session starts as (sx_runner_set_user) */
     SxProcTable *procs; /* the records of running programs; NULL: none are made */
     bool nd100_up;
-    SDL_Mutex *nd100_lock; /* one ND-100 CPU per process: one ND-100 program at a time */
+    SDL_Mutex *machine_lock;        /* guards both holders */
+    SDL_Condition *machine_changed; /* a holder left, or a waiting program is aborted */
+    Holder nd100_holder; /* one ND-100 CPU per process: one ND-100 program at a time */
     bool nd500_up;
-    SDL_Mutex *nd500_lock; /* one ND-500 machine: one ND-500 program at a time */
+    Holder nd500_holder; /* one ND-500 machine: one ND-500 program at a time */
     Nd500Machine *nd500_machine;
     Nd500Cpu *nd500_cpu;
 };
@@ -230,11 +241,24 @@ static bool io_is_typed(void *ctx)
 
 /* ---- runner and sessions ---- */
 
+/* The program a session runs (mon175.h), on the kernel thread while the program waits for its
+ * call. A session of ours is known by its console. */
+static const SxMon175Caller *find_caller(const struct MonSession *mon)
+{
+    const ConsoleIO *io = (mon != NULL) ? mon->console : NULL;
+    if (io == NULL || io->read_char != io_read_char)
+    {
+        return NULL;
+    }
+    const SxSession *s = io->context;
+    return (s->caller.owner != 0) ? &s->caller : NULL;
+}
+
 static int nd500_start_call(void *arg)
 {
     SxRunner *r = arg;
     nd500_run_machine_start(r->nd500_machine, r->nd500_cpu, NULL, 0);
-    return 0;
+    return sx_mon175_install(find_caller);
 }
 
 static int nd500_stop_call(void *arg)
@@ -261,8 +285,9 @@ SxRunner *sx_runner_create(SxKernel *k, const char *root, char *why, size_t whyn
     (void)snprintf(r->root, sizeof r->root, "%s", (root != NULL) ? root : ".");
     /* SYSTEM until a log-in exists (owner, 2026-12-02; src/docs/plan-native-apps.md step 1). */
     (void)snprintf(r->user, sizeof r->user, "SYSTEM");
-    r->nd100_lock = SDL_CreateMutex();
-    if (r->nd100_lock == NULL)
+    r->machine_lock = SDL_CreateMutex();
+    r->machine_changed = SDL_CreateCondition();
+    if (r->machine_lock == NULL || r->machine_changed == NULL)
     {
         (void)snprintf(why, whyn, "lock: %s", SDL_GetError());
         SDL_free(r);
@@ -272,18 +297,18 @@ SxRunner *sx_runner_create(SxKernel *k, const char *root, char *why, size_t whyn
     nd100_run_machine_defaults(&ms); /* the machine of `nd100x --shell` */
     if (nd100_run_machine_start(&ms, why, whyn) != 0)
     {
-        SDL_DestroyMutex(r->nd100_lock);
+        SDL_DestroyCondition(r->machine_changed);
+        SDL_DestroyMutex(r->machine_lock);
         SDL_free(r);
         return NULL;
     }
     r->nd100_up = true;
     /* The ND-500 machine of `nd500x --shell`, set up on the kernel thread: it gives ndmonlib
      * its services and file table. */
-    r->nd500_lock = SDL_CreateMutex();
     r->nd500_machine = SDL_calloc(1, sizeof *r->nd500_machine);
     r->nd500_cpu = SDL_calloc(1, sizeof *r->nd500_cpu);
     int res = -1;
-    if (r->nd500_lock == NULL || r->nd500_machine == NULL || r->nd500_cpu == NULL ||
+    if (r->nd500_machine == NULL || r->nd500_cpu == NULL ||
         sx_kernel_call(k, nd500_start_call, r, &res) != 0 || res != 0)
     {
         (void)snprintf(why, whyn, "the ND-500 machine did not start");
@@ -310,8 +335,8 @@ void sx_runner_destroy(SxRunner *r)
     }
     SDL_free(r->nd500_cpu);
     SDL_free(r->nd500_machine);
-    SDL_DestroyMutex(r->nd500_lock);
-    SDL_DestroyMutex(r->nd100_lock);
+    SDL_DestroyCondition(r->machine_changed);
+    SDL_DestroyMutex(r->machine_lock);
     SDL_free(r);
 }
 
@@ -461,6 +486,16 @@ static int command_call(void *arg)
     const int rc = j->fn(j->params, j->why, j->whyn);
     (void)mon_session_serve(before);
     return rc;
+}
+
+/* Note the program the session runs; number 0: none any more. */
+static void set_caller(SxSession *s, SxWinService *w, uint32_t number)
+{
+    SDL_LockMutex(s->result_lock);
+    s->caller.w = w;
+    s->caller.owner = number;
+    s->caller.stop = &s->abort;
+    SDL_UnlockMutex(s->result_lock);
 }
 
 int sx_session_command(SxRunner *r, SxSession *s, const char *command, const char *params,
@@ -638,6 +673,17 @@ void sx_session_abort(SxSession *s)
         /* A program waiting for a key waits on its own thread in the console (S6, nd100x
          * 772fd42 / nd500x 6db7648): wake it, so the run library sees the stop flag now. */
         sx_console_wake(s->con);
+        /* And one that waits for its machine. */
+        SDL_LockMutex(s->runner->machine_lock);
+        SDL_BroadcastCondition(s->runner->machine_changed);
+        SDL_UnlockMutex(s->runner->machine_lock);
+        /* The same for one that waits in the window call. */
+        SDL_LockMutex(s->result_lock);
+        if (s->caller.owner != 0)
+        {
+            sx_win_wake(s->caller.w, s->caller.owner);
+        }
+        SDL_UnlockMutex(s->result_lock);
     }
 }
 
@@ -713,7 +759,7 @@ static int run_nd100(SxRunner *r, SxSession *s, const char *path, const char *ar
                        path, (unsigned)job.loaded.action);
         return -1;
     }
-    static MonJob mj; /* one ND-100 program at a time (nd100_lock) */
+    static MonJob mj; /* one ND-100 program at a time (nd100_holder) */
     memset(&mj, 0, sizeof mj);
     mj.kernel = r->kernel;
     mj.glue.session = &s->mon;
@@ -796,7 +842,7 @@ static int mon500_enter(void *mon_host, int (*fn)(void *arg), void *arg)
 static int run_nd500(SxRunner *r, SxSession *s, const char *path, const char *args, char *msg,
                      size_t msgn)
 {
-    static Mon500Job mj; /* one ND-500 program at a time (nd500_lock) */
+    static Mon500Job mj; /* one ND-500 program at a time (nd500_holder) */
     memset(&mj, 0, sizeof mj);
     mj.kernel = r->kernel;
     mj.glue.session = &s->mon;
@@ -894,13 +940,52 @@ static int run_recorded(SxRunner *r, SxSession *s, SxProgKind kind, const char *
             return -1;
         }
     }
+    set_caller(s, sx_procs_win(r->procs), number);
     const int rc = (kind == SX_PROG_ND500) ? run_nd500(r, s, path, args, msg, msgn)
                                            : run_nd100(r, s, path, args, msg, msgn);
+    set_caller(s, NULL, 0);
     if (number != 0)
     {
         (void)sx_proc_end(r->procs, number); /* ended only here, so it is there */
     }
     return rc;
+}
+
+/* Take the machine, waiting until it is free; the terminal is told once who has it. Returns
+ * false when the session is aborted while waiting. */
+static bool take_machine(SxRunner *r, SxSession *s, Holder *h, const char *machine,
+                         const char *program)
+{
+    bool told = false;
+    SDL_LockMutex(r->machine_lock);
+    while (h->taken && s->abort == 0)
+    {
+        if (!told)
+        {
+            char line[256];
+            told = true;
+            (void)snprintf(line, sizeof line, "%s: waiting for the %s; %s is running on it\r\n",
+                           program, machine, h->program);
+            (void)sx_console_write(s->con, line, strlen(line));
+        }
+        SDL_WaitCondition(r->machine_changed, r->machine_lock);
+    }
+    const bool got = (s->abort == 0);
+    if (got)
+    {
+        h->taken = true;
+        (void)snprintf(h->program, sizeof h->program, "%s", program);
+    }
+    SDL_UnlockMutex(r->machine_lock);
+    return got;
+}
+
+static void leave_machine(SxRunner *r, Holder *h)
+{
+    SDL_LockMutex(r->machine_lock);
+    h->taken = false;
+    SDL_BroadcastCondition(r->machine_changed);
+    SDL_UnlockMutex(r->machine_lock);
 }
 
 int sx_run_program(SxRunner *r, SxSession *s, SxProgKind kind, const char *path,
@@ -918,18 +1003,18 @@ int sx_run_program(SxRunner *r, SxSession *s, SxProgKind kind, const char *path,
     }
     s->abort = 0;
     sx_console_set_bytes_only(s->con, true);
-    int rc;
-    if (kind == SX_PROG_ND100)
+    int rc = -1;
+    Holder *h = (kind == SX_PROG_ND100) ? &r->nd100_holder : &r->nd500_holder;
+    const char *slash = strrchr(path, '/');
+    if (take_machine(r, s, h, (kind == SX_PROG_ND100) ? "ND-100 machine" : "ND-500 machine",
+                     (slash != NULL) ? slash + 1 : path))
     {
-        SDL_LockMutex(r->nd100_lock);
         rc = run_recorded(r, s, kind, path, (args != NULL) ? args : "", msg, msgn);
-        SDL_UnlockMutex(r->nd100_lock);
+        leave_machine(r, h);
     }
     else
     {
-        SDL_LockMutex(r->nd500_lock);
-        rc = run_recorded(r, s, kind, path, (args != NULL) ? args : "", msg, msgn);
-        SDL_UnlockMutex(r->nd500_lock);
+        (void)snprintf(msg, msgn, "aborted");
     }
     sx_console_set_bytes_only(s->con, false);
     SDL_LockMutex(s->result_lock);

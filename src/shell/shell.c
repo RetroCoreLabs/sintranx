@@ -20,6 +20,7 @@
 
 #include <stdio.h>
 #include <string.h>
+#include <strings.h>
 
 #include "command_lookup.h"
 #include "commands_table.h"
@@ -57,6 +58,10 @@ static void redraw(SxConsole *con, const SxEditor *ed, size_t *drawn_len)
 }
 
 /* The candidates of a double TAB, in columns. */
+/* sintranx's own command, not SINTRAN III's: it closes the terminal's window. Written in full,
+ * so it can never be the short form of a SINTRAN command. */
+#define EXIT_WORD "EXIT"
+
 static void show_candidates(SxConsole *con, const SxEditor *ed)
 {
     size_t width = 0;
@@ -94,6 +99,10 @@ static size_t complete_commands(void *ctx, const char *word, bool first, const c
         return 0; /* file names: not until the file system exists */
     }
     size_t n = 0;
+    if (strncasecmp(word, EXIT_WORD, strlen(word)) == 0 && n < max)
+    {
+        out[n++] = EXIT_WORD;
+    }
     for (size_t i = 0; i < g_sx_command_count; i++)
     {
         if (word[0] == '\0' || sx_command_matches(word, g_sx_command_names[i]) != 0)
@@ -349,7 +358,14 @@ int sx_shell_run(SxConsole *con, SxRunner *runner, SxSession *session)
             redraw(con, &ed, &drawn);
         }
         put_text(con, "\r\n");
+        char word[SX_EDIT_MAX + 1];
+        command_word(ed.text, word, sizeof word);
+        if (strcasecmp(word, EXIT_WORD) == 0)
+        {
+            sx_session_line_done(session); /* NULL session: nothing */
+            return 1;
+        }
         run_line(con, runner, session, ed.text);
-        sx_session_line_done(session); /* NULL session: nothing */
+        sx_session_line_done(session);
     }
 }
