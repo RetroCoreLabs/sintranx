@@ -1,0 +1,170 @@
+/*
+ * proc.h - the process record: one per running program, owning what the program holds.
+ *
+ * SPDX-License-Identifier: GPL-2.0-only
+ * Copyright (C) 2026 RetroCore Labs
+ *
+ * This program is free software; you can redistribute it and/or modify it under the terms of
+ * the GNU General Public License version 2 as published by the Free Software Foundation.
+ * See the LICENSE file in the repository root.
+ *
+ * src/docs/plan-native-apps.md, "What a program owns" and step W3. A record holds the program's
+ * number (its owner number in the window call, win/wincall.h), who runs it and on which machine,
+ * its line in the task list, its call memory when it is native, and release functions for
+ * whatever else it holds. Ending the program releases all of it.
+ *
+ * Not held here: the open files of ND-100 and ND-500 programs. ndmonlib owns them with the
+ * session (MonSession.open_files, mon_file_table.h) and closes them when the program ends.
+ *
+ * Programs are named by number, never by pointer, so a late call for a program that has ended
+ * finds nothing and does nothing.
+ *
+ * Who calls what, on which thread:
+ *   - sx_proc_start: any thread, before the program's own thread runs.
+ *   - sx_proc_add_release, sx_proc_info, sx_procs_count: any thread.
+ *   - sx_proc_memory: the program's starter; the memory is then the program's own thread's.
+ *   - sx_proc_stop: any thread. It does not free the memory and does not wait for anything.
+ *   - sx_proc_end: for a native program, whoever joined the program's thread, after the join:
+ *     the memory is freed here. For an ND program, the thread that ran it (run/run.c), after
+ *     the run has returned.
+ *   - sx_procs_destroy: after every program's thread has been joined.
+ * One lock inside guards the table. It is not held while release functions run, so they may
+ * call this table, the window call and the task list.
+ */
+#ifndef SX_PROC_H
+#define SX_PROC_H
+
+#include <stdbool.h>
+#include <stddef.h>
+#include <stdint.h>
+
+#include <SDL3/SDL.h>
+
+#include "tasks.h"
+#include "wincall.h"
+
+#define SX_PROC_NAME_MAX    64
+#define SX_PROC_USER_MAX    32
+#define SX_PROC_RELEASE_MAX 16 /* release functions of one program */
+
+/* The machine a program runs on. */
+typedef enum
+{
+    SX_MACHINE_ND100 = 0,
+    SX_MACHINE_ND500,
+    SX_MACHINE_NATIVE
+} SxMachine;
+
+/* Opaque: only proc.c sees the fields. */
+typedef struct SxProcTable SxProcTable;
+
+/* What a program is started with. */
+typedef struct
+{
+    const char *name; /* cut to SX_PROC_NAME_MAX, in the task list to SX_TASK_NAME_MAX */
+    const char *user; /* cut to SX_PROC_USER_MAX, in the task list to SX_TASK_OWNER_MAX */
+    const char *what; /* the task list's text; cut to SX_TASK_WHAT_MAX */
+    SxMachine machine;
+    unsigned session;   /* the session's number; 0: none */
+    size_t memory_size; /* bytes of call memory, zeroed (native programs); 0: none */
+} SxProcStart;
+
+/* A program's record, as a copy. */
+typedef struct
+{
+    uint32_t number;
+    char name[SX_PROC_NAME_MAX + 1];
+    char user[SX_PROC_USER_MAX + 1];
+    SxMachine machine;
+    unsigned session;
+    SDL_Time started; /* SDL_GetCurrentTime: nanoseconds since 1970; 0 when not known */
+    int task_id;      /* its line in the task list; -1 when that list was full */
+} SxProcInfo;
+
+/** Releases one thing a program holds. Runs on the thread that ends the program. */
+typedef void (*SxProcRelease)(void *context);
+
+/**
+ * @brief Make an empty process table.
+ * @param w The window service; it must outlive the table.
+ * @param tasks The task list; it must outlive the table.
+ * @return The table, or NULL (an argument is NULL, out of memory, no lock).
+ */
+SxProcTable *sx_procs_create(SxWinService *w, SxTasks *tasks);
+
+/**
+ * @brief End every program still in the table (sx_proc_end) and free the table. No program's
+ *        thread may run any more, and no other thread may use the table.
+ * @param t The table; NULL does nothing.
+ */
+void sx_procs_destroy(SxProcTable *t);
+
+/**
+ * @brief Programs in the table; one that is being ended is no longer counted.
+ * @param t The table.
+ * @return The count; 0 when t is NULL.
+ */
+size_t sx_procs_count(SxProcTable *t);
+
+/**
+ * @brief Make a program's record, its call memory and its task list line, and make the program
+ *        known to the window call.
+ * @param t The table.
+ * @param s What it is started with; name, user and what may not be NULL.
+ * @return The program's number: never 0, never given twice by one table; 0 when refused (bad
+ *         argument, out of memory, no room in the window call, numbers used up).
+ */
+uint32_t sx_proc_start(SxProcTable *t, const SxProcStart *s);
+
+/**
+ * @brief A native program's call memory, zeroed at the start of the program.
+ * @param t The table.
+ * @param number The program.
+ * @param base Gets the memory itself; may be NULL.
+ * @return Access to it for sx_win_mon175 (an address is a byte offset into the memory), valid
+ *         until sx_proc_end; NULL when there is no such program or it has no memory.
+ */
+const SxWinMemory *sx_proc_memory(SxProcTable *t, uint32_t number, uint8_t **base);
+
+/**
+ * @brief Add a function that releases something the program holds. It runs exactly once, when
+ *        the program ends; the last one added runs first.
+ * @param t The table.
+ * @param number The program.
+ * @param fn The function.
+ * @param context Passed to fn.
+ * @return 0; -1 when there is no such program (it may have ended), the list is full or an
+ *         argument is bad: fn is then never run, and the caller still holds the thing.
+ */
+int sx_proc_add_release(SxProcTable *t, uint32_t number, SxProcRelease fn, void *context);
+
+/**
+ * @brief Copy a program's record.
+ * @param t The table.
+ * @param number The program.
+ * @param out Gets the copy.
+ * @return 0; -1 when there is no such program or an argument is bad.
+ */
+int sx_proc_info(SxProcTable *t, uint32_t number, SxProcInfo *out);
+
+/**
+ * @brief Ask a program to stop: its windows close, its window wait ends, and every later window
+ *        call by it answers SX_WIN_WOKEN, so its thread can finish. The record stays until
+ *        sx_proc_end. It does not stop an emulated CPU: sx_session_abort (run.h) does.
+ * @param t The table.
+ * @param number The program.
+ * @return 0; -1 when there is no such program.
+ */
+int sx_proc_stop(SxProcTable *t, uint32_t number);
+
+/**
+ * @brief The program has ended, in whatever way: run its release functions, free its windows
+ *        and events, take its task list line away and free its memory. The program's own
+ *        thread must be finished.
+ * @param t The table.
+ * @param number The program.
+ * @return 0; -1 when there is no such program, or it has been ended already (harmless).
+ */
+int sx_proc_end(SxProcTable *t, uint32_t number);
+
+#endif /* SX_PROC_H */

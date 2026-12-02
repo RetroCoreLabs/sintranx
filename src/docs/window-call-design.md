@@ -1,10 +1,10 @@
 # MON 175B, the window call - design (W1)
 
-**Status: confirmed by the owner (2026-12-02).** Built in `src/win/wincall` (W2): the header and its
-checks, QUERY, HELLO, OPEN-WINDOW, CLOSE-WINDOW, CREATE-ELEMENT (label, button, container),
-SET-TEXT, WAIT-EVENT with events 1 and 2, the window flags no close box and minimise. Every
+**Status: confirmed by the owner (2026-12-02).** Built in `src/win/wincall` (W2, W2b): the header and
+its checks and every function of blocks 0-377 except 301 GET-EVENT-DATA (no event built has data
+too big for its record); the element kinds label, button and container; events 1 to 10. Every
 other function answers BAD-FUNCTION; what is left is in `plan-native-apps.md`. Section 17 holds
-the details W2 had to settle. Sources: the "Decided" rows of `plan-native-apps.md`, and
+the details that had to be settled while building. Sources: the "Decided" rows of `plan-native-apps.md`, and
 `research/ui-model-research.md`, `ui-model-research-2.md`, `gks-in-the-window-call.md`,
 `floats/README.md`. Where this document chooses something those do not settle, it says so; the
 owner's answers to those are in section 16.
@@ -317,9 +317,10 @@ Done in W2, with the window demo, its tests and NDInsight's 175B YAML.
    terminal (section 8).
 4. **The first limits** in section 13 are taken.
 
-## 17. Details settled while building W2
+## 17. Details settled while building
 
-Choices the sections above left open; not yet confirmed one by one by the owner.
+Choices the sections above left open. Native addresses as byte offsets: kept by the owner
+(2026-12-02). The others are not confirmed one by one.
 
 **Blocks, byte offsets after the header** (a `-` field is reserved and must be 0; handles and
 addresses are 32 bits, the rest 16 unless said):
@@ -329,9 +330,19 @@ addresses are 32 bits, the rest 16 unless said):
 | 1 HELLO | 16 version needed, 18 - | 20 |
 | 100 OPEN-WINDOW | 16 width, 18 height, 20 flags, 22 -, 24 title address, 28 title length, 30 -, 32 handle (out) | 36 |
 | 101 CLOSE-WINDOW | 16 window | 20 |
+| 102 SET-TITLE | 16 window, 20 title address, 24 title length, 26 - | 28 |
+| 103 MOVE-RESIZE | 16 window, 20 x, 22 y (the window's corner on the desktop, signed), 24 width, 26 height of the content | 28 |
+| 104 SHOW-HIDE | 16 window, 20 shown (1 or 0), 22 - | 24 |
 | 200 CREATE-ELEMENT | 16 kind, 18 -, 20 parent, 24 x, 26 y, 28 width, 30 height, 32 text address, 36 text length, 38 -, 40 handle (out) | 44 |
+| 201 DESTROY-ELEMENT | 16 element (what is inside it goes too) | 20 |
+| 202 SET-PROPERTY | 16 element, 20 number, 22 -, 24 value (32) | 28 |
+| 203 GET-PROPERTY | the same; value out | 28 |
 | 204 SET-TEXT | 16 element, 20 text address, 24 text length, 26 - | 28 |
+| 205 GET-TEXT | 16 element, 20 address to write to, 24 room there in bytes (0: only tell the length), 26 length (out) | 28 |
 | 300 WAIT-EVENT | 16 timeout (32), 20 mask (32), 24 event record (out, 32 bytes) | 56 |
+| 302 SET-TIMER | 16 milliseconds (32, above 0), 20 flags (bit 0 repeat), 22 -, 24 handle (out) | 28 |
+| 303 CANCEL-TIMER | 16 timer | 20 |
+| 304 FLUSH-EVENTS | 16 mask (32, as WAIT-EVENT's) | 20 |
 
 - **Native addresses.** A host pointer does not fit a 32-bit address field, so a native program
   hands over one piece of memory and its addresses are byte offsets into it, checked like any
@@ -341,7 +352,7 @@ addresses are 32 bits, the rest 16 unless said):
   while there is one layout version.
 - **Header flags** (offset 10) are 0 for every function built; OPEN-WINDOW's flags are its own
   field at 20.
-- **Detail for TOO-MANY** is QUERY's offset of the limit: 24 windows, 26 elements, 30 text.
+- **Detail for TOO-MANY** is QUERY's offset of the limit: 24 windows, 26 elements, 30 text. QUERY has no field for timers; their TOO-MANY has detail 0.
 - **Outputs** are written only when the status is 0; otherwise only the header's status and detail.
 - **Window size** 32 to 2000 pixels each way. **32 programs** may use windows at once.
 - **Text** refuses bytes that are no ISO 8859-1 character (0-37, 177, 200-237 octal):
@@ -354,3 +365,19 @@ addresses are 32 bits, the rest 16 unless said):
 - **A program is made known** before its first call (`sx_win_add_program`; the process record in
   W3) and event times count from there. A call by a program not known, or released, answers
   WOKEN.
+- **Flags:** the maximise button without resizable: BAD-ARGUMENT. MOVE-RESIZE works on every
+  window; only the user needs the resizable flag.
+- **Properties** 1 to 8, of elements only; 9 has no element kind yet. A refused value changes
+  nothing. Hiding or disabling a container covers what is inside it. Width 0 makes the width
+  natural again. Colour 0 is allowed as a background: none.
+- **Theme roles:** 1 background, 2 panel, 3 heading, 4 heading text, 5 text, 6 dim text,
+  7 selected, 8 selected text, 9 line. A GKS colour index is refused: there is no GKS table yet.
+- **GET-TEXT** with too little room: BAD-ARGUMENT, nothing written.
+- **Timers:** a timer that was due more than once gives one event. A one-time timer's handle is
+  gone when it is due. Cancelling takes away its waiting event.
+- **Keys:** a key with a character (control characters included) gives the character and key
+  code 0; else key codes 1 up, 2 down, 3 left, 4 right, 5 home, 6 end, 7 page up, 8 page down,
+  9 insert, 10 delete, 21 to 32 F1 to F12. A character outside ISO 8859-1 gives no event.
+- **Buttons and modifiers:** 1 left, 2 right, 4 middle; 400 shift, 1000 ctrl, 2000 alt (octal).
+- **RESIZE:** x and y are the content's new width and height; only the latest waits.
+- **Click and mouse down** both come for a press on a button, mouse down first.

@@ -11,14 +11,15 @@
  * Runs on a thread of its own, as an emulated program would, and talks only through request
  * blocks in its own memory (sx_win_mon175): no desktop function is used. It opens a
  * window with a label and two buttons; "Click me" counts clicks into the label; "Close", or the
- * window's close box, closes the window and ends the program.
+ * window's close box, closes the window and ends the program. Its number, its memory and its
+ * line in the task list come from its process record (proc/proc.h).
  */
 #ifndef WINDEMO_H
 #define WINDEMO_H
 
 #include <stdbool.h>
-#include <stdint.h>
 
+#include "proc.h"
 #include "wincall.h"
 
 /* Where the demo puts its elements, window content pixels (tests click there). */
@@ -34,12 +35,13 @@
 typedef struct SxWinDemo SxWinDemo;
 
 /**
- * @brief Start the demo program.
- * @param w The window service.
- * @param owner The program's owner number (not 0, not used by another program).
- * @return The program, or NULL (bad arguments, out of memory, no thread).
+ * @brief Start the demo program: make its process record, then run it on its own thread.
+ * @param t The process table the record is made in; it must outlive the program.
+ * @param w The window service (the table's).
+ * @param user The user it runs as.
+ * @return The program, or NULL (bad arguments, no record, out of memory, no thread).
  */
-SxWinDemo *sx_windemo_start(SxWinService *w, uint32_t owner);
+SxWinDemo *sx_windemo_start(SxProcTable *t, SxWinService *w, const char *user);
 
 /** @brief True while the program runs. */
 bool sx_windemo_running(const SxWinDemo *d);
@@ -48,9 +50,9 @@ bool sx_windemo_running(const SxWinDemo *d);
 int sx_windemo_clicks(const SxWinDemo *d);
 
 /**
- * @brief Stop the program if it still runs (as a program is stopped: everything it holds is
- *        released and its wait woken), wait for its thread and free it (NULL: nothing).
+ * @brief Stop the program if it still runs (sx_proc_stop), wait for its thread, end its record
+ *        (sx_proc_end: all it holds is released) and free it (NULL: nothing).
  */
-void sx_windemo_stop(SxWinService *w, SxWinDemo *d);
+void sx_windemo_stop(SxWinDemo *d);
 
 #endif /* WINDEMO_H */

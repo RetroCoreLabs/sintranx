@@ -10,7 +10,6 @@
  */
 #include "wm.h"
 
-#include <stdio.h>
 #include <string.h>
 
 #define PLACE_START  20 /* first window's top left corner */
@@ -27,6 +26,44 @@ static bool rect_has(SxRect r, int x, int y)
 static int scaled(int size, float scale)
 {
     return (int)(((float)size * scale) + 0.5f);
+}
+
+/* The size that scaled() makes into pixels, rounded to the nearest. */
+static int unscaled(int pixels, float scale)
+{
+    return (int)(((float)pixels / scale) + 0.5f);
+}
+
+static int limited(int value, int low, int high)
+{
+    if (value < low)
+    {
+        return low;
+    }
+    return (value > high) ? high : value;
+}
+
+/* On the desktop, so it is drawn and can be hit. */
+static bool is_shown(const SxWindow *win)
+{
+    return !win->minimized && !win->hidden;
+}
+
+/* Set the title: UTF-8, cut to SX_WM_TITLE_MAX bytes, never inside a character. */
+static void copy_title(SxWindow *win, const char *title)
+{
+    size_t len = strlen(title);
+    if (len > SX_WM_TITLE_MAX)
+    {
+        len = SX_WM_TITLE_MAX;
+        /* 10xxxxxx continues a character: go back to the byte that starts it. */
+        while (len > 0 && ((unsigned char)title[len] & 0xC0u) == 0x80u)
+        {
+            len--;
+        }
+    }
+    memcpy(win->title, title, len);
+    win->title[len] = '\0';
 }
 
 /* The frame size that holds contents of base size at scale. */
@@ -47,11 +84,47 @@ static SxRect work_area(const SxWm *wm)
     return r;
 }
 
-/* Fill the work area with the window; the largest scale whose contents fit. */
+/* Put the frame at (x, y), moved as needed to keep part of the title bar on the desktop and
+ * above the taskbar. */
+static void place_frame(const SxWm *wm, SxWindow *win, int x, int y)
+{
+    const int max_y = wm->desk_h - SX_WM_TASKBAR_H - SX_WM_TITLE_H;
+    if (y > max_y)
+    {
+        y = max_y;
+    }
+    if (y < 0)
+    {
+        y = 0;
+    }
+    if (x > wm->desk_w - KEEP_VISIBLE)
+    {
+        x = wm->desk_w - KEEP_VISIBLE;
+    }
+    if (x + win->frame.w < KEEP_VISIBLE)
+    {
+        x = KEEP_VISIBLE - win->frame.w;
+    }
+    win->frame.x = x;
+    win->frame.y = y;
+}
+
+/* Fill the work area with the window: the largest scale whose contents fit, or for a resizable
+ * window the largest contents that fit at its own scale. */
 static void fit_maximized(const SxWm *wm, SxWindow *win)
 {
     SxRect area = work_area(wm);
     win->frame = area;
+    if (win->resizable)
+    {
+        const int inner_w = area.w - (2 * SX_WM_BORDER);
+        const int inner_h = area.h - SX_WM_TITLE_H - (2 * SX_WM_BORDER);
+        win->scale = win->restore_scale;
+        /* Rounded down so the contents fit; at least 1 on a desktop with no room. */
+        win->base_w = limited((int)((float)inner_w / win->scale), 1, win->max_w);
+        win->base_h = limited((int)((float)inner_h / win->scale), 1, win->max_h);
+        return;
+    }
     const float avail_w = (float)(area.w - (2 * SX_WM_BORDER));
     const float avail_h = (float)(area.h - SX_WM_TITLE_H - (2 * SX_WM_BORDER));
     float sw = avail_w / (float)win->base_w;
@@ -115,11 +188,13 @@ int sx_wm_open(SxWm *wm, const char *title, SxContentKind kind, void *content, i
     memset(win, 0, sizeof *win);
     win->id = wm->next_id;
     wm->next_id++;
-    (void)snprintf(win->title, sizeof win->title, "%s", title); /* cut when longer */
+    copy_title(win, title); /* cut when longer */
     win->kind = kind;
     win->content = content;
     win->base_w = base_w;
     win->base_h = base_h;
+    win->open_w = base_w;
+    win->open_h = base_h;
     win->scale = scale;
     win->default_scale = scale;
     frame_size_for(win, scale);
@@ -224,10 +299,14 @@ int sx_wm_toggle_maximize(SxWm *wm, int id)
         win->maximized = false;
         win->frame = win->restore_frame;
         win->scale = win->restore_scale;
+        win->base_w = win->restore_base_w;
+        win->base_h = win->restore_base_h;
         return 0;
     }
     win->restore_frame = win->frame;
     win->restore_scale = win->scale;
+    win->restore_base_w = win->base_w;
+    win->restore_base_h = win->base_h;
     win->maximized = true;
     fit_maximized(wm, win);
     return 0;
@@ -247,6 +326,11 @@ int sx_wm_default_size(SxWm *wm, int id)
         win->frame.y = win->restore_frame.y;
     }
     win->scale = win->default_scale;
+    if (win->resizable)
+    {
+        win->base_w = win->open_w;
+        win->base_h = win->open_h;
+    }
     frame_size_for(win, win->scale);
     /* Keep the corner, but not below the work area's bottom or off its left/top. */
     const int max_y = wm->desk_h - SX_WM_TASKBAR_H - win->frame.h;
@@ -265,6 +349,73 @@ int sx_wm_default_size(SxWm *wm, int id)
     return 0;
 }
 
+int sx_wm_set_resizable(SxWm *wm, int id, int min_w, int min_h, int max_w, int max_h)
+{
+    SxWindow *win = sx_wm_find(wm, id);
+    if (win == NULL || min_w <= 0 || min_h <= 0 || max_w < min_w || max_h < min_h)
+    {
+        return -1;
+    }
+    win->resizable = true;
+    win->min_w = min_w;
+    win->min_h = min_h;
+    win->max_w = max_w;
+    win->max_h = max_h;
+    if (win->maximized)
+    {
+        fit_maximized(wm, win);
+    }
+    return 0;
+}
+
+int sx_wm_move_resize(SxWm *wm, int id, int x, int y, int w, int h)
+{
+    SxWindow *win = sx_wm_find(wm, id);
+    if (win == NULL || win->maximized || w <= 0 || h <= 0)
+    {
+        return -1;
+    }
+    win->base_w = win->resizable ? limited(w, win->min_w, win->max_w) : w;
+    win->base_h = win->resizable ? limited(h, win->min_h, win->max_h) : h;
+    frame_size_for(win, win->scale);
+    place_frame(wm, win, x, y);
+    return 0;
+}
+
+int sx_wm_set_hidden(SxWm *wm, int id, bool hidden)
+{
+    SxWindow *win = sx_wm_find(wm, id);
+    if (win == NULL)
+    {
+        return -1;
+    }
+    if (win->hidden == hidden)
+    {
+        return 0;
+    }
+    win->hidden = hidden;
+    if (!hidden)
+    {
+        return sx_wm_raise(wm, id);
+    }
+    if (wm->drag_id == id)
+    {
+        wm->drag_id = -1;
+    }
+    return 0;
+}
+
+int sx_wm_set_title(SxWm *wm, int id, const char *title)
+{
+    SxWindow *win = sx_wm_find(wm, id);
+    if (win == NULL || title == NULL)
+    {
+        return -1;
+    }
+    copy_title(win, title);
+    return 0;
+}
+
 SxWindow *sx_wm_focused(SxWm *wm)
 {
     if (wm == NULL)
@@ -273,7 +424,7 @@ SxWindow *sx_wm_focused(SxWm *wm)
     }
     for (size_t i = wm->count; i > 0; i--)
     {
-        if (!wm->windows[i - 1].minimized)
+        if (is_shown(&wm->windows[i - 1]))
         {
             return &wm->windows[i - 1];
         }
@@ -409,7 +560,7 @@ SxWindow *sx_wm_task_window(SxWm *wm, size_t n)
         for (size_t i = 0; i < wm->count; i++)
         {
             int id = wm->windows[i].id;
-            if (id > last && (best < 0 || id < wm->windows[best].id))
+            if (!wm->windows[i].hidden && id > last && (best < 0 || id < wm->windows[best].id))
             {
                 best = (int)i;
             }
@@ -427,10 +578,24 @@ SxWindow *sx_wm_task_window(SxWm *wm, size_t n)
     return NULL;
 }
 
+/* How many taskbar buttons there are: the windows that are not hidden. */
+static size_t task_count(const SxWm *wm)
+{
+    size_t count = 0;
+    for (size_t i = 0; i < wm->count; i++)
+    {
+        if (!wm->windows[i].hidden)
+        {
+            count++;
+        }
+    }
+    return count;
+}
+
 SxRect sx_wm_task_button_rect(const SxWm *wm, size_t n)
 {
     SxRect r = {0, 0, 0, 0};
-    if (wm == NULL || n >= wm->count)
+    if (wm == NULL || n >= task_count(wm))
     {
         return r;
     }
@@ -463,6 +628,16 @@ static SxHit hit_taskbar(const SxWm *wm, int x, int y)
     return hit;
 }
 
+/* Which edges of a resizable window the point, inside the frame and below the title bar, takes
+ * hold of. Returns true when any. */
+static bool grip_at(const SxWindow *win, int x, int y, bool *right, bool *bottom)
+{
+    const bool can = win->resizable && !win->maximized;
+    *right = can && (x >= win->frame.x + win->frame.w - SX_WM_GRIP);
+    *bottom = can && (y >= win->frame.y + win->frame.h - SX_WM_GRIP);
+    return *right || *bottom;
+}
+
 SxHit sx_wm_hit(const SxWm *wm, int x, int y)
 {
     SxHit hit = {SX_HIT_DESKTOP, -1, -1};
@@ -485,7 +660,7 @@ SxHit sx_wm_hit(const SxWm *wm, int x, int y)
     for (size_t i = wm->count; i > 0; i--)
     {
         const SxWindow *win = &wm->windows[i - 1];
-        if (win->minimized || !rect_has(win->frame, x, y))
+        if (!is_shown(win) || !rect_has(win->frame, x, y))
         {
             continue;
         }
@@ -498,8 +673,20 @@ SxHit sx_wm_hit(const SxWm *wm, int x, int y)
                 return hit;
             }
         }
-        hit.kind = (y < win->frame.y + SX_WM_BORDER + SX_WM_TITLE_H) ? SX_HIT_TITLE
-                                                                    : SX_HIT_CONTENT;
+        bool right = false;
+        bool bottom = false;
+        if (y < win->frame.y + SX_WM_BORDER + SX_WM_TITLE_H)
+        {
+            hit.kind = SX_HIT_TITLE;
+        }
+        else if (grip_at(win, x, y, &right, &bottom))
+        {
+            hit.kind = SX_HIT_RESIZE;
+        }
+        else
+        {
+            hit.kind = SX_HIT_CONTENT;
+        }
         return hit;
     }
     return hit;
@@ -536,9 +723,17 @@ SxHit sx_wm_mouse_down(SxWm *wm, int x, int y, int clicks)
         else if (!win->maximized)
         {
             wm->drag_id = hit.window_id;
+            wm->resize_w = false;
+            wm->resize_h = false;
             wm->drag_dx = x - win->frame.x;
             wm->drag_dy = y - win->frame.y;
         }
+        break;
+    case SX_HIT_RESIZE:
+        wm->drag_id = hit.window_id;
+        (void)grip_at(win, x, y, &wm->resize_w, &wm->resize_h); /* hit, so there is one */
+        wm->drag_dx = win->frame.x + win->frame.w - x;
+        wm->drag_dy = win->frame.y + win->frame.h - y;
         break;
     default:
         break; /* contents, close and task buttons: raised above; the rest is the caller's */
@@ -558,28 +753,27 @@ bool sx_wm_mouse_move(SxWm *wm, int x, int y)
         wm->drag_id = -1;
         return false;
     }
-    int nx = x - wm->drag_dx;
-    int ny = y - wm->drag_dy;
-    /* Keep part of the title bar on the desktop and above the taskbar. */
-    const int max_y = wm->desk_h - SX_WM_TASKBAR_H - SX_WM_TITLE_H;
-    if (ny > max_y)
+    if (!wm->resize_w && !wm->resize_h)
     {
-        ny = max_y;
+        place_frame(wm, win, x - wm->drag_dx, y - wm->drag_dy);
+        return true;
     }
-    if (ny < 0)
+    if (win->maximized) /* maximised during the drag: the drag is over */
     {
-        ny = 0;
+        wm->drag_id = -1;
+        return false;
     }
-    if (nx > wm->desk_w - KEEP_VISIBLE)
+    if (wm->resize_w)
     {
-        nx = wm->desk_w - KEEP_VISIBLE;
+        const int w = x + wm->drag_dx - win->frame.x - (2 * SX_WM_BORDER);
+        win->base_w = limited(unscaled(w, win->scale), win->min_w, win->max_w);
     }
-    if (nx + win->frame.w < KEEP_VISIBLE)
+    if (wm->resize_h)
     {
-        nx = KEEP_VISIBLE - win->frame.w;
+        const int h = y + wm->drag_dy - win->frame.y - SX_WM_TITLE_H - (2 * SX_WM_BORDER);
+        win->base_h = limited(unscaled(h, win->scale), win->min_h, win->max_h);
     }
-    win->frame.x = nx;
-    win->frame.y = ny;
+    frame_size_for(win, win->scale);
     return true;
 }
 

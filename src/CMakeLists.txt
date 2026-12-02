@@ -79,7 +79,7 @@ add_custom_command(OUTPUT ${SX_COMMANDS_C}
 # MON calls queued to the kernel thread (run/run.h).
 add_library(sxrun STATIC run/run.c)
 target_include_directories(sxrun PUBLIC run)
-target_link_libraries(sxrun PUBLIC sxconsole sxkernel PRIVATE nd100_run nd500_run mon house_warnings)
+target_link_libraries(sxrun PUBLIC sxconsole sxkernel sxproc PRIVATE nd100_run nd500_run mon house_warnings)
 
 # The MCP server (mcp/mcp.h): TCP port 5800 on 127.0.0.1, MCP over HTTP; cJSON from ndmonlib's
 # submodule (target cjson_objects), the one copy in the program.
@@ -101,9 +101,13 @@ target_link_libraries(sxtek PRIVATE house_warnings)
 add_library(sxwin STATIC win/wincall.c)
 target_include_directories(sxwin PUBLIC win)
 target_link_libraries(sxwin PUBLIC sxui PRIVATE house_warnings)
+# The process record: what a running program holds (proc/proc.h).
+add_library(sxproc STATIC proc/proc.c)
+target_include_directories(sxproc PUBLIC proc)
+target_link_libraries(sxproc PUBLIC sxwin sxsystem SDL3::SDL3-static PRIVATE house_warnings)
 add_library(sxapps STATIC apps/files.c apps/windemo.c)
 target_include_directories(sxapps PUBLIC apps)
-target_link_libraries(sxapps PUBLIC sxwin sxui sxnative sxrun sxconsole PRIVATE house_warnings)
+target_link_libraries(sxapps PUBLIC sxproc sxwin sxui sxnative sxrun sxconsole PRIVATE house_warnings)
 
 add_library(sxmcp STATIC mcp/mcp.c)
 target_include_directories(sxmcp PUBLIC mcp)
@@ -131,16 +135,16 @@ target_include_directories(sxdesktop PUBLIC desktop)
 target_link_libraries(sxdesktop PRIVATE house_warnings)
 
 add_executable(sintranx app/main.c)
-target_link_libraries(sintranx PRIVATE sxwin sxapps sxui sxnative sxmcp sxcore sxkernel sxsystem sxdesktop sxshell sxconsole
+target_link_libraries(sintranx PRIVATE sxproc sxwin sxapps sxui sxnative sxmcp sxcore sxkernel sxsystem sxdesktop sxshell sxconsole
                       SDL3::SDL3-static ${SX_PLATFORM_LIBS} house_warnings)
 
 enable_testing()
-add_executable(sintranx_unit_tests tests/test_main.c tests/test_console.c tests/test_shell.c tests/test_wm.c tests/test_tasks.c tests/test_kernel.c tests/test_core.c tests/test_run.c tests/test_mcp.c tests/test_native.c tests/test_files.c tests/test_wincall.c tests/test_tek.c)
-target_link_libraries(sintranx_unit_tests PRIVATE mon sxtek sxwin sxapps sxui sxcore sxkernel sxsystem sxdesktop sxshell sxnative sxrun sxmcp sxconsole house_warnings)
+add_executable(sintranx_unit_tests tests/test_main.c tests/test_console.c tests/test_shell.c tests/test_wm.c tests/test_tasks.c tests/test_kernel.c tests/test_core.c tests/test_run.c tests/test_mcp.c tests/test_native.c tests/test_files.c tests/test_wincall.c tests/test_proc.c tests/test_tek.c)
+target_link_libraries(sintranx_unit_tests PRIVATE mon sxtek sxproc sxwin sxapps sxui sxcore sxkernel sxsystem sxdesktop sxshell sxnative sxrun sxmcp sxconsole house_warnings)
 
 # One ctest entry per suite (the runner's --suite), as nd100x registers one per test program,
 # so a failure names its suite. Label "unit".
-set(SX_SUITES console shell wm tasks kernel core run mcp native files wincall tek)
+set(SX_SUITES console shell wm tasks kernel core run mcp native files wincall proc tek)
 # Test data (tests/data/README.md), handed to the tests by environment.
 set(SX_TEST_ENV "SX_TEST_DOM=${CMAKE_CURRENT_SOURCE_DIR}/tests/data/TRAP2.DOM")
 

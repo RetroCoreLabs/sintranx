@@ -57,6 +57,7 @@ struct SxRunner
     SxKernel *kernel;
     char root[512];
     char user[MON_USER_NAME_MAX]; /* the user every new session starts as (sx_runner_set_user) */
+    SxProcTable *procs; /* the records of running programs; NULL: none are made */
     bool nd100_up;
     SDL_Mutex *nd100_lock; /* one ND-100 CPU per process: one ND-100 program at a time */
     bool nd500_up;
@@ -360,6 +361,14 @@ int sx_runner_set_user(SxRunner *r, const char *user, char *why, size_t whyn)
 const char *sx_runner_user(const SxRunner *r)
 {
     return (r != NULL) ? r->user : "";
+}
+
+void sx_runner_set_procs(SxRunner *r, SxProcTable *t)
+{
+    if (r != NULL)
+    {
+        r->procs = t;
+    }
 }
 
 static int session_init_call(void *arg)
@@ -827,6 +836,73 @@ static int run_nd500(SxRunner *r, SxSession *s, const char *path, const char *ar
     }
 }
 
+/* ---- the process record of a run ---- */
+
+typedef struct
+{
+    SxSession *s;
+    char user[MON_USER_NAME_MAX];
+    unsigned terminal;
+} WhoJob;
+
+/* On the kernel thread: the session's user and its terminal's number in SINTRAN III. */
+static int who_call(void *arg)
+{
+    WhoJob *j = arg;
+    (void)snprintf(j->user, sizeof j->user, "%s", j->s->mon.user);
+    j->terminal = j->s->mon.terminal_no;
+    return 0;
+}
+
+/* Make the record of a program about to run: its number, 0 when refused (msg says why). */
+static uint32_t record_start(SxRunner *r, SxSession *s, SxProgKind kind, const char *path,
+                             char *msg, size_t msgn)
+{
+    WhoJob j = {.s = s};
+    if (sx_kernel_call(r->kernel, who_call, &j, NULL) != 0)
+    {
+        (void)snprintf(msg, msgn, "the kernel thread is stopping");
+        return 0;
+    }
+    const char *slash = strrchr(path, '/');
+    const bool nd500 = (kind == SX_PROG_ND500);
+    const SxProcStart start = {.name = (slash != NULL) ? slash + 1 : path,
+                               .user = j.user,
+                               .what = nd500 ? "ND-500 program" : "ND-100 program",
+                               .machine = nd500 ? SX_MACHINE_ND500 : SX_MACHINE_ND100,
+                               .session = j.terminal,
+                               .memory_size = 0};
+    const uint32_t number = sx_proc_start(r->procs, &start);
+    if (number == 0)
+    {
+        (void)snprintf(msg, msgn, "%s: no room for another running program", start.name);
+    }
+    return number;
+}
+
+/* Run a program on its machine, with a process record for as long as it runs. The machine's
+ * lock is held: a program waiting for the machine does not run yet and has no record. */
+static int run_recorded(SxRunner *r, SxSession *s, SxProgKind kind, const char *path,
+                        const char *args, char *msg, size_t msgn)
+{
+    uint32_t number = 0;
+    if (r->procs != NULL)
+    {
+        number = record_start(r, s, kind, path, msg, msgn);
+        if (number == 0)
+        {
+            return -1;
+        }
+    }
+    const int rc = (kind == SX_PROG_ND500) ? run_nd500(r, s, path, args, msg, msgn)
+                                           : run_nd100(r, s, path, args, msg, msgn);
+    if (number != 0)
+    {
+        (void)sx_proc_end(r->procs, number); /* ended only here, so it is there */
+    }
+    return rc;
+}
+
 int sx_run_program(SxRunner *r, SxSession *s, SxProgKind kind, const char *path,
                    const char *args, char *msg, size_t msgn)
 {
@@ -846,13 +922,13 @@ int sx_run_program(SxRunner *r, SxSession *s, SxProgKind kind, const char *path,
     if (kind == SX_PROG_ND100)
     {
         SDL_LockMutex(r->nd100_lock);
-        rc = run_nd100(r, s, path, (args != NULL) ? args : "", msg, msgn);
+        rc = run_recorded(r, s, kind, path, (args != NULL) ? args : "", msg, msgn);
         SDL_UnlockMutex(r->nd100_lock);
     }
     else
     {
         SDL_LockMutex(r->nd500_lock);
-        rc = run_nd500(r, s, path, (args != NULL) ? args : "", msg, msgn);
+        rc = run_recorded(r, s, kind, path, (args != NULL) ? args : "", msg, msgn);
         SDL_UnlockMutex(r->nd500_lock);
     }
     sx_console_set_bytes_only(s->con, false);

@@ -19,9 +19,8 @@
  * offset, never by a C structure: 16-bit words high byte first, 32-bit values high word first
  * (design section 3). sx_win_put16 and its sisters fill and read a block.
  *
- * Built: QUERY, HELLO, OPEN-WINDOW, CLOSE-WINDOW, CREATE-ELEMENT (label, button, container),
- * SET-TEXT, and WAIT-EVENT with click and close box events. Every other function code answers
- * BAD-FUNCTION, the resizable and maximise window flags answer RESERVED-NOT-ZERO, and QUERY's
+ * Built: the functions of SxWinFunction, the element kinds label, button and container, and
+ * the events of SxWinEventKind. Every other function code answers BAD-FUNCTION, and QUERY's
  * feature bits name only what is built. ND programs do not reach the call (plan W4).
  *
  * Ownership: a program is made known with sx_win_add_program, and everything it opens is its
@@ -55,6 +54,7 @@
 #define SX_WIN_WINDOWS_EACH  16   /* windows one program may hold */
 #define SX_WIN_ELEMENTS_EACH 256  /* elements one program may hold */
 #define SX_WIN_QUEUE         64   /* events waiting for one program */
+#define SX_WIN_TIMERS_EACH   16   /* timers one program may hold */
 #define SX_WIN_TEXT_MAX      4096 /* bytes in one text */
 #define SX_WIN_BLOCK_MAX     256  /* bytes in one request block */
 #define SX_WIN_MIN_SIZE      32   /* smallest window content, pixels */
@@ -67,9 +67,19 @@ typedef enum
     SX_WIN_HELLO = 1,
     SX_WIN_OPEN_WINDOW = 0100,
     SX_WIN_CLOSE_WINDOW = 0101,
+    SX_WIN_SET_TITLE = 0102,
+    SX_WIN_MOVE_RESIZE = 0103,
+    SX_WIN_SHOW_HIDE = 0104,
     SX_WIN_CREATE_ELEMENT = 0200,
+    SX_WIN_DESTROY_ELEMENT = 0201,
+    SX_WIN_SET_PROPERTY = 0202,
+    SX_WIN_GET_PROPERTY = 0203,
     SX_WIN_SET_TEXT = 0204,
-    SX_WIN_WAIT_EVENT = 0300
+    SX_WIN_GET_TEXT = 0205,
+    SX_WIN_WAIT_EVENT = 0300,
+    SX_WIN_SET_TIMER = 0302,
+    SX_WIN_CANCEL_TIMER = 0303,
+    SX_WIN_FLUSH_EVENTS = 0304
 } SxWinFunction;
 
 /** Status: 0, or one of these (design section 11). */
@@ -132,6 +142,51 @@ enum
     SX_WB_CLOSE_HANDLE = 16, /* 32 bits */
     SX_WB_CLOSE_SIZE = 20,
 
+    SX_WB_TITLE_WINDOW = 16, /* 32 bits */
+    SX_WB_TITLE_TEXT = 20,   /* 32 bits, an address */
+    SX_WB_TITLE_LEN = 24,
+    SX_WB_TITLE_RESERVED = 26,
+    SX_WB_TITLE_SIZE = 28,
+
+    SX_WB_MOVE_WINDOW = 16, /* 32 bits */
+    SX_WB_MOVE_X = 20,      /* the window's top left corner on the desktop, signed */
+    SX_WB_MOVE_Y = 22,
+    SX_WB_MOVE_W = 24, /* the content's size */
+    SX_WB_MOVE_H = 26,
+    SX_WB_MOVE_SIZE = 28,
+
+    SX_WB_SHOW_WINDOW = 16, /* 32 bits */
+    SX_WB_SHOW_SHOWN = 20,  /* 1 show, 0 hide */
+    SX_WB_SHOW_RESERVED = 22,
+    SX_WB_SHOW_SIZE = 24,
+
+    SX_WB_DESTROY_HANDLE = 16, /* 32 bits */
+    SX_WB_DESTROY_SIZE = 20,
+
+    SX_WB_PROP_HANDLE = 16, /* 32 bits */
+    SX_WB_PROP_NUMBER = 20, /* SxWinProperty */
+    SX_WB_PROP_RESERVED = 22,
+    SX_WB_PROP_VALUE = 24, /* 32 bits, in or out */
+    SX_WB_PROP_SIZE = 28,
+
+    SX_WB_GETTEXT_HANDLE = 16, /* 32 bits */
+    SX_WB_GETTEXT_TO = 20,     /* 32 bits, an address */
+    SX_WB_GETTEXT_ROOM = 24,   /* bytes at that address; 0: only tell the length */
+    SX_WB_GETTEXT_LEN = 26,    /* out */
+    SX_WB_GETTEXT_SIZE = 28,
+
+    SX_WB_TIMER_MS = 16,    /* 32 bits, 1 to 7FFFFFFF hex */
+    SX_WB_TIMER_FLAGS = 20, /* SX_WIN_TIMER_REPEAT */
+    SX_WB_TIMER_RESERVED = 22,
+    SX_WB_TIMER_HANDLE = 24, /* out, 32 bits */
+    SX_WB_TIMER_SIZE = 28,
+
+    SX_WB_CANCEL_HANDLE = 16, /* 32 bits */
+    SX_WB_CANCEL_SIZE = 20,
+
+    SX_WB_FLUSH_MASK = 16, /* 32 bits, as WAIT-EVENT's */
+    SX_WB_FLUSH_SIZE = 20,
+
     SX_WB_CREATE_KIND = 16, /* SxWinElementKind */
     SX_WB_CREATE_RESERVED = 18,
     SX_WB_CREATE_PARENT = 20, /* 32 bits */
@@ -175,13 +230,77 @@ enum
     SX_WE_SIZE = 32
 };
 
-/** Event kinds that are built; the design numbers 1 to 13. */
+/** Event kinds that are built; the design numbers 1 to 13. x and y are in the element named,
+ *  or in the window's content when element is 0. */
 typedef enum
 {
     SX_WIN_EV_CLICK = 1, /* a button was clicked; x, y in the button */
-    SX_WIN_EV_CLOSE = 2  /* the window's close box was clicked; the program decides */
+    SX_WIN_EV_CLOSE = 2, /* the window's close box was clicked; the program decides */
+    SX_WIN_EV_KEY = 3,   /* a key: key code (SxWinKey) or character, and modifiers */
+    SX_WIN_EV_MOUSE_DOWN = 4,
+    SX_WIN_EV_MOUSE_UP = 5,
+    SX_WIN_EV_MOUSE_MOVE = 6, /* only the latest waits in the queue */
+    SX_WIN_EV_RESIZE = 7,     /* x, y: the content's new width and height; only the latest waits */
+    SX_WIN_EV_FOCUS_IN = 8,
+    SX_WIN_EV_FOCUS_OUT = 9,
+    SX_WIN_EV_TIMER = 10 /* value: the timer's handle; at most one a timer waits */
 } SxWinEventKind;
 #define SX_WIN_EV_LAST 13
+
+/** Key codes; a key that has a character has key code 0 and the character instead. */
+typedef enum
+{
+    SX_WIN_KEY_UP = 1,
+    SX_WIN_KEY_DOWN = 2,
+    SX_WIN_KEY_LEFT = 3,
+    SX_WIN_KEY_RIGHT = 4,
+    SX_WIN_KEY_HOME = 5,
+    SX_WIN_KEY_END = 6,
+    SX_WIN_KEY_PAGE_UP = 7,
+    SX_WIN_KEY_PAGE_DOWN = 8,
+    SX_WIN_KEY_INSERT = 9,
+    SX_WIN_KEY_DELETE = 10,
+    SX_WIN_KEY_F1 = 21 /* F2 to F12 follow */
+} SxWinKey;
+
+/* The event record's mouse buttons and modifier keys. */
+#define SX_WIN_BUTTON_LEFT   0x0001u
+#define SX_WIN_BUTTON_RIGHT  0x0002u
+#define SX_WIN_BUTTON_MIDDLE 0x0004u
+#define SX_WIN_MOD_SHIFT     0x0100u
+#define SX_WIN_MOD_CTRL      0x0200u
+#define SX_WIN_MOD_ALT       0x0400u
+
+/** Element properties (design section 8). */
+typedef enum
+{
+    SX_WIN_PROP_VISIBLE = 1,
+    SX_WIN_PROP_ENABLED = 2,
+    SX_WIN_PROP_X = 3,
+    SX_WIN_PROP_Y = 4,
+    SX_WIN_PROP_W = 5, /* 0: natural again */
+    SX_WIN_PROP_H = 6,
+    SX_WIN_PROP_TEXT_COLOUR = 7,
+    SX_WIN_PROP_BACKGROUND = 8 /* 0: none */
+} SxWinProperty;
+
+/* A colour field: kind in the high byte, value below (design section 10). */
+#define SX_WIN_COLOUR_ROLE 0x01000000u /* a theme role, SxWinRole */
+#define SX_WIN_COLOUR_RGB  0x03000000u /* red, green, blue */
+
+/** Theme colour roles. */
+typedef enum
+{
+    SX_WIN_ROLE_BACKGROUND = 1,
+    SX_WIN_ROLE_PANEL = 2,
+    SX_WIN_ROLE_HEADING = 3,
+    SX_WIN_ROLE_HEADING_TEXT = 4,
+    SX_WIN_ROLE_TEXT = 5,
+    SX_WIN_ROLE_DIM_TEXT = 6,
+    SX_WIN_ROLE_SELECTED = 7,
+    SX_WIN_ROLE_SELECTED_TEXT = 8,
+    SX_WIN_ROLE_LINE = 9
+} SxWinRole;
 
 /** Element kinds (design section 8, stage 1). */
 typedef enum
@@ -195,16 +314,22 @@ typedef enum
 typedef enum
 {
     SX_WIN_KIND_WINDOW = 1,
-    SX_WIN_KIND_ELEMENT = 2
+    SX_WIN_KIND_ELEMENT = 2,
+    SX_WIN_KIND_TIMER = 3
 } SxWinHandleKind;
 
-/* OPEN-WINDOW flags. Bits 0 (resizable) and 2 (maximise button) are in the design, not built. */
+/* OPEN-WINDOW flags. */
+#define SX_WIN_FLAG_RESIZABLE 0x0001u
 #define SX_WIN_FLAG_NO_CLOSE 0x0002u
+#define SX_WIN_FLAG_MAXIMISE 0x0004u /* needs RESIZABLE */
 #define SX_WIN_FLAG_MINIMISE 0x0008u
 
 /* QUERY feature bits. */
 #define SX_WIN_FEATURE_WINDOWS  0x0001u
 #define SX_WIN_FEATURE_ELEMENTS 0x0002u
+#define SX_WIN_FEATURE_TIMERS   0x0004u
+
+#define SX_WIN_TIMER_REPEAT 0x0001u /* SET-TIMER flag */
 
 /**
  * A program's memory, as the call reaches it. Addresses are in the program's own unit (an
@@ -230,6 +355,7 @@ typedef struct
 {
     uint32_t mask;
     int32_t timeout_ms; /* -1: no limit */
+    int32_t timer_ms;   /* until a timer of the program is due, to call again then; -1: none */
 } SxWinWait;
 
 typedef struct SxWinService SxWinService;
@@ -356,6 +482,48 @@ void sx_win_set_shown(SxWinService *w, uint32_t window, int wm_id);
 
 /** @brief The desktop id of the next program window that was closed or released, or -1. */
 int sx_win_next_gone(SxWinService *w);
+
+/** What a program changed about a window that is on screen. */
+typedef struct
+{
+    uint32_t handle;
+    int wm_id;
+    bool title_changed;
+    char title[SX_WM_TITLE_MAX + 1];
+    bool moved; /* to x, y with content w, h */
+    int x;
+    int y;
+    int w;
+    int h;
+    bool shown_changed;
+    bool shown;
+} SxWinChange;
+
+/** @brief The next window on screen with changes to carry out; false when none. */
+bool sx_win_next_change(SxWinService *w, SxWinChange *out);
+
+/** @brief The content size a program window has on screen: a RESIZE event when it is new. */
+void sx_win_resized(SxWinService *w, uint32_t window, int width, int height);
+
+/** @brief The program window with the keyboard, 0 when none: FOCUS events when it is new. */
+void sx_win_focus(SxWinService *w, uint32_t window);
+
+/**
+ * @brief A key for a program window.
+ * @param key SxWinKey, or 0 when there is a character.
+ * @param character ISO 8859-1, control characters included; 0 when there is a key code.
+ * @param modifiers SX_WIN_MOD_ bits.
+ */
+void sx_win_key(SxWinService *w, uint32_t window, uint16_t key, uint16_t character,
+                uint16_t modifiers);
+
+/**
+ * @brief The mouse in a program window's content.
+ * @param kind SX_WIN_EV_MOUSE_DOWN, _UP or _MOVE.
+ * @param buttons SX_WIN_BUTTON_ and SX_WIN_MOD_ bits.
+ */
+void sx_win_mouse(SxWinService *w, uint32_t window, SxWinEventKind kind, int x, int y,
+                  uint16_t buttons);
 
 /** @brief A click in a program window's content at x, y: an event if on a button. */
 void sx_win_click(SxWinService *w, uint32_t window, int x, int y);

@@ -23,6 +23,13 @@
  * taskbar with the largest scale that fits, the contents centred in the frame. A double click
  * on the title bar sets the window back to its default scale.
  *
+ * A window marked resizable (sx_wm_set_resizable; programs' windows, window-call-design.md
+ * section 8) is the exception: dragging its right or bottom border changes its content size
+ * (the base size) at an unchanged scale. Maximise gives it the largest content size that fits,
+ * and a double click on the title bar sets the size it opened with back.
+ *
+ * A hidden window (sx_wm_set_hidden) is not on the desktop and has no taskbar button.
+ *
  * Minimise takes a window off the desktop onto its taskbar button; clicking that button
  * brings it back in front.
  *
@@ -44,6 +51,7 @@
 #define SX_WM_MENU_W      200 /* start menu width, pixels */
 #define SX_WM_MENU_ITEM_H 24  /* height of one start menu item, pixels */
 #define SX_WM_TASK_BTN_W  140 /* width of one window's taskbar button */
+#define SX_WM_GRIP        6   /* resizable windows: this far in from the frame's edge resizes */
 #define SX_WM_BOX         14  /* minimise, maximise and close boxes, pixels square */
 
 typedef struct
@@ -78,6 +86,16 @@ typedef struct
     bool no_close;
     SxRect restore_frame; /* frame and scale to go back to from maximised */
     float restore_scale;
+    int restore_base_w; /* the base size to go back to; maximise changes a resizable window's */
+    int restore_base_h;
+    bool resizable; /* the content size changes, not the scale (sx_wm_set_resizable) */
+    int min_w;      /* limits of a resizable window's base size, pixels */
+    int min_h;
+    int max_w;
+    int max_h;
+    int open_w; /* the base size the window opened with */
+    int open_h;
+    bool hidden; /* not on the desktop, no taskbar button (sx_wm_set_hidden) */
     SxContentKind kind;
     void *content; /* owned by the caller, not by the window manager */
 } SxWindow;
@@ -94,7 +112,8 @@ typedef enum
     SX_HIT_START,        /* the taskbar's Start button */
     SX_HIT_MENU_ITEM,    /* an item of the open start menu: SxHit.item */
     SX_HIT_TASK_BUTTON,  /* a window's taskbar button */
-    SX_HIT_TASKBAR       /* the taskbar where there is no button */
+    SX_HIT_TASKBAR,      /* the taskbar where there is no button */
+    SX_HIT_RESIZE        /* a resizable window's right or bottom border or that corner */
 } SxHitKind;
 
 typedef struct
@@ -114,6 +133,8 @@ typedef struct
     int drag_id; /* window being dragged, -1 when none */
     int drag_dx; /* mouse position inside the frame when the drag began */
     int drag_dy;
+    bool resize_w; /* the drag changes drag_id's width and/or height; both false: it moves. */
+    bool resize_h; /* drag_dx, drag_dy are then from the mouse to the right, bottom edge */
     const char *menu_items[SX_WM_MENU_MAX]; /* start menu texts, kept by the caller */
     size_t menu_count;
     bool menu_open;
@@ -143,7 +164,8 @@ void sx_wm_resize_desktop(SxWm *wm, int w, int h);
  * (20, 20), and starts again at (20, 20) when it would leave the desktop.
  *
  * @param wm      The window manager.
- * @param title   Title bar text (cut to SX_WM_TITLE_MAX characters).
+ * @param title   Title bar text (UTF-8, cut to SX_WM_TITLE_MAX bytes, never inside a
+ *                character).
  * @param kind    What the contents are.
  * @param content The contents; kept, never freed here.
  * @param base_w  Contents width at scale 1, pixels.
@@ -198,8 +220,9 @@ int sx_wm_set_boxes(SxWm *wm, int id, bool minimize, bool maximize, bool close);
 int sx_wm_toggle_maximize(SxWm *wm, int id);
 
 /**
- * @brief Set a window back to its default scale (a terminal: the default font, 80 x 25). It
- *        keeps its top left corner, moved only as far as needed to stay above the taskbar.
+ * @brief Set a window back to its default scale (a terminal: the default font, 80 x 25), and
+ *        a resizable one also to the content size it opened with. It keeps its top
+ *        left corner, moved only as far as needed to stay above the taskbar.
  * @param wm The window manager.
  * @param id The window.
  * @return 0, or -1 when there is no such window.
@@ -207,9 +230,57 @@ int sx_wm_toggle_maximize(SxWm *wm, int id);
 int sx_wm_default_size(SxWm *wm, int id);
 
 /**
- * @brief The window with the keyboard: the front-most one that is not minimised.
+ * @brief Mark a window resizable: its content size (base_w, base_h) changes at an unchanged
+ *        scale. Its size now is not changed, except that a maximised one is fitted again.
+ * @param wm    The window manager.
+ * @param id    The window.
+ * @param min_w Smallest content width at scale 1, pixels, above 0.
+ * @param min_h Smallest content height.
+ * @param max_w Largest content width, at least min_w.
+ * @param max_h Largest content height, at least min_h.
+ * @return 0, or -1 when there is no such window or a limit is bad.
+ */
+int sx_wm_set_resizable(SxWm *wm, int id, int min_w, int min_h, int max_w, int max_h);
+
+/**
+ * @brief Move a window and set its content size, as a program asks; the user's right to resize
+ *        it is not needed. The scale is unchanged. The place is limited as for a drag (see
+ *        sx_wm_mouse_move), a resizable window's size by its limits.
  * @param wm The window manager.
- * @return The window, or NULL when every window is minimised or there is none.
+ * @param id The window.
+ * @param x  The frame's left edge, desktop pixels.
+ * @param y  The frame's top edge, desktop pixels.
+ * @param w  Content width at scale 1, pixels.
+ * @param h  Content height at scale 1, pixels.
+ * @return 0, or -1 when there is no such window, it is maximised, or w or h is 0 or less.
+ */
+int sx_wm_move_resize(SxWm *wm, int id, int x, int y, int w, int h);
+
+/**
+ * @brief Hide a window or show it again. A hidden window is not on the desktop, is not hit,
+ *        never has the keyboard and has no taskbar button; raising it does not show it. Showing
+ *        a hidden window brings it back in front, also when it was minimised. Nothing changes
+ *        when the window is already as asked.
+ * @param wm     The window manager.
+ * @param id     The window.
+ * @param hidden true to hide, false to show.
+ * @return 0, or -1 when there is no such window.
+ */
+int sx_wm_set_hidden(SxWm *wm, int id, bool hidden);
+
+/**
+ * @brief Change a window's title.
+ * @param wm    The window manager.
+ * @param id    The window.
+ * @param title Title bar text, cut as by sx_wm_open.
+ * @return 0, or -1 when there is no such window or title is NULL.
+ */
+int sx_wm_set_title(SxWm *wm, int id, const char *title);
+
+/**
+ * @brief The window with the keyboard: the front-most one that is not minimised or hidden.
+ * @param wm The window manager.
+ * @return The window, or NULL when every window is minimised or hidden, or there is none.
  */
 SxWindow *sx_wm_focused(SxWm *wm);
 
@@ -276,15 +347,17 @@ SxRect sx_wm_menu_rect(const SxWm *wm);
 SxRect sx_wm_new_button_rect(const SxWm *wm);
 
 /**
- * @brief The taskbar button of the n-th window, in the order the windows were opened.
+ * @brief The taskbar button of the n-th window that is not hidden, in the order they were
+ *        opened.
  * @param wm The window manager.
- * @param n  0 for the first window opened that is still open.
+ * @param n  0 for the first window opened that is still open and not hidden.
  * @return The button rectangle; w is 0 when there is no such window.
  */
 SxRect sx_wm_task_button_rect(const SxWm *wm, size_t n);
 
 /**
- * @brief The window whose taskbar button is the n-th (windows in the order they were opened).
+ * @brief The window whose taskbar button is the n-th (windows that are not hidden, in the order
+ *        they were opened; fewer than the window manager's count when some are hidden).
  * @param wm The window manager.
  * @param n  The button.
  * @return The window, or NULL.
@@ -297,7 +370,8 @@ SxWindow *sx_wm_task_window(SxWm *wm, size_t n);
  * Acts on what belongs to the window manager: raises the window hit; minimise and maximise
  * boxes do their work; a taskbar button brings its window back in front; a double click on a
  * title bar sets the default size; a single click on the title bar of a window that is not
- * maximised starts a drag; the Start button opens or closes the start menu, and any other
+ * maximised starts a drag; a resizable window's right or bottom border starts a resize drag;
+ * the Start button opens or closes the start menu, and any other
  * click closes it. The close box and a start menu item are for the caller to act on.
  *
  * @param wm     The window manager.
@@ -310,16 +384,17 @@ SxHit sx_wm_mouse_down(SxWm *wm, int x, int y, int clicks);
 
 /**
  * @brief The mouse moved to (x, y): moves the window being dragged. The title bar stays on
- *        the desktop above the taskbar, so a window can never be lost.
+ *        the desktop above the taskbar, so a window can never be lost. In a resize drag the
+ *        content size changes within the window's limits and the top left corner stays.
  * @param wm The window manager.
  * @param x  Desktop x.
  * @param y  Desktop y.
- * @return true when a window moved.
+ * @return true when a window is being moved or resized.
  */
 bool sx_wm_mouse_move(SxWm *wm, int x, int y);
 
 /**
- * @brief The mouse button went up: a drag ends.
+ * @brief The mouse button went up: a drag or resize ends.
  * @param wm The window manager.
  */
 void sx_wm_mouse_up(SxWm *wm);

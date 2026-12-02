@@ -30,6 +30,7 @@
 #include "console.h"
 #include "core.h"
 #include "kernel.h"
+#include "proc.h"
 #include "run.h"
 #include "shell.h"
 #include "test.h"
@@ -79,6 +80,35 @@ static const uint16_t PARITY_PROGRAM[] = {
     0170400,       /* SAA 0      (error path, skipped) */
     0153000,       /* MON 0      leave */
 };
+
+/* The process table a test gives its runner, with what the table needs. */
+typedef struct
+{
+    SxWinService *w;
+    SxTasks *tasks;
+    SxProcTable *t;
+} Procs;
+
+static void procs_up(Procs *p, SxRunner *r)
+{
+    p->w = sx_win_create();
+    p->tasks = sx_tasks_create();
+    p->t = sx_procs_create(p->w, p->tasks);
+    CHECK(p->t != NULL);
+    sx_runner_set_procs(r, p->t);
+}
+
+/* runs: how many programs have run; each took one number and left no record behind. */
+static void procs_check_and_free(Procs *p, uint32_t runs)
+{
+    CHECK(sx_procs_count(p->t) == 0);
+    CHECK(sx_tasks_count(p->tasks, SX_TASK_USER) == 0);
+    const SxProcStart s = {"NEXT", "GUEST", "native program", SX_MACHINE_NATIVE, 0, 0};
+    CHECK(sx_proc_start(p->t, &s) == runs + 1);
+    sx_procs_destroy(p->t);
+    sx_tasks_destroy(p->tasks);
+    sx_win_destroy(p->w);
+}
 
 static void put_be16(FILE *f, uint16_t v)
 {
@@ -238,6 +268,8 @@ static void test_run_nd100_program(void)
         printf("runner: %s\n", why);
     }
     CHECK(r != NULL);
+    Procs procs;
+    procs_up(&procs, r);
     SxConsole *c = sx_console_create();
     SxSession *s = sx_session_create(r, c);
     CHECK(s != NULL);
@@ -305,6 +337,7 @@ static void test_run_nd100_program(void)
     sx_session_destroy(r, s);
     sx_console_destroy(c);
     sx_runner_destroy(r);
+    procs_check_and_free(&procs, 3); /* twice OKPROG, and BADMON, which was stopped */
     CHECK(sx_core_stop(k) == 0);
     sx_kernel_stop(k);
     (void)remove(path);
@@ -338,6 +371,8 @@ static void test_run_nd500_program(void)
         printf("runner: %s\n", why);
     }
     CHECK(r != NULL);
+    Procs procs;
+    procs_up(&procs, r);
     SxConsole *c = sx_console_create();
     SxSession *s = sx_session_create(r, c);
     char msg[1024] = "";
@@ -363,6 +398,7 @@ static void test_run_nd500_program(void)
     sx_session_destroy(r, s);
     sx_console_destroy(c);
     sx_runner_destroy(r);
+    procs_check_and_free(&procs, 1);
     CHECK(sx_core_stop(k) == 0);
     sx_kernel_stop(k);
     remove_tree(dir);
@@ -565,6 +601,8 @@ static void test_nd100_abort_while_waiting(void)
     char why[512] = "";
     SxRunner *r = sx_runner_create(k, dir, why, sizeof why);
     CHECK(r != NULL);
+    Procs procs;
+    procs_up(&procs, r);
     SxConsole *c = sx_console_create();
     SxSession *s = sx_session_create(r, c);
     CHECK(s != NULL);
@@ -595,6 +633,13 @@ static void test_nd100_abort_while_waiting(void)
         }
     }
     CHECK(prompted);
+    /* While it runs it has a record: the first number of the table. */
+    SxProcInfo info;
+    memset(&info, 0, sizeof info);
+    CHECK(sx_proc_info(procs.t, 1, &info) == 0);
+    CHECK(strcmp(info.name, "ECHOPROG.BPUN") == 0 && strcmp(info.user, "SYSTEM") == 0);
+    CHECK(info.machine == SX_MACHINE_ND100 && info.session == 1); /* terminal 1 */
+    CHECK(sx_procs_count(procs.t) == 1);
     /* No key: the program is stopped while it waits (S6: the wait is on its own thread). */
     sx_session_abort(s);
     SxLineResult res;
@@ -618,6 +663,7 @@ static void test_nd100_abort_while_waiting(void)
     sx_session_destroy(r, s);
     sx_console_destroy(c);
     sx_runner_destroy(r);
+    procs_check_and_free(&procs, 1);
     CHECK(sx_core_stop(k) == 0);
     sx_kernel_stop(k);
     remove_tree(dir);

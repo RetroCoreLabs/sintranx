@@ -32,6 +32,7 @@
 
 #include "console.h"
 #include "kernel.h"
+#include "proc.h"
 
 typedef enum
 {
@@ -103,6 +104,14 @@ int sx_runner_set_user(SxRunner *r, const char *user, char *why, size_t whyn);
 
 /** @brief The user new sessions start as. */
 const char *sx_runner_user(const SxRunner *r);
+
+/**
+ * @brief Give the runner the process table: each program it runs then has a record (proc.h)
+ *        for the time it runs, ended on every way out of the run. Call before any program runs.
+ * @param r The runner; NULL does nothing.
+ * @param t The table, which must outlive the runner; NULL (as at first): no records.
+ */
+void sx_runner_set_procs(SxRunner *r, SxProcTable *t);
 
 SxSession *sx_session_create(SxRunner *r, SxConsole *con);
 

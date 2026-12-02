@@ -282,6 +282,268 @@ static void test_wm_boxes(void)
     CHECK(sx_wm_set_boxes(&g_wm, 999, true, true, true) == -1);
 }
 
+/* A program's resizable window: 300 x 100 at scale 1 and (20, 20), 100 x 50 to 500 x 400. */
+static SxWindow *open_resizable(float scale)
+{
+    sx_wm_init(&g_wm, 1000, 600);
+    const int id = sx_wm_open(&g_wm, "p", SX_CONTENT_PROGRAM, NULL, 300, 100, scale);
+    CHECK(sx_wm_set_resizable(&g_wm, id, 100, 50, 500, 400) == 0);
+    return sx_wm_find(&g_wm, id);
+}
+
+static void test_wm_set_resizable_bad_args(void)
+{
+    const SxWindow *w = open_resizable(1.0f);
+    CHECK(w->base_w == 300 && w->base_h == 100); /* marking does not change the size */
+    CHECK(sx_wm_set_resizable(&g_wm, 999, 1, 1, 2, 2) == -1);
+    CHECK(sx_wm_set_resizable(&g_wm, w->id, 0, 1, 2, 2) == -1);
+    CHECK(sx_wm_set_resizable(&g_wm, w->id, 1, 0, 2, 2) == -1);
+    CHECK(sx_wm_set_resizable(&g_wm, w->id, 3, 1, 2, 2) == -1);
+    CHECK(sx_wm_set_resizable(&g_wm, w->id, 1, 3, 2, 2) == -1);
+    CHECK(sx_wm_set_resizable(NULL, w->id, 1, 1, 2, 2) == -1);
+    CHECK(w->min_w == 100 && w->max_h == 400); /* a refused call changes nothing */
+}
+
+static void test_wm_resize_hit(void)
+{
+    const SxWindow *w = open_resizable(1.0f);
+    const SxRect f = w->frame;
+    const int right = f.x + f.w;
+    const int bottom = f.y + f.h;
+    CHECK(sx_wm_hit(&g_wm, right - 1, f.y + 60).kind == SX_HIT_RESIZE);
+    CHECK(sx_wm_hit(&g_wm, right - SX_WM_GRIP, f.y + 60).kind == SX_HIT_RESIZE);
+    CHECK(sx_wm_hit(&g_wm, right - SX_WM_GRIP - 1, f.y + 60).kind == SX_HIT_CONTENT);
+    CHECK(sx_wm_hit(&g_wm, f.x + 50, bottom - 1).kind == SX_HIT_RESIZE);
+    CHECK(sx_wm_hit(&g_wm, f.x + 50, bottom - SX_WM_GRIP - 1).kind == SX_HIT_CONTENT);
+    CHECK(sx_wm_hit(&g_wm, right - 1, bottom - 1).kind == SX_HIT_RESIZE);
+    CHECK(sx_wm_hit(&g_wm, right - 1, bottom - 1).window_id == w->id);
+    CHECK(sx_wm_hit(&g_wm, right, f.y + 60).kind == SX_HIT_DESKTOP);
+    CHECK(sx_wm_hit(&g_wm, right - 1, f.y + 5).kind == SX_HIT_TITLE); /* title bar stays title */
+    CHECK(sx_wm_hit(&g_wm, f.x, f.y + 60).kind == SX_HIT_CONTENT);    /* not the left border */
+    (void)sx_wm_toggle_maximize(&g_wm, w->id);
+    CHECK(sx_wm_hit(&g_wm, 999, 300).kind == SX_HIT_CONTENT); /* not when maximised */
+    sx_wm_init(&g_wm, 1000, 600); /* nor a window that is not resizable */
+    (void)sx_wm_open(&g_wm, "q", SX_CONTENT_PROGRAM, NULL, 300, 100, 1.0f);
+    CHECK(sx_wm_hit(&g_wm, right - 1, bottom - 1).kind == SX_HIT_CONTENT);
+    (void)sx_wm_mouse_down(&g_wm, right - 1, bottom - 1, 1);
+    CHECK(!sx_wm_mouse_move(&g_wm, right + 50, bottom + 50));
+}
+
+static void test_wm_resize_drag(void)
+{
+    const SxWindow *w = open_resizable(1.0f);
+    int right = w->frame.x + w->frame.w;
+    int bottom = w->frame.y + w->frame.h;
+    /* The corner changes both; the top left corner and the scale stay. */
+    CHECK(sx_wm_mouse_down(&g_wm, right - 1, bottom - 1, 1).kind == SX_HIT_RESIZE);
+    CHECK(sx_wm_mouse_move(&g_wm, right + 39, bottom + 29));
+    CHECK(w->base_w == 340 && w->base_h == 130 && w->scale == 1.0f);
+    CHECK(w->frame.x == 20 && w->frame.y == 20);
+    CHECK(w->frame.w == 340 + (2 * SX_WM_BORDER));
+    CHECK(w->frame.h == 130 + SX_WM_TITLE_H + (2 * SX_WM_BORDER));
+    CHECK(sx_wm_mouse_move(&g_wm, 5000, 5000)); /* the limits */
+    CHECK(w->base_w == 500 && w->base_h == 400);
+    CHECK(sx_wm_mouse_move(&g_wm, -5000, -5000));
+    CHECK(w->base_w == 100 && w->base_h == 50);
+    CHECK(w->frame.x == 20 && w->frame.y == 20);
+    sx_wm_mouse_up(&g_wm);
+    CHECK(!sx_wm_mouse_move(&g_wm, 300, 300));
+    CHECK(w->base_w == 100 && w->base_h == 50);
+    /* The right border changes only the width, the bottom border only the height. */
+    right = w->frame.x + w->frame.w;
+    bottom = w->frame.y + w->frame.h;
+    (void)sx_wm_mouse_down(&g_wm, right - 1, w->frame.y + 30, 1);
+    CHECK(sx_wm_mouse_move(&g_wm, right + 9, 500));
+    CHECK(w->base_w == 110 && w->base_h == 50);
+    sx_wm_mouse_up(&g_wm);
+    (void)sx_wm_mouse_down(&g_wm, w->frame.x + 30, bottom - 1, 1);
+    CHECK(sx_wm_mouse_move(&g_wm, 900, bottom + 9));
+    CHECK(w->base_w == 110 && w->base_h == 60);
+    sx_wm_mouse_up(&g_wm);
+    /* A title bar drag after a resize moves and does not resize. */
+    (void)sx_wm_mouse_down(&g_wm, w->frame.x + 10, w->frame.y + 5, 1);
+    CHECK(sx_wm_mouse_move(&g_wm, 210, 105));
+    CHECK(w->frame.x == 200 && w->frame.y == 100 && w->base_w == 110 && w->base_h == 60);
+    sx_wm_mouse_up(&g_wm);
+}
+
+static void test_wm_resize_drag_at_scale_2(void)
+{
+    const SxWindow *w = open_resizable(2.0f);
+    const int right = w->frame.x + w->frame.w;
+    (void)sx_wm_mouse_down(&g_wm, right - 1, w->frame.y + 60, 1);
+    CHECK(sx_wm_mouse_move(&g_wm, right + 39, w->frame.y + 60));
+    CHECK(w->base_w == 320 && w->base_h == 100 && w->scale == 2.0f); /* 40 pixels = 20 */
+    CHECK(sx_wm_content_rect(w).w == 640);
+}
+
+/* A resize drag ends when the window is maximised or hidden under it. */
+static void test_wm_resize_drag_ends(void)
+{
+    const SxWindow *w = open_resizable(1.0f);
+    const int right = w->frame.x + w->frame.w;
+    (void)sx_wm_mouse_down(&g_wm, right - 1, w->frame.y + 60, 1);
+    (void)sx_wm_toggle_maximize(&g_wm, w->id);
+    CHECK(!sx_wm_mouse_move(&g_wm, right + 39, 60));
+    CHECK(w->frame.w == 1000);
+    (void)sx_wm_toggle_maximize(&g_wm, w->id);
+    (void)sx_wm_mouse_down(&g_wm, right - 1, w->frame.y + 60, 1);
+    CHECK(sx_wm_set_hidden(&g_wm, w->id, true) == 0);
+    CHECK(!sx_wm_mouse_move(&g_wm, right + 39, 60));
+    CHECK(w->base_w == 300);
+}
+
+static void test_wm_resizable_double_click_opening_size(void)
+{
+    const SxWindow *w = open_resizable(1.0f);
+    const int right = w->frame.x + w->frame.w;
+    (void)sx_wm_mouse_down(&g_wm, right - 1, w->frame.y + 60, 1);
+    (void)sx_wm_mouse_move(&g_wm, right + 99, 60);
+    sx_wm_mouse_up(&g_wm);
+    CHECK(w->base_w == 400);
+    (void)sx_wm_mouse_down(&g_wm, w->frame.x + 50, w->frame.y + 5, 2);
+    CHECK(w->base_w == 300 && w->base_h == 100 && w->frame.w == 300 + (2 * SX_WM_BORDER));
+    (void)sx_wm_toggle_maximize(&g_wm, w->id);
+    (void)sx_wm_mouse_down(&g_wm, 50, 5, 2); /* from maximised too */
+    CHECK(!w->maximized && w->base_w == 300 && w->base_h == 100);
+    CHECK(w->frame.x == 20 && w->frame.y == 20 && w->frame.w == 300 + (2 * SX_WM_BORDER));
+}
+
+static void test_wm_resizable_maximize(void)
+{
+    SxWindow *w = open_resizable(1.0f);
+    const SxRect before = w->frame;
+    CHECK(sx_wm_set_resizable(&g_wm, w->id, 100, 50, 2000, 400) == 0);
+    CHECK(sx_wm_toggle_maximize(&g_wm, w->id) == 0);
+    CHECK(w->maximized && w->scale == 1.0f);
+    CHECK(w->frame.x == 0 && w->frame.y == 0 && w->frame.w == 1000);
+    CHECK(w->frame.h == 600 - SX_WM_TASKBAR_H);
+    /* Inner size 996 x 544; the height limit is 400, centred. */
+    CHECK(w->base_w == 996 && w->base_h == 400);
+    const SxRect c = sx_wm_content_rect(w);
+    CHECK(c.x == SX_WM_BORDER && c.w == 996 && c.h == 400);
+    CHECK(c.y == SX_WM_BORDER + SX_WM_TITLE_H + 72);
+    sx_wm_resize_desktop(&g_wm, 800, 400);
+    CHECK(w->frame.w == 800 && w->frame.h == 400 - SX_WM_TASKBAR_H && w->scale == 1.0f);
+    CHECK(w->base_w == 796 && w->base_h == 344);
+    sx_wm_resize_desktop(&g_wm, 1000, 600); /* and larger again */
+    CHECK(w->base_w == 996 && w->base_h == 400);
+    CHECK(sx_wm_toggle_maximize(&g_wm, w->id) == 0);
+    CHECK(!w->maximized && w->base_w == 300 && w->base_h == 100 && w->scale == 1.0f);
+    CHECK(memcmp(&w->frame, &before, sizeof before) == 0);
+    /* At scale 2 the base size is half the inner size. */
+    w = open_resizable(2.0f);
+    (void)sx_wm_set_resizable(&g_wm, w->id, 100, 50, 2000, 2000);
+    (void)sx_wm_toggle_maximize(&g_wm, w->id);
+    CHECK(w->scale == 2.0f && w->base_w == 498 && w->base_h == 272);
+}
+
+/* A window marked resizable while it is maximised goes from the fitted scale to its own. */
+static void test_wm_set_resizable_while_maximized(void)
+{
+    sx_wm_init(&g_wm, 1000, 600);
+    const int id = sx_wm_open(&g_wm, "p", SX_CONTENT_PROGRAM, NULL, 300, 100, 1.0f);
+    (void)sx_wm_toggle_maximize(&g_wm, id);
+    const SxWindow *w = sx_wm_find(&g_wm, id);
+    CHECK(w->scale > 3.0f && w->base_w == 300); /* by scale, as every window not marked */
+    CHECK(sx_wm_set_resizable(&g_wm, id, 100, 50, 2000, 2000) == 0);
+    CHECK(w->scale == 1.0f && w->base_w == 996 && w->base_h == 544);
+    (void)sx_wm_toggle_maximize(&g_wm, id);
+    CHECK(w->base_w == 300 && w->base_h == 100 && w->scale == 1.0f);
+}
+
+static void test_wm_move_resize(void)
+{
+    const SxWindow *w = open_resizable(1.0f);
+    CHECK(sx_wm_move_resize(&g_wm, w->id, 70, 80, 200, 150) == 0);
+    CHECK(w->frame.x == 70 && w->frame.y == 80 && w->base_w == 200 && w->base_h == 150);
+    CHECK(w->frame.w == 200 + (2 * SX_WM_BORDER));
+    CHECK(w->frame.h == 150 + SX_WM_TITLE_H + (2 * SX_WM_BORDER));
+    CHECK(sx_wm_move_resize(&g_wm, w->id, 5000, 5000, 900, 10) == 0); /* both limits */
+    CHECK(w->frame.x == 1000 - 40 && w->frame.y == 600 - SX_WM_TASKBAR_H - SX_WM_TITLE_H);
+    CHECK(w->base_w == 500 && w->base_h == 50);
+    /* The left limit uses the new width. */
+    CHECK(sx_wm_move_resize(&g_wm, w->id, -5000, -5000, 200, 60) == 0);
+    CHECK(w->frame.y == 0 && w->frame.x + w->frame.w == 40 && w->base_w == 200);
+    const SxRect f = w->frame;
+    CHECK(sx_wm_move_resize(&g_wm, w->id, 1, 1, 0, 10) == -1);
+    CHECK(sx_wm_move_resize(&g_wm, w->id, 1, 1, 10, -1) == -1);
+    CHECK(sx_wm_move_resize(&g_wm, 999, 1, 1, 10, 10) == -1);
+    CHECK(memcmp(&w->frame, &f, sizeof f) == 0);
+    (void)sx_wm_toggle_maximize(&g_wm, w->id);
+    CHECK(sx_wm_move_resize(&g_wm, w->id, 1, 1, 200, 60) == -1);
+    CHECK(w->frame.w == 1000);
+    /* A window the user may not resize: the program may, with no limits of its own. */
+    sx_wm_init(&g_wm, 1000, 600);
+    const int id = sx_wm_open(&g_wm, "q", SX_CONTENT_PROGRAM, NULL, 300, 100, 1.0f);
+    CHECK(sx_wm_move_resize(&g_wm, id, 10, 10, 320, 20) == 0);
+    CHECK(sx_wm_find(&g_wm, id)->base_w == 320 && sx_wm_find(&g_wm, id)->base_h == 20);
+}
+
+static void test_wm_hidden(void)
+{
+    sx_wm_init(&g_wm, 1600, 1000);
+    const int a = open_one("A");
+    const int b = open_one("B");
+    const int c = open_one("C");
+    CHECK(sx_wm_set_hidden(&g_wm, 999, true) == -1);
+    CHECK(sx_wm_set_hidden(&g_wm, c, true) == 0);
+    CHECK(sx_wm_focused(&g_wm)->id == b);
+    CHECK(sx_wm_hit(&g_wm, 100, 100).window_id == b);
+    /* Buttons keep no gap when the first window is the hidden one. */
+    CHECK(sx_wm_set_hidden(&g_wm, c, false) == 0);
+    CHECK(sx_wm_set_hidden(&g_wm, a, true) == 0);
+    CHECK(sx_wm_task_window(&g_wm, 0) == sx_wm_find(&g_wm, b));
+    CHECK(sx_wm_task_window(&g_wm, 1) == sx_wm_find(&g_wm, c));
+    CHECK(sx_wm_task_window(&g_wm, 2) == NULL);
+    CHECK(sx_wm_task_button_rect(&g_wm, 1).w > 0 && sx_wm_task_button_rect(&g_wm, 2).w == 0);
+    const SxRect b0 = sx_wm_task_button_rect(&g_wm, 0);
+    CHECK(sx_wm_hit(&g_wm, b0.x + 1, b0.y + 1).window_id == b);
+    (void)sx_wm_raise(&g_wm, a); /* raising does not show it */
+    CHECK(sx_wm_focused(&g_wm)->id == c);
+    /* Showing brings it back in front, also when minimised; showing again changes nothing. */
+    (void)sx_wm_minimize(&g_wm, a);
+    CHECK(sx_wm_set_hidden(&g_wm, a, false) == 0);
+    CHECK(sx_wm_focused(&g_wm)->id == a && sx_wm_task_window(&g_wm, 0)->id == a);
+    (void)sx_wm_raise(&g_wm, b);
+    CHECK(sx_wm_set_hidden(&g_wm, a, false) == 0);
+    CHECK(sx_wm_focused(&g_wm)->id == b);
+    (void)sx_wm_set_hidden(&g_wm, a, true);
+    (void)sx_wm_set_hidden(&g_wm, b, true);
+    (void)sx_wm_set_hidden(&g_wm, c, true);
+    CHECK(sx_wm_focused(&g_wm) == NULL);
+    CHECK(sx_wm_task_button_rect(&g_wm, 0).w == 0);
+}
+
+static void test_wm_hidden_stops_drag(void)
+{
+    const SxWindow *w = open_resizable(1.0f);
+    (void)sx_wm_mouse_down(&g_wm, 30, 25, 1);
+    (void)sx_wm_set_hidden(&g_wm, w->id, true);
+    CHECK(!sx_wm_mouse_move(&g_wm, 300, 300));
+    CHECK(w->frame.x == 20);
+}
+
+static void test_wm_set_title(void)
+{
+    sx_wm_init(&g_wm, 1600, 1000);
+    const int a = open_one("A");
+    const SxWindow *w = sx_wm_find(&g_wm, a);
+    CHECK(sx_wm_set_title(&g_wm, a, "New") == 0 && strcmp(w->title, "New") == 0);
+    CHECK(sx_wm_set_title(&g_wm, a, NULL) == -1 && strcmp(w->title, "New") == 0);
+    CHECK(sx_wm_set_title(&g_wm, 999, "X") == -1);
+    CHECK(sx_wm_set_title(&g_wm, a, "") == 0 && w->title[0] == '\0');
+    /* 32 bytes fit whole: 30 letters and one two-byte character (a-ring, C3 A5). */
+    CHECK(sx_wm_set_title(&g_wm, a, "123456789012345678901234567890\xC3\xA5") == 0);
+    CHECK(strlen(w->title) == 32);
+    /* The character at bytes 32 and 33 does not fit and is left out whole. */
+    CHECK(sx_wm_set_title(&g_wm, a, "1234567890123456789012345678901\xC3\xA5") == 0);
+    CHECK(strcmp(w->title, "1234567890123456789012345678901") == 0);
+    /* The same for sx_wm_open, with a three-byte character (E2 82 AC) cut after its second. */
+    const int b = open_one("123456789012345678901234567890\xE2\x82\xAC tail");
+    CHECK(strcmp(sx_wm_find(&g_wm, b)->title, "123456789012345678901234567890") == 0);
+}
+
 const TestCase wm_tests[] = {
     {"wm_boxes", test_wm_boxes},
     {"wm_start_menu", test_wm_start_menu},
@@ -300,5 +562,17 @@ const TestCase wm_tests[] = {
     {"wm_close", test_wm_close},
     {"wm_full_and_bad_args", test_wm_full_and_bad_args},
     {"wm_long_title_is_cut", test_wm_long_title_is_cut},
+    {"wm_set_resizable_bad_args", test_wm_set_resizable_bad_args},
+    {"wm_resize_hit", test_wm_resize_hit},
+    {"wm_resize_drag", test_wm_resize_drag},
+    {"wm_resize_drag_at_scale_2", test_wm_resize_drag_at_scale_2},
+    {"wm_resize_drag_ends", test_wm_resize_drag_ends},
+    {"wm_resizable_double_click_opening_size", test_wm_resizable_double_click_opening_size},
+    {"wm_resizable_maximize", test_wm_resizable_maximize},
+    {"wm_set_resizable_while_maximized", test_wm_set_resizable_while_maximized},
+    {"wm_move_resize", test_wm_move_resize},
+    {"wm_hidden", test_wm_hidden},
+    {"wm_hidden_stops_drag", test_wm_hidden_stops_drag},
+    {"wm_set_title", test_wm_set_title},
     {NULL, NULL},
 };

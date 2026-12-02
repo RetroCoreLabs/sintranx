@@ -21,14 +21,14 @@
 
 struct SxWinDemo
 {
+    SxProcTable *procs;
     SxWinService *w;
-    uint32_t owner;
+    uint32_t number; /* its process record */
     SDL_Thread *thread;
     SDL_AtomicInt running;
     SDL_AtomicInt clicks;
-    uint8_t memory[TEXT_AT + TEXT_SIZE];
-    SxWinNativeMemory native;
-    SxWinMemory mem;
+    uint8_t *memory;        /* TEXT_AT + TEXT_SIZE bytes, the record's */
+    const SxWinMemory *mem; /* access to it, the record's */
 };
 
 /* ---- one routine a call, so the program below reads like a list of calls ---- */
@@ -43,7 +43,7 @@ static void start(SxWinDemo *d, SxWinFunction f, uint32_t size)
 
 static int call(SxWinDemo *d)
 {
-    return sx_win_mon175(d->w, d->owner, &d->mem, 0);
+    return sx_win_mon175(d->w, d->number, d->mem, 0);
 }
 
 /* Put the text in the program's memory and its address and length in the block. */
@@ -146,9 +146,9 @@ static int SDLCALL demo_main(void *arg)
     return 0;
 }
 
-SxWinDemo *sx_windemo_start(SxWinService *w, uint32_t owner)
+SxWinDemo *sx_windemo_start(SxProcTable *t, SxWinService *w, const char *user)
 {
-    if (w == NULL || owner == 0)
+    if (t == NULL || w == NULL || user == NULL)
     {
         return NULL;
     }
@@ -157,21 +157,26 @@ SxWinDemo *sx_windemo_start(SxWinService *w, uint32_t owner)
     {
         return NULL;
     }
+    d->procs = t;
     d->w = w;
-    d->owner = owner;
-    d->native.base = d->memory;
-    d->native.size = sizeof d->memory;
-    d->mem = sx_win_native_memory(&d->native);
-    if (sx_win_add_program(w, owner) != SX_WIN_OK)
+    const SxProcStart s = {.name = "Window demo",
+                           .user = user,
+                           .what = "native program, MON 175B",
+                           .machine = SX_MACHINE_NATIVE,
+                           .session = 0, /* started from the desktop, in no session */
+                           .memory_size = TEXT_AT + TEXT_SIZE};
+    d->number = sx_proc_start(t, &s);
+    if (d->number == 0)
     {
         SDL_free(d);
         return NULL;
     }
+    d->mem = sx_proc_memory(t, d->number, &d->memory);
     SDL_SetAtomicInt(&d->running, 1);
     d->thread = SDL_CreateThread(demo_main, "windemo", d);
     if (d->thread == NULL)
     {
-        sx_win_release_owner(w, owner);
+        (void)sx_proc_end(t, d->number); /* just started: it is there */
         SDL_free(d);
         return NULL;
     }
@@ -188,13 +193,14 @@ int sx_windemo_clicks(const SxWinDemo *d)
     return (d != NULL) ? SDL_GetAtomicInt((SDL_AtomicInt *)&d->clicks) : 0;
 }
 
-void sx_windemo_stop(SxWinService *w, SxWinDemo *d)
+void sx_windemo_stop(SxWinDemo *d)
 {
     if (d == NULL)
     {
         return;
     }
-    sx_win_release_owner(w, d->owner); /* ends its wait; a later call by it is refused */
+    (void)sx_proc_stop(d->procs, d->number); /* ends its wait; a later call by it is refused */
     SDL_WaitThread(d->thread, NULL);
+    (void)sx_proc_end(d->procs, d->number); /* only here, so it is there */
     SDL_free(d);
 }

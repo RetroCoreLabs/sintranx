@@ -32,6 +32,7 @@
 #include "core.h"
 #include "kernel.h"
 #include "mcp.h"
+#include "proc.h"
 #include "tasks.h"
 #include "wm.h"
 
@@ -73,13 +74,12 @@ static SxRunner *s_runner;
  * its 175B handle. */
 static SxWinService *s_win;
 
-/* Running demo programs (start menu "Window demo") and their task list lines. Owner numbers
- * for native programs come from a counter until programs get a process record
- * (src/docs/plan-native-apps.md); they start high so they never meet a session number. */
+/* The process records of running programs (proc/proc.h): their numbers and what they hold. */
+static SxProcTable *s_procs;
+
+/* Running demo programs (start menu "Window demo"). */
 #define DEMOS_MAX 8
 static SxWinDemo *s_demos[DEMOS_MAX];
-static int s_demo_tasks[DEMOS_MAX];
-static uint32_t s_next_owner = 0x10000u;
 
 /* The MCP server (mcp.h): scripts and tests drive the terminals from outside. NULL when port
  * 5800 was taken; the program then runs without it. */
@@ -322,7 +322,11 @@ static void draw_taskbar(SDL_Renderer *r, SxWm *wm)
     const SxWindow *front = sx_wm_focused(wm);
     for (size_t n = 0; n < wm->count; n++)
     {
-        SxWindow *w = sx_wm_task_window(wm, n);
+        const SxWindow *w = sx_wm_task_window(wm, n);
+        if (w == NULL)
+        {
+            break; /* hidden windows have no button */
+        }
         SxRect b = sx_wm_task_button_rect(wm, n);
         if (w == front)
         {
@@ -347,7 +351,7 @@ static void draw(SDL_Renderer *r, SxWm *wm, bool blink)
     const SxWindow *front = sx_wm_focused(wm);
     for (size_t i = 0; i < wm->count; i++)
     {
-        if (!wm->windows[i].minimized)
+        if (!wm->windows[i].minimized && !wm->windows[i].hidden)
         {
             draw_window(r, &wm->windows[i], &wm->windows[i] == front, blink);
         }
@@ -591,28 +595,24 @@ static void menu_window_demo(SxWm *wm, int *next_number)
     {
         if (s_demos[i] == NULL)
         {
-            s_demos[i] = sx_windemo_start(s_win, s_next_owner++);
-            if (s_demos[i] != NULL)
-            {
-                s_demo_tasks[i] = sx_tasks_add(s_tasks, SX_TASK_USER, "Window demo",
-                                               "SYSTEM", "native program, MON 175B");
-            }
+            /* SYSTEM is the default user until the log-in exists (plan-native-apps.md). */
+            s_demos[i] = sx_windemo_start(
+                s_procs, s_win, (s_runner != NULL) ? sx_runner_user(s_runner) : "SYSTEM");
             return;
         }
     }
     SDL_Log("window demo: %d already running", DEMOS_MAX);
 }
 
-/* Demos that ended: free them and take their task lines away. all: stop the running ones too. */
+/* Demos that ended: end their records and free them. all: stop the running ones too. */
 static void demos_reap(bool all)
 {
     for (size_t i = 0; i < DEMOS_MAX; i++)
     {
         if (s_demos[i] != NULL && (all || !sx_windemo_running(s_demos[i])))
         {
-            sx_windemo_stop(s_win, s_demos[i]);
+            sx_windemo_stop(s_demos[i]);
             s_demos[i] = NULL;
-            (void)sx_tasks_remove(s_tasks, s_demo_tasks[i]);
         }
     }
 }
@@ -656,6 +656,143 @@ static const MenuEntry MENU[] = {
 };
 #define MENU_COUNT (sizeof MENU / sizeof MENU[0])
 _Static_assert(MENU_COUNT <= SX_WM_MENU_MAX, "the start menu holds SX_WM_MENU_MAX rows");
+
+/* The program window (MON 175B) that got the last mouse press, by desktop id, -1 none: it gets
+ * the moves and the release too, wherever the mouse is by then. */
+static int s_mouse_window = -1;
+
+/* The 175B bits for the keyboard's modifier keys. */
+static uint16_t win_modifiers(SDL_Keymod mod)
+{
+    return (uint16_t)((((mod & SDL_KMOD_SHIFT) != 0) ? SX_WIN_MOD_SHIFT : 0u) |
+                      (((mod & SDL_KMOD_CTRL) != 0) ? SX_WIN_MOD_CTRL : 0u) |
+                      (((mod & SDL_KMOD_ALT) != 0) ? SX_WIN_MOD_ALT : 0u));
+}
+
+/* The 175B bit for an SDL mouse button, 0 for one the call does not have. */
+static uint16_t win_button(Uint8 button)
+{
+    switch (button)
+    {
+    case SDL_BUTTON_LEFT:
+        return SX_WIN_BUTTON_LEFT;
+    case SDL_BUTTON_RIGHT:
+        return SX_WIN_BUTTON_RIGHT;
+    case SDL_BUTTON_MIDDLE:
+        return SX_WIN_BUTTON_MIDDLE;
+    default:
+        return 0;
+    }
+}
+
+/* Hand the mouse to a program window; x, y on the desktop. */
+static void program_mouse(const SxWindow *win, SxWinEventKind kind, int x, int y, uint16_t bits)
+{
+    const SxRect rc = sx_wm_content_rect(win);
+    sx_win_mouse(s_win, (uint32_t)(uintptr_t)win->content, kind, x - rc.x, y - rc.y, bits);
+}
+
+/* A press on the contents of a program window under the mouse, if it is one. */
+static void program_press(SxWm *wm, int x, int y, Uint8 button)
+{
+    const SxHit hit = sx_wm_hit(wm, x, y);
+    const SxWindow *win = (hit.kind == SX_HIT_CONTENT) ? sx_wm_find(wm, hit.window_id) : NULL;
+    const uint16_t bit = win_button(button);
+    if (win == NULL || win->kind != SX_CONTENT_PROGRAM || bit == 0)
+    {
+        return;
+    }
+    const SxRect rc = sx_wm_content_rect(win);
+    if (x >= rc.x && x < rc.x + rc.w && y >= rc.y && y < rc.y + rc.h)
+    {
+        s_mouse_window = win->id;
+        program_mouse(win, SX_WIN_EV_MOUSE_DOWN, x, y,
+                      (uint16_t)(bit | win_modifiers(SDL_GetModState())));
+    }
+}
+
+/* The mouse moved: the window that got the press, else the program window under it. */
+static void program_move(SxWm *wm, int x, int y, SDL_MouseButtonFlags held)
+{
+    const SxHit hit = sx_wm_hit(wm, x, y);
+    const int under = (hit.kind == SX_HIT_CONTENT) ? hit.window_id : -1;
+    const SxWindow *win = sx_wm_find(wm, (s_mouse_window >= 0) ? s_mouse_window : under);
+    if (win != NULL && win->kind == SX_CONTENT_PROGRAM)
+    {
+        const unsigned bits = (((held & SDL_BUTTON_LMASK) != 0) ? SX_WIN_BUTTON_LEFT : 0u) |
+                              (((held & SDL_BUTTON_RMASK) != 0) ? SX_WIN_BUTTON_RIGHT : 0u) |
+                              (((held & SDL_BUTTON_MMASK) != 0) ? SX_WIN_BUTTON_MIDDLE : 0u);
+        program_mouse(win, SX_WIN_EV_MOUSE_MOVE, x, y,
+                      (uint16_t)(bits | win_modifiers(SDL_GetModState())));
+    }
+}
+
+/* A button was released: the window that got the press is told. */
+static void program_release(SxWm *wm, int x, int y, Uint8 button)
+{
+    const SxWindow *win = sx_wm_find(wm, s_mouse_window);
+    const uint16_t bit = win_button(button);
+    if (win != NULL && bit != 0)
+    {
+        program_mouse(win, SX_WIN_EV_MOUSE_UP, x, y,
+                      (uint16_t)(bit | win_modifiers(SDL_GetModState())));
+    }
+    if (SDL_GetMouseState(NULL, NULL) == 0)
+    {
+        s_mouse_window = -1;
+    }
+}
+
+/* The 175B key code for a key without a character, 0 for none. */
+static uint16_t win_key(SDL_Keycode k)
+{
+    switch (k)
+    {
+    case SDLK_UP:
+        return SX_WIN_KEY_UP;
+    case SDLK_DOWN:
+        return SX_WIN_KEY_DOWN;
+    case SDLK_LEFT:
+        return SX_WIN_KEY_LEFT;
+    case SDLK_RIGHT:
+        return SX_WIN_KEY_RIGHT;
+    case SDLK_HOME:
+        return SX_WIN_KEY_HOME;
+    case SDLK_END:
+        return SX_WIN_KEY_END;
+    case SDLK_PAGEUP:
+        return SX_WIN_KEY_PAGE_UP;
+    case SDLK_PAGEDOWN:
+        return SX_WIN_KEY_PAGE_DOWN;
+    case SDLK_INSERT:
+        return SX_WIN_KEY_INSERT;
+    case SDLK_DELETE:
+        return SX_WIN_KEY_DELETE;
+    default:
+        return (k >= SDLK_F1 && k <= SDLK_F12) ? (uint16_t)(SX_WIN_KEY_F1 + (k - SDLK_F1)) : 0;
+    }
+}
+
+/* The front window when it is a program's: its handle, else 0. */
+static uint32_t program_focused(SxWm *wm)
+{
+    const SxWindow *win = sx_wm_focused(wm);
+    return (win != NULL && win->kind == SX_CONTENT_PROGRAM) ? (uint32_t)(uintptr_t)win->content
+                                                            : 0;
+}
+
+/* Typed text (UTF-8) for a program window: one event a character; a character that ISO 8859-1
+ * does not have gives none (window-call-design.md section 17). */
+static void program_text(uint32_t window, const char *utf8)
+{
+    for (Uint32 c = SDL_StepUTF8(&utf8, NULL); c != 0; c = SDL_StepUTF8(&utf8, NULL))
+    {
+        if (c <= 0xFFu)
+        {
+            sx_win_key(s_win, window, 0, (uint16_t)c, win_modifiers(SDL_GetModState()));
+        }
+    }
+}
 
 static void mouse_down(SxWm *wm, int x, int y, int clicks, int *next_number)
 {
@@ -709,8 +846,14 @@ static void win_sync(SxWm *wm)
                                   n.w, n.h, 1.0f);
         if (id >= 0)
         {
-            (void)sx_wm_set_boxes(wm, id, (n.flags & SX_WIN_FLAG_MINIMISE) != 0, false,
+            (void)sx_wm_set_boxes(wm, id, (n.flags & SX_WIN_FLAG_MINIMISE) != 0,
+                                  (n.flags & SX_WIN_FLAG_MAXIMISE) != 0,
                                   (n.flags & SX_WIN_FLAG_NO_CLOSE) == 0);
+            if ((n.flags & SX_WIN_FLAG_RESIZABLE) != 0)
+            {
+                (void)sx_wm_set_resizable(wm, id, SX_WIN_MIN_SIZE, SX_WIN_MIN_SIZE,
+                                          SX_WIN_MAX_SIZE, SX_WIN_MAX_SIZE);
+            }
         }
         sx_win_set_shown(s_win, n.handle, id); /* id < 0: no room; the program's window stays unseen */
     }
@@ -718,6 +861,32 @@ static void win_sync(SxWm *wm)
     {
         (void)sx_wm_close(wm, id);
     }
+    SxWinChange c;
+    while (sx_win_next_change(s_win, &c))
+    {
+        if (c.title_changed)
+        {
+            (void)sx_wm_set_title(wm, c.wm_id, c.title);
+        }
+        if (c.moved)
+        {
+            /* Refused while maximised: the size on screen goes back to the program below. */
+            (void)sx_wm_move_resize(wm, c.wm_id, c.x, c.y, c.w, c.h);
+        }
+        if (c.shown_changed)
+        {
+            (void)sx_wm_set_hidden(wm, c.wm_id, !c.shown);
+        }
+    }
+    for (size_t i = 0; i < wm->count; i++)
+    {
+        const SxWindow *win = &wm->windows[i];
+        if (win->kind == SX_CONTENT_PROGRAM)
+        {
+            sx_win_resized(s_win, (uint32_t)(uintptr_t)win->content, win->base_w, win->base_h);
+        }
+    }
+    sx_win_focus(s_win, program_focused(wm));
 }
 
 /* One SDL event. Returns false when the program should end. */
@@ -732,6 +901,7 @@ static bool handle_event(const SDL_Event *ev, SxWm *wm, int *next_number)
         sx_win_set_screen(s_win, ev->window.data1, ev->window.data2);
         break;
     case SDL_EVENT_MOUSE_BUTTON_DOWN:
+        program_press(wm, (int)ev->button.x, (int)ev->button.y, ev->button.button);
         if (ev->button.button == SDL_BUTTON_LEFT)
         {
             mouse_down(wm, (int)ev->button.x, (int)ev->button.y, (int)ev->button.clicks,
@@ -739,21 +909,37 @@ static bool handle_event(const SDL_Event *ev, SxWm *wm, int *next_number)
         }
         break;
     case SDL_EVENT_MOUSE_MOTION:
-        (void)sx_wm_mouse_move(wm, (int)ev->motion.x, (int)ev->motion.y);
+        if (!sx_wm_mouse_move(wm, (int)ev->motion.x, (int)ev->motion.y))
+        {
+            program_move(wm, (int)ev->motion.x, (int)ev->motion.y, ev->motion.state);
+        }
         break;
     case SDL_EVENT_MOUSE_BUTTON_UP:
         sx_wm_mouse_up(wm);
+        program_release(wm, (int)ev->button.x, (int)ev->button.y, ev->button.button);
         break;
     case SDL_EVENT_KEY_DOWN:
     {
         int b = key_byte(&ev->key);
-        if (b >= 0)
+        const uint32_t program = program_focused(wm);
+        const uint16_t code = win_key(ev->key.key);
+        if (program != 0 && (code != 0 || b >= 0))
+        {
+            sx_win_key(s_win, program, code, (uint16_t)((code != 0) ? 0 : b),
+                       win_modifiers(ev->key.mod));
+        }
+        else if (b >= 0)
         {
             send_key(wm, (uint16_t)b);
         }
         break;
     }
     case SDL_EVENT_TEXT_INPUT:
+        if (program_focused(wm) != 0)
+        {
+            program_text(program_focused(wm), ev->text.text);
+            break;
+        }
         /* 7-bit terminal: only ASCII characters go through. */
         for (const char *p = ev->text.text; *p != '\0'; p++)
         {
@@ -787,7 +973,8 @@ int main(int argc, char *argv[])
     }
     s_win = sx_win_create();
     s_tasks = sx_tasks_create();
-    if (s_tasks == NULL || s_win == NULL)
+    s_procs = sx_procs_create(s_win, s_tasks); /* NULL when either is */
+    if (s_procs == NULL)
     {
         SDL_Log("task list: %s", SDL_GetError());
         SDL_DestroyRenderer(ren);
@@ -854,6 +1041,7 @@ int main(int argc, char *argv[])
     {
         SDL_Log("the ND-100 machine did not start: %s", why);
     }
+    sx_runner_set_procs(s_runner, s_procs);
     /* A wrong user ends sintranx before the desktop. How SINTRAN III stores and checks a
      * password is not measured, so a given password is refused by name, never ignored. */
     bool login_ok = true;
@@ -962,6 +1150,8 @@ int main(int argc, char *argv[])
     (void)sx_tasks_remove(s_tasks, mcp_task);
     sx_runner_destroy(s_runner);
     s_runner = NULL;
+    sx_procs_destroy(s_procs);
+    s_procs = NULL;
     sx_win_destroy(s_win);
     s_win = NULL;
     (void)sx_tasks_remove(s_tasks, nd100_task);

@@ -3,8 +3,8 @@
 Outstanding work only; finished items are deleted. Owner's answers of 2026-12-02 are the
 source of every decision written as decided below.
 
-Next: W3, the process record (the window call is rebuilt to src/docs/window-call-design.md; the
-functions it still lacks are W2b). Also open: which national variants a terminal can show (check RetroTerm).
+Next: W4, ND programs reach the window call (the call is built to src/docs/window-call-design.md,
+the process record is src/proc). Also open: which national variants a terminal can show (check RetroTerm).
 
 ## What the owner asked for (2026-12-02)
 
@@ -49,16 +49,10 @@ functions it still lacks are W2b). Also open: which national variants a terminal
 ### W. The window call (MON 175B) - the main track
 
 What exists: `src/win/wincall`, built to `window-call-design.md` (its status paragraph names the
-functions), the desktop showing program windows, the native "Window demo". Outstanding:
+functions), the desktop showing program windows, the native "Window demo", the process record
+`src/proc` (every native, ND-100 and ND-500 program has a number from it, and the window call
+knows that number). Outstanding:
 
-- **W2b. The rest of the first functions** in the design's blocks 0-377, each with its block
-  added to the design first: 102 SET-TITLE, 103 MOVE-RESIZE, 104 SHOW-HIDE, 201 to 203 and 205
-  (destroy, properties, GET-TEXT), 301 to 304 (event data, timers, flush); events 3 to 13; the
-  resizable flag (the window manager resizes a window only by its scale today) and the maximise
-  button that needs it.
-- **W3. The process record** that owns a program's windows, elements, queues and pixel areas
-  (and later memory and files), freed when the program ends (decided above); owner numbers come
-  from it instead of the desktop's counter.
 - **W4. ND programs reach the call** - waits on nd-lang (agent started 2026-12-02): the
   ndmonlib host hook for an ND-100 entry, confirmation that a host may `mon_register` 175B for
   the ND-500, the name of the "wait requested" hook, and the lane-2 measurement of what 175B
@@ -85,7 +79,8 @@ functions), the desktop showing program windows, the native "Window demo". Outst
 - **W7. The drawing core** shared with Tektronix (`plan-tektronix.md` step 3), then the
   drawing stream and pixel areas on top of it.
 - **W8. Later, in stages** (research/ui-model-research.md section 6): more element kinds,
-  layout, text fields (sintranx edits), menus and dialogs, images, clipboard, GKS workstation
+  layout, text fields (sintranx edits; events 11 to 13), 301 GET-EVENT-DATA when the first event
+  has data too big for its record, menus and dialogs, images, clipboard, GKS workstation
   service, windows from other machines over XMSG.
 - **W9. After VM support exists** (whole SINTRAN III systems booted in nd100x/nd500x inside
   sintranx): programs inside a VM must
