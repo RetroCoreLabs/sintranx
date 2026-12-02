@@ -436,14 +436,39 @@ static void test_nd500_window(void)
     CHECK(rc == 0);
 }
 
-/* A second ND-500 program says whose machine it waits for, and its wait can be aborted. */
-static void test_machine_wait(void)
+/* Wait until a console's first row begins with text; says what was there when it does not. */
+static bool first_row_is(SxConsole *c, const char *text)
 {
-    const char *dom = getenv("SX_TEST_WINDOW_DOM");
-    CHECK(dom != NULL);
+    static char grid[SX_CONSOLE_ROWS][SX_CONSOLE_COLS];
+    bool is = false;
+    for (int n = 0; n < 500 && !is; n++)
+    {
+        const uint64_t gen = sx_console_read_grid(c, grid, NULL, NULL);
+        is = strncmp(grid[0], text, strlen(text)) == 0;
+        if (!is)
+        {
+            (void)sx_console_wait_change(c, gen, 20);
+        }
+    }
+    if (!is)
+    {
+        printf("first row: %.*s\n", SX_CONSOLE_COLS, grid[0]);
+    }
+    return is;
+}
+
+/* Two window programs of one machine: the second says whose machine it waits for; its wait can
+ * be aborted (abort), or ends when the first program ends. */
+static void machine_wait(SxProgKind kind, const char *dom, const char *told, bool abort)
+{
     char dir[] = "/tmp/sxwaitXXXXXX";
     CHECK(mkdtemp(dir) != NULL);
     CHECK(write_users(dir) == 0);
+    char path[600];
+    (void)snprintf(path, sizeof path, "%s/WIN.BPUN", dir);
+    static uint16_t program[W100_WORDS];
+    window_program(program, 0xFFFFFFFFu, false);
+    CHECK(write_bpun(path, program, W100_WORDS) == 0);
     SxKernel *k = sx_kernel_start();
     CHECK(sx_core_start(k, dir) == 0);
     char why[512] = "";
@@ -458,41 +483,104 @@ static void test_machine_wait(void)
         memset(&run[i], 0, sizeof run[i]);
         run[i].r = r;
         run[i].s = sx_session_create(r, c[i]);
-        run[i].kind = SX_PROG_ND500;
-        run[i].path = dom;
+        run[i].kind = kind;
+        run[i].path = (dom != NULL) ? dom : path;
         t[i] = SDL_CreateThread(win_run_thread, "window program", &run[i]);
         for (int n = 0; i == 0 && n < 1000 && sx_win_count(procs.w) < 2; n++)
         {
             SDL_Delay(5); /* the first has the machine and is at its wait */
         }
     }
-    static char grid[SX_CONSOLE_ROWS][SX_CONSOLE_COLS];
-    static const char TOLD[] = "WINDOW.DOM: waiting for the ND-500 machine; WINDOW.DOM is";
-    bool told = false;
-    for (int n = 0; n < 500 && !told; n++)
-    {
-        const uint64_t gen = sx_console_read_grid(c[1], grid, NULL, NULL);
-        told = strncmp(grid[0], TOLD, sizeof TOLD - 1) == 0;
-        if (!told)
-        {
-            (void)sx_console_wait_change(c[1], gen, 20);
-        }
-    }
-    CHECK(told);
+    CHECK(first_row_is(c[1], told));
     CHECK(sx_procs_count(procs.t) == 1); /* the waiting one does not run */
-    sx_session_abort(run[1].s);
-    SDL_WaitThread(t[1], NULL);
-    CHECK(run[1].rc == -1 && strcmp(run[1].msg, "aborted") == 0);
-    CHECK(SDL_GetAtomicInt(&run[0].done) == 0); /* the other goes on */
-    sx_session_abort(run[0].s);
-    SDL_WaitThread(t[0], NULL);
+    CHECK(sx_tasks_count(procs.tasks, SX_TASK_USER) == 1);
+    sx_session_abort(run[abort ? 1 : 0].s);
+    SDL_WaitThread(t[abort ? 1 : 0], NULL);
+    CHECK(run[abort ? 1 : 0].rc == -1 && strcmp(run[abort ? 1 : 0].msg, "aborted") == 0);
+    CHECK(SDL_GetAtomicInt(&run[abort ? 0 : 1].done) == 0); /* the other goes on */
+    for (int n = 0; n < 1000 && sx_win_count(procs.w) < 2; n++)
+    {
+        SDL_Delay(5); /* the other one is on the machine, with its window */
+    }
+    CHECK(sx_win_count(procs.w) == 2 && sx_procs_count(procs.t) == 1);
+    sx_session_abort(run[abort ? 0 : 1].s);
+    SDL_WaitThread(t[abort ? 0 : 1], NULL);
     for (int i = 0; i < 2; i++)
     {
         sx_session_destroy(r, run[i].s);
         sx_console_destroy(c[i]);
     }
     sx_runner_destroy(r);
-    procs_check_and_free(&procs, 1);
+    procs_check_and_free(&procs, abort ? 1 : 2);
+    CHECK(sx_core_stop(k) == 0);
+    sx_kernel_stop(k);
+    remove_tree(dir);
+}
+
+/* A second program of the same machine waits for it, on both machines. */
+static void test_machine_wait(void)
+{
+    const char *dom = getenv("SX_TEST_WINDOW_DOM");
+    CHECK(dom != NULL);
+    static const char TOLD500[] =
+        "WINDOW.DOM: waiting for the ND-500 machine; WINDOW.DOM is running on it ";
+    static const char TOLD100[] =
+        "WIN.BPUN: waiting for the ND-100 machine; WIN.BPUN is running on it ";
+    machine_wait(SX_PROG_ND500, dom, TOLD500, true);
+    machine_wait(SX_PROG_ND500, dom, TOLD500, false);
+    machine_wait(SX_PROG_ND100, NULL, TOLD100, true);
+    machine_wait(SX_PROG_ND100, NULL, TOLD100, false);
+}
+
+/* Run a file; its text must begin with before, the file's path and after (after NULL: with
+ * before alone). */
+static void text_of_run(SxRunner *r, SxSession *s, SxProgKind kind, const char *path,
+                        const char *before, const char *after)
+{
+    char msg[1024] = "";
+    char want[1400];
+    (void)snprintf(want, sizeof want, "%s%s%s", before, (after != NULL) ? path : "",
+                   (after != NULL) ? after : "");
+    CHECK(sx_run_program(r, s, kind, path, "", msg, sizeof msg) == -1);
+    if (strncmp(msg, want, strlen(want)) != 0)
+    {
+        printf("text '%s', expected '%s'\n", msg, want);
+    }
+    CHECK(strncmp(msg, want, strlen(want)) == 0);
+}
+
+/* The texts of runs that do not end by themselves. */
+static void test_run_texts(void)
+{
+    char dir[] = "/tmp/sxtxtXXXXXX";
+    CHECK(mkdtemp(dir) != NULL);
+    CHECK(write_users(dir) == 0);
+    SxKernel *k = sx_kernel_start();
+    CHECK(sx_core_start(k, dir) == 0);
+    char why[512] = "";
+    SxRunner *r = sx_runner_create(k, dir, why, sizeof why);
+    Procs procs;
+    procs_up(&procs, r);
+    SxConsole *c = sx_console_create();
+    SxSession *s = sx_session_create(r, c);
+    char path[600];
+    (void)snprintf(path, sizeof path, "%s/NONE.BPUN", dir);
+    text_of_run(r, s, SX_PROG_ND100, path, "Cannot open '", "': ");
+    (void)snprintf(path, sizeof path, "%s/HELD.BPUN", dir);
+    CHECK(write_bpun(path, PROGRAM, 8) == 0);
+    FILE *f = fopen(path, "r+b");
+    CHECK(f != NULL && fseek(f, -1, SEEK_END) == 0 && fputc(1, f) == 1 && fclose(f) == 0);
+    text_of_run(r, s, SX_PROG_ND100, path, "", ": a :BPUN that does not start by itself (action 1)");
+    static const uint16_t UNKNOWN_MON[] = {0153145, 0153000};
+    (void)snprintf(path, sizeof path, "%s/BADMON.BPUN", dir);
+    CHECK(write_bpun(path, UNKNOWN_MON, 2) == 0);
+    text_of_run(r, s, SX_PROG_ND100, path, "\n[STOP] MON 145B: no ND-100 calling form", NULL);
+    (void)snprintf(path, sizeof path, "%s/NONE.DOM", dir);
+    text_of_run(r, s, SX_PROG_ND500, path, "", ": ");
+    sx_session_destroy(r, s);
+    sx_console_destroy(c);
+    sx_runner_destroy(r);
+    procs_check_and_free(&procs, 4);
     CHECK(sx_core_stop(k) == 0);
     sx_kernel_stop(k);
     remove_tree(dir);
@@ -1066,6 +1154,7 @@ const TestCase run_tests[] = {
     {"nd100_window", test_nd100_window},
     {"nd500_window", test_nd500_window},
     {"machine_wait", test_machine_wait},
+    {"run_texts", test_run_texts},
     {"shell_file_commands", test_shell_file_commands},
     {"run_nd500_program", test_run_nd500_program},
     {"program_find", test_program_find},
