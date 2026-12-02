@@ -52,6 +52,7 @@
 #define SHELL_MS     30000u /* from the log-in to the request of a shell */
 #define TRIES_ONE    3      /* passwords tried over one connection */
 #define CLOSE_MS     2000u  /* the last text and the close go out within this */
+#define GOODBYE_MS   10000u /* the client's own end after ours */
 #define TEXT_PIECE   8192
 #define ROUNDS       8 /* pieces sent before what the client typed is looked at again */
 #define PASSWORD_MAX 512    /* longer texts are wrong */
@@ -82,6 +83,7 @@ typedef struct Conn
     char out[TEXT_PIECE]; /* taken from the line, not sent yet */
     size_t out_at;
     size_t out_n;
+    uint64_t moved; /* bytes given to the channel so far */
     bool more; /* there is more to send now */
     uint8_t rest[TEXT_PIECE]; /* read from the channel, not taken by the line yet */
     size_t rest_at;
@@ -429,6 +431,7 @@ static bool pump_out(Conn *c)
             return false; /* new keys are being agreed on, or the session is ending */
         }
         c->out_at += (size_t)n;
+        c->moved += (uint64_t)n;
     }
     c->more = true;
     return false;
@@ -506,6 +509,7 @@ static void run_terminal(Conn *c)
         pump_in(c);
         /* Before the pump: its text is all there. */
         const bool finished = sx_line_finished(c->line);
+        const uint64_t before = c->moved;
         const bool sent = pump_out(c);
         if (sx_line_overrun(c->line))
         {
@@ -514,7 +518,10 @@ static void run_terminal(Conn *c)
         }
         if (finished)
         {
-            end_by = (end_by == 0) ? SDL_GetTicks() + CLOSE_MS : end_by;
+            if (end_by == 0 || c->moved != before)
+            {
+                end_by = SDL_GetTicks() + CLOSE_MS; /* the client still reads */
+            }
             if (sent || SDL_GetTicks() >= end_by)
             {
                 return;
@@ -557,6 +564,22 @@ static void say_farewell(Conn *c)
     flush_out(c);
 }
 
+/* Until the client has ended the connection, within the time. Ended from this side while bytes of
+ * the client are on their way, the connection is reset, and the client can lose the last text and
+ * the exit status: it then ends with code 255. */
+static void wait_client(Conn *c)
+{
+    const uint64_t end = SDL_GetTicks() + GOODBYE_MS;
+    while ((ssh_get_status(c->ses) & (SSH_CLOSED | SSH_CLOSED_ERROR)) == 0 &&
+           SDL_GetTicks() < end && !stopping(c))
+    {
+        if (ssh_event_dopoll(c->ev, 1000) == SSH_ERROR)
+        {
+            return;
+        }
+    }
+}
+
 /* Say good-bye in the ssh way, if anybody is there. */
 static void end_channel(Conn *c)
 {
@@ -568,6 +591,7 @@ static void end_channel(Conn *c)
     (void)ssh_channel_send_eof(c->ch);
     (void)ssh_channel_close(c->ch);
     flush_out(c);
+    wait_client(c);
 }
 
 static void serve(Conn *c)

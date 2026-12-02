@@ -212,16 +212,22 @@ ndmonlib `mon_session.c`, not run here). An open Files window or editor takes no
 the session list. Settled by: more background programs' addresses measured on lane 2, and a way for a
 host without a console to give its first terminal number 1 (asked of nd-lang).
 
-## S22 - unit_ssh failed once in the sanitizer build, cause unknown
+## S22 - unit_ssh failed now and then: the client ended with 255 after LOGOUT - FIXED 2026-12-02
 
 Reported by the nd-lang session, 2026-12-02: one unit_ssh failure in a build-san run before f1a909d, not
 repeated; its log is lost, so which check failed is not known. At f1a909d 24 of 24 sanitizer entries passed
-there. Run 30 times in the sanitizer build on 2026-12-02 (at 708506a): 30 of 30 passed. The cause is still
-unknown. Settled by: the output of a failing run (keep it), then the cause.
+there. Run 30 times in the sanitizer build on 2026-12-02 (at 708506a): 30 of 30 passed.
 
 Failed once more, 2026-12-02, plain build, with four other tests and another session's valgrind beside it: the
 check was "the client ends with code 0 at LOGOUT" (`test_ssh_client.py`, after the log-out text and
 `test_many_connections`' log-ins; the code it ended with was not printed). The four runs after it passed.
+
+Cause: after the log-out text, exit status and channel close the server ended the connection at once. What the
+client still sent then reset it, and the client could lose the exit status. Forty copies of the suite beside
+each other, twice: 2 of 80 failed, both at a log-out. The server now waits for the client's own end (at most
+10 s; `net/ssh.c` wait_client); `test_client_ends_first` fails without that. After it: 600 of 600 runs passed in
+the plain build (60 copies, load average 27 to 64) and 160 of 160 in the sanitizer build (40 copies). Not known:
+whether the first failure, whose log is lost, was this one.
 
 ## S23 - A monitor call that never returns holds up Shutdown, quit and SIGTERM
 
@@ -242,10 +248,13 @@ call to the kernel thread made after the hash has begun is answered before the h
 hash was run on the kernel thread (tried once). Three runs of the password suite under valgrind beside
 memcheck_unit: each ended without a failed check.
 
-## S25 - memcheck_unit does not end within its 900 seconds on a busy host
+## S25 - memcheck_unit does not end within its 900 seconds on a busy host - FIXED 2026-12-02
 
 2026-12-02, load average 14.6 (other builds and valgrind runs beside it): stopped by its 900 second limit in
 the password suite. Before that, ssh_line_flood failed (test_ssh.c 477: its 30 seconds were over before the
 line was full, then 501) and nd100_limit failed in test_run.c as it was being written. Alone it took 484 s at
-a05cc70. Settled by: a run on a quiet host, then the 30 second wait of ssh_line_flood by order of events. Not
+a05cc70. Not
 raised: the limit.
+
+memcheck_unit is now one entry for each suite, 23, each with the 900 s limit (the same 23 as the runner's table).
+The waits of unit_ssh end at the text, key or end they wait for, with no time limit of their own.

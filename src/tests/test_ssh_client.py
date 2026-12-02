@@ -6,7 +6,8 @@ Copyright (C) 2026 RetroCore Labs
 
 Started by tests/test_ssh.c (the server runs in the test program) with the port and an empty
 folder. Users: LANE1 (secret1), LANE2 (secret2), NOPASS (no password). Nothing of the caller's
-own ssh settings or known hosts is used. Every wait is for a text or an end, with a time limit.
+own ssh settings or known hosts is used. Every wait is for a text or an end, with no time limit of
+its own: ctest's ends a run that hangs.
 """
 import fcntl
 import os
@@ -25,7 +26,6 @@ import time
 PORT = 0
 DIR = ""
 FAILED = []
-LIMIT = 60.0
 
 
 def check(ok, what):
@@ -65,9 +65,8 @@ class Session:
         self.at = 0
         self.code = None
 
-    def read_some(self, timeout):
-        if not select.select([self.fd], [], [], timeout)[0]:
-            return True
+    def read_some(self):
+        """Wait for text; False: the client has ended."""
         try:
             data = os.read(self.fd, 65536)
         except OSError:
@@ -75,34 +74,29 @@ class Session:
         self.text += data.decode("latin-1")
         return bool(data)
 
-    def wait(self, pattern, limit=LIMIT):
-        """The match of pattern in what came since the last wait; None: not in time."""
-        end = time.monotonic() + limit
+    def wait(self, pattern):
+        """The match of pattern in what came since the last wait; None: the client ended first."""
         more = True
         while True:
             m = re.compile(pattern).search(self.text, self.at)
             if m:
                 self.at = m.end()
                 return m
-            if not more or time.monotonic() > end:
+            if not more:
                 print("waited for", pattern, "got", repr(self.text[self.at:][-600:]), flush=True)
                 return None
-            more = self.read_some(0.5)
+            more = self.read_some()
 
     def send(self, text):
         os.write(self.fd, text.encode("latin-1"))
 
-    def ended(self, limit=LIMIT):
-        """Its exit code; None: it runs on."""
-        end = time.monotonic() + limit
-        while time.monotonic() < end:
-            alive = self.read_some(0.1)
-            pid, status = os.waitpid(self.pid, 0 if not alive else os.WNOHANG)
-            if pid:
-                self.code = os.waitstatus_to_exitcode(status)
-                os.close(self.fd)
-                return self.code
-        return None
+    def ended(self):
+        """Wait for its end. Its exit code."""
+        while self.read_some():
+            pass
+        self.code = os.waitstatus_to_exitcode(os.waitpid(self.pid, 0)[1])
+        os.close(self.fd)
+        return self.code
 
     def drop(self):
         """The line drops: the client dies without a word (its PID is our child's)."""
@@ -129,7 +123,7 @@ def log_out(s):
 
 def refused(user, password, extra=(), command=()):
     r = subprocess.run(options(user, extra) + list(command), env=environment(password), text=True,
-                       stdin=subprocess.DEVNULL, capture_output=True, timeout=LIMIT, check=False)
+                       stdin=subprocess.DEVNULL, capture_output=True, check=False)
     return r.returncode, r.stdout, r.stderr
 
 
@@ -239,8 +233,8 @@ def test_slow_reader():
     # a is not read from here: its buffers fill up, and nobody else notices.
     for i in range(20):
         b.send("LIST-FILES ,TERMINAL\r")
-        check(b.wait("OWN:DATA", 10) is not None, "answer %d while another does not read" % i)
-        b.wait("@", 10)
+        check(b.wait("OWN:DATA") is not None, "answer %d while another does not read" % i)
+        b.wait("@")
     a.text = ""
     a.at = 0
     check(a.wait("XXXXXXXX") is not None, "the flood goes on when it is read")
@@ -252,38 +246,87 @@ def test_slow_reader():
 
 def test_many_connections():
     s = logged_in("LANE2", "secret2")
-    quiet = [socket.create_connection(("127.0.0.1", PORT), 10) for _ in range(12)]
+    quiet = [socket.create_connection(("127.0.0.1", PORT)) for _ in range(12)]
     served = 0
     for q in quiet:
-        q.settimeout(10)
         try:
             served += q.recv(64).startswith(b"SSH-2.0-")
         except OSError:
             pass
     check(0 < served <= 4, "of 12 half-open connections, %d were served" % served)
     s.send("LIST-FILES ,TERMINAL\r")
-    check(s.wait("OWN:DATA", 10) is not None, "answer with half-open connections there")
+    check(s.wait("OWN:DATA") is not None, "answer with half-open connections there")
     for q in quiet:
         q.close()
     for junk in (b"\0" * 70000, b"GET / HTTP/1.0\r\n\r\n", b"SSH-2.0-x\r\n" + os.urandom(5000),
                  b"SSH-2.0-" + b"A" * 60000):
         try:
-            with socket.create_connection(("127.0.0.1", PORT), 10) as q:
-                q.settimeout(10)
+            with socket.create_connection(("127.0.0.1", PORT)) as q:
                 q.sendall(junk)
                 q.recv(64)
         except OSError:
             pass  # thrown out: as it should be
     s.send("OK:BPUN\r")
-    check(s.wait("OK\r\n", 20) is not None, "answer after the junk")
+    check(s.wait("OK\r\n") is not None, "answer after the junk")
     log_out(s)
+
+
+def proxy(near, far, early, holding):
+    """Pass bytes on between the client (near) and the server (far). When holding is set, what the
+    server sends is kept until it has sent nothing for a second: a server that ends without
+    waiting for the client does so while its bytes are kept, and early is set."""
+    kept = b""
+    sources = [near, far]
+    while True:
+        ready = select.select(sources, [], [], 1.0 if kept else None)[0]
+        if near in ready:
+            data = near.recv(65536)
+            if data:
+                far.sendall(data)
+            else:
+                sources.remove(near)
+                far.shutdown(socket.SHUT_WR)
+        if far in ready:
+            data = far.recv(65536)
+            if not data:
+                if kept:
+                    early.set()
+                    near.sendall(kept)
+                near.close()
+                return
+            kept += data
+        if kept and (not ready or not holding.is_set()):
+            near.sendall(kept)
+            kept = b""
+
+
+def test_client_ends_first():
+    """After LOGOUT the server waits for the client's own end of the connection: ended from its
+    side, what the client still sends resets the connection, and the client can lose the exit
+    status (it then ended with code 255)."""
+    global PORT
+    with socket.create_server(("127.0.0.1", 0)) as door:
+        real, PORT = PORT, door.getsockname()[1]
+        s = Session("LANE1", "secret1")
+        PORT = real
+        near = door.accept()[0]
+    far = socket.create_connection(("127.0.0.1", PORT))
+    early = threading.Event()
+    holding = threading.Event()
+    t = threading.Thread(target=proxy, args=(near, far, early, holding), daemon=True)
+    t.start()
+    check(s.wait("@") is not None, "a prompt")
+    holding.set()
+    log_out(s)
+    t.join()
+    far.close()
+    check(not early.is_set(), "the server waits for the client's end")
 
 
 def test_no_terminal():
     """ssh -T with the lines on standard input, the end of it ends the session."""
     r = subprocess.run(options("LANE1", ("-T",)), env=environment("secret1"), text=True,
-                       input="LIST-FILES ,TERMINAL\nLOGOUT\n", capture_output=True, timeout=LIMIT,
-                       check=False)
+                       input="LIST-FILES ,TERMINAL\nLOGOUT\n", capture_output=True, check=False)
     check(r.returncode == 0 and "OWN:DATA" in r.stdout and "--EXIT--" in r.stdout,
           "lines on standard input: " + repr(r.stdout[-300:]))
 
@@ -305,7 +348,7 @@ def main():
     PORT = int(sys.argv[1])
     DIR = sys.argv[2]
     for t in (test_refusals, test_session, test_characters, test_size, test_only_a_shell, test_two, test_slow_reader,
-              test_many_connections, test_no_terminal):
+              test_many_connections, test_client_ends_first, test_no_terminal):
         start = time.monotonic()
         t()
         print("%s: %.1f s" % (t.__name__, time.monotonic() - start), flush=True)

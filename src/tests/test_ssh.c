@@ -404,9 +404,41 @@ static void sys_down(Sys *y)
     remove_tree(y->dir);
 }
 
-static void no_wake(void *ctx)
+/* A line's wake: text to take, or its shell ended. */
+static void wake(void *ctx)
 {
-    (void)ctx;
+    SDL_SignalSemaphore(ctx);
+}
+
+/* Wait until that much text has not been taken. ctest's time limit ends a run that hangs. */
+static void wait_text(SxLine *l, SDL_Semaphore *woken, size_t most)
+{
+    while (sx_line_waiting(l) < most && !sx_line_finished(l))
+    {
+        SDL_WaitSemaphore(woken);
+    }
+}
+
+/* Take text until what came since the last take has the character. */
+static bool take_until(SxLine *l, SDL_Semaphore *woken, char ch)
+{
+    char buf[512];
+    for (;;)
+    {
+        const size_t n = sx_line_take(l, buf, sizeof buf);
+        if (memchr(buf, ch, n) != NULL)
+        {
+            return true;
+        }
+        if (n == 0 && sx_line_finished(l))
+        {
+            return false;
+        }
+        if (n == 0)
+        {
+            SDL_WaitSemaphore(woken);
+        }
+    }
 }
 
 static int setting(const char *text, SxSshOptions *o)
@@ -463,18 +495,15 @@ static void test_line_flood(void)
     Sys y;
     sys_up(&y);
     char why[256];
-    const SxLineStart start = {y.r, y.tasks, "LANE1", 0, "test", "xterm", no_wake, NULL};
+    SDL_Semaphore *woken = SDL_CreateSemaphore(0);
+    const SxLineStart start = {y.r, y.tasks, "LANE1", 0, "test", "xterm", wake, woken};
     SxLine *l = sx_line_open(&start, why, sizeof why);
     CHECK(l != NULL);
     char buf[1024];
     static const char LINE[] = "FLOOD:BPUN\r";
     CHECK(sx_line_put(l, (const uint8_t *)LINE, sizeof LINE - 1) == sizeof LINE - 1);
-    const uint64_t end = SDL_GetTicks() + 30000;
-    while (sx_line_waiting(l) < SX_LINE_HIGH && SDL_GetTicks() < end)
-    {
-        SDL_Delay(1);
-    }
-    CHECK(SDL_GetTicks() < end);
+    wait_text(l, woken, SX_LINE_HIGH);
+    CHECK(!sx_line_finished(l));
     /* Keys are taken in all the same, up to the room for them. */
     CHECK(sx_line_put(l, (const uint8_t *)"z", 1) == 1);
     size_t typed = 1;
@@ -502,6 +531,7 @@ static void test_line_flood(void)
     CHECK(!sx_line_overrun(l));
     CHECK(!sx_line_finished(l));
     sx_line_close(l); /* ends the program */
+    SDL_DestroySemaphore(woken);
     sys_down(&y);
 }
 
@@ -511,29 +541,34 @@ static void test_line_drop_drops_typeahead(void)
     Sys y;
     sys_up(&y);
     char why[256];
-    const SxLineStart start = {y.r, y.tasks, "LANE1", 0, "test", "xterm", no_wake, NULL};
+    SDL_Semaphore *woken = SDL_CreateSemaphore(0);
+    const SxLineStart start = {y.r, y.tasks, "LANE1", 0, "test", "xterm", wake, woken};
     SxLine *l = sx_line_open(&start, why, sizeof why);
     CHECK(l != NULL);
-    static const char LINES[] = "ECHO:BPUN\r";
-    (void)sx_line_put(l, (const uint8_t *)LINES, sizeof LINES - 1);
-    char buf[512];
-    size_t n = 0;
-    const uint64_t end = SDL_GetTicks() + 30000;
-    while (SDL_GetTicks() < end && memchr(buf, '?', n) == NULL)
-    {
-        n = sx_line_take(l, buf, sizeof buf);
-        SDL_Delay(1);
-    }
-    CHECK(memchr(buf, '?', n) != NULL);
+    /* The program asks for no key, so the line behind it stays in the keys. */
+    static const char LINES[] = "FLOOD:BPUN\rCREATE-FILE LATE:DATA,0\r";
+    CHECK(sx_line_put(l, (const uint8_t *)LINES, sizeof LINES - 1) == sizeof LINES - 1);
+    wait_text(l, woken, SX_LINE_HIGH);
     sx_line_close(l);
     char made[600];
-    (void)snprintf(made, sizeof made, "%s/LANE1/LATE.DATA", y.dir);
-    l = sx_line_open(&start, why, sizeof why);
-    static const char LATE[] = "ECHO:BPUN\rqCREATE-FILE LATE:DATA,0\r";
-    (void)sx_line_put(l, (const uint8_t *)LATE, 10);
-    (void)sx_line_close(l); /* the shell had no time or a little: the program at most */
     struct stat st;
+    (void)snprintf(made, sizeof made, "%s/LANE1/LATE.DATA", y.dir);
     CHECK(stat(made, &st) != 0);
+    /* Not dropped, the same line makes the file: the program ends by its own. */
+    l = sx_line_open(&start, why, sizeof why);
+    CHECK(l != NULL);
+    static const char KEPT[] = "ECHO:BPUN\r";
+    static const char REST[] = "qCREATE-FILE LATE:DATA,0\rEXIT\r";
+    CHECK(sx_line_put(l, (const uint8_t *)KEPT, sizeof KEPT - 1) == sizeof KEPT - 1);
+    CHECK(take_until(l, woken, '?'));
+    CHECK(sx_line_put(l, (const uint8_t *)REST, sizeof REST - 1) == sizeof REST - 1);
+    while (!sx_line_finished(l))
+    {
+        SDL_WaitSemaphore(woken);
+    }
+    sx_line_close(l);
+    CHECK(stat(made, &st) == 0);
+    SDL_DestroySemaphore(woken);
     sys_down(&y);
 }
 
