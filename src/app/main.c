@@ -800,6 +800,7 @@ int main(int argc, char *argv[])
     /* --user NAME [--password TEXT]: the desktop's user, the log-in shortcut until the log-in
      * screen exists (src/docs/plan-native-apps.md step 1). Without it: SYSTEM. */
     const char *login_user = NULL;
+    const char *open_row = NULL; /* --open: a start menu row run at start */
     const char *login_password = NULL;
     Uint64 exit_after_ms = 0; /* --exit-after MS: end by itself (the ctest run checks) */
     for (int i = 1; i + 1 < argc; i++)
@@ -815,6 +816,10 @@ int main(int argc, char *argv[])
         else if (SDL_strcmp(argv[i], "--password") == 0)
         {
             login_password = argv[i + 1];
+        }
+        else if (SDL_strcmp(argv[i], "--open") == 0)
+        {
+            open_row = argv[i + 1];
         }
         else if (SDL_strcmp(argv[i], "--exit-after") == 0)
         {
@@ -883,6 +888,22 @@ int main(int argc, char *argv[])
     if (login_ok && terminal_open(&wm, next_number) != NULL)
     {
         next_number++;
+    }
+    if (login_ok && open_row != NULL)
+    {
+        size_t row = 0;
+        while (row < MENU_COUNT && SDL_strcasecmp(MENU[row].label, open_row) != 0)
+        {
+            row++;
+        }
+        if (row < MENU_COUNT)
+        {
+            MENU[row].open(&wm, &next_number);
+        }
+        else
+        {
+            SDL_Log("--open %s: no such start menu row", open_row);
+        }
     }
     SDL_StartTextInput(win);
 

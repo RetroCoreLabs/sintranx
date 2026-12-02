@@ -78,6 +78,7 @@ src/build.sh test       # build, then every ctest entry: unit suites, a real run
 src/build.sh sanitize   # build-san/ with the address and undefined-behaviour sanitizers, tests
 src/build.sh all        # test, then sanitize: what CI runs
 build/sintranx --root <folder>                     # the SINTRAN root folder
+build/sintranx --open "Window demo"                # also run a start menu row at start
 build/sintranx_unit_tests --suite kernel           # one suite
 build/sintranx_unit_tests editor                   # tests whose name contains "editor"
 ```
