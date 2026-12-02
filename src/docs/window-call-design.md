@@ -30,6 +30,14 @@ it is updated in the same piece of work as every change here.
 | ND-500 | `CALLG` to segment 31 offset 175B, argument 1 = the block address **(decided)** | byte address |
 | native | `sx_mon175(block)` from the SDK; the same bytes | host pointer, never stored |
 
+**ND-100 background programs use the call too** (owner, 2026-12-02): a program started from a
+terminal, not only RT programs, may open windows and wait for events. In sintranx the call is
+answered by sintranx through ndmonlib's ND-100 host hook (`mon_nd100_set_host_call`, ndmonlib
+e8c55be), so the background program is not stopped. Measured on lane 2 (nd-lang
+`docs/measurements/mon-175b-2026-12-02.md`): the real SINTRAN III ends a background program
+that calls 175B with "ILLEGAL MONITOR CALL"; inside a booted SINTRAN (W9) the patch must
+therefore cover background programs, not only RT programs.
+
 The call copies the block in, checks it, does the job, and copies the outputs back into the
 same block. The return: the status word in the block, and on the ND-100 also in A
 **(decided)**. sintranx never keeps a pointer into a program's memory after a call.

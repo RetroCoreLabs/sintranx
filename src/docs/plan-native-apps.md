@@ -72,6 +72,10 @@ version, written before the decisions above. Outstanding:
   does today (ND-100 background program, ND-500 CALLG). Then the copy-in/copy-out of the
   record from ND memory (word addresses on the ND-100, byte addresses on the ND-500) and the
   175B YAML `calling:` block.
+  Done by nd-lang 2026-12-02: the ND-100 host hook (ndmonlib e8c55be) and the lane-2
+  measurement; the wait of a call's own is being built by nd-lang. **ND-100 background
+  programs must be able to do UI through 175B** (owner, 2026-12-02): a W4 test runs a
+  background program (started from a terminal) that opens a window, gets a click and closes.
 - **W5. The graphics library**, one description, three builds: native C (SDK), ND-100 and
   ND-500 from one PLANC source with the real compilers; float-to-fixed rounding to nearest,
   too-big values refused; record helpers; the drawing batch buffer. One shared test program
