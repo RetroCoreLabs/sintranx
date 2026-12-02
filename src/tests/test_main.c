@@ -31,7 +31,7 @@ typedef struct
 static const Suite SUITES[] = {
     {"console", CONSOLE_TESTS}, {"shell", SHELL_TESTS},   {"wm", WM_TESTS},
     {"tasks", TASKS_TESTS},     {"kernel", KERNEL_TESTS}, {"core", CORE_TESTS},
-    {"run", RUN_TESTS}, {"mcp", MCP_TESTS}, {"native", NATIVE_TESTS}, {"files", FILES_TESTS},
+    {"run", RUN_TESTS}, {"mcp", MCP_TESTS}, {"native", NATIVE_TESTS}, {"files", FILES_TESTS}, {"wincall", WINCALL_TESTS},
 };
 
 /* Run the tests of one suite that match filter (NULL: all); adds to run and failed. */

@@ -21,9 +21,11 @@
  */
 #include <SDL3/SDL.h>
 #include <SDL3/SDL_main.h>
+#include <stdint.h>
 #include <stdio.h>
 
 #include "files.h"
+#include "wincall.h"
 #include "console.h"
 #include "shell.h"
 #include "core.h"
@@ -65,6 +67,10 @@ static SxTasks *s_tasks;
 /* Runs programs (run.h). Made after the SINTRAN core started, before any terminal; NULL when
  * the core or the machine did not start (the shell then says a program cannot be run). */
 static SxRunner *s_runner;
+
+/* MON 175B: the windows programs open (win/wincall.h). A program window's content pointer is
+ * its 175B handle. */
+static SxWinService *s_win;
 
 /* The MCP server (mcp.h): scripts and tests drive the terminals from outside. NULL when port
  * 5800 was taken; the program then runs without it. */
@@ -260,6 +266,10 @@ static void draw_window(SDL_Renderer *r, const SxWindow *win, bool front, bool b
     if (win->kind == SX_CONTENT_TASKS)
     {
         draw_tasks(r, sx_wm_content_rect(win), win->scale);
+    }
+    else if (win->kind == SX_CONTENT_PROGRAM)
+    {
+        sx_win_draw(r, s_win, (uint16_t)(uintptr_t)win->content, sx_wm_content_rect(win));
     }
     else if (win->kind == SX_CONTENT_FILES)
     {
@@ -602,12 +612,26 @@ static void mouse_down(SxWm *wm, int x, int y, int clicks, int *next_number)
     }
     else if (hit.kind == SX_HIT_CLOSE)
     {
-        close_window(wm, hit.window_id);
+        const SxWindow *win = sx_wm_find(wm, hit.window_id);
+        if (win != NULL && win->kind == SX_CONTENT_PROGRAM)
+        {
+            /* The program owns its window: it gets a CLOSE event and decides. */
+            sx_win_close_box(s_win, (uint16_t)(uintptr_t)win->content);
+        }
+        else
+        {
+            close_window(wm, hit.window_id);
+        }
     }
     else if (hit.kind == SX_HIT_CONTENT)
     {
         SxWindow *win = sx_wm_find(wm, hit.window_id);
-        if (win != NULL && win->kind == SX_CONTENT_FILES)
+        if (win != NULL && win->kind == SX_CONTENT_PROGRAM)
+        {
+            const SxRect rc = sx_wm_content_rect(win);
+            sx_win_click(s_win, (uint16_t)(uintptr_t)win->content, x - rc.x, y - rc.y);
+        }
+        else if (win != NULL && win->kind == SX_CONTENT_FILES)
         {
             SxFilesAction act;
             sx_files_click(((FilesWin *)win->content)->files, sx_wm_content_rect(win), x, y,
@@ -617,6 +641,26 @@ static void mouse_down(SxWm *wm, int x, int y, int clicks, int *next_number)
                 start_in_terminal(wm, next_number, act.program);
             }
         }
+    }
+}
+
+/* Program windows (MON 175B): show the ones opened since the last frame, close the ones closed
+ * or released. Runs on the UI thread once a frame. */
+static void win_sync(SxWm *wm)
+{
+    char title[SX_WIN_TEXT_MAX];
+    int w = 0;
+    int h = 0;
+    for (uint16_t handle = sx_win_next_new(s_win, title, &w, &h); handle != 0;
+         handle = sx_win_next_new(s_win, title, &w, &h))
+    {
+        const int id = sx_wm_open(wm, title, SX_CONTENT_PROGRAM, (void *)(uintptr_t)handle, w, h,
+                                  1.0f);
+        sx_win_set_shown(s_win, handle, id); /* id < 0: no room; the program's window stays unseen */
+    }
+    for (int id = sx_win_next_gone(s_win); id >= 0; id = sx_win_next_gone(s_win))
+    {
+        (void)sx_wm_close(wm, id);
     }
 }
 
@@ -684,8 +728,9 @@ int main(int argc, char *argv[])
         SDL_Quit();
         return 1;
     }
+    s_win = sx_win_create();
     s_tasks = sx_tasks_create();
-    if (s_tasks == NULL)
+    if (s_tasks == NULL || s_win == NULL)
     {
         SDL_Log("task list: %s", SDL_GetError());
         SDL_DestroyRenderer(ren);
@@ -811,6 +856,7 @@ int main(int argc, char *argv[])
             } while (SDL_PollEvent(&ev));
         }
         ui_run_queue(&wm, &next_number);
+        win_sync(&wm);
         if (s_quit)
         {
             running = false;
@@ -834,6 +880,8 @@ int main(int argc, char *argv[])
     (void)sx_tasks_remove(s_tasks, mcp_task);
     sx_runner_destroy(s_runner);
     s_runner = NULL;
+    sx_win_destroy(s_win);
+    s_win = NULL;
     (void)sx_tasks_remove(s_tasks, nd100_task);
     if (core_up)
     {

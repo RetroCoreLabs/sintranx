@@ -58,7 +58,8 @@ typedef enum
 {
     SX_CONTENT_TERMINAL = 0,
     SX_CONTENT_TASKS, /* the task manager: a text list, no keyboard */
-    SX_CONTENT_FILES  /* the file browser (apps/files.h): mouse, no keyboard yet */
+    SX_CONTENT_FILES,  /* the file browser (apps/files.h): mouse, no keyboard yet */
+    SX_CONTENT_PROGRAM /* a window a program opened with MON 175B (win/wincall.h) */
 } SxContentKind;
 
 typedef struct
