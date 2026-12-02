@@ -5,6 +5,11 @@
 # SPDX-License-Identifier: GPL-2.0-only
 # Copyright (C) 2026 RetroCore Labs
 
+# Windows folders that WSL puts in PATH are left out: CMake derives search folders from PATH, and
+# each lookup there goes through WSL's slow Windows file access (set-up measured 2026-12-02: 9 s
+# without them; with them a traced run was cut off at 280 s). Nothing is taken from them.
+export PATH := $(shell printf '%s' "$$PATH" | tr ':' '\n' | grep -v '^/mnt/' | paste -sd: -)
+
 # The full path, found by the shell: make runs a program by searching PATH itself and stops at
 # the first entry with that name even when it is a folder (emsdk puts .../emscripten, which
 # holds a folder "cmake", early in PATH: "make: cmake: Permission denied"). The shell's lookup
