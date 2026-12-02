@@ -481,13 +481,6 @@ static void send_key(SxWm *wm, uint16_t key)
     }
 }
 
-/* The start menu, top to bottom. Only consoles for now (src/docs/PLAN.md). */
-enum
-{
-    MENU_CONSOLE = 0,
-    MENU_TASKS
-};
-static const char *const MENU_ITEMS[] = {"Console", "Task manager"};
 
 /* Open the task manager, or bring the open one to the front: there is only one. */
 static void tasks_open(SxWm *wm)
@@ -504,19 +497,42 @@ static void tasks_open(SxWm *wm)
                      TERM_DEF_SCALE);
 }
 
+static void menu_new_terminal(SxWm *wm, int *next_number)
+{
+    if (terminal_open(wm, *next_number) != NULL)
+    {
+        (*next_number)++;
+    }
+}
+
+static void menu_task_manager(SxWm *wm, int *next_number)
+{
+    (void)next_number;
+    tasks_open(wm);
+}
+
+/* The start menu, top to bottom: one row a program sintranx can open. A new program (the file
+ * browser next, src/docs/PLAN.md) is one more row here; the window manager only shows the
+ * labels, and a click calls the row's open function. */
+typedef struct
+{
+    const char *label;
+    void (*open)(SxWm *wm, int *next_number);
+} MenuEntry;
+
+static const MenuEntry MENU[] = {
+    {"New terminal", menu_new_terminal},
+    {"Task manager", menu_task_manager},
+};
+#define MENU_COUNT (sizeof MENU / sizeof MENU[0])
+_Static_assert(MENU_COUNT <= SX_WM_MENU_MAX, "the start menu holds SX_WM_MENU_MAX rows");
+
 static void mouse_down(SxWm *wm, int x, int y, int clicks, int *next_number)
 {
     SxHit hit = sx_wm_mouse_down(wm, x, y, clicks);
-    if (hit.kind == SX_HIT_MENU_ITEM && hit.item == MENU_CONSOLE)
+    if (hit.kind == SX_HIT_MENU_ITEM && hit.item >= 0 && (size_t)hit.item < MENU_COUNT)
     {
-        if (terminal_open(wm, *next_number) != NULL)
-        {
-            (*next_number)++;
-        }
-    }
-    else if (hit.kind == SX_HIT_MENU_ITEM && hit.item == MENU_TASKS)
-    {
-        tasks_open(wm);
+        MENU[hit.item].open(wm, next_number);
     }
     else if (hit.kind == SX_HIT_CLOSE)
     {
@@ -661,7 +677,12 @@ int main(int argc, char *argv[])
                            : -1;
     static SxWm wm;
     sx_wm_init(&wm, DESK_W, DESK_H);
-    sx_wm_set_menu(&wm, MENU_ITEMS, sizeof MENU_ITEMS / sizeof MENU_ITEMS[0]);
+    const char *menu_labels[MENU_COUNT];
+    for (size_t i = 0; i < MENU_COUNT; i++)
+    {
+        menu_labels[i] = MENU[i].label;
+    }
+    sx_wm_set_menu(&wm, menu_labels, MENU_COUNT);
     int next_number = 1;
     if (terminal_open(&wm, next_number) != NULL)
     {
