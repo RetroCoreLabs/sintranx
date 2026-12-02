@@ -37,6 +37,7 @@
 #include "native_programs.h"
 #include "notice.h"
 #include "proc.h"
+#include "reaper.h"
 #include "run.h"
 #include "session.h"
 #include "tasks.h"
@@ -76,6 +77,9 @@ static SxTasks *s_tasks;
 /* The log-in sessions (session/session.h), and the one the desktop shows; 0: none. */
 static SxLogins *s_logins;
 static uint32_t s_login;
+
+/* Ends closed terminals, so this thread does not wait for what runs in them. */
+static SxReaper *s_reaper;
 
 /* Runs programs (run.h). Made after the SINTRAN core started, before any terminal; NULL when
  * the core or the machine did not start (the shell then says a program cannot be run). */
@@ -190,15 +194,10 @@ static Terminal *terminal_open(SxWm *wm, int number)
     return t;
 }
 
-/* Stop the terminal's shell and free it. The window must already be off the desktop. */
-static void terminal_free(Terminal *t)
+/* The reaper's part of a terminal's end: wait for its shell and free it. */
+static void terminal_reap(void *arg)
 {
-    if (t == NULL)
-    {
-        return;
-    }
-    sx_session_abort(t->session); /* a program running there ends at its next slice */
-    sx_console_close(t->con);     /* the shell's (or the program's) key read returns -1 */
+    Terminal *t = arg;
     if (t->shell != NULL)
     {
         SDL_WaitThread(t->shell, NULL);
@@ -208,6 +207,19 @@ static void terminal_free(Terminal *t)
     sx_console_destroy(t->con);
     (void)sx_tasks_remove(s_tasks, t->task_id); /* -1 when it had no entry: nothing to do */
     SDL_free(t);
+}
+
+/* End a terminal. The window must already be off the desktop. Does not wait for its end. */
+static void terminal_end(Terminal *t)
+{
+    if (t == NULL)
+    {
+        return;
+    }
+    sx_session_abort(t->session); /* a program running there ends at its next slice */
+    sx_console_close(t->con);     /* the shell's (or the program's) key read returns -1 */
+    sx_mcp_hide_terminal(s_mcp, t->number);
+    sx_reaper_add(s_reaper, terminal_reap, t);
 }
 
 static void fill(SDL_Renderer *r, SxRect rc, Uint8 red, Uint8 green, Uint8 blue)
@@ -398,7 +410,7 @@ static void close_window(SxWm *wm, int id)
     Terminal *t = (win->kind == SX_CONTENT_TERMINAL) ? (Terminal *)win->content : NULL;
     FilesWin *fw = (win->kind == SX_CONTENT_FILES) ? (FilesWin *)win->content : NULL;
     (void)sx_wm_close(wm, id);
-    terminal_free(t);
+    terminal_end(t);
     if (fw != NULL)
     {
         (void)sx_program_closed(s_subsystems, fw->number); /* started by this window: it is there */
@@ -1171,6 +1183,7 @@ int main(int argc, char *argv[])
         return 1;
     }
     s_win = sx_win_create();
+    s_reaper = sx_reaper_create();
     s_logins = sx_logins_create();
     s_tasks = sx_tasks_create(s_logins);
     s_procs = sx_procs_create(s_win, s_tasks, s_logins); /* NULL when either is */
@@ -1359,6 +1372,8 @@ int main(int argc, char *argv[])
     {
         close_window(&wm, wm.windows[wm.count - 1].id);
     }
+    sx_reaper_destroy(s_reaper); /* waits for every terminal */
+    s_reaper = NULL;
     sx_mcp_stop(s_mcp);
     SDL_DestroyCondition(s_ui_done);
     SDL_DestroyMutex(s_ui_lock);

@@ -141,6 +141,23 @@ int sx_mcp_add_terminal(SxMcp *m, int number, SxConsole *con, SxSession *session
     return rc;
 }
 
+void sx_mcp_hide_terminal(SxMcp *m, int number)
+{
+    if (m == NULL)
+    {
+        return;
+    }
+    SDL_LockMutex(m->lock);
+    for (int i = 0; i < MAX_TERMINALS; i++)
+    {
+        if (m->terms[i].number == number)
+        {
+            m->terms[i].leaving = true;
+        }
+    }
+    SDL_UnlockMutex(m->lock);
+}
+
 void sx_mcp_remove_terminal(SxMcp *m, int number)
 {
     if (m == NULL)

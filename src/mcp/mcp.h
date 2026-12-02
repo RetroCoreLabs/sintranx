@@ -84,6 +84,14 @@ void sx_mcp_stop(SxMcp *m);
 int sx_mcp_add_terminal(SxMcp *m, int number, SxConsole *con, SxSession *session);
 
 /**
+ * @brief The terminal is going away: the tools do not find it any more. Does not wait;
+ *        sx_mcp_remove_terminal follows.
+ * @param m      The server; NULL does nothing.
+ * @param number The terminal's number.
+ */
+void sx_mcp_hide_terminal(SxMcp *m, int number);
+
+/**
  * @brief Take a terminal away from the tools. Returns when no tool call uses its console any
  *        more, so close the console first (a wait on its screen then ends at once).
  * @param m      The server; NULL does nothing.

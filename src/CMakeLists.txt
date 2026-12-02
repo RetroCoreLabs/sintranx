@@ -145,7 +145,7 @@ target_link_libraries(sxsystem PUBLIC sxsession SDL3::SDL3-static PRIVATE house_
 add_library(sxkernel STATIC kernel/kernel.c)
 target_include_directories(sxkernel PUBLIC kernel)
 # The log-in sessions (session/session.h).
-add_library(sxsession STATIC session/session.c)
+add_library(sxsession STATIC session/session.c session/reaper.c)
 target_include_directories(sxsession PUBLIC session)
 target_link_libraries(sxsession PUBLIC SDL3::SDL3-static PRIVATE house_warnings)
 

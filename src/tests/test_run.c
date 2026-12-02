@@ -33,6 +33,7 @@
 #include "proc.h"
 #include "program.h"
 #include "program_find.h"
+#include "reaper.h"
 #include "run.h"
 #include "shell.h"
 #include "test.h"
@@ -955,6 +956,96 @@ static void test_session_users(void)
     remove_tree(dir);
 }
 
+/* A kernel call that does not end until told: what holds up a terminal's end. */
+typedef struct
+{
+    SDL_Semaphore *in;
+    SDL_Semaphore *go;
+} Held;
+
+static int held_call(void *arg)
+{
+    const Held *h = arg;
+    SDL_SignalSemaphore(h->in);
+    SDL_WaitSemaphore(h->go);
+    return 0;
+}
+
+typedef struct
+{
+    SxKernel *k;
+    Held *h;
+    SxRunner *r;
+    SxSession *s;
+} EndArgs;
+
+static int SDLCALL held_thread(void *arg)
+{
+    const EndArgs *a = arg;
+    return sx_kernel_call(a->k, held_call, a->h, NULL);
+}
+
+static void end_session(void *arg)
+{
+    const EndArgs *a = arg;
+    sx_session_destroy(a->r, a->s);
+}
+
+static void end_nothing(void *arg)
+{
+    SDL_SignalSemaphore(arg);
+}
+
+/* A terminal whose end is held up: handing it to the reaper returns at once, another one handed
+ * over later ends before it, and its place in the log-in session is given back only then. */
+static void test_reaper(void)
+{
+    char dir[] = "/tmp/sxrepXXXXXX";
+    CHECK(mkdtemp(dir) != NULL);
+    CHECK(write_users(dir) == 0);
+    SxKernel *k = sx_kernel_start();
+    CHECK(sx_core_start(k, dir) == 0);
+    char why[512] = "";
+    SxRunner *r = sx_runner_create(k, dir, why, sizeof why);
+    SxLogins *l = sx_logins_create();
+    Procs p;
+    p.w = sx_win_create();
+    p.tasks = sx_tasks_create(l);
+    p.t = sx_procs_create(p.w, p.tasks, l);
+    sx_runner_set_procs(r, p.t);
+    const uint32_t login = sx_login_start(l, "GUEST", SX_LOGIN_DESKTOP, why, sizeof why);
+    SxConsole *c = sx_console_create();
+    Held h = {SDL_CreateSemaphore(0), SDL_CreateSemaphore(0)};
+    EndArgs a = {k, &h, r, sx_session_create(r, c, "GUEST", login)};
+    CHECK(a.s != NULL && sx_login_set_ending(l, login) == 0);
+    SDL_Thread *t = SDL_CreateThread(held_thread, "held", &a);
+    SDL_WaitSemaphore(h.in); /* the kernel thread is busy now */
+    SxReaper *reaper = sx_reaper_create();
+    sx_reaper_add(reaper, end_session, &a);
+    CHECK(sx_reaper_wait(reaper, 0) == 1 && sx_login_end(l, login) == -1);
+    SDL_Semaphore *done = SDL_CreateSemaphore(0);
+    sx_reaper_add(reaper, end_nothing, done);
+    SDL_WaitSemaphore(done);
+    CHECK(sx_login_end(l, login) == -1);
+    SDL_SignalSemaphore(h.go);
+    CHECK(sx_reaper_wait(reaper, -1) == 0);
+    CHECK(sx_login_end(l, login) == 0);
+    sx_reaper_destroy(reaper);
+    SDL_WaitThread(t, NULL);
+    SDL_DestroySemaphore(done);
+    SDL_DestroySemaphore(h.in);
+    SDL_DestroySemaphore(h.go);
+    sx_console_destroy(c);
+    sx_runner_destroy(r);
+    sx_procs_destroy(p.t);
+    sx_tasks_destroy(p.tasks);
+    sx_win_destroy(p.w);
+    sx_logins_destroy(l);
+    CHECK(sx_core_stop(k) == 0);
+    sx_kernel_stop(k);
+    remove_tree(dir);
+}
+
 /* An ND-100 program reading the keyboard waits for its own window and gets the key typed there
  * (BUGS S11: it stopped with "this shell has no terminal input" before nd100x 0342132). */
 static void test_nd100_reads_keyboard(void)
@@ -1226,5 +1317,6 @@ const TestCase run_tests[] = {
     {"program_find", test_program_find},
     {"run_nd100_program", test_run_nd100_program},
     {"session_users", test_session_users},
+    {"reaper", test_reaper},
     {NULL, NULL},
 };
