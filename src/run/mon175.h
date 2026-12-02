@@ -19,6 +19,7 @@
 
 #include <stdint.h>
 
+#include "subsys.h"
 #include "wincall.h"
 
 struct MonSession;
@@ -27,7 +28,8 @@ struct MonSession;
 typedef struct
 {
     SxWinService *w;
-    uint32_t owner;     /* its number (proc.h) */
+    uint32_t owner;         /* its number (proc.h) */
+    const SxSubsystem *sub; /* its subsystem: how its memory is reached */
     volatile int *stop; /* not 0: the run is being ended, its wait is not to be made again */
 } SxMon175Caller;
 

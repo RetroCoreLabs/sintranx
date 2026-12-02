@@ -20,6 +20,7 @@
 
 #include "kernel.h"
 #include "proc.h"
+#include "wincall.h"
 
 struct MonSession;
 
@@ -76,6 +77,13 @@ typedef struct
      * @param msg Gets the text for the user when it did not end by itself.
      */
     SxProgramEnd (*run)(void *state, SxProgram *p, char *msg, size_t msgn);
+
+    /**
+     * @brief Access to the memory of a program of this subsystem that makes the window call
+     *        (MON 175B). call is the monitor call as ndmonlib gives it to the subsystem's
+     *        machine. NULL function: its programs reach the window call by themselves.
+     */
+    SxWinMemory (*window_memory)(void *call);
 } SxSubsystem;
 
 /* Opaque: only subsys.c sees the fields. */

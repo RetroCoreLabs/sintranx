@@ -1,5 +1,6 @@
 /*
- * test_subsys.c - unit tests for the subsystems (subsys/subsys.h): the registry.
+ * test_subsys.c - unit tests for the subsystems (subsys/subsys.h): the registry, and that only
+ * a subsystem's own folder includes its emulator's headers.
  *
  * SPDX-License-Identifier: GPL-2.0-only
  * Copyright (C) 2026 RetroCore Labs
@@ -8,7 +9,10 @@
  * the GNU General Public License version 2 as published by the Free Software Foundation.
  * See the LICENSE file in the repository root.
  */
+#define _XOPEN_SOURCE 700 /* nftw */
+#include <ftw.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 #include "subsys.h"
@@ -92,7 +96,138 @@ static void test_registry(void)
     CHECK(strcmp(s_log, "ABba") == 0); /* the one that failed has nothing to take down */
 }
 
+/* ---- the emulators' headers ---- */
+
+#define NAMES_MAX 2048
+
+typedef struct
+{
+    char names[NAMES_MAX][64];
+    size_t count;
+} Names;
+
+static Names s_own;  /* the headers of sintranx and of ndmonlib */
+static Names s_emu;  /* the headers of one emulator */
+static Names *s_fill;
+static const char *s_skip; /* a part of a path that is not looked at */
+
+static bool has_name(const Names *n, const char *name)
+{
+    for (size_t i = 0; i < n->count; i++)
+    {
+        if (strcmp(n->names[i], name) == 0)
+        {
+            return true;
+        }
+    }
+    return false;
+}
+
+static int add_header(const char *path, const struct stat *st, int flag, struct FTW *ftw)
+{
+    (void)st;
+    const char *name = path + ftw->base;
+    const size_t len = strlen(name);
+    if (flag == FTW_F && len > 2 && strcmp(name + len - 2, ".h") == 0 && len < 64 &&
+        (s_skip == NULL || strstr(path, s_skip) == NULL) && !has_name(s_fill, name))
+    {
+        CHECK(s_fill->count < NAMES_MAX);
+        if (s_fill->count < NAMES_MAX)
+        {
+            (void)snprintf(s_fill->names[s_fill->count++], 64, "%s", name);
+        }
+    }
+    return 0;
+}
+
+static void collect(Names *to, const char *src, const char *folder, const char *skip)
+{
+    char dir[1024];
+    (void)snprintf(dir, sizeof dir, "%s/%s", src, folder);
+    s_fill = to;
+    s_skip = skip;
+    CHECK(nftw(dir, add_header, 32, FTW_PHYS) == 0);
+}
+
+static const char *s_owner;  /* "/subsys/nd100/": the folder that may include them */
+static size_t s_files;       /* source files read */
+
+/* One of sintranx's own source files: none of its includes is a header of the emulator. */
+static int check_file(const char *path, const struct stat *st, int flag, struct FTW *ftw)
+{
+    (void)st;
+    (void)ftw;
+    const size_t len = strlen(path);
+    if (flag != FTW_F || len < 2 ||
+        (strcmp(path + len - 2, ".c") != 0 && strcmp(path + len - 2, ".h") != 0) ||
+        strstr(path, "/external/") != NULL || strstr(path, "/docs/") != NULL ||
+        strstr(path, s_owner) != NULL)
+    {
+        return 0;
+    }
+    FILE *f = fopen(path, "r");
+    CHECK(f != NULL);
+    if (f == NULL)
+    {
+        return 0;
+    }
+    s_files++;
+    char line[512];
+    while (fgets(line, sizeof line, f) != NULL)
+    {
+        char name[256];
+        if (sscanf(line, " # include %*[\"<]%255[^\">]", name) != 1)
+        {
+            continue;
+        }
+        const char *slash = strrchr(name, '/');
+        const char *base = (slash != NULL) ? slash + 1 : name;
+        const bool bad = has_name(&s_emu, base) && !has_name(&s_own, base);
+        if (bad)
+        {
+            printf("%s includes %s\n", path, name);
+        }
+        CHECK(!bad);
+    }
+    (void)fclose(f);
+    return 0;
+}
+
+static void check_includes(const char *emulator, const char *owner)
+{
+    const char *src = getenv("SX_TEST_SRC");
+    CHECK(src != NULL);
+    if (src == NULL)
+    {
+        return;
+    }
+    s_own.count = 0;
+    s_emu.count = 0;
+    collect(&s_own, src, ".", "/external/");
+    collect(&s_own, src, "external/ndmonlib/include", NULL);
+    collect(&s_emu, src, emulator, NULL);
+    CHECK(s_own.count > 20 && s_emu.count > 20);
+    s_owner = owner;
+    s_files = 0;
+    CHECK(nftw(src, check_file, 32, FTW_PHYS) == 0);
+    CHECK(s_files > 40);
+}
+
+/* Only subsys/nd100 includes nd100x. */
+static void test_nd100_includes(void)
+{
+    check_includes("external/nd100x/src", "/subsys/nd100/");
+}
+
+/* Only subsys/nd500 includes nd500x. */
+static void test_nd500_includes(void)
+{
+    check_includes("external/nd100x/external/nd500x/src", "/subsys/nd500/");
+}
+
 const TestCase subsys_tests[] = {
     {"subsys_registry", test_registry},
+    {"subsys_nd100_includes", test_nd100_includes},
+    {"subsys_nd500_includes", test_nd500_includes},
     {NULL, NULL},
 };

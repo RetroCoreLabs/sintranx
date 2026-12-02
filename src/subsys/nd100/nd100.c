@@ -1,0 +1,186 @@
+/*
+ * nd100.c - the ND-100 subsystem (see nd100.h): nd100x through its run-one-program library.
+ *
+ * SPDX-License-Identifier: GPL-2.0-only
+ * Copyright (C) 2026 RetroCore Labs
+ *
+ * This program is free software; you can redistribute it and/or modify it under the terms of
+ * the GNU General Public License version 2 as published by the Free Software Foundation.
+ * See the LICENSE file in the repository root.
+ *
+ * What runs where:
+ *   - the program's thread: the ND-100 CPU (nd100_run_execute), which stops at each MON;
+ *   - the kernel thread: the program's load (nd100_run_load notes the program in the session
+ *     being served), the command text for MON 12B, and every MON call (nd100_mon_glue_call).
+ *     The session is made the one being served (mon_session_serve) around the load; the glue
+ *     does it itself around each call.
+ */
+#include "nd100.h"
+
+#include <stdio.h>
+#include <string.h>
+#include <strings.h>
+
+#include <SDL3/SDL.h>
+
+#include "mon_session.h"
+#include "nd100_run.h"
+#include "nd100_window.h"
+
+typedef struct
+{
+    struct MonSession *mon;
+    const char *path;
+    const char *args;
+    Nd100Loaded loaded;
+    Nd100LoadResult result;
+    char why[512];
+} LoadJob;
+
+static int load_call(void *arg)
+{
+    LoadJob *j = arg;
+    MonSession *before = mon_session_serve(j->mon);
+    nd100x_ndmon_set_command_text(j->args);
+    j->result = nd100_run_load(j->path, false, &j->loaded, j->why, sizeof j->why);
+    (void)mon_session_serve(before);
+    return 0;
+}
+
+typedef struct
+{
+    SxKernel *kernel;
+    Nd100MonGlue glue;
+    uint16_t mon;
+} MonJob;
+
+static int mon_call(void *arg)
+{
+    MonJob *m = arg;
+    nd100_mon_glue_call(&m->glue, m->mon);
+    return 0;
+}
+
+/* The CPU's MON handler, on the terminal thread: queue the call and wait for it. */
+static void mon_handler(void *context, uint16_t mon_number)
+{
+    MonJob *m = context;
+    m->mon = mon_number;
+    if (sx_kernel_call(m->kernel, mon_call, m, NULL) != 0)
+    {
+        (void)snprintf(m->glue.stop_text, sizeof m->glue.stop_text,
+                       "MON %oB: the kernel thread is stopping\n", (unsigned)mon_number);
+    }
+}
+
+/* nd100x has one machine in a process (nd100_run.h: its registers, memory and devices are
+ * globals), so one place. */
+#define ND100_PLACES 1
+
+typedef struct
+{
+    MonJob jobs[ND100_PLACES];
+    Nd100RunResult results[ND100_PLACES];
+} Nd100;
+
+static SxClaim nd100_claims(const char *path)
+{
+    const char *dot = strrchr(path, '.');
+    if (dot != NULL && (strcasecmp(dot, ".prog") == 0 || strcasecmp(dot, ".bpun") == 0))
+    {
+        return SX_CLAIM_TYPE;
+    }
+    return SX_CLAIM_OTHER; /* a file named with a type of its own, e.g. QED:SYMB */
+}
+
+static void *nd100_bring_up(SxKernel *k, char *why, size_t whyn)
+{
+    (void)k;
+    Nd100 *n = SDL_calloc(1, sizeof *n);
+    if (n == NULL)
+    {
+        (void)snprintf(why, whyn, "out of memory");
+        return NULL;
+    }
+    Nd100MachineSettings ms;
+    nd100_run_machine_defaults(&ms); /* the machine of `nd100x --shell` */
+    if (nd100_run_machine_start(&ms, why, whyn) != 0)
+    {
+        SDL_free(n);
+        return NULL;
+    }
+    return n;
+}
+
+static void nd100_take_down(void *state)
+{
+    nd100_run_machine_stop();
+    SDL_free(state);
+}
+
+static SxProgramEnd run_nd100(void *state, SxProgram *p, char *msg, size_t msgn)
+{
+    Nd100 *n = state;
+    LoadJob job;
+    memset(&job, 0, sizeof job);
+    job.mon = p->mon;
+    job.path = p->path;
+    job.args = p->args;
+    if (sx_kernel_call(p->kernel, load_call, &job, NULL) != 0)
+    {
+        (void)snprintf(msg, msgn, "the kernel thread is stopping");
+        return SX_END_NOT_LOADED;
+    }
+    if (job.result == ND100_LOAD_FAILED)
+    {
+        (void)snprintf(msg, msgn, "%s", job.why);
+        return SX_END_NOT_LOADED;
+    }
+    if (job.result == ND100_LOAD_HELD)
+    {
+        (void)snprintf(msg, msgn, "%s: a :BPUN that does not start by itself (action %o)",
+                       p->path, (unsigned)job.loaded.action);
+        return SX_END_NOT_LOADED;
+    }
+    MonJob *mj = &n->jobs[p->place];
+    memset(mj, 0, sizeof *mj);
+    mj->kernel = p->kernel;
+    mj->glue.session = p->mon;
+    mj->glue.collect_stop = 1;
+    Nd100RunRequest req;
+    memset(&req, 0, sizeof req);
+    req.session = p->mon;
+    req.stop_flag = p->stop;
+    req.mon_handler = mon_handler;
+    req.mon_context = mj;
+    req.mon_glue = &mj->glue; /* how the run ended is read from the glue our handler uses */
+    const Nd100RunEnd end = nd100_run_execute(&req, &n->results[p->place]);
+    switch (end)
+    {
+    case ND100_RUN_ENDED:
+        return SX_END_ENDED;
+    case ND100_RUN_ABORTED:
+        (void)snprintf(msg, msgn, "aborted");
+        return SX_END_ABORTED;
+    case ND100_RUN_MON_STOP:
+        (void)snprintf(msg, msgn, "%s", mj->glue.stop_text);
+        return SX_END_MON_STOP;
+    default:
+        (void)snprintf(msg, msgn, "the run ended in an unknown way (%d)", (int)end);
+        return SX_END_UNKNOWN;
+    }
+}
+
+static const SxSubsystem SUBSYSTEM = {.name = "ND-100",
+                                      .machine = SX_MACHINE_ND100,
+                                      .places = ND100_PLACES,
+                                      .claims = nd100_claims,
+                                      .bring_up = nd100_bring_up,
+                                      .take_down = nd100_take_down,
+                                      .run = run_nd100,
+                                      .window_memory = sx_nd100_window_memory};
+
+const SxSubsystem *sx_nd100_subsystem(void)
+{
+    return &SUBSYSTEM;
+}

@@ -33,8 +33,8 @@
 #include "mon_session.h"
 #include "mon_terminal_state.h"
 #include "mon175.h"
-#include "nd100_run.h"
-#include "nd500_run.h"
+#include "nd100.h"
+#include "nd500.h"
 #include "subsys.h"
 
 /* A terminal's session. */
@@ -239,9 +239,6 @@ static bool io_is_typed(void *ctx)
 
 /* ---- runner and sessions ---- */
 
-static const SxSubsystem SUBSYS_ND100;
-static const SxSubsystem SUBSYS_ND500;
-
 /* The program a session runs (mon175.h), on the kernel thread while the program waits for its
  * call. A session of ours is known by its console. */
 static const SxMon175Caller *find_caller(const struct MonSession *mon)
@@ -265,8 +262,8 @@ static int install_window_call(void *arg)
 static int bring_up(SxRunner *r, char *why, size_t whyn)
 {
     r->subsystems = sx_subsystems_create(r->kernel);
-    if (sx_subsystems_add(r->subsystems, &SUBSYS_ND100, why, whyn) != 0 ||
-        sx_subsystems_add(r->subsystems, &SUBSYS_ND500, why, whyn) != 0)
+    if (sx_subsystems_add(r->subsystems, sx_nd100_subsystem(), why, whyn) != 0 ||
+        sx_subsystems_add(r->subsystems, sx_nd500_subsystem(), why, whyn) != 0)
     {
         return -1;
     }
@@ -473,11 +470,12 @@ static int command_call(void *arg)
 }
 
 /* Note the program the session runs; number 0: none any more. */
-static void set_caller(SxSession *s, SxWinService *w, uint32_t number)
+static void set_caller(SxSession *s, SxWinService *w, uint32_t number, const SxSubsystem *sub)
 {
     SDL_LockMutex(s->result_lock);
     s->caller.w = w;
     s->caller.owner = number;
+    s->caller.sub = sub;
     s->caller.stop = &s->abort;
     SDL_UnlockMutex(s->result_lock);
 }
@@ -671,342 +669,6 @@ void sx_session_abort(SxSession *s)
     }
 }
 
-/* ---- the ND-100 run ---- */
-
-typedef struct
-{
-    struct MonSession *mon;
-    const char *path;
-    const char *args;
-    Nd100Loaded loaded;
-    Nd100LoadResult result;
-    char why[512];
-} LoadJob;
-
-static int load_call(void *arg)
-{
-    LoadJob *j = arg;
-    MonSession *before = mon_session_serve(j->mon);
-    nd100x_ndmon_set_command_text(j->args);
-    j->result = nd100_run_load(j->path, false, &j->loaded, j->why, sizeof j->why);
-    (void)mon_session_serve(before);
-    return 0;
-}
-
-typedef struct
-{
-    SxKernel *kernel;
-    Nd100MonGlue glue;
-    uint16_t mon;
-} MonJob;
-
-static int mon_call(void *arg)
-{
-    MonJob *m = arg;
-    nd100_mon_glue_call(&m->glue, m->mon);
-    return 0;
-}
-
-/* The CPU's MON handler, on the terminal thread: queue the call and wait for it. */
-static void mon_handler(void *context, uint16_t mon_number)
-{
-    MonJob *m = context;
-    m->mon = mon_number;
-    if (sx_kernel_call(m->kernel, mon_call, m, NULL) != 0)
-    {
-        (void)snprintf(m->glue.stop_text, sizeof m->glue.stop_text,
-                       "MON %oB: the kernel thread is stopping\n", (unsigned)mon_number);
-    }
-}
-
-/* nd100x has one machine in a process (nd100_run.h: its registers, memory and devices are
- * globals), so one place. */
-#define ND100_PLACES 1
-
-typedef struct
-{
-    MonJob jobs[ND100_PLACES];
-    Nd100RunResult results[ND100_PLACES];
-} Nd100;
-
-static SxClaim nd100_claims(const char *path)
-{
-    const char *dot = strrchr(path, '.');
-    if (dot != NULL && (strcasecmp(dot, ".prog") == 0 || strcasecmp(dot, ".bpun") == 0))
-    {
-        return SX_CLAIM_TYPE;
-    }
-    return SX_CLAIM_OTHER; /* a file named with a type of its own, e.g. QED:SYMB */
-}
-
-static void *nd100_bring_up(SxKernel *k, char *why, size_t whyn)
-{
-    (void)k;
-    Nd100 *n = SDL_calloc(1, sizeof *n);
-    if (n == NULL)
-    {
-        (void)snprintf(why, whyn, "out of memory");
-        return NULL;
-    }
-    Nd100MachineSettings ms;
-    nd100_run_machine_defaults(&ms); /* the machine of `nd100x --shell` */
-    if (nd100_run_machine_start(&ms, why, whyn) != 0)
-    {
-        SDL_free(n);
-        return NULL;
-    }
-    return n;
-}
-
-static void nd100_take_down(void *state)
-{
-    nd100_run_machine_stop();
-    SDL_free(state);
-}
-
-static SxProgramEnd run_nd100(void *state, SxProgram *p, char *msg, size_t msgn)
-{
-    Nd100 *n = state;
-    LoadJob job;
-    memset(&job, 0, sizeof job);
-    job.mon = p->mon;
-    job.path = p->path;
-    job.args = p->args;
-    if (sx_kernel_call(p->kernel, load_call, &job, NULL) != 0)
-    {
-        (void)snprintf(msg, msgn, "the kernel thread is stopping");
-        return SX_END_NOT_LOADED;
-    }
-    if (job.result == ND100_LOAD_FAILED)
-    {
-        (void)snprintf(msg, msgn, "%s", job.why);
-        return SX_END_NOT_LOADED;
-    }
-    if (job.result == ND100_LOAD_HELD)
-    {
-        (void)snprintf(msg, msgn, "%s: a :BPUN that does not start by itself (action %o)",
-                       p->path, (unsigned)job.loaded.action);
-        return SX_END_NOT_LOADED;
-    }
-    MonJob *mj = &n->jobs[p->place];
-    memset(mj, 0, sizeof *mj);
-    mj->kernel = p->kernel;
-    mj->glue.session = p->mon;
-    mj->glue.collect_stop = 1;
-    Nd100RunRequest req;
-    memset(&req, 0, sizeof req);
-    req.session = p->mon;
-    req.stop_flag = p->stop;
-    req.mon_handler = mon_handler;
-    req.mon_context = mj;
-    req.mon_glue = &mj->glue; /* how the run ended is read from the glue our handler uses */
-    const Nd100RunEnd end = nd100_run_execute(&req, &n->results[p->place]);
-    switch (end)
-    {
-    case ND100_RUN_ENDED:
-        return SX_END_ENDED;
-    case ND100_RUN_ABORTED:
-        (void)snprintf(msg, msgn, "aborted");
-        return SX_END_ABORTED;
-    case ND100_RUN_MON_STOP:
-        (void)snprintf(msg, msgn, "%s", mj->glue.stop_text);
-        return SX_END_MON_STOP;
-    default:
-        (void)snprintf(msg, msgn, "the run ended in an unknown way (%d)", (int)end);
-        return SX_END_UNKNOWN;
-    }
-}
-
-static const SxSubsystem SUBSYS_ND100 = {.name = "ND-100",
-                                  .machine = SX_MACHINE_ND100,
-                                  .places = ND100_PLACES,
-                                  .claims = nd100_claims,
-                                  .bring_up = nd100_bring_up,
-                                  .take_down = nd100_take_down,
-                                  .run = run_nd100};
-
-/* ---- the ND-500 run ---- */
-
-typedef struct
-{
-    SxKernel *kernel;
-    Nd500MonGlue glue;
-    Nd500Cpu *cpu;
-    const Nd500MonCall *call;
-    uint32_t *out_resolved;
-    int result;
-} Mon500Job;
-
-static int mon500_call(void *arg)
-{
-    Mon500Job *m = arg;
-    m->result = nd500_mon_glue_call(&m->glue, m->cpu, m->call, m->out_resolved);
-    return 0;
-}
-
-/* The CPU's MON handler, on the terminal thread: the call runs on the kernel thread while the
- * CPU waits here (the glue reads and writes the CPU's memory, which nothing else touches
- * meanwhile). */
-static int mon500_handler(void *context, Nd500Cpu *cpu, const Nd500MonCall *call,
-                          uint32_t *out_resolved)
-{
-    Mon500Job *m = context;
-    m->cpu = cpu;
-    m->call = call;
-    m->out_resolved = out_resolved;
-    if (sx_kernel_call(m->kernel, mon500_call, m, NULL) != 0)
-    {
-        (void)snprintf(m->glue.stop_text, sizeof m->glue.stop_text,
-                       "MON %oB: the kernel thread is stopping\n", (unsigned)call->mon_number);
-        return 0;
-    }
-    return m->result;
-}
-
-/* nd500_run's own ndmonlib steps (begin, the ESCAPE poll, the input wait, release): on the
- * kernel thread. The input wait blocks it (BUGS.md S6). */
-static int mon500_enter(void *mon_host, int (*fn)(void *arg), void *arg)
-{
-    int res = -1;
-    if (sx_kernel_call((SxKernel *)mon_host, fn, arg, &res) != 0)
-    {
-        return -1;
-    }
-    return res;
-}
-
-/* The machines made here: one. nd-lang's plan-many-cpus says what more need. */
-#define ND500_PLACES 1
-
-/* One machine and what its program needs. */
-typedef struct
-{
-    Nd500Machine machine;
-    Nd500Cpu cpu;
-    Mon500Job job;
-    Nd500RunResult result;
-} Place500;
-
-typedef struct
-{
-    SxKernel *kernel;
-    Place500 *places[ND500_PLACES];
-} Nd500;
-
-static SxClaim nd500_claims(const char *path)
-{
-    const char *dot = strrchr(path, '.');
-    return (dot != NULL && strcasecmp(dot, ".dom") == 0) ? SX_CLAIM_TYPE : SX_CLAIM_NO;
-}
-
-static int nd500_start_call(void *arg)
-{
-    Place500 *m = arg;
-    nd500_run_machine_start(&m->machine, &m->cpu, NULL, 0);
-    return 0;
-}
-
-static int nd500_stop_call(void *arg)
-{
-    Place500 *m = arg;
-    nd500_run_machine_stop(&m->machine, &m->cpu);
-    return 0;
-}
-
-static void nd500_take_down(void *state)
-{
-    Nd500 *n = state;
-    for (size_t i = 0; i < ND500_PLACES; i++)
-    {
-        if (n->places[i] != NULL)
-        {
-            (void)sx_kernel_call(n->kernel, nd500_stop_call, n->places[i], NULL);
-            SDL_free(n->places[i]);
-        }
-    }
-    SDL_free(n);
-}
-
-/* The ND-500 machine of `nd500x --shell`, set up on the kernel thread: it gives ndmonlib its
- * services and file table. */
-static void *nd500_bring_up(SxKernel *k, char *why, size_t whyn)
-{
-    Nd500 *n = SDL_calloc(1, sizeof *n);
-    if (n == NULL)
-    {
-        (void)snprintf(why, whyn, "out of memory");
-        return NULL;
-    }
-    n->kernel = k;
-    for (size_t i = 0; i < ND500_PLACES; i++)
-    {
-        Place500 *m = SDL_calloc(1, sizeof *m);
-        int res = -1;
-        if (m == NULL || sx_kernel_call(k, nd500_start_call, m, &res) != 0 || res != 0)
-        {
-            SDL_free(m);
-            nd500_take_down(n);
-            (void)snprintf(why, whyn, "the ND-500 machine did not start");
-            return NULL;
-        }
-        n->places[i] = m;
-    }
-    return n;
-}
-
-static SxProgramEnd run_nd500(void *state, SxProgram *p, char *msg, size_t msgn)
-{
-    Place500 *m = ((Nd500 *)state)->places[p->place];
-    Mon500Job *mj = &m->job;
-    memset(mj, 0, sizeof *mj);
-    mj->kernel = p->kernel;
-    mj->glue.session = p->mon;
-    mj->glue.collect_stop = 1;
-    Nd500RunRequest req;
-    memset(&req, 0, sizeof req);
-    req.machine = &m->machine;
-    req.cpu = &m->cpu;
-    req.args = p->args;
-    req.session = p->mon;
-    req.console = p->mon->console; /* the session's own, set once when it was made */
-    req.stop_flag = p->stop;
-    req.mon_handler = mon500_handler;
-    req.mon_context = mj;
-    req.mon_glue = &mj->glue;
-    req.mon_enter = mon500_enter;
-    req.mon_host = p->kernel;
-    Nd500RunResult *res = &m->result;
-    char why[512] = "";
-    const Nd500RunEnd end = nd500_run_program(&req, p->path, res, why, sizeof why);
-    switch (end)
-    {
-    case ND500_RUN_ENDED:
-        return SX_END_ENDED;
-    case ND500_RUN_ABORTED:
-        (void)snprintf(msg, msgn, "aborted");
-        return SX_END_ABORTED;
-    case ND500_RUN_PLACE_FAILED:
-        (void)snprintf(msg, msgn, "%s: %s", p->path, why);
-        return SX_END_NOT_LOADED;
-    case ND500_RUN_INPUT_ENDED:
-        (void)snprintf(msg, msgn, "the program waits for input and none can come");
-        return SX_END_MON_STOP;
-    default:
-        (void)snprintf(msg, msgn, "%s", (res->text[0] != '\0') ? res->text : "the CPU stopped");
-        return (end == ND500_RUN_MON_STOP) ? SX_END_MON_STOP
-               : (end == ND500_RUN_FAULT)  ? SX_END_FAULT
-                                           : SX_END_UNKNOWN;
-    }
-}
-
-static const SxSubsystem SUBSYS_ND500 = {.name = "ND-500",
-                                  .machine = SX_MACHINE_ND500,
-                                  .places = ND500_PLACES,
-                                  .claims = nd500_claims,
-                                  .bring_up = nd500_bring_up,
-                                  .take_down = nd500_take_down,
-                                  .run = run_nd500};
-
 /* ---- the process record of a run ---- */
 
 typedef struct
@@ -1065,12 +727,12 @@ static int run_recorded(SxRunner *r, SxSession *s, SxProgKind kind, const char *
             return -1;
         }
     }
-    set_caller(s, sx_procs_win(r->procs), number);
     void *state = NULL;
     const SxSubsystem *sub = sx_subsystems_for(r->subsystems, path, &state);
+    set_caller(s, sx_procs_win(r->procs), number, sub);
     SxProgram p = {r->kernel, &s->mon, path, args, &s->abort, 0};
     const int rc = (sub->run(state, &p, msg, msgn) == SX_END_ENDED) ? 0 : -1;
-    set_caller(s, NULL, 0);
+    set_caller(s, NULL, 0, NULL);
     if (number != 0)
     {
         (void)sx_proc_end(r->procs, number); /* ended only here, so it is there */
