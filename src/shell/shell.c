@@ -161,7 +161,7 @@ static bool run_program(SxConsole *con, SxRunner *runner, SxSession *session, co
         put_text(con, msg);
         return true;
     }
-    if (sx_run_program(runner, session, sx_program_kind(path), path, args, msg, sizeof msg) != 0)
+    if (sx_run_program(runner, session, path, args, msg, sizeof msg) != 0)
     {
         put_text(con, "\r\n");
         put_text(con, msg);

@@ -22,6 +22,7 @@
 #include "mon_session.h"
 #include "nd500_run.h"
 #include "nd500_window.h"
+#include "program.h"
 
 typedef struct
 {
@@ -165,7 +166,7 @@ static SxProgramEnd run_nd500(void *state, SxProgram *p, char *msg, size_t msgn)
     req.args = p->args;
     req.session = p->mon;
     req.console = p->mon->console; /* the session's own, set once when it was made */
-    req.stop_flag = p->stop;
+    req.stop_flag = &p->stop;
     req.mon_handler = mon500_handler;
     req.mon_context = mj;
     req.mon_glue = &mj->glue;
@@ -202,6 +203,7 @@ static const SxSubsystem SUBSYSTEM = {.name = "ND-500",
                                       .bring_up = nd500_bring_up,
                                       .take_down = nd500_take_down,
                                       .run = run_nd500,
+                                      .stop = sx_program_wake_window,
                                       .window_memory = sx_nd500_window_memory};
 
 const SxSubsystem *sx_nd500_subsystem(void)

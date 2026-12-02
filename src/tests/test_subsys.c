@@ -1,6 +1,6 @@
 /*
- * test_subsys.c - unit tests for the subsystems (subsys/subsys.h): the registry, and that only
- * a subsystem's own folder includes its emulator's headers.
+ * test_subsys.c - unit tests for the subsystems (subsys/subsys.h): the registry, programs on
+ * it, and that only a subsystem's own folder includes its emulator's headers.
  *
  * SPDX-License-Identifier: GPL-2.0-only
  * Copyright (C) 2026 RetroCore Labs
@@ -15,7 +15,9 @@
 #include <stdlib.h>
 #include <string.h>
 
-#include "subsys.h"
+#include <SDL3/SDL.h>
+
+#include "program.h"
 #include "test.h"
 
 /* ---- the registry ---- */
@@ -94,6 +96,84 @@ static void test_registry(void)
     CHECK(sx_subsystems_for(ss, "X.C", NULL) == &A); /* nobody's type: the one that takes others */
     sx_subsystems_destroy(ss);
     CHECK(strcmp(s_log, "ABba") == 0); /* the one that failed has nothing to take down */
+}
+
+/* ---- programs on a subsystem with two machines ---- */
+
+static SxProgramEnd run_until_stopped(void *state, SxProgram *p, char *msg, size_t msgn)
+{
+    (void)state;
+    while (p->stop == 0)
+    {
+        SDL_Delay(1);
+    }
+    (void)snprintf(msg, msgn, "place %u %s", p->place, p->args);
+    return (p->args[0] == 'e') ? SX_END_ENDED : SX_END_ABORTED;
+}
+
+static void stop_nothing(SxProgram *p)
+{
+    (void)p;
+}
+
+/* Wait up to two seconds for a program's state. */
+static bool state_is(SxProcTable *t, uint32_t number, SxProcState state)
+{
+    SxProcInfo info = {.state = SX_PROC_STARTING};
+    for (int i = 0; i < 2000; i++)
+    {
+        if (sx_proc_info(t, number, &info) == 0 && info.state == state)
+        {
+            return true;
+        }
+        SDL_Delay(1);
+    }
+    return false;
+}
+
+/* Two programs run, the third waits; when one ends the third gets its machine. Nobody waits for
+ * the first two: the reap ends them. */
+static void test_places(void)
+{
+    static const SxSubsystem TWO = {.name = "TWO",
+                                    .places = 2,
+                                    .claims = claims_a,
+                                    .bring_up = up_a,
+                                    .take_down = down,
+                                    .run = run_until_stopped,
+                                    .stop = stop_nothing};
+    SxWinService *w = sx_win_create();
+    SxTasks *tasks = sx_tasks_create();
+    SxProcTable *t = sx_procs_create(w, tasks);
+    SxSubsystems *ss = sx_subsystems_create(NULL);
+    char why[256] = "";
+    CHECK(sx_subsystems_add(ss, &TWO, why, sizeof why) == 0);
+    const SxProgramWhere free_run = {.user = "GUEST", .session = 4};
+    const SxProgramWhere waits = {.user = "GUEST", .session = 4, .waits = true};
+    CHECK(sx_program_start(ss, &free_run, "/x/P.A", "", why, sizeof why) == 0);
+    CHECK(strstr(why, "no process table") != NULL);
+    sx_subsystems_set_procs(ss, t);
+    const uint32_t a = sx_program_start(ss, &free_run, "/x/P.A", "", why, sizeof why);
+    const uint32_t b = sx_program_start(ss, &free_run, "/x/Q.A", "", why, sizeof why);
+    CHECK(a != 0 && b != 0 && state_is(t, a, SX_PROC_RUNNING) && state_is(t, b, SX_PROC_RUNNING));
+    const uint32_t c = sx_program_start(ss, &waits, "/x/R.A", "e", why, sizeof why);
+    CHECK(c != 0 && state_is(t, c, SX_PROC_WAITING));
+    SxProcInfo info;
+    CHECK(sx_proc_info(t, c, &info) == 0 && strcmp(info.name, "R.A") == 0 && info.session == 4);
+    sx_programs_reap(ss, false);
+    CHECK(sx_procs_count(t) == 3); /* nothing has finished */
+    CHECK(sx_program_stop(ss, b) == 0 && state_is(t, b, SX_PROC_STOPPING));
+    CHECK(state_is(t, c, SX_PROC_RUNNING));
+    CHECK(sx_program_stop(ss, c) == 0);
+    char msg[256] = "x";
+    CHECK(sx_program_wait(ss, c, msg, sizeof msg) == SX_END_ENDED && msg[0] == '\0');
+    CHECK(sx_program_wait(ss, c, msg, sizeof msg) == SX_END_NOT_LOADED); /* ended once */
+    sx_programs_reap(ss, true);
+    CHECK(sx_procs_count(t) == 0 && sx_tasks_count(tasks, SX_TASK_USER) == 0);
+    sx_subsystems_destroy(ss);
+    sx_procs_destroy(t);
+    sx_tasks_destroy(tasks);
+    sx_win_destroy(w);
 }
 
 /* ---- the emulators' headers ---- */
@@ -225,9 +305,48 @@ static void test_nd500_includes(void)
     check_includes("external/nd100x/external/nd500x/src", "/subsys/nd500/");
 }
 
+/* Nobody asks which kind a program is: SX_PROG_ is only in the old lookup by file name. */
+static int check_kinds(const char *path, const struct stat *st, int flag, struct FTW *ftw)
+{
+    (void)st;
+    (void)ftw;
+    const size_t len = strlen(path);
+    if (flag != FTW_F || len < 2 ||
+        (strcmp(path + len - 2, ".c") != 0 && strcmp(path + len - 2, ".h") != 0) ||
+        strstr(path, "/external/") != NULL || strstr(path, "/tests/") != NULL ||
+        strstr(path, "/run/program_find.") != NULL)
+    {
+        return 0;
+    }
+    FILE *f = fopen(path, "r");
+    CHECK(f != NULL);
+    char line[512];
+    while (f != NULL && fgets(line, sizeof line, f) != NULL)
+    {
+        if (strstr(line, "SX_PROG_") != NULL)
+        {
+            printf("%s: %s", path, line);
+            CHECK(false);
+        }
+    }
+    if (f != NULL)
+    {
+        (void)fclose(f);
+    }
+    return 0;
+}
+
+static void test_no_kinds(void)
+{
+    const char *src = getenv("SX_TEST_SRC");
+    CHECK(src != NULL && nftw(src, check_kinds, 32, FTW_PHYS) == 0);
+}
+
 const TestCase subsys_tests[] = {
     {"subsys_registry", test_registry},
+    {"subsys_places", test_places},
     {"subsys_nd100_includes", test_nd100_includes},
     {"subsys_nd500_includes", test_nd500_includes},
+    {"subsys_no_kinds", test_no_kinds},
     {NULL, NULL},
 };

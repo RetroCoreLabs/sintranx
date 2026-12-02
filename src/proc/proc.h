@@ -24,9 +24,8 @@
  *   - sx_proc_add_release, sx_proc_info, sx_procs_count: any thread.
  *   - sx_proc_memory: the program's starter; the memory is then the program's own thread's.
  *   - sx_proc_stop: any thread. It does not free the memory and does not wait for anything.
- *   - sx_proc_end: for a native program, whoever joined the program's thread, after the join:
- *     the memory is freed here. For an ND program, the thread that ran it (run/run.c), after
- *     the run has returned.
+ *   - sx_proc_end: whoever joined the program's thread, after the join (subsys/program.c): the
+ *     memory is freed here.
  *   - sx_procs_destroy: after every program's thread has been joined.
  * One lock inside guards the table. It is not held while release functions run, so they may
  * call this table, the window call and the task list.
@@ -55,6 +54,15 @@ typedef enum
     SX_MACHINE_NATIVE
 } SxMachine;
 
+/* Where a program is between its start and its end; a program that has ended has no record. */
+typedef enum
+{
+    SX_PROC_STARTING = 0,
+    SX_PROC_WAITING, /* for its machine */
+    SX_PROC_RUNNING,
+    SX_PROC_STOPPING /* asked to end */
+} SxProcState;
+
 /* Opaque: only proc.c sees the fields. */
 typedef struct SxProcTable SxProcTable;
 
@@ -79,6 +87,7 @@ typedef struct
     unsigned session;
     SDL_Time started; /* SDL_GetCurrentTime: nanoseconds since 1970; 0 when not known */
     int task_id;      /* its line in the task list; -1 when that list was full */
+    SxProcState state;
 } SxProcInfo;
 
 /** Releases one thing a program holds. Runs on the thread that ends the program. */
@@ -155,9 +164,20 @@ int sx_proc_add_release(SxProcTable *t, uint32_t number, SxProcRelease fn, void 
 int sx_proc_info(SxProcTable *t, uint32_t number, SxProcInfo *out);
 
 /**
+ * @brief Set a program's state and its text in the task list. A program that is stopping stays
+ *        so. Any thread.
+ * @param t The table.
+ * @param number The program.
+ * @param state The state.
+ * @param what The task list's text; cut to SX_TASK_WHAT_MAX.
+ * @return 0; -1 when there is no such program, it is stopping or an argument is bad.
+ */
+int sx_proc_set_state(SxProcTable *t, uint32_t number, SxProcState state, const char *what);
+
+/**
  * @brief Ask a program to stop: its windows close, its window wait ends, and every later window
  *        call by it answers SX_WIN_WOKEN, so its thread can finish. The record stays until
- *        sx_proc_end. It does not stop an emulated CPU: sx_session_abort (run.h) does.
+ *        sx_proc_end. It does not stop an emulated CPU: sx_program_stop (program.h) does.
  * @param t The table.
  * @param number The program.
  * @return 0; -1 when there is no such program.

@@ -17,11 +17,10 @@
  * The emulators' side is their run-one-program libraries (nd100x and nd500x
  * docs/RUN-PROGRAM-LIBRARY.md): nd100_run for the ND-100, nd500_run for the ND-500.
  *
- * Threads: a program runs on the thread of the terminal that started it. Each of its MON
- * calls is queued to the kernel thread and the terminal thread waits for it (kernel.h).
- * nd100x has one CPU per process, so one ND-100 program runs at a time; a second terminal
- * waits until the first program ends. A MON call that waits for a key holds the kernel thread
- * (src/docs/BUGS.md S6), so for now only one program of either kind runs at a time.
+ * Threads: a program runs on a thread of its own (subsys/program.h) while the shell of its
+ * terminal waits. Each of its MON calls is queued to the kernel thread and the program's thread
+ * waits for it (kernel.h). How many programs of a kind run at a time is its subsystem's count
+ * of places (subsys.h); the next one waits until a place is free.
  */
 #ifndef SX_RUN_H
 #define SX_RUN_H
@@ -33,29 +32,7 @@
 #include "console.h"
 #include "kernel.h"
 #include "proc.h"
-
-typedef enum
-{
-    SX_PROG_NONE = 0, /* no such program file */
-    SX_PROG_ND100,    /* :PROG or :BPUN (or a file named exactly, not :DOM): nd100x */
-    SX_PROG_ND500     /* :DOM: nd500x */
-} SxProgKind;
-
-/**
- * @brief Find the program file a typed name means, in one folder.
- *
- * The rule of the nd100x shell's RUN-PROGRAM (nd100x src/frontend/nd100x/nd100x_shell.c,
- * resolve_program_file), with :DOM added: names are compared without regard to case; a file
- * named exactly as typed wins, then NAME.BPUN, then NAME.PROG, then NAME.DOM. A side file
- * (NAME.TYPE.xat, the file rights of ndmonlib) is never a program.
- *
- * @param dir  The folder.
- * @param name The typed name.
- * @param out  Receives the host path of the file.
- * @param size Room in out.
- * @return The kind of program, or SX_PROG_NONE when no file matches or an argument is bad.
- */
-SxProgKind sx_program_find(const char *dir, const char *name, char *out, size_t size);
+#include "subsys.h"
 
 /* Opaque: only run.c sees the fields. */
 typedef struct SxRunner SxRunner;
@@ -106,12 +83,16 @@ int sx_runner_set_user(SxRunner *r, const char *user, char *why, size_t whyn);
 const char *sx_runner_user(const SxRunner *r);
 
 /**
- * @brief Give the runner the process table: each program it runs then has a record (proc.h)
- *        for the time it runs, ended on every way out of the run. Call before any program runs.
+ * @brief Give the runner the process table: each program it runs has a record (proc.h) from its
+ *        start, also while it waits for its machine, until its end. Call before any program
+ *        runs; without a table no program is started.
  * @param r The runner; NULL does nothing.
- * @param t The table, which must outlive the runner; NULL (as at first): no records.
+ * @param t The table, which must outlive the runner.
  */
 void sx_runner_set_procs(SxRunner *r, SxProcTable *t);
+
+/** @brief The registry of the runner's subsystems (NULL: NULL). */
+SxSubsystems *sx_runner_subsystems(SxRunner *r);
 
 SxSession *sx_session_create(SxRunner *r, SxConsole *con);
 
@@ -124,7 +105,7 @@ void sx_session_destroy(SxRunner *r, SxSession *s);
 
 /**
  * @brief Stop the program running in a session (from another thread, e.g. its window
- *        closing). The run ends at its next instruction slice.
+ *        closing): sx_program_stop. The run ends at its next instruction slice.
  * @param s The session; NULL does nothing.
  */
 void sx_session_abort(SxSession *s);
@@ -156,13 +137,6 @@ int sx_session_program(SxRunner *r, SxSession *s, const char *line, char *path, 
  * @return 0; -1 on a bad argument or when the kernel thread did not take the call.
  */
 int sx_session_ambiguous(SxRunner *r, SxSession *s);
-
-/**
- * @brief Which CPU runs a program file: .DOM is ND-500, anything else ND-100.
- * @param path The file.
- * @return SX_PROG_ND500 or SX_PROG_ND100; SX_PROG_NONE when path is NULL.
- */
-SxProgKind sx_program_kind(const char *path);
 
 /* How the last command line of a session ended (sx_session_result). */
 typedef struct
@@ -206,10 +180,9 @@ int sx_session_command(SxRunner *r, SxSession *s, const char *command, const cha
 void sx_session_result(SxSession *s, SxLineResult *out);
 
 /**
- * @brief Run a program in a session, on the calling thread, until it ends.
+ * @brief Run a program in a session (program.h: on a thread of its own) and wait for its end.
  * @param r    The runner.
  * @param s    The session.
- * @param kind What sx_program_find said.
  * @param path The program file.
  * @param args The rest of the command line (MON 12B gives it to the program); may be "".
  * @param msg  Receives what to tell the user when the run did not end normally: the stop
@@ -217,8 +190,8 @@ void sx_session_result(SxSession *s, SxLineResult *out);
  * @param msgn Room in msg.
  * @return 0 when the program ended by itself; -1 otherwise (msg says why).
  */
-int sx_run_program(SxRunner *r, SxSession *s, SxProgKind kind, const char *path,
-                   const char *args, char *msg, size_t msgn);
+int sx_run_program(SxRunner *r, SxSession *s, const char *path, const char *args, char *msg,
+                   size_t msgn);
 
 /**
  * @brief Run fn on the kernel thread with session s served: ndmonlib's logged-in user, open

@@ -1,5 +1,6 @@
 /*
- * nd100_window.c - the memory of an ND-100 program: word addresses, the first byte is the high half, for the window call (MON 175B).
+ * nd100_window.c - an ND-100 program's memory for the window call (MON 175B): word
+ * addresses, the first byte is the high half.
  *
  * SPDX-License-Identifier: GPL-2.0-only
  * Copyright (C) 2026 RetroCore Labs

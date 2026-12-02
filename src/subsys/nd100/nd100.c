@@ -26,6 +26,7 @@
 #include "mon_session.h"
 #include "nd100_run.h"
 #include "nd100_window.h"
+#include "program.h"
 
 typedef struct
 {
@@ -150,7 +151,7 @@ static SxProgramEnd run_nd100(void *state, SxProgram *p, char *msg, size_t msgn)
     Nd100RunRequest req;
     memset(&req, 0, sizeof req);
     req.session = p->mon;
-    req.stop_flag = p->stop;
+    req.stop_flag = &p->stop;
     req.mon_handler = mon_handler;
     req.mon_context = mj;
     req.mon_glue = &mj->glue; /* how the run ended is read from the glue our handler uses */
@@ -178,6 +179,7 @@ static const SxSubsystem SUBSYSTEM = {.name = "ND-100",
                                       .bring_up = nd100_bring_up,
                                       .take_down = nd100_take_down,
                                       .run = run_nd100,
+                                      .stop = sx_program_wake_window,
                                       .window_memory = sx_nd100_window_memory};
 
 const SxSubsystem *sx_nd100_subsystem(void)

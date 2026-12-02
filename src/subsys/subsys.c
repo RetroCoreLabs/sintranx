@@ -14,25 +14,22 @@
 
 #include <SDL3/SDL.h>
 
-typedef struct
-{
-    const SxSubsystem *sub;
-    void *state;
-} Entry;
-
-struct SxSubsystems
-{
-    SxKernel *kernel;
-    Entry entries[SX_SUBSYSTEMS_MAX];
-    size_t count;
-};
+#include "subsys_internal.h"
 
 SxSubsystems *sx_subsystems_create(SxKernel *k)
 {
     SxSubsystems *ss = SDL_calloc(1, sizeof *ss);
-    if (ss != NULL)
+    if (ss == NULL)
     {
-        ss->kernel = k;
+        return NULL;
+    }
+    ss->kernel = k;
+    ss->lock = SDL_CreateMutex();
+    ss->changed = SDL_CreateCondition();
+    if (ss->lock == NULL || ss->changed == NULL)
+    {
+        sx_subsystems_destroy(ss);
+        return NULL;
     }
     return ss;
 }
@@ -47,6 +44,8 @@ void sx_subsystems_destroy(SxSubsystems *ss)
     {
         ss->entries[i - 1].sub->take_down(ss->entries[i - 1].state);
     }
+    SDL_DestroyCondition(ss->changed);
+    SDL_DestroyMutex(ss->lock);
     SDL_free(ss);
 }
 
@@ -57,7 +56,8 @@ int sx_subsystems_add(SxSubsystems *ss, const SxSubsystem *sub, char *why, size_
         return -1;
     }
     why[0] = '\0';
-    if (ss == NULL || sub == NULL || ss->count >= SX_SUBSYSTEMS_MAX)
+    if (ss == NULL || sub == NULL || ss->count >= SX_SUBSYSTEMS_MAX ||
+        sub->places > SX_PLACES_MAX)
     {
         (void)snprintf(why, whyn, "bad subsystem, or no room for one more");
         return -1;
@@ -79,7 +79,7 @@ const SxSubsystem *sx_subsystems_for(const SxSubsystems *ss, const char *path, v
     {
         return NULL;
     }
-    const Entry *best = NULL;
+    const SubsysEntry *best = NULL;
     SxClaim claim = SX_CLAIM_NO;
     for (size_t i = 0; i < ss->count; i++)
     {
@@ -95,4 +95,10 @@ const SxSubsystem *sx_subsystems_for(const SxSubsystems *ss, const char *path, v
         *state = best->state;
     }
     return (best != NULL) ? best->sub : NULL;
+}
+
+bool sx_subsystems_know(const SxSubsystems *ss, const char *path)
+{
+    const SxSubsystem *sub = sx_subsystems_for(ss, path, NULL);
+    return sub != NULL && sub->claims(path) == SX_CLAIM_TYPE;
 }

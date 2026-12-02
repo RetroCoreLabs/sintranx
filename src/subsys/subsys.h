@@ -16,7 +16,9 @@
 #ifndef SX_SUBSYS_H
 #define SX_SUBSYS_H
 
+#include <stdbool.h>
 #include <stddef.h>
+#include <stdint.h>
 
 #include "kernel.h"
 #include "proc.h"
@@ -25,6 +27,7 @@
 struct MonSession;
 
 #define SX_SUBSYSTEMS_MAX 8
+#define SX_PLACES_MAX     8
 
 /* How a run ended. */
 typedef enum
@@ -45,14 +48,16 @@ typedef enum
     SX_CLAIM_TYPE   /* knows the file's type */
 } SxClaim;
 
-/* One run of a program, as its subsystem sees it. */
+/* One program, as its subsystem sees it (program.h makes it and ends it). */
 typedef struct
 {
     SxKernel *kernel;
+    SxProcTable *procs;     /* where its record is */
+    uint32_t number;        /* its number in there */
     struct MonSession *mon; /* its terminal session in ndmonlib; its console is the terminal */
-    const char *path;       /* the program file */
-    const char *args;       /* the rest of the command line */
-    volatile int *stop;     /* not 0: the run is to end */
+    char path[1024];        /* the program file */
+    char args[1024];        /* the rest of the command line */
+    volatile int stop;      /* not 0: the program is to end */
     unsigned place;         /* the machine it has: 0 .. places-1 */
 } SxProgram;
 
@@ -61,7 +66,7 @@ typedef struct
 {
     const char *name; /* "ND-100" */
     SxMachine machine;
-    unsigned places; /* programs that run at the same time */
+    unsigned places; /* programs that run at the same time, at most SX_PLACES_MAX */
 
     /** @brief How well it knows the file. */
     SxClaim (*claims)(const char *path);
@@ -73,10 +78,16 @@ typedef struct
     void (*take_down)(void *state);
 
     /**
-     * @brief Run a program on the calling thread until it ends.
+     * @brief Run a program on its own thread until it ends.
      * @param msg Gets the text for the user when it did not end by itself.
      */
     SxProgramEnd (*run)(void *state, SxProgram *p, char *msg, size_t msgn);
+
+    /**
+     * @brief End a program's wait, if it is in one that its stop flag does not end. The flag is
+     *        set already and its terminal woken. Any thread; does not wait.
+     */
+    void (*stop)(SxProgram *p);
 
     /**
      * @brief Access to the memory of a program of this subsystem that makes the window call
@@ -113,5 +124,8 @@ int sx_subsystems_add(SxSubsystems *ss, const SxSubsystem *sub, char *why, size_
  * @return The subsystem, or NULL when none claims the file.
  */
 const SxSubsystem *sx_subsystems_for(const SxSubsystems *ss, const char *path, void **state);
+
+/** @brief Does a subsystem know the file's type (SX_CLAIM_TYPE)? */
+bool sx_subsystems_know(const SxSubsystems *ss, const char *path);
 
 #endif /* SX_SUBSYS_H */

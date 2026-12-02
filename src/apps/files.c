@@ -20,6 +20,7 @@
 
 struct SxFiles
 {
+    SxRunner *runner;
     SxConsole *con; /* the session's console: never shown, the browser has no terminal */
     SxSession *session;
     SxNative *door;
@@ -186,6 +187,7 @@ SxFiles *sx_files_create(SxRunner *r)
     {
         return NULL;
     }
+    f->runner = r;
     f->con = sx_console_create();
     f->session = (f->con != NULL) ? sx_session_create(r, f->con) : NULL;
     f->door = (f->session != NULL) ? sx_native_open(r, f->session) : NULL;
@@ -244,13 +246,18 @@ void sx_files_layout(SxRect content, SxRect *users, SxRect *files, SxRect *info)
     *info = (SxRect){x3, content.y, content.x + content.w - x3, content.h};
 }
 
-/* A program file: the types SINTRAN III runs (sx_program_kind sends :DOM to the ND-500). */
-static bool is_program(const char *name_type)
+/* A program file: one whose type a subsystem knows. SINTRAN's NAME:TYPE is NAME.TYPE there. */
+static bool is_program(const SxFiles *f, const char *name_type)
 {
-    const char *colon = strrchr(name_type, ':');
-    return colon != NULL && (SDL_strcasecmp(colon, ":PROG") == 0 ||
-                             SDL_strcasecmp(colon, ":BPUN") == 0 ||
-                             SDL_strcasecmp(colon, ":DOM") == 0);
+    char name[SX_NATIVE_FILE_MAX + 1];
+    (void)snprintf(name, sizeof name, "%s", name_type);
+    char *colon = strrchr(name, ':');
+    if (colon == NULL)
+    {
+        return false;
+    }
+    *colon = '.';
+    return sx_subsystems_know(sx_runner_subsystems(f->runner), name);
 }
 
 /* A text file, opened in the editor (src/docs/plan-editor.md). */
@@ -297,9 +304,9 @@ void sx_files_click(SxFiles *f, SxRect content, int x, int y, int clicks, SxFile
     f->file_sel = i;
     load_info(f);
     const char *nt = f->files[i].name_type;
-    if (clicks >= 2 && (is_program(nt) || is_text(nt)))
+    if (clicks >= 2 && (is_program(f, nt) || is_text(nt)))
     {
-        out->kind = is_program(nt) ? SX_FILES_START_PROGRAM : SX_FILES_EDIT;
+        out->kind = is_program(f, nt) ? SX_FILES_START_PROGRAM : SX_FILES_EDIT;
         (void)snprintf(out->program, sizeof out->program, "(%s)%s", f->users[f->user_sel], nt);
     }
 }

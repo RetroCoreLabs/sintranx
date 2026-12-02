@@ -124,6 +124,7 @@ typedef struct
     size_t count; /* queue[0] is the oldest */
     uint16_t lost;
     bool woken;
+    bool waiting; /* its thread is in sx_win_wait, nothing has come yet */
     Timer timers[SX_WIN_TIMERS_EACH];
 } Owner;
 
@@ -1843,10 +1844,12 @@ int sx_win_wait(SxWinService *w, uint32_t owner, uint32_t mask, int32_t timeout_
         }
         else if (timeout_ms < 0 && timer < 0)
         {
+            o->waiting = true;
             SDL_WaitCondition(w->changed, w->lock);
         }
         else if (timeout_ms < 0)
         {
+            o->waiting = true;
             (void)SDL_WaitConditionTimeout(w->changed, w->lock, timer);
         }
         else if (now >= end)
@@ -1856,12 +1859,31 @@ int sx_win_wait(SxWinService *w, uint32_t owner, uint32_t mask, int32_t timeout_
         else
         {
             const Sint32 left = (Sint32)(end - now);
+            o->waiting = true;
             (void)SDL_WaitConditionTimeout(w->changed, w->lock,
                                            (timer >= 0 && timer < left) ? timer : left);
         }
     }
+    Owner *waited = owner_of(w, owner);
+    if (waited != NULL)
+    {
+        waited->waiting = false;
+    }
     SDL_UnlockMutex(w->lock);
     return st;
+}
+
+bool sx_win_waiting(SxWinService *w, uint32_t owner)
+{
+    if (w == NULL)
+    {
+        return false;
+    }
+    SDL_LockMutex(w->lock);
+    const Owner *o = owner_of(w, owner);
+    const bool waiting = (o != NULL) && o->waiting;
+    SDL_UnlockMutex(w->lock);
+    return waiting;
 }
 
 void sx_win_wake(SxWinService *w, uint32_t owner)

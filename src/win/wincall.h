@@ -496,6 +496,14 @@ int sx_win_call(SxWinService *w, uint32_t owner, const SxWinMemory *mem, uint32_
 int sx_win_wait(SxWinService *w, uint32_t owner, uint32_t mask, int32_t timeout_ms);
 
 /**
+ * @brief Is a program waiting for an event now (its thread is in sx_win_wait)? Any thread.
+ * @param w The service.
+ * @param owner The program's number.
+ * @return true while it waits; false also when there is no such program.
+ */
+bool sx_win_waiting(SxWinService *w, uint32_t owner);
+
+/**
  * @brief End a WAIT-EVENT that got no event: write its status into the block.
  * @return The status, or SX_WIN_BAD_ADDRESS.
  */

@@ -242,6 +242,24 @@ int sx_proc_info(SxProcTable *t, uint32_t number, SxProcInfo *out)
     return (p != NULL) ? 0 : -1;
 }
 
+int sx_proc_set_state(SxProcTable *t, uint32_t number, SxProcState state, const char *what)
+{
+    if (t == NULL || what == NULL || (int)state < 0 || state > SX_PROC_STOPPING)
+    {
+        return -1;
+    }
+    SDL_LockMutex(t->lock);
+    Proc *p = find(t, number);
+    const bool ok = (p != NULL) && (p->info.state != SX_PROC_STOPPING);
+    if (ok)
+    {
+        p->info.state = state;
+        (void)sx_tasks_set_what(t->tasks, p->info.task_id, what); /* -1: it has no line */
+    }
+    SDL_UnlockMutex(t->lock);
+    return ok ? 0 : -1;
+}
+
 int sx_proc_stop(SxProcTable *t, uint32_t number)
 {
     if (t == NULL)

@@ -38,8 +38,9 @@ static MonWaitResult wait_event(void *context, uint64_t ticket, int64_t timeout_
     return (st == SX_WIN_NO_EVENT) ? MON_WAIT_TIMEOUT : MON_WAIT_WOKEN;
 }
 
-/* Run the call; call is what the subsystem's window_memory takes. Returns its status; SX_WIN_MUST_WAIT: the wait is asked for, nothing is
- * answered yet; also when there is no program to answer, which stops it by name. */
+/* Run the call; call is what the subsystem's window_memory takes. Returns its status;
+ * SX_WIN_MUST_WAIT: the wait is asked for, nothing is answered yet; also when there is no
+ * program to answer, which stops it by name. */
 static int carry_out(MonContext *ctx, void *call, uint32_t block)
 {
     const SxMon175Caller *caller = (s_find != NULL) ? s_find(ctx->session) : NULL;

@@ -1,5 +1,6 @@
 /*
- * nd500_window.c - the memory of an ND-500 program: byte addresses in the domain that makes the call, for the window call (MON 175B).
+ * nd500_window.c - an ND-500 program's memory for the window call (MON 175B): byte
+ * addresses in the domain that makes the call.
  *
  * SPDX-License-Identifier: GPL-2.0-only
  * Copyright (C) 2026 RetroCore Labs

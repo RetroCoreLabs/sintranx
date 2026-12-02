@@ -75,7 +75,7 @@ add_custom_command(OUTPUT ${SX_COMMANDS_C}
     COMMENT "Command names from ndmonlib sintran_commands.txt")
 
 # The subsystems' interface and registry (subsys/subsys.h).
-add_library(sxsubsys STATIC subsys/subsys.c)
+add_library(sxsubsys STATIC subsys/subsys.c subsys/program.c)
 target_include_directories(sxsubsys PUBLIC subsys)
 target_link_libraries(sxsubsys PUBLIC sxkernel sxproc SDL3::SDL3-static PRIVATE house_warnings)
 
@@ -92,7 +92,7 @@ target_link_libraries(sxnd500 PUBLIC sxsubsys PRIVATE nd500_run mon house_warnin
 # The sintranx shell: line editing, command lookup, the command loop.
 # Running programs: the program lookup, the terminal sessions, nd100x's run library with its
 # MON calls queued to the kernel thread (run/run.h).
-add_library(sxrun STATIC run/run.c run/mon175.c)
+add_library(sxrun STATIC run/run.c run/mon175.c run/program_find.c)
 target_include_directories(sxrun PUBLIC run)
 target_link_libraries(sxrun PUBLIC sxconsole sxkernel sxproc sxsubsys PRIVATE sxnd100 sxnd500 mon house_warnings)
 

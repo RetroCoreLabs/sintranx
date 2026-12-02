@@ -31,6 +31,8 @@
 #include "core.h"
 #include "kernel.h"
 #include "proc.h"
+#include "program.h"
+#include "program_find.h"
 #include "run.h"
 #include "shell.h"
 #include "test.h"
@@ -295,7 +297,6 @@ typedef struct
 {
     SxRunner *r;
     SxSession *s;
-    SxProgKind kind;
     const char *path;
     char msg[1024];
     int rc;
@@ -305,7 +306,7 @@ typedef struct
 static int SDLCALL win_run_thread(void *arg)
 {
     WinRun *w = arg;
-    w->rc = sx_run_program(w->r, w->s, w->kind, w->path, "", w->msg, sizeof w->msg);
+    w->rc = sx_run_program(w->r, w->s, w->path, "", w->msg, sizeof w->msg);
     SDL_SetAtomicInt(&w->done, 1);
     return 0;
 }
@@ -319,8 +320,7 @@ typedef enum
 } WinDo;
 
 /* Run one window program in a root of its own; returns the character it printed, 0 none. */
-static char run_window_program(SxProgKind kind, const char *dom, const uint16_t *words,
-                               WinDo what, const char *title, int *rc)
+static char run_window_program(const char *dom, const uint16_t *words, WinDo what, const char *title, int *rc)
 {
     char dir[] = "/tmp/sxwinXXXXXX";
     CHECK(mkdtemp(dir) != NULL);
@@ -339,7 +339,7 @@ static char run_window_program(SxProgKind kind, const char *dom, const uint16_t 
     procs_up(&procs, r);
     SxConsole *c = sx_console_create();
     SxSession *s = sx_session_create(r, c);
-    WinRun run = {.r = r, .s = s, .kind = kind, .path = (dom != NULL) ? dom : path};
+    WinRun run = {.r = r, .s = s, .path = (dom != NULL) ? dom : path};
     SDL_SetAtomicInt(&run.done, 0);
     SDL_Thread *t = SDL_CreateThread(win_run_thread, "window program", &run);
     CHECK(t != NULL);
@@ -404,17 +404,17 @@ static void test_nd100_window(void)
     static uint16_t program[W100_WORDS];
     int rc = -1;
     window_program(program, 0xFFFFFFFFu, false);
-    CHECK(run_window_program(SX_PROG_ND100, NULL, program, WIN_CLICK, "N10", &rc) == 'K');
+    CHECK(run_window_program(NULL, program, WIN_CLICK, "N10", &rc) == 'K');
     CHECK(rc == 0);
-    CHECK(run_window_program(SX_PROG_ND100, NULL, program, WIN_ABORT, "N10", &rc) != 'K');
+    CHECK(run_window_program(NULL, program, WIN_ABORT, "N10", &rc) != 'K');
     CHECK(rc == -1);
-    CHECK(run_window_program(SX_PROG_ND100, NULL, program, WIN_STOP, "N10", &rc) == 'F');
+    CHECK(run_window_program(NULL, program, WIN_STOP, "N10", &rc) == 'F');
     CHECK(rc == 0); /* the call gave WOKEN, the program ended by itself */
     window_program(program, 50, false);
-    CHECK(run_window_program(SX_PROG_ND100, NULL, program, WIN_NOTHING, "N10", &rc) == 'F');
+    CHECK(run_window_program(NULL, program, WIN_NOTHING, "N10", &rc) == 'F');
     CHECK(rc == 0); /* NO-EVENT */
     window_program(program, 0xFFFFFFFFu, true);
-    CHECK(run_window_program(SX_PROG_ND100, NULL, program, WIN_NOTHING, NULL, &rc) == 'F');
+    CHECK(run_window_program(NULL, program, WIN_NOTHING, NULL, &rc) == 'F');
     CHECK(rc == 0); /* BAD-ADDRESS, in A only */
 }
 
@@ -428,11 +428,11 @@ static void test_nd500_window(void)
         return;
     }
     int rc = -1;
-    CHECK(run_window_program(SX_PROG_ND500, dom, NULL, WIN_CLICK, "N500", &rc) == 'K');
+    CHECK(run_window_program(dom, NULL, WIN_CLICK, "N500", &rc) == 'K');
     CHECK(rc == 0);
-    CHECK(run_window_program(SX_PROG_ND500, dom, NULL, WIN_ABORT, "N500", &rc) != 'K');
+    CHECK(run_window_program(dom, NULL, WIN_ABORT, "N500", &rc) != 'K');
     CHECK(rc == -1);
-    CHECK(run_window_program(SX_PROG_ND500, dom, NULL, WIN_STOP, "N500", &rc) == 'F');
+    CHECK(run_window_program(dom, NULL, WIN_STOP, "N500", &rc) == 'F');
     CHECK(rc == 0);
 }
 
@@ -459,7 +459,7 @@ static bool first_row_is(SxConsole *c, const char *text)
 
 /* Two window programs of one machine: the second says whose machine it waits for; its wait can
  * be aborted (abort), or ends when the first program ends. */
-static void machine_wait(SxProgKind kind, const char *dom, const char *told, bool abort)
+static void machine_wait(const char *dom, const char *told, bool abort)
 {
     char dir[] = "/tmp/sxwaitXXXXXX";
     CHECK(mkdtemp(dir) != NULL);
@@ -483,7 +483,6 @@ static void machine_wait(SxProgKind kind, const char *dom, const char *told, boo
         memset(&run[i], 0, sizeof run[i]);
         run[i].r = r;
         run[i].s = sx_session_create(r, c[i]);
-        run[i].kind = kind;
         run[i].path = (dom != NULL) ? dom : path;
         t[i] = SDL_CreateThread(win_run_thread, "window program", &run[i]);
         for (int n = 0; i == 0 && n < 1000 && sx_win_count(procs.w) < 2; n++)
@@ -492,8 +491,27 @@ static void machine_wait(SxProgKind kind, const char *dom, const char *told, boo
         }
     }
     CHECK(first_row_is(c[1], told));
-    CHECK(sx_procs_count(procs.t) == 1); /* the waiting one does not run */
-    CHECK(sx_tasks_count(procs.tasks, SX_TASK_USER) == 1);
+    CHECK(sx_procs_count(procs.t) == 2); /* the waiting one has a record */
+    CHECK(sx_tasks_count(procs.tasks, SX_TASK_USER) == 2);
+    SxSubsystems *ss = sx_runner_subsystems(r);
+    SxProcInfo info;
+    CHECK(sx_proc_info(procs.t, 1, &info) == 0 && info.state == SX_PROC_RUNNING);
+    CHECK(sx_proc_info(procs.t, 2, &info) == 0 && info.state == SX_PROC_WAITING);
+    char doing[64];
+    sx_program_doing(ss, 2, doing, sizeof doing);
+    CHECK(strstr(doing, (dom != NULL) ? "waiting for the ND-500" : "waiting for the ND-100") ==
+          doing);
+    for (int n = 0; n < 1000 && strcmp(doing, "waiting for a window event") != 0; n++)
+    {
+        SDL_Delay(1);
+        sx_program_doing(ss, 1, doing, sizeof doing);
+    }
+    CHECK(strcmp(doing, "waiting for a window event") == 0);
+    CHECK(sx_program_stop(ss, 3) == -1 && sx_program_running(ss, 2));
+    if (abort && dom != NULL)
+    {
+        CHECK(sx_program_stop(ss, 2) == 0); /* by its number; below by its session */
+    }
     sx_session_abort(run[abort ? 1 : 0].s);
     SDL_WaitThread(t[abort ? 1 : 0], NULL);
     CHECK(run[abort ? 1 : 0].rc == -1 && strcmp(run[abort ? 1 : 0].msg, "aborted") == 0);
@@ -511,7 +529,7 @@ static void machine_wait(SxProgKind kind, const char *dom, const char *told, boo
         sx_console_destroy(c[i]);
     }
     sx_runner_destroy(r);
-    procs_check_and_free(&procs, abort ? 1 : 2);
+    procs_check_and_free(&procs, 2);
     CHECK(sx_core_stop(k) == 0);
     sx_kernel_stop(k);
     remove_tree(dir);
@@ -526,22 +544,22 @@ static void test_machine_wait(void)
         "WINDOW.DOM: waiting for the ND-500 machine; WINDOW.DOM is running on it ";
     static const char TOLD100[] =
         "WIN.BPUN: waiting for the ND-100 machine; WIN.BPUN is running on it ";
-    machine_wait(SX_PROG_ND500, dom, TOLD500, true);
-    machine_wait(SX_PROG_ND500, dom, TOLD500, false);
-    machine_wait(SX_PROG_ND100, NULL, TOLD100, true);
-    machine_wait(SX_PROG_ND100, NULL, TOLD100, false);
+    machine_wait(dom, TOLD500, true);
+    machine_wait(dom, TOLD500, false);
+    machine_wait(NULL, TOLD100, true);
+    machine_wait(NULL, TOLD100, false);
 }
 
 /* Run a file; its text must begin with before, the file's path and after (after NULL: with
  * before alone). */
-static void text_of_run(SxRunner *r, SxSession *s, SxProgKind kind, const char *path,
+static void text_of_run(SxRunner *r, SxSession *s, const char *path,
                         const char *before, const char *after)
 {
     char msg[1024] = "";
     char want[1400];
     (void)snprintf(want, sizeof want, "%s%s%s", before, (after != NULL) ? path : "",
                    (after != NULL) ? after : "");
-    CHECK(sx_run_program(r, s, kind, path, "", msg, sizeof msg) == -1);
+    CHECK(sx_run_program(r, s, path, "", msg, sizeof msg) == -1);
     if (strncmp(msg, want, strlen(want)) != 0)
     {
         printf("text '%s', expected '%s'\n", msg, want);
@@ -565,18 +583,18 @@ static void test_run_texts(void)
     SxSession *s = sx_session_create(r, c);
     char path[600];
     (void)snprintf(path, sizeof path, "%s/NONE.BPUN", dir);
-    text_of_run(r, s, SX_PROG_ND100, path, "Cannot open '", "': ");
+    text_of_run(r, s, path, "Cannot open '", "': ");
     (void)snprintf(path, sizeof path, "%s/HELD.BPUN", dir);
     CHECK(write_bpun(path, PROGRAM, 8) == 0);
     FILE *f = fopen(path, "r+b");
     CHECK(f != NULL && fseek(f, -1, SEEK_END) == 0 && fputc(1, f) == 1 && fclose(f) == 0);
-    text_of_run(r, s, SX_PROG_ND100, path, "", ": a :BPUN that does not start by itself (action 1)");
+    text_of_run(r, s, path, "", ": a :BPUN that does not start by itself (action 1)");
     static const uint16_t UNKNOWN_MON[] = {0153145, 0153000};
     (void)snprintf(path, sizeof path, "%s/BADMON.BPUN", dir);
     CHECK(write_bpun(path, UNKNOWN_MON, 2) == 0);
-    text_of_run(r, s, SX_PROG_ND100, path, "\n[STOP] MON 145B: no ND-100 calling form", NULL);
+    text_of_run(r, s, path, "\n[STOP] MON 145B: no ND-100 calling form", NULL);
     (void)snprintf(path, sizeof path, "%s/NONE.DOM", dir);
-    text_of_run(r, s, SX_PROG_ND500, path, "", ": ");
+    text_of_run(r, s, path, "", ": ");
     sx_session_destroy(r, s);
     sx_console_destroy(c);
     sx_runner_destroy(r);
@@ -674,7 +692,7 @@ static void test_run_nd100_program(void)
 
     char msg[1024] = "";
     char text[SX_CONSOLE_ROWS * (SX_CONSOLE_COLS + 1) + 1];
-    const int rc = sx_run_program(r, s, SX_PROG_ND100, path, "", msg, sizeof msg);
+    const int rc = sx_run_program(r, s, path, "", msg, sizeof msg);
     if (rc != 0)
     {
         printf("run: %s\n", msg);
@@ -725,7 +743,7 @@ static void test_run_nd100_program(void)
     (void)snprintf(path2, sizeof path2, "%s/BADMON.BPUN", dir);
     CHECK(write_bpun(path2, UNKNOWN_MON, 2) == 0);
     msg[0] = '\0';
-    CHECK(sx_run_program(r, s, SX_PROG_ND100, path2, "", msg, sizeof msg) == -1);
+    CHECK(sx_run_program(r, s, path2, "", msg, sizeof msg) == -1);
     printf("stop text: %s\n", msg);
     CHECK(msg[0] != '\0');
     (void)remove(path2);
@@ -774,7 +792,7 @@ static void test_run_nd500_program(void)
     SxConsole *c = sx_console_create();
     SxSession *s = sx_session_create(r, c);
     char msg[1024] = "";
-    const int rc = sx_run_program(r, s, SX_PROG_ND500, dom, "", msg, sizeof msg);
+    const int rc = sx_run_program(r, s, dom, "", msg, sizeof msg);
     if (rc != 0)
     {
         printf("run: %s\n", msg);
@@ -917,6 +935,8 @@ static void test_nd100_reads_keyboard(void)
     char why[512] = "";
     SxRunner *r = sx_runner_create(k, dir, why, sizeof why);
     CHECK(r != NULL);
+    Procs procs;
+    procs_up(&procs, r);
     SxConsole *c = sx_console_create();
     SxSession *s = sx_session_create(r, c);
     CHECK(s != NULL);
@@ -975,6 +995,7 @@ static void test_nd100_reads_keyboard(void)
     sx_session_destroy(r, s);
     sx_console_destroy(c);
     sx_runner_destroy(r);
+    procs_check_and_free(&procs, 1);
     CHECK(sx_core_stop(k) == 0);
     sx_kernel_stop(k);
     remove_tree(dir);
@@ -1035,6 +1056,9 @@ static void test_nd100_abort_while_waiting(void)
     SxProcInfo info;
     memset(&info, 0, sizeof info);
     CHECK(sx_proc_info(procs.t, 1, &info) == 0);
+    char doing[64];
+    sx_program_doing(sx_runner_subsystems(r), 1, doing, sizeof doing);
+    CHECK(info.state == SX_PROC_RUNNING && strcmp(doing, "reading the keyboard") == 0);
     CHECK(strcmp(info.name, "ECHOPROG.BPUN") == 0 && strcmp(info.user, "SYSTEM") == 0);
     CHECK(info.machine == SX_MACHINE_ND100 && info.session == 1); /* terminal 1 */
     CHECK(sx_procs_count(procs.t) == 1);
@@ -1085,6 +1109,8 @@ static void test_nd100_key_parity(void)
     char why[512] = "";
     SxRunner *r = sx_runner_create(k, dir, why, sizeof why);
     CHECK(r != NULL);
+    Procs procs;
+    procs_up(&procs, r);
     SxConsole *c = sx_console_create();
     SxSession *s = sx_session_create(r, c);
     CHECK(s != NULL);
@@ -1142,6 +1168,7 @@ static void test_nd100_key_parity(void)
     sx_session_destroy(r, s);
     sx_console_destroy(c);
     sx_runner_destroy(r);
+    procs_check_and_free(&procs, 1);
     CHECK(sx_core_stop(k) == 0);
     sx_kernel_stop(k);
     remove_tree(dir);
