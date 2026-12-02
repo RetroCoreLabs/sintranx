@@ -1,0 +1,74 @@
+/*
+ * mcp.h - the MCP server inside sintranx: scripts, tests and MCP clients drive the program from
+ * outside (src/docs/plan-scripting.md).
+ *
+ * SPDX-License-Identifier: GPL-2.0-only
+ * Copyright (C) 2026 RetroCore Labs
+ *
+ * This program is free software; you can redistribute it and/or modify it under the terms of
+ * the GNU General Public License version 2 as published by the Free Software Foundation.
+ * See the LICENSE file in the repository root.
+ *
+ * One TCP listener on 127.0.0.1 (port SX_MCP_PORT), speaking MCP over HTTP: a POST to /mcp
+ * carries one JSON-RPC message and the answer comes back as one JSON body. Many clients can be
+ * connected at once; each connection has its own thread, and the tool calls run one at a time
+ * (a wait for the screen lets the others in while it waits). The terminals are the program's
+ * own windows: the server sees the same screens the person at the desktop sees.
+ */
+#ifndef SX_MCP_H
+#define SX_MCP_H
+
+#include <stddef.h>
+#include <stdint.h>
+
+#include "console.h"
+#include "tasks.h"
+
+/* The port: fixed, chosen by the owner 2026-12-02. If it is taken the server does not start. */
+#define SX_MCP_PORT 5800
+
+typedef struct SxMcp SxMcp;
+
+/**
+ * @brief Start the server.
+ * @param port  The TCP port on 127.0.0.1 (SX_MCP_PORT; 0: any free port, for tests).
+ * @param tasks The task list `tasks_list` shows; NULL: the tool answers with an empty list.
+ * @param why   Receives the reason when the server does not start.
+ * @param whyn  Size of why.
+ * @return The server, or NULL (the port is taken, or out of memory; why says which).
+ */
+SxMcp *sx_mcp_start(uint16_t port, SxTasks *tasks, char *why, size_t whyn);
+
+/**
+ * @brief The port the server listens on (the one asked for, or the one the system chose when
+ *        0 was asked for - the tests do that).
+ * @param m The server.
+ * @return The port; 0 when m is NULL.
+ */
+uint16_t sx_mcp_port(const SxMcp *m);
+
+/**
+ * @brief Stop the server: no new connections; open ones are closed. Every terminal must be
+ *        removed first.
+ * @param m The server; NULL does nothing.
+ */
+void sx_mcp_stop(SxMcp *m);
+
+/**
+ * @brief Make a terminal visible to the tools.
+ * @param m      The server.
+ * @param number The terminal's number (TERM <number>): its id in the tools.
+ * @param con    Its console; stays valid until sx_mcp_remove_terminal returns.
+ * @return 0; -1 when an argument is bad, the number is in use or the list is full.
+ */
+int sx_mcp_add_terminal(SxMcp *m, int number, SxConsole *con);
+
+/**
+ * @brief Take a terminal away from the tools. Returns when no tool call uses its console any
+ *        more, so close the console first (a wait on its screen then ends at once).
+ * @param m      The server; NULL does nothing.
+ * @param number The terminal's number.
+ */
+void sx_mcp_remove_terminal(SxMcp *m, int number);
+
+#endif

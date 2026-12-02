@@ -27,6 +27,7 @@
 #include "shell.h"
 #include "core.h"
 #include "kernel.h"
+#include "mcp.h"
 #include "tasks.h"
 #include "wm.h"
 
@@ -54,6 +55,10 @@ static SxTasks *s_tasks;
 /* Runs programs (run.h). Made after the SINTRAN core started, before any terminal; NULL when
  * the core or the machine did not start (the shell then says a program cannot be run). */
 static SxRunner *s_runner;
+
+/* The MCP server (mcp.h): scripts and tests drive the terminals from outside. NULL when port
+ * 5800 was taken; the program then runs without it. */
+static SxMcp *s_mcp;
 
 /* The user of a local terminal until logins exist (plan-modern-sintran.md section 8). */
 #define LOCAL_USER "local"
@@ -133,6 +138,7 @@ static Terminal *terminal_open(SxWm *wm, int number)
     {
         SDL_Log("shell thread: %s", SDL_GetError());
     }
+    (void)sx_mcp_add_terminal(s_mcp, number, t->con); /* NULL server: nothing */
     t->task_id = sx_tasks_add(s_tasks, SX_TASK_USER, title, LOCAL_USER,
                               (t->shell != NULL) ? "shell" : "shell did not start");
     return t;
@@ -151,6 +157,7 @@ static void terminal_free(Terminal *t)
     {
         SDL_WaitThread(t->shell, NULL);
     }
+    sx_mcp_remove_terminal(s_mcp, t->number); /* waits until no tool call uses it */
     sx_session_destroy(s_runner, t->session);
     sx_console_destroy(t->con);
     (void)sx_tasks_remove(s_tasks, t->task_id); /* -1 when it had no entry: nothing to do */
@@ -487,6 +494,15 @@ int main(int argc, char *argv[])
     {
         SDL_Log("the ND-100 machine did not start: %s", why);
     }
+    char mcp_why[256] = "";
+    s_mcp = sx_mcp_start(SX_MCP_PORT, s_tasks, mcp_why, sizeof mcp_why);
+    if (s_mcp == NULL)
+    {
+        SDL_Log("MCP server not started: %s", mcp_why);
+    }
+    const int mcp_task = (s_mcp != NULL) ? sx_tasks_add(s_tasks, SX_TASK_SYSTEM, "MCP server", "",
+                                                        "127.0.0.1:5800, MCP over HTTP /mcp")
+                                         : -1;
     const int nd100_task =
         (s_runner != NULL) ? sx_tasks_add(s_tasks, SX_TASK_SYSTEM, "ND-100 machine", "",
                                           "nd100x, one program at a time")
@@ -526,6 +542,9 @@ int main(int argc, char *argv[])
     {
         close_window(&wm, wm.windows[wm.count - 1].id);
     }
+    sx_mcp_stop(s_mcp);
+    s_mcp = NULL;
+    (void)sx_tasks_remove(s_tasks, mcp_task);
     sx_runner_destroy(s_runner);
     s_runner = NULL;
     (void)sx_tasks_remove(s_tasks, nd100_task);

@@ -1,6 +1,10 @@
 # Scripting sintranx from outside
 
-Next: the MCP server on port 5800 (owner, 2026-12-02), then the MCP thread and the terminal list (items 1 and 3 below).
+Next: terminal_open/terminal_close and quit through the UI thread (items 1 and 3 below).
+
+Built: the server on 127.0.0.1:5800 (`src/mcp/mcp.h`) with terminal_list, terminal_send,
+terminal_waitfor, terminal_readscreen and tasks_list; the Python client `src/tools/sintranx_mcp.py`;
+the ctest entry mcp_app, which drives the real program through it.
 
 Owner request (2026-12-01): sintranx must be scriptable from outside, perhaps as nd100x is from
 Python. Analysis of nd100x and RetroTerm below; nothing built yet.
@@ -31,8 +35,8 @@ program it belongs to, never stdio and never a separate program; many clients se
 state; calls run one at a time; UI changes go through the UI thread.
 
 - **One MCP server inside sintranx**, on TCP port 5800 of 127.0.0.1 (owner, 2026-12-02).
-  - It speaks JSON-RPC, one message per line, on the socket, and the HTTP `/mcp` form so Claude
-    Code can connect as it does to RetroTerm.
+  - It speaks MCP over HTTP (POST `/mcp`, one JSON-RPC message each), the form MCP clients
+    connect to directly.
   - Start the program and the server is on; if the port is taken, sintranx says so and does
     not serve.
 - **A thin Python client** `tools/sintranx_expect.py` over the MCP tools, with the calls of
@@ -45,7 +49,7 @@ state; calls run one at a time; UI changes go through the UI thread.
 | `terminal_open` / `terminal_close` / `terminal_list` | open, close, list terminals (by a stable id) |
 | `terminal_send` | text and named keys (RETURN, the cursor keys) |
 | `terminal_waitfor` | wait until text or a pattern is on the screen; timeout; returns the screen |
-| `terminal_waitidle` | wait until the screen has not changed for N ms (counted, not slept) |
+| `terminal_waitidle` | wait until the screen has not changed for N ms (counted, not slept); not built |
 | `terminal_readscreen` | the 25 lines and the cursor |
 | `run` | type a command, wait for the prompt, return the output and how the program ended |
 | `program_abort` | stop the program in a terminal |
@@ -61,8 +65,7 @@ next change (`sx_console_read_grid`, `sx_console_wait_change`).
    thread, so the MCP thread asks the UI thread (`SDL_RunOnMainThread` or a user event) and
    waits for the answer.
 2. How a program ended, per session (normal end, MON stop and its text, aborted), for `run`.
-3. A stable id per terminal and a terminal list the MCP thread can read safely.
-4. `quit`: a flag the UI loop checks.
+3. `quit`: a flag the UI loop checks.
 
 ## Tests it gives
 

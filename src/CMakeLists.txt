@@ -81,6 +81,12 @@ add_library(sxrun STATIC run/run.c)
 target_include_directories(sxrun PUBLIC run)
 target_link_libraries(sxrun PUBLIC sxconsole sxkernel PRIVATE nd100_run nd500_run mon house_warnings)
 
+# The MCP server (mcp/mcp.h): TCP port 5800 on 127.0.0.1, MCP over HTTP; cJSON from ndmonlib's
+# submodule (target cjson_objects), the one copy in the program.
+add_library(sxmcp STATIC mcp/mcp.c)
+target_include_directories(sxmcp PUBLIC mcp)
+target_link_libraries(sxmcp PUBLIC sxconsole sxsystem PRIVATE cjson_objects house_warnings)
+
 add_library(sxshell STATIC shell/line_editor.c shell/command_lookup.c shell/shell.c ${SX_COMMANDS_C})
 target_include_directories(sxshell PUBLIC shell)
 target_link_libraries(sxshell PUBLIC sxconsole sxrun PRIVATE house_warnings)
@@ -103,16 +109,16 @@ target_include_directories(sxdesktop PUBLIC desktop)
 target_link_libraries(sxdesktop PRIVATE house_warnings)
 
 add_executable(sintranx app/main.c)
-target_link_libraries(sintranx PRIVATE sxcore sxkernel sxsystem sxdesktop sxshell sxconsole
+target_link_libraries(sintranx PRIVATE sxmcp sxcore sxkernel sxsystem sxdesktop sxshell sxconsole
                       SDL3::SDL3-static ${SX_PLATFORM_LIBS} house_warnings)
 
 enable_testing()
-add_executable(sintranx_unit_tests tests/test_main.c tests/test_console.c tests/test_shell.c tests/test_wm.c tests/test_tasks.c tests/test_kernel.c tests/test_core.c tests/test_run.c)
-target_link_libraries(sintranx_unit_tests PRIVATE mon sxcore sxkernel sxsystem sxdesktop sxshell sxrun sxconsole house_warnings)
+add_executable(sintranx_unit_tests tests/test_main.c tests/test_console.c tests/test_shell.c tests/test_wm.c tests/test_tasks.c tests/test_kernel.c tests/test_core.c tests/test_run.c tests/test_mcp.c)
+target_link_libraries(sintranx_unit_tests PRIVATE mon sxcore sxkernel sxsystem sxdesktop sxshell sxrun sxmcp sxconsole house_warnings)
 
 # One ctest entry per suite (the runner's --suite), as nd100x registers one per test program,
 # so a failure names its suite. Label "unit".
-set(SX_SUITES console shell wm tasks kernel core run)
+set(SX_SUITES console shell wm tasks kernel core run mcp)
 # Test data kept packed (tests/data/README.md): unpacked into the build folder when CMake sets
 # the build up, and handed to the tests by environment. TRAP2.DOM is a file with holes; the
 # sparse tar keeps them, so it takes 16 KB on disk, not 6.3 MB.
@@ -137,7 +143,18 @@ set(SX_RUN_ROOT ${CMAKE_CURRENT_BINARY_DIR}/run-root)
 file(MAKE_DIRECTORY ${SX_RUN_ROOT})
 set(SX_RUN_ENV SDL_VIDEO_DRIVER=dummy SDL_RENDER_DRIVER=software)
 add_test(NAME run_app COMMAND sintranx --root ${SX_RUN_ROOT} --exit-after 2000)
-set_tests_properties(run_app PROPERTIES LABELS run ENVIRONMENT "${SX_RUN_ENV}" TIMEOUT 60)
+set_tests_properties(run_app PROPERTIES LABELS run ENVIRONMENT "${SX_RUN_ENV}" TIMEOUT 60 RUN_SERIAL TRUE)
+
+# The real program driven through its MCP server on port 5800 (tests/test_mcp_app.py). RUN_SERIAL:
+# the port is fixed, so no other test may start a sintranx at the same time.
+find_package(Python3 COMPONENTS Interpreter)
+if(Python3_Interpreter_FOUND)
+    add_test(NAME mcp_app COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/test_mcp_app.py
+                                  $<TARGET_FILE:sintranx> ${CMAKE_CURRENT_SOURCE_DIR}/tools)
+    set_tests_properties(mcp_app PROPERTIES LABELS run TIMEOUT 120 RUN_SERIAL TRUE)
+else()
+    message(FATAL_ERROR "python3 is needed for the test mcp_app")
+endif()
 
 # valgrind memcheck over the unit tests and the real run (not in a sanitizer build; see
 # cmake/platform.cmake). Any memory error, and any leak that is definitely or indirectly
@@ -153,5 +170,5 @@ if(SX_VALGRIND)
              COMMAND ${SX_MEMCHECK} $<TARGET_FILE:sintranx> --root ${SX_RUN_ROOT}
                      --exit-after 2000)
     set_tests_properties(memcheck_run_app PROPERTIES LABELS memcheck
-                         ENVIRONMENT "${SX_RUN_ENV}" TIMEOUT 300)
+                         ENVIRONMENT "${SX_RUN_ENV}" TIMEOUT 300 RUN_SERIAL TRUE)
 endif()

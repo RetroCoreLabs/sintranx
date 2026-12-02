@@ -1,0 +1,237 @@
+/*
+ * test_mcp.c - unit tests for the MCP server (mcp/mcp.h), spoken to over a real TCP socket as
+ * a client would: HTTP POST /mcp with one JSON-RPC message.
+ *
+ * SPDX-License-Identifier: GPL-2.0-only
+ * Copyright (C) 2026 RetroCore Labs
+ *
+ * This program is free software; you can redistribute it and/or modify it under the terms of
+ * the GNU General Public License version 2 as published by the Free Software Foundation.
+ * See the LICENSE file in the repository root.
+ *
+ * The server is started on a port the system picks (port 0), so the test never collides with
+ * a running sintranx on 5800.
+ */
+#include <arpa/inet.h>
+#include <netinet/in.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/socket.h>
+#include <unistd.h>
+
+#include <SDL3/SDL.h>
+
+#include "console.h"
+#include "mcp.h"
+#include "test.h"
+
+static int connect_to(uint16_t port)
+{
+    const int fd = socket(AF_INET, SOCK_STREAM, 0);
+    struct sockaddr_in a;
+    memset(&a, 0, sizeof a);
+    a.sin_family = AF_INET;
+    a.sin_port = htons(port);
+    a.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+    if (fd < 0 || connect(fd, (struct sockaddr *)&a, sizeof a) != 0)
+    {
+        if (fd >= 0)
+        {
+            (void)close(fd);
+        }
+        return -1;
+    }
+    return fd;
+}
+
+/* POST one body on an open connection; the answer's status line and body go into out.
+ * Returns the HTTP status, or -1. */
+static int post(int fd, const char *path, const char *body, char *out, size_t outn)
+{
+    char req[4096];
+    const int n = snprintf(req, sizeof req,
+                           "POST %s HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Type: "
+                           "application/json\r\nContent-Length: %zu\r\n\r\n%s",
+                           path, strlen(body), body);
+    if (n <= 0 || send(fd, req, (size_t)n, 0) != n)
+    {
+        return -1;
+    }
+    size_t have = 0;
+    const char *end = NULL;
+    while ((end = strstr(out, "\r\n\r\n")) == NULL || have == 0)
+    {
+        const ssize_t r = recv(fd, out + have, outn - 1 - have, 0);
+        if (r <= 0)
+        {
+            return -1;
+        }
+        have += (size_t)r;
+        out[have] = '\0';
+    }
+    const char *cl = strstr(out, "Content-Length: ");
+    const size_t len = (cl != NULL) ? (size_t)strtoul(cl + 16, NULL, 10) : 0;
+    const size_t head = (size_t)(strstr(out, "\r\n\r\n") - out) + 4;
+    while (have < head + len)
+    {
+        const ssize_t r = recv(fd, out + have, outn - 1 - have, 0);
+        if (r <= 0)
+        {
+            return -1;
+        }
+        have += (size_t)r;
+        out[have] = '\0';
+    }
+    int status = -1;
+    (void)sscanf(out, "HTTP/1.1 %d", &status);
+    return status;
+}
+
+static void test_mcp_protocol(void)
+{
+    char why[256] = "";
+    SxMcp *m = sx_mcp_start(0, NULL, why, sizeof why);
+    if (m == NULL)
+    {
+        printf("mcp: %s\n", why);
+    }
+    CHECK(m != NULL);
+    const uint16_t port = sx_mcp_port(m);
+    CHECK(port != 0);
+    const int fd = connect_to(port);
+    CHECK(fd >= 0);
+    static char out[65536];
+    memset(out, 0, sizeof out);
+    CHECK(post(fd, "/mcp",
+               "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\",\"params\":"
+               "{\"protocolVersion\":\"2025-06-18\"}}",
+               out, sizeof out) == 200);
+    CHECK(strstr(out, "\"serverInfo\":{\"name\":\"sintranx\"") != NULL);
+    CHECK(strstr(out, "\"protocolVersion\":\"2025-06-18\"") != NULL);
+    memset(out, 0, sizeof out);
+    /* A notification gets 202 and no body; the same connection serves the next request. */
+    CHECK(post(fd, "/mcp", "{\"jsonrpc\":\"2.0\",\"method\":\"notifications/initialized\"}", out,
+               sizeof out) == 202);
+    memset(out, 0, sizeof out);
+    CHECK(post(fd, "/mcp", "{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"tools/list\"}", out,
+               sizeof out) == 200);
+    CHECK(strstr(out, "\"terminal_waitfor\"") != NULL);
+    CHECK(strstr(out, "\"tasks_list\"") != NULL);
+    memset(out, 0, sizeof out);
+    CHECK(post(fd, "/mcp", "{\"jsonrpc\":\"2.0\",\"id\":3,\"method\":\"nothing\"}", out,
+               sizeof out) == 200);
+    CHECK(strstr(out, "-32601") != NULL);
+    memset(out, 0, sizeof out);
+    CHECK(post(fd, "/other", "{}", out, sizeof out) == 404);
+    (void)close(fd);
+    sx_mcp_stop(m);
+}
+
+typedef struct
+{
+    SxConsole *con;
+} Echo;
+
+/* Plays a program: every key typed comes back on the screen, so a send shows up there. */
+static int SDLCALL echo_thread(void *arg)
+{
+    Echo *e = arg;
+    for (;;)
+    {
+        const int k = sx_console_read_key(e->con);
+        if (k < 0)
+        {
+            return 0;
+        }
+        const char c = (char)k;
+        (void)sx_console_write(e->con, &c, 1);
+    }
+}
+
+static void test_mcp_terminal_tools(void)
+{
+    char why[256] = "";
+    SxMcp *m = sx_mcp_start(0, NULL, why, sizeof why);
+    CHECK(m != NULL);
+    SxConsole *c = sx_console_create();
+    CHECK(sx_mcp_add_terminal(m, 3, c) == 0);
+    CHECK(sx_mcp_add_terminal(m, 3, c) == -1); /* the number is in use */
+    Echo e = {c};
+    SDL_Thread *t = SDL_CreateThread(echo_thread, "echo", &e);
+    const int fd = connect_to(sx_mcp_port(m));
+    CHECK(fd >= 0);
+    static char out[65536];
+
+    memset(out, 0, sizeof out);
+    CHECK(post(fd, "/mcp",
+               "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/call\",\"params\":{\"name\":"
+               "\"terminal_list\",\"arguments\":{}}}",
+               out, sizeof out) == 200);
+    CHECK(strstr(out, "\"text\":\"3\\n\"") != NULL);
+
+    memset(out, 0, sizeof out);
+    CHECK(post(fd, "/mcp",
+               "{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"tools/call\",\"params\":{\"name\":"
+               "\"terminal_send\",\"arguments\":{\"terminal\":3,\"text\":\"HELLO\"}}}",
+               out, sizeof out) == 200);
+    CHECK(strstr(out, "\"text\":\"sent\"") != NULL);
+
+    /* The wait ends when the echo has put HELLO on the screen. */
+    memset(out, 0, sizeof out);
+    CHECK(post(fd, "/mcp",
+               "{\"jsonrpc\":\"2.0\",\"id\":3,\"method\":\"tools/call\",\"params\":{\"name\":"
+               "\"terminal_waitfor\",\"arguments\":{\"terminal\":3,\"text\":\"HELLO\","
+               "\"timeout_ms\":10000}}}",
+               out, sizeof out) == 200);
+    CHECK(strstr(out, "\"text\":\"found\\nHELLO\\n") != NULL);
+
+    /* Text that never comes: the time runs out and the answer is an error with the screen. */
+    memset(out, 0, sizeof out);
+    CHECK(post(fd, "/mcp",
+               "{\"jsonrpc\":\"2.0\",\"id\":4,\"method\":\"tools/call\",\"params\":{\"name\":"
+               "\"terminal_waitfor\",\"arguments\":{\"terminal\":3,\"text\":\"NEVER\","
+               "\"timeout_ms\":50}}}",
+               out, sizeof out) == 200);
+    CHECK(strstr(out, "not found") != NULL && strstr(out, "\"isError\":true") != NULL);
+
+    memset(out, 0, sizeof out);
+    CHECK(post(fd, "/mcp",
+               "{\"jsonrpc\":\"2.0\",\"id\":5,\"method\":\"tools/call\",\"params\":{\"name\":"
+               "\"terminal_readscreen\",\"arguments\":{\"terminal\":3}}}",
+               out, sizeof out) == 200);
+    CHECK(strstr(out, "cursor row 0 column 5") != NULL);
+
+    memset(out, 0, sizeof out);
+    CHECK(post(fd, "/mcp",
+               "{\"jsonrpc\":\"2.0\",\"id\":6,\"method\":\"tools/call\",\"params\":{\"name\":"
+               "\"terminal_readscreen\",\"arguments\":{\"terminal\":9}}}",
+               out, sizeof out) == 200);
+    CHECK(strstr(out, "no such terminal") != NULL);
+
+    (void)close(fd);
+    sx_console_close(c);
+    SDL_WaitThread(t, NULL);
+    sx_mcp_remove_terminal(m, 3);
+    sx_mcp_stop(m);
+    sx_console_destroy(c);
+}
+
+/* A second server on a port already taken does not start and says why. */
+static void test_mcp_port_taken(void)
+{
+    char why[256] = "";
+    SxMcp *m = sx_mcp_start(0, NULL, why, sizeof why);
+    CHECK(m != NULL);
+    SxMcp *m2 = sx_mcp_start(sx_mcp_port(m), NULL, why, sizeof why);
+    CHECK(m2 == NULL);
+    CHECK(strstr(why, "127.0.0.1:") != NULL);
+    sx_mcp_stop(m);
+}
+
+const TestCase mcp_tests[] = {
+    {"mcp_protocol", test_mcp_protocol},
+    {"mcp_terminal_tools", test_mcp_terminal_tools},
+    {"mcp_port_taken", test_mcp_port_taken},
+    {NULL, NULL},
+};

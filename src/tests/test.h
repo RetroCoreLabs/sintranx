@@ -39,6 +39,7 @@ extern const TestCase tasks_tests[];
 extern const TestCase kernel_tests[];
 extern const TestCase core_tests[];
 extern const TestCase run_tests[];
+extern const TestCase mcp_tests[];
 #define CONSOLE_TESTS console_tests
 #define SHELL_TESTS   shell_tests
 #define WM_TESTS      wm_tests
@@ -46,5 +47,6 @@ extern const TestCase run_tests[];
 #define KERNEL_TESTS  kernel_tests
 #define CORE_TESTS    core_tests
 #define RUN_TESTS     run_tests
+#define MCP_TESTS     mcp_tests
 
 #endif

@@ -1,0 +1,832 @@
+/*
+ * mcp.c - the MCP server inside sintranx (see mcp.h).
+ *
+ * SPDX-License-Identifier: GPL-2.0-only
+ * Copyright (C) 2026 RetroCore Labs
+ *
+ * This program is free software; you can redistribute it and/or modify it under the terms of
+ * the GNU General Public License version 2 as published by the Free Software Foundation.
+ * See the LICENSE file in the repository root.
+ *
+ * Transport: MCP "Streamable HTTP" in its plain form - each POST /mcp carries one JSON-RPC
+ * request and gets one application/json answer; a notification (no id) gets 202 and no body.
+ * No server-to-client stream is offered (GET /mcp answers 405, which the specification allows).
+ * Sockets are POSIX; the Windows build needs its own small part here (not built yet).
+ */
+#include "mcp.h"
+
+#include <arpa/inet.h>
+#include <errno.h>
+#include <netinet/in.h>
+#include <poll.h>
+#include <stdbool.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <strings.h>
+#include <sys/socket.h>
+#include <unistd.h>
+
+#include <SDL3/SDL.h>
+
+#include "cJSON.h"
+
+#define MAX_TERMINALS 64
+#define MAX_REQUEST (1024 * 1024) /* largest request body taken */
+#define WAIT_DEFAULT_MS 30000u
+
+typedef struct
+{
+    int number;      /* 0: the slot is free */
+    SxConsole *con;
+    int refs;        /* tool calls using con now */
+    bool leaving;    /* sx_mcp_remove_terminal is waiting for refs to reach 0 */
+} Terminal;
+
+struct SxMcp
+{
+    int listen_fd;
+    SDL_Thread *accept_thread;
+    volatile int stopping;
+    SxTasks *tasks;
+
+    SDL_Mutex *lock; /* the terminal list and the open connections */
+    SDL_Condition *released; /* a terminal's refs went down */
+    Terminal terms[MAX_TERMINALS];
+    int conn_fds[64];
+    int conn_count;
+    int threads_running;
+    SDL_Condition *thread_ended;
+
+    SDL_Mutex *call_lock; /* tool calls run one at a time */
+};
+
+typedef struct
+{
+    SxMcp *m;
+    int fd;
+} Conn;
+
+/* ---- the terminal list ---- */
+
+static SxConsole *term_take(SxMcp *m, int number)
+{
+    SxConsole *con = NULL;
+    SDL_LockMutex(m->lock);
+    for (int i = 0; i < MAX_TERMINALS; i++)
+    {
+        if (m->terms[i].number == number && number != 0 && !m->terms[i].leaving)
+        {
+            m->terms[i].refs++;
+            con = m->terms[i].con;
+            break;
+        }
+    }
+    SDL_UnlockMutex(m->lock);
+    return con;
+}
+
+static void term_give_back(SxMcp *m, int number)
+{
+    SDL_LockMutex(m->lock);
+    for (int i = 0; i < MAX_TERMINALS; i++)
+    {
+        if (m->terms[i].number == number)
+        {
+            m->terms[i].refs--;
+            SDL_BroadcastCondition(m->released);
+            break;
+        }
+    }
+    SDL_UnlockMutex(m->lock);
+}
+
+int sx_mcp_add_terminal(SxMcp *m, int number, SxConsole *con)
+{
+    if (m == NULL || con == NULL || number <= 0)
+    {
+        return -1;
+    }
+    int rc = -1;
+    SDL_LockMutex(m->lock);
+    int free_slot = -1;
+    bool used = false;
+    for (int i = 0; i < MAX_TERMINALS; i++)
+    {
+        if (m->terms[i].number == number)
+        {
+            used = true;
+        }
+        if (m->terms[i].number == 0 && free_slot < 0)
+        {
+            free_slot = i;
+        }
+    }
+    if (!used && free_slot >= 0)
+    {
+        m->terms[free_slot].number = number;
+        m->terms[free_slot].con = con;
+        m->terms[free_slot].refs = 0;
+        m->terms[free_slot].leaving = false;
+        rc = 0;
+    }
+    SDL_UnlockMutex(m->lock);
+    return rc;
+}
+
+void sx_mcp_remove_terminal(SxMcp *m, int number)
+{
+    if (m == NULL)
+    {
+        return;
+    }
+    SDL_LockMutex(m->lock);
+    for (int i = 0; i < MAX_TERMINALS; i++)
+    {
+        if (m->terms[i].number == number)
+        {
+            m->terms[i].leaving = true;
+            while (m->terms[i].refs > 0)
+            {
+                SDL_WaitCondition(m->released, m->lock);
+            }
+            memset(&m->terms[i], 0, sizeof m->terms[i]);
+            break;
+        }
+    }
+    SDL_UnlockMutex(m->lock);
+}
+
+/* ---- the screen as text ---- */
+
+/* The 25 rows, trailing blanks cut, joined with LF. out must hold SX_CONSOLE_ROWS *
+ * (SX_CONSOLE_COLS + 1) + 1 bytes. Returns the change count of the copy. */
+static uint64_t screen_text(SxConsole *con, char *out, int *col, int *row)
+{
+    char grid[SX_CONSOLE_ROWS][SX_CONSOLE_COLS];
+    const uint64_t gen = sx_console_read_grid(con, grid, col, row);
+    size_t n = 0;
+    for (int r = 0; r < SX_CONSOLE_ROWS; r++)
+    {
+        int len = SX_CONSOLE_COLS;
+        while (len > 0 && grid[r][len - 1] == ' ')
+        {
+            len--;
+        }
+        memcpy(out + n, grid[r], (size_t)len);
+        n += (size_t)len;
+        out[n++] = '\n';
+    }
+    out[n] = '\0';
+    return gen;
+}
+
+#define SCREEN_BYTES (SX_CONSOLE_ROWS * (SX_CONSOLE_COLS + 1) + 1)
+
+/* ---- the tools ---- */
+
+typedef struct
+{
+    const char *name;
+    const char *description;
+    const char *schema; /* JSON of the input schema */
+} ToolInfo;
+
+static const ToolInfo TOOLS[] = {
+    {"terminal_list", "List the terminal windows: their numbers (the id the other tools take).",
+     "{\"type\":\"object\",\"properties\":{}}"},
+    {"terminal_readscreen", "The 25 lines of a terminal's screen and the cursor.",
+     "{\"type\":\"object\",\"properties\":{\"terminal\":{\"type\":\"integer\"}},"
+     "\"required\":[\"terminal\"]}"},
+    {"terminal_send",
+     "Type into a terminal: the text as keys (use \\r for RETURN), then the named keys "
+     "(UP, DOWN, LEFT, RIGHT, HOME, END, DELETE, RETURN, ESCAPE, BACKSPACE, TAB).",
+     "{\"type\":\"object\",\"properties\":{\"terminal\":{\"type\":\"integer\"},"
+     "\"text\":{\"type\":\"string\"},\"keys\":{\"type\":\"array\",\"items\":{\"type\":"
+     "\"string\"}}},\"required\":[\"terminal\"]}"},
+    {"terminal_waitfor",
+     "Wait until text is on a terminal's screen (or the time runs out). Returns whether it "
+     "was found and the screen.",
+     "{\"type\":\"object\",\"properties\":{\"terminal\":{\"type\":\"integer\"},"
+     "\"text\":{\"type\":\"string\"},\"timeout_ms\":{\"type\":\"integer\"}},"
+     "\"required\":[\"terminal\",\"text\"]}"},
+    {"tasks_list", "The task manager's list: what runs in sintranx.",
+     "{\"type\":\"object\",\"properties\":{}}"},
+};
+
+#define TOOL_COUNT (sizeof TOOLS / sizeof TOOLS[0])
+
+static cJSON *text_result(const char *text, bool is_error)
+{
+    cJSON *res = cJSON_CreateObject();
+    cJSON *content = cJSON_AddArrayToObject(res, "content");
+    cJSON *item = cJSON_CreateObject();
+    cJSON_AddStringToObject(item, "type", "text");
+    cJSON_AddStringToObject(item, "text", text);
+    cJSON_AddItemToArray(content, item);
+    if (is_error)
+    {
+        cJSON_AddBoolToObject(res, "isError", true);
+    }
+    return res;
+}
+
+static int named_key(const char *name)
+{
+    static const struct
+    {
+        const char *name;
+        int key;
+    } KEYS[] = {
+        {"UP", SX_KEY_UP},         {"DOWN", SX_KEY_DOWN},     {"LEFT", SX_KEY_LEFT},
+        {"RIGHT", SX_KEY_RIGHT},   {"HOME", SX_KEY_HOME},     {"END", SX_KEY_END},
+        {"DELETE", SX_KEY_DELETE}, {"RETURN", 015},           {"ESCAPE", 033},
+        {"BACKSPACE", 010},        {"TAB", 011},
+    };
+    for (size_t i = 0; i < sizeof KEYS / sizeof KEYS[0]; i++)
+    {
+        if (strcasecmp(name, KEYS[i].name) == 0)
+        {
+            return KEYS[i].key;
+        }
+    }
+    return -1;
+}
+
+static cJSON *tool_terminal_list(SxMcp *m)
+{
+    char text[MAX_TERMINALS * 12 + 1] = "";
+    size_t n = 0;
+    SDL_LockMutex(m->lock);
+    for (int i = 0; i < MAX_TERMINALS; i++)
+    {
+        if (m->terms[i].number != 0 && !m->terms[i].leaving)
+        {
+            const int w = snprintf(text + n, sizeof text - n, "%d\n", m->terms[i].number);
+            if (w > 0 && (size_t)w < sizeof text - n)
+            {
+                n += (size_t)w;
+            }
+        }
+    }
+    SDL_UnlockMutex(m->lock);
+    return text_result(text, false);
+}
+
+static cJSON *tool_readscreen(SxConsole *con)
+{
+    char text[SCREEN_BYTES + 64];
+    int col = 0;
+    int row = 0;
+    (void)screen_text(con, text, &col, &row);
+    const size_t n = strlen(text);
+    (void)snprintf(text + n, sizeof text - n, "cursor row %d column %d\n", row, col);
+    return text_result(text, false);
+}
+
+static cJSON *tool_send(SxConsole *con, const cJSON *args)
+{
+    const cJSON *text = cJSON_GetObjectItemCaseSensitive(args, "text");
+    if (cJSON_IsString(text))
+    {
+        for (const unsigned char *p = (const unsigned char *)text->valuestring; *p; p++)
+        {
+            if (sx_console_put_key(con, *p) != 0)
+            {
+                return text_result("the terminal took no more keys (closed or full)", true);
+            }
+        }
+    }
+    const cJSON *keys = cJSON_GetObjectItemCaseSensitive(args, "keys");
+    const cJSON *k;
+    cJSON_ArrayForEach(k, keys)
+    {
+        const int key = cJSON_IsString(k) ? named_key(k->valuestring) : -1;
+        if (key < 0)
+        {
+            return text_result("unknown key name", true);
+        }
+        if (sx_console_put_key(con, (uint16_t)key) != 0)
+        {
+            return text_result("the terminal took no more keys (closed or full)", true);
+        }
+    }
+    return text_result("sent", false);
+}
+
+/* Called with call_lock held; lets go of it while waiting for the screen. */
+static cJSON *tool_waitfor(SxMcp *m, SxConsole *con, const cJSON *args)
+{
+    const cJSON *want = cJSON_GetObjectItemCaseSensitive(args, "text");
+    if (!cJSON_IsString(want) || want->valuestring[0] == '\0')
+    {
+        return text_result("text is missing", true);
+    }
+    const cJSON *t = cJSON_GetObjectItemCaseSensitive(args, "timeout_ms");
+    const uint32_t timeout = cJSON_IsNumber(t) && t->valuedouble >= 0
+                                 ? (uint32_t)t->valuedouble
+                                 : WAIT_DEFAULT_MS;
+    const uint64_t deadline = SDL_GetTicks() + timeout;
+    char text[SCREEN_BYTES];
+    for (;;)
+    {
+        const uint64_t gen = screen_text(con, text, NULL, NULL);
+        if (strstr(text, want->valuestring) != NULL)
+        {
+            char out[SCREEN_BYTES + 16];
+            (void)snprintf(out, sizeof out, "found\n%s", text);
+            return text_result(out, false);
+        }
+        const uint64_t now = SDL_GetTicks();
+        if (now >= deadline)
+        {
+            break;
+        }
+        SDL_UnlockMutex(m->call_lock);
+        const int rc = sx_console_wait_change(con, gen, (uint32_t)(deadline - now));
+        SDL_LockMutex(m->call_lock);
+        if (rc < 0)
+        {
+            return text_result("the terminal closed", true);
+        }
+    }
+    char out[SCREEN_BYTES + 32];
+    (void)snprintf(out, sizeof out, "not found\n%s", text);
+    return text_result(out, true);
+}
+
+static cJSON *tool_tasks(SxMcp *m)
+{
+    enum
+    {
+        ROWS = 64,
+        COLS = 100
+    };
+    static char grid[ROWS * COLS];
+    char text[ROWS * (COLS + 1) + 1];
+    size_t n = 0;
+    const int rows = (m->tasks != NULL) ? sx_tasks_format(m->tasks, grid, ROWS, COLS) : 0;
+    for (int r = 0; r < rows; r++)
+    {
+        int len = COLS;
+        while (len > 0 && grid[r * COLS + len - 1] == ' ')
+        {
+            len--;
+        }
+        memcpy(text + n, grid + r * COLS, (size_t)len);
+        n += (size_t)len;
+        text[n++] = '\n';
+    }
+    text[n] = '\0';
+    return text_result(text, false);
+}
+
+static cJSON *call_tool(SxMcp *m, const cJSON *params)
+{
+    const cJSON *name = cJSON_GetObjectItemCaseSensitive(params, "name");
+    const cJSON *args = cJSON_GetObjectItemCaseSensitive(params, "arguments");
+    if (!cJSON_IsString(name))
+    {
+        return NULL;
+    }
+    const char *n = name->valuestring;
+    SDL_LockMutex(m->call_lock);
+    cJSON *res = NULL;
+    if (strcmp(n, "terminal_list") == 0)
+    {
+        res = tool_terminal_list(m);
+    }
+    else if (strcmp(n, "tasks_list") == 0)
+    {
+        res = tool_tasks(m);
+    }
+    else if (strcmp(n, "terminal_readscreen") == 0 || strcmp(n, "terminal_send") == 0 ||
+             strcmp(n, "terminal_waitfor") == 0)
+    {
+        const cJSON *tn = cJSON_GetObjectItemCaseSensitive(args, "terminal");
+        const int number = cJSON_IsNumber(tn) ? tn->valueint : 0;
+        SxConsole *con = term_take(m, number);
+        if (con == NULL)
+        {
+            res = text_result("no such terminal", true);
+        }
+        else
+        {
+            if (n[9] == 'r')
+            {
+                res = tool_readscreen(con);
+            }
+            else if (n[9] == 's')
+            {
+                res = tool_send(con, args);
+            }
+            else
+            {
+                res = tool_waitfor(m, con, args);
+            }
+            term_give_back(m, number);
+        }
+    }
+    SDL_UnlockMutex(m->call_lock);
+    return res;
+}
+
+/* ---- JSON-RPC ---- */
+
+static cJSON *rpc_error(const cJSON *id, int code, const char *message)
+{
+    cJSON *r = cJSON_CreateObject();
+    cJSON_AddStringToObject(r, "jsonrpc", "2.0");
+    cJSON_AddItemToObject(r, "id", id != NULL ? cJSON_Duplicate(id, true) : cJSON_CreateNull());
+    cJSON *e = cJSON_AddObjectToObject(r, "error");
+    cJSON_AddNumberToObject(e, "code", code);
+    cJSON_AddStringToObject(e, "message", message);
+    return r;
+}
+
+static cJSON *rpc_result(const cJSON *id, cJSON *result)
+{
+    cJSON *r = cJSON_CreateObject();
+    cJSON_AddStringToObject(r, "jsonrpc", "2.0");
+    cJSON_AddItemToObject(r, "id", cJSON_Duplicate(id, true));
+    cJSON_AddItemToObject(r, "result", result);
+    return r;
+}
+
+/* Returns the answer, or NULL for a notification (no answer). */
+static cJSON *handle_rpc(SxMcp *m, const char *body)
+{
+    cJSON *req = cJSON_Parse(body);
+    if (req == NULL)
+    {
+        return rpc_error(NULL, -32700, "parse error");
+    }
+    const cJSON *id = cJSON_GetObjectItemCaseSensitive(req, "id");
+    const cJSON *method = cJSON_GetObjectItemCaseSensitive(req, "method");
+    const cJSON *params = cJSON_GetObjectItemCaseSensitive(req, "params");
+    cJSON *answer = NULL;
+    if (!cJSON_IsString(method))
+    {
+        answer = rpc_error(id, -32600, "invalid request");
+    }
+    else if (id == NULL)
+    {
+        answer = NULL; /* a notification, such as notifications/initialized */
+    }
+    else if (strcmp(method->valuestring, "initialize") == 0)
+    {
+        cJSON *res = cJSON_CreateObject();
+        const cJSON *pv = cJSON_GetObjectItemCaseSensitive(params, "protocolVersion");
+        cJSON_AddStringToObject(res, "protocolVersion",
+                                cJSON_IsString(pv) ? pv->valuestring : "2025-06-18");
+        cJSON *caps = cJSON_AddObjectToObject(res, "capabilities");
+        (void)cJSON_AddObjectToObject(caps, "tools");
+        cJSON *info = cJSON_AddObjectToObject(res, "serverInfo");
+        cJSON_AddStringToObject(info, "name", "sintranx");
+        cJSON_AddStringToObject(info, "version", "0.1.0");
+        answer = rpc_result(id, res);
+    }
+    else if (strcmp(method->valuestring, "ping") == 0)
+    {
+        answer = rpc_result(id, cJSON_CreateObject());
+    }
+    else if (strcmp(method->valuestring, "tools/list") == 0)
+    {
+        cJSON *res = cJSON_CreateObject();
+        cJSON *tools = cJSON_AddArrayToObject(res, "tools");
+        for (size_t i = 0; i < TOOL_COUNT; i++)
+        {
+            cJSON *t = cJSON_CreateObject();
+            cJSON_AddStringToObject(t, "name", TOOLS[i].name);
+            cJSON_AddStringToObject(t, "description", TOOLS[i].description);
+            cJSON_AddItemToObject(t, "inputSchema", cJSON_Parse(TOOLS[i].schema));
+            cJSON_AddItemToArray(tools, t);
+        }
+        answer = rpc_result(id, res);
+    }
+    else if (strcmp(method->valuestring, "tools/call") == 0)
+    {
+        cJSON *res = call_tool(m, params);
+        answer = (res != NULL) ? rpc_result(id, res) : rpc_error(id, -32602, "unknown tool");
+    }
+    else
+    {
+        answer = rpc_error(id, -32601, "method not found");
+    }
+    cJSON_Delete(req);
+    return answer;
+}
+
+/* ---- HTTP ---- */
+
+static bool send_all(int fd, const char *p, size_t n)
+{
+    while (n > 0)
+    {
+        const ssize_t w = send(fd, p, n, MSG_NOSIGNAL);
+        if (w <= 0)
+        {
+            return false;
+        }
+        p += w;
+        n -= (size_t)w;
+    }
+    return true;
+}
+
+static bool send_response(int fd, const char *status, const char *body)
+{
+    char head[256];
+    const size_t blen = (body != NULL) ? strlen(body) : 0;
+    const int hn = snprintf(head, sizeof head,
+                            "HTTP/1.1 %s\r\nContent-Type: application/json\r\n"
+                            "Content-Length: %zu\r\n\r\n",
+                            status, blen);
+    return hn > 0 && send_all(fd, head, (size_t)hn) && (blen == 0 || send_all(fd, body, blen));
+}
+
+/* Read one request: headers, then Content-Length bytes of body. Returns the body (malloc'd,
+ * NUL-ended) or NULL at the end of the connection; *method_out gets "POST" or another word,
+ * *path_ok whether the path is /mcp. */
+static char *read_request(int fd, char *buf, size_t *have, size_t cap, char *method_out,
+                          bool *path_ok)
+{
+    char *end = NULL;
+    for (;;)
+    {
+        buf[*have] = '\0';
+        end = strstr(buf, "\r\n\r\n");
+        if (end != NULL)
+        {
+            break;
+        }
+        if (*have >= cap - 1)
+        {
+            return NULL;
+        }
+        const ssize_t r = recv(fd, buf + *have, cap - 1 - *have, 0);
+        if (r <= 0)
+        {
+            return NULL;
+        }
+        *have += (size_t)r;
+    }
+    const size_t head_len = (size_t)(end - buf) + 4;
+    (void)sscanf(buf, "%7s", method_out);
+    const char *sp = strchr(buf, ' ');
+    *path_ok = sp != NULL && strncmp(sp + 1, "/mcp", 4) == 0 &&
+               (sp[5] == ' ' || sp[5] == '?' || sp[5] == '/');
+    size_t body_len = 0;
+    for (const char *h = buf; h < end; h = strstr(h, "\r\n") + 2)
+    {
+        if (strncasecmp(h, "Content-Length:", 15) == 0)
+        {
+            body_len = (size_t)strtoul(h + 15, NULL, 10);
+        }
+        if (strstr(h, "\r\n") == NULL)
+        {
+            break;
+        }
+    }
+    if (body_len > MAX_REQUEST)
+    {
+        return NULL;
+    }
+    char *body = malloc(body_len + 1);
+    if (body == NULL)
+    {
+        return NULL;
+    }
+    size_t got = *have - head_len;
+    if (got > body_len)
+    {
+        got = body_len;
+    }
+    memcpy(body, buf + head_len, got);
+    while (got < body_len)
+    {
+        const ssize_t r = recv(fd, body + got, body_len - got, 0);
+        if (r <= 0)
+        {
+            free(body);
+            return NULL;
+        }
+        got += (size_t)r;
+    }
+    body[body_len] = '\0';
+    /* Keep what came after this request for the next one. */
+    const size_t used = head_len + got;
+    const size_t rest = (*have > used) ? *have - used : 0;
+    memmove(buf, buf + used, rest);
+    *have = rest;
+    return body;
+}
+
+static int SDLCALL conn_thread(void *arg)
+{
+    Conn *c = arg;
+    SxMcp *m = c->m;
+    static _Thread_local char buf[16384];
+    size_t have = 0;
+    for (;;)
+    {
+        char method[8] = "";
+        bool path_ok = false;
+        char *body = read_request(c->fd, buf, &have, sizeof buf, method, &path_ok);
+        if (body == NULL)
+        {
+            break;
+        }
+        bool ok;
+        if (!path_ok)
+        {
+            ok = send_response(c->fd, "404 Not Found", "");
+        }
+        else if (strcmp(method, "POST") != 0)
+        {
+            ok = send_response(c->fd, "405 Method Not Allowed", "");
+        }
+        else
+        {
+            cJSON *answer = handle_rpc(m, body);
+            if (answer == NULL)
+            {
+                ok = send_response(c->fd, "202 Accepted", "");
+            }
+            else
+            {
+                char *text = cJSON_PrintUnformatted(answer);
+                ok = text != NULL && send_response(c->fd, "200 OK", text);
+                cJSON_free(text);
+                cJSON_Delete(answer);
+            }
+        }
+        free(body);
+        if (!ok)
+        {
+            break;
+        }
+    }
+    SDL_LockMutex(m->lock);
+    for (int i = 0; i < m->conn_count; i++)
+    {
+        if (m->conn_fds[i] == c->fd)
+        {
+            m->conn_fds[i] = m->conn_fds[--m->conn_count];
+            break;
+        }
+    }
+    (void)close(c->fd);
+    m->threads_running--;
+    SDL_BroadcastCondition(m->thread_ended);
+    SDL_UnlockMutex(m->lock);
+    free(c);
+    return 0;
+}
+
+static int SDLCALL accept_thread(void *arg)
+{
+    SxMcp *m = arg;
+    while (!m->stopping)
+    {
+        struct pollfd p = {m->listen_fd, POLLIN, 0};
+        if (poll(&p, 1, 200) <= 0)
+        {
+            continue;
+        }
+        const int fd = accept(m->listen_fd, NULL, NULL);
+        if (fd < 0)
+        {
+            continue;
+        }
+        Conn *c = malloc(sizeof *c);
+        SDL_LockMutex(m->lock);
+        const bool room = c != NULL && m->conn_count < (int)(sizeof m->conn_fds / sizeof m->conn_fds[0]);
+        if (room)
+        {
+            m->conn_fds[m->conn_count++] = fd;
+            m->threads_running++;
+        }
+        SDL_UnlockMutex(m->lock);
+        if (!room)
+        {
+            free(c);
+            (void)close(fd);
+            continue;
+        }
+        c->m = m;
+        c->fd = fd;
+        SDL_Thread *t = SDL_CreateThread(conn_thread, "mcp-conn", c);
+        if (t == NULL)
+        {
+            SDL_LockMutex(m->lock);
+            m->conn_count--;
+            m->threads_running--;
+            SDL_UnlockMutex(m->lock);
+            (void)close(fd);
+            free(c);
+            continue;
+        }
+        SDL_DetachThread(t);
+    }
+    return 0;
+}
+
+SxMcp *sx_mcp_start(uint16_t port, SxTasks *tasks, char *why, size_t whyn)
+{
+    if (why == NULL || whyn == 0)
+    {
+        return NULL;
+    }
+    why[0] = '\0';
+    SxMcp *m = calloc(1, sizeof *m);
+    if (m == NULL)
+    {
+        (void)snprintf(why, whyn, "out of memory");
+        return NULL;
+    }
+    m->tasks = tasks;
+    m->lock = SDL_CreateMutex();
+    m->call_lock = SDL_CreateMutex();
+    m->released = SDL_CreateCondition();
+    m->thread_ended = SDL_CreateCondition();
+    m->listen_fd = socket(AF_INET, SOCK_STREAM, 0);
+    struct sockaddr_in a;
+    memset(&a, 0, sizeof a);
+    a.sin_family = AF_INET;
+    a.sin_port = htons(port);
+    a.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+    const int one = 1;
+    if (m->lock == NULL || m->call_lock == NULL || m->released == NULL ||
+        m->thread_ended == NULL || m->listen_fd < 0 ||
+        setsockopt(m->listen_fd, SOL_SOCKET, SO_REUSEADDR, &one, sizeof one) != 0 ||
+        bind(m->listen_fd, (struct sockaddr *)&a, sizeof a) != 0 || listen(m->listen_fd, 8) != 0)
+    {
+        (void)snprintf(why, whyn, "127.0.0.1:%u: %s", (unsigned)port, strerror(errno));
+        if (m->listen_fd >= 0)
+        {
+            (void)close(m->listen_fd);
+        }
+        m->listen_fd = -1;
+        sx_mcp_stop(m);
+        return NULL;
+    }
+    m->accept_thread = SDL_CreateThread(accept_thread, "mcp", m);
+    if (m->accept_thread == NULL)
+    {
+        (void)snprintf(why, whyn, "thread: %s", SDL_GetError());
+        sx_mcp_stop(m);
+        return NULL;
+    }
+    return m;
+}
+
+uint16_t sx_mcp_port(const SxMcp *m)
+{
+    if (m == NULL)
+    {
+        return 0;
+    }
+    struct sockaddr_in a;
+    socklen_t n = sizeof a;
+    if (getsockname(m->listen_fd, (struct sockaddr *)&a, &n) != 0)
+    {
+        return 0;
+    }
+    return ntohs(a.sin_port);
+}
+
+void sx_mcp_stop(SxMcp *m)
+{
+    if (m == NULL)
+    {
+        return;
+    }
+    m->stopping = 1;
+    if (m->accept_thread != NULL)
+    {
+        SDL_WaitThread(m->accept_thread, NULL);
+    }
+    if (m->listen_fd >= 0)
+    {
+        (void)close(m->listen_fd);
+    }
+    if (m->lock != NULL)
+    {
+        SDL_LockMutex(m->lock);
+        for (int i = 0; i < m->conn_count; i++)
+        {
+            (void)shutdown(m->conn_fds[i], SHUT_RDWR); /* the connection's read returns */
+        }
+        while (m->threads_running > 0)
+        {
+            SDL_WaitCondition(m->thread_ended, m->lock);
+        }
+        SDL_UnlockMutex(m->lock);
+    }
+    SDL_DestroyCondition(m->thread_ended);
+    SDL_DestroyCondition(m->released);
+    SDL_DestroyMutex(m->call_lock);
+    SDL_DestroyMutex(m->lock);
+    free(m);
+}

@@ -1,0 +1,77 @@
+#!/usr/bin/env python3
+# sintranx_mcp.py - drive a running sintranx from Python through its MCP server
+# (127.0.0.1:5800, MCP over HTTP POST /mcp; src/mcp/mcp.h, src/docs/plan-scripting.md).
+#
+# SPDX-License-Identifier: GPL-2.0-only
+# Copyright (C) 2026 RetroCore Labs
+#
+# Standard library only. Waiting is the server's job (terminal_waitfor waits on the screen's
+# own change signal), so nothing here sleeps.
+#
+#     sx = Sintranx()                      # connects and says hello (initialize)
+#     sx.waitfor(1, "@")                   # terminal 1 shows the prompt
+#     sx.send(1, "li-fi\r")
+#     print(sx.screen(1))
+
+import json
+import urllib.request
+
+PORT = 5800
+
+
+class SintranxError(Exception):
+    """A tool answered with an error (isError), or the server answered with a JSON-RPC error."""
+
+
+class Sintranx:
+    def __init__(self, port=PORT, host="127.0.0.1"):
+        self.url = f"http://{host}:{port}/mcp"
+        self._id = 0
+        self._rpc("initialize", {"protocolVersion": "2025-06-18", "capabilities": {},
+                                 "clientInfo": {"name": "sintranx_mcp.py", "version": "0.1"}})
+        self._post({"jsonrpc": "2.0", "method": "notifications/initialized"})
+
+    def _post(self, message, timeout=120):
+        data = json.dumps(message).encode()
+        req = urllib.request.Request(self.url, data=data,
+                                     headers={"Content-Type": "application/json"})
+        with urllib.request.urlopen(req, timeout=timeout) as r:
+            body = r.read()
+        return json.loads(body) if body else None
+
+    def _rpc(self, method, params=None):
+        self._id += 1
+        answer = self._post({"jsonrpc": "2.0", "id": self._id, "method": method,
+                             "params": params or {}})
+        if "error" in answer:
+            raise SintranxError(answer["error"]["message"])
+        return answer["result"]
+
+    def call(self, tool, **arguments):
+        """Call a tool; returns its text. Raises SintranxError when the tool says it failed."""
+        result = self._rpc("tools/call", {"name": tool, "arguments": arguments})
+        text = "".join(c.get("text", "") for c in result.get("content", []))
+        if result.get("isError"):
+            raise SintranxError(text)
+        return text
+
+    def tools(self):
+        return [t["name"] for t in self._rpc("tools/list")["tools"]]
+
+    def terminals(self):
+        return [int(n) for n in self.call("terminal_list").split()]
+
+    def send(self, terminal, text="", keys=None):
+        self.call("terminal_send", terminal=terminal, text=text, keys=keys or [])
+
+    def waitfor(self, terminal, text, timeout_ms=30000):
+        """Wait until text is on the screen; returns the screen. Raises SintranxError (with the
+        screen it saw) when the time runs out."""
+        return self.call("terminal_waitfor", terminal=terminal, text=text,
+                         timeout_ms=timeout_ms).split("\n", 1)[1]
+
+    def screen(self, terminal):
+        return self.call("terminal_readscreen", terminal=terminal)
+
+    def tasks(self):
+        return self.call("tasks_list")
