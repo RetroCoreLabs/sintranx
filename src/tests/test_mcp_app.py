@@ -9,10 +9,13 @@
 # answer, then types at terminal 1 and reads what the shell answers. The program is this
 # test's own child and is ended by its handle at the end.
 
+import atexit
 import os
+import shutil
 import socket
 import subprocess
 import sys
+import tempfile
 
 sys.path.insert(0, sys.argv[2])
 from sintranx_mcp import PORT, Sintranx, SintranxError  # noqa: E402
@@ -39,7 +42,11 @@ def wait_for_port(proc, deadline_s=30.0):
 
 def main():
     env = dict(os.environ, SDL_VIDEO_DRIVER="dummy", SDL_RENDER_DRIVER="software")
-    proc = subprocess.Popen([sys.argv[1], "--exit-after", "60000"], env=env,
+    # A root of its own: ndmonlib makes the terminal's scratch file there, and without --root
+    # that would be the folder ctest runs in.
+    root = tempfile.mkdtemp(prefix="sxmcp")
+    atexit.register(shutil.rmtree, root, True)
+    proc = subprocess.Popen([sys.argv[1], "--root", root, "--exit-after", "60000"], env=env,
                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     failures = 0
     try:

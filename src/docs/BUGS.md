@@ -86,14 +86,17 @@ fixed file offsets, 6.3 MB on a host disk); fixed 2026-12-02: no compressed layo
 (nd-lang's ndlink writes only B01), so the file is kept as a sparse tar of 1.6 KB in
 `src/tests/data` and CMake unpacks it for the tests (`src/tests/data/README.md`).
 
-## S10 - nd500x shifts into the sign bit when it reads a read-only page entry
+## S10 - nd500x shifts into the sign bit when it reads a read-only page entry - FIXED 2026-12-02
 
 Measured 2026-12-02: `run_nd500_program` with TRAP2.DOM in the sanitizer build. UBSan:
 `nd500_mmu.c:1652: left shift of 128 by 24 places cannot be represented in type 'int'` (nd500x
 `d4f243a`): the four bytes of a page table entry are shifted as `int`, so an entry with bit 31
 set (read-only) is undefined behaviour in C. The fix belongs in nd500x; asked of nd-lang.
 
-## S11 - Interactive ND-100 programs stop at their first keyboard read
+Fixed in nd500x 8e414aa (each byte widened to uint32_t before the shift), carried by the
+nd100x pin 0342132; the sanitizer build passes 10 of 10.
+
+## S11 - Interactive ND-100 programs stop at their first keyboard read - FIXED 2026-12-02
 
 Measured 2026-12-02 through the MCP server: QED-1644L, MAC-1415C, MAC-1628C, NPL-1896D,
 FTN-2090I, BRF-LINKER-C01, BRF-EDITOR-1858F, LOOK-FILE-2244E, NRL-1935J and GPM-2365B print
@@ -108,3 +111,18 @@ would read the wrong window's keys with two terminals open, so sintranx does not
 
 Settled by: nd-lang changes the glue to use the served session's console (asked 2026-12-02);
 sintranx moves the nd100x pin and a test types into QED.
+
+Fixed in nd100x 0342132 (the input wait asks the served session's console). Checked through the
+MCP server on the new pin: NPL-1896D, FTN-2090I and MAC-1415C print their prompt and wait for
+keys. The unit test nd100_reads_keyboard (prompt, wait, key, echo) passes on both the old and the
+new pin, so it guards reading the keyboard but does not reproduce S11; what made the old pin
+stop is not found.
+
+## S12 - QED answers every typed line with PARITY ERROR AT LINE 1
+
+Measured 2026-12-02 through the MCP server (nd100x 0342132, ndmonlib 5b7c657): `QED` (QED-1644L
+:PROG) starts, prints QED 4.3 and `*`; after `A` every line typed (HELLO FROM QED, `.`, `1,$P`)
+gives `PARITY ERROR AT LINE 1`. The window sends bytes with bit 7 clear. Not known: whether QED
+checks parity on the terminal bytes or on its work file, and what SINTRAN III's terminal driver
+hands it. Settled by: the same keys on lane 2, and the bytes QED's 1B calls return there and here
+(sent to nd-lang 2026-12-02).
