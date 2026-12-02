@@ -1,6 +1,6 @@
 # MON 175B, the window call - design (W1)
 
-**Status: draft for the owner (2026-12-02). Nothing here is built yet;** the code in `src/win/wincall`
+**Status: confirmed by the owner (2026-12-02). Nothing here is built yet;** the code in `src/win/wincall`
 is a first version from before these decisions and is rebuilt to this design in W2
 (`plan-native-apps.md`). Sources: the "Decided" rows of `plan-native-apps.md`, and
 `research/ui-model-research.md`, `ui-model-research-2.md`, `gks-in-the-window-call.md`,
@@ -27,7 +27,7 @@ it is updated in the same piece of work as every change here.
 | Program | How it names its request block | Address unit |
 |---|---|---|
 | ND-100 | register A holds the block's address **(proposal; fixed in W4 with nd-lang, written into the YAML `calling:` block)** | word address |
-| ND-500 | `CALLG` to segment 31 offset 175B, argument 1 = the block's address **(proposal, same)** | byte address |
+| ND-500 | `CALLG` to segment 31 offset 175B, argument 1 = the block address **(decided)** | byte address |
 | native | `sx_mon175(block)` from the SDK; the same bytes | host pointer, never stored |
 
 The call copies the block in, checks it, does the job, and copies the outputs back into the
@@ -127,8 +127,11 @@ with `TOO-OLD` when sintranx is older. A program that skips HELLO still works.
 box), title text (address 32 at offset 24, length 16 at 28). Out: window handle (32 at 32).
 
 **Text** is always an address and a length in bytes, checked against the program's own memory,
-copied in, never kept as an address. The character set is ISO 646 / ASCII for now; the parity
-bit is stripped **(proposal)**.
+copied in, never kept as an address. **Character set: 8-bit ISO 8859-1** (owner, 2026-12-02),
+so Norwegian, Swedish and German letters have their own codes. Terminals and the console stay
+7-bit ASCII; each terminal gets a setting for its national variant (international, Norwegian,
+Swedish, German, and more where we can render them - which ones RetroTerm already handles is to
+be checked), and that setting decides how 7-bit text from ND programs shows.
 
 **Elements nest.** Every element has a parent: a window or a container element.
 
@@ -288,12 +291,11 @@ lost link frees everything it held.
 The window demo and its tests are rewritten against the new layout. NDInsight's 175B YAML
 gets the new tables.
 
-## 16. Proposals for the owner to confirm
+## 16. Decided by the owner (2026-12-02)
 
-1. **Handles 32 bits** (kind + generation + slot, two words on the ND-100), rather than 16 bits.
-2. **How ND programs pass the block:** the address in register A on the ND-100, argument 1 of
-   CALLG on the ND-500; the status also in A on the ND-100. Settled finally in W4 with nd-lang's
-   measurement of 175B.
-3. **Text character set:** ASCII / ISO 646 with the parity bit stripped, for now; Norwegian
-   letters as the 7-bit national variant the ND terminals used (to be checked when it matters).
-4. **The first limits** in section 13.
+1. **Handles 32 bits** (kind + generation + slot).
+2. **ND programs pass the block** by its address in register A on the ND-100 (status also back
+   in A) and as argument 1 of CALLG on the ND-500.
+3. **Text is 8-bit ISO 8859-1**; terminals stay 7-bit with a national-variant setting per
+   terminal (section 8).
+4. **The first limits** in section 13 are taken.

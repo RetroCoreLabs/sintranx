@@ -3,8 +3,8 @@
 Outstanding work only; finished items are deleted. Owner's answers of 2026-12-02 are the
 source of every decision written as decided below.
 
-Next: the window call (MON 175B) - W1 drafted in src/docs/window-call-design.md, waiting for the
-owner to confirm its section 16; then W2.
+Next: W2, rebuild the window call to src/docs/window-call-design.md (confirmed by the owner
+2026-12-02). Also open: which national variants a terminal can show (check RetroTerm).
 
 ## What the owner asked for (2026-12-02)
 
