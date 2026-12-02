@@ -1,10 +1,10 @@
-# Plan: log-in sessions, Lock, Logout, Shutdown
+# Plan: subsystems, log-in sessions, Lock, Logout, Shutdown
 
 Outstanding work only; finished items are deleted. Owner's request of 2026-12-02. What is inference
 is marked so. The facts about SINTRAN III's own ENTER, LOGOUT and password check are collected apart
 from this plan.
 
-**Next:** L1.
+**Next:** S0, after the editor is committed; L4 can go before it.
 
 ## What the owner asked for (2026-12-02)
 
@@ -13,6 +13,8 @@ from this plan.
 - Logout goes to the log-in screen and ends every program this session has running in the
   foreground. Programs of the same user in a terminal over telnet or ssh go on.
 - So the task list must know the session of everything in it.
+- The three subsystems (ND-100, ND-500, native) are real subsystems, and every running task has
+  session information.
 - Lock goes to the log-in screen without logging out. Another user logging in there is a new
   session, and the desktop shows only that user's programs.
 
@@ -162,25 +164,143 @@ is drawn; hit testing skips it. The line is above the last group: Lock, Logout, 
 The many-CPU plan (nd-lang `plan-many-cpus.md`) is independent of this one, but one program at a time
 (S14) still holds for all sessions together until it is built.
 
+## The three subsystems: ND-100, ND-500, native
+
+Owner, 2026-12-02: the subsystems must really be designed as subsystems, and all running tasks must
+have session information. Line numbers are of commit 74fd799.
+
+### What there is today
+
+| | ND-100 | ND-500 | Native |
+|---|---|---|---|
+| Machine | `run/run.c` 298-305 (start), 332 (stop) | `run/run.c` 257-267, 308-318, 328-337 | none: the host CPU |
+| Run | `run/run.c` 702-790 `load_call`, `mon_call`, `mon_handler`, `run_nd100` | `run/run.c` 794-890 `mon500_*`, `run_nd500` | each program its own thread: `apps/windemo.c`; the Files window runs on the UI thread, `apps/files.c` |
+| Window call | `run/mon175.c` 40-90, 198 | `run/mon175.c` 95-145, 210 | `win/wincall.c` `sx_win_mon175` |
+| Other calls | ndmonlib through `nd100_run` | ndmonlib through `nd500_run` | the door `native/native.c` |
+| Start | `sx_run_program` on the shell's thread | the same | one start function a program: `sx_windemo_start`, `sx_files_create` |
+| Stop | `sx_session_abort` | `sx_session_abort` | `sx_proc_stop` and a join (windemo); the Files window is freed by `close_window` (`main.c` 378-386) |
+| Record | `record_start`, `run_recorded` | the same | windemo has one; the Files window has none, only a task line (`main.c` 605) |
+| Task line of the machine | `main.c` 1115 "ND-100 machine" | none | none |
+
+Shared and right as it is: the kernel thread, terminal sessions, the process table, the window call
+service, the task list. ndmonlib's calls are one code for both CPUs.
+
+**Where they are mixed:**
+
+1. `run/run.c` (1053 lines) holds five things: program finding, terminal sessions and their console,
+   commands, both machines, both runs. The machines are fields of `SxRunner` (70-77).
+2. Cases keyed on the kind: `run.c` 160 and 624-635 (by file name), 914-918, 944, 999, 1007-1009;
+   each new machine would need another branch in every one. `apps/files.c` 247-251 keeps a list of
+   program types of its own.
+3. `run.c` 719 and 804 hold static job records, for one program at a time.
+4. Native programs have no common start or stop: `main.c` 83 and 609-640 hold the demos in an array
+   of their own; 586-607 the Files windows; 378-386 and 1147-1161 each end one kind by name.
+5. Two ways to stop (abort for ND, `sx_proc_stop` for native), so each caller must know the kind.
+6. A program that waits for its machine has no record and no task line (`run.c` 931-955 starts the
+   record after `take_machine`), so a log-out could not name it.
+7. A terminal's user in the task list is "local" (`main.c` LOCAL_USER), not its user.
+
+### Why the pieces are as they are (git log -S)
+
+| Piece | Came with | Why it is so |
+|---|---|---|
+| `sx_run_program`, `nd100_lock` | 1b179a8, 8c78634 (2026-12-01) | the first program run, before there was a second machine; one ND-100 CPU a process |
+| `nd500_lock` and machine beside it | 482d6b6 (2026-12-02) | the ND-500 added to the same file, as the second case |
+| `sx_native_open` | 89ea2db | native programs reach files as a user, checked by ndmonlib; jobs on the kernel thread. Stays |
+| `sx_files_create` | 106cbe1 | the Files window, before the window call existed, drawn by the desktop. Its own terminal session is its user and rights |
+| `sx_windemo_start`, `sx_runner_set_procs` | 3618f9b, c419967 | the record made for every program, hung on the runner as an option so that tests without it work |
+| `find_caller`, `SxMon175Caller` | 8439376 | the window call's handlers need the program of the session being served; find by the console, as run.c owns the session |
+
+Nothing here is removed: the door, the process table, the window call service, the terminal session
+and the runner stay. The kinds move behind one interface. `sx_program_find` is used only by its
+tests now (`tests/test_run.c` 511-518); it is left alone, and removing it is the owner's decision.
+
+### Target: `src/subsys`
+
+One folder each: `subsys/nd100`, `subsys/nd500`, `subsys/native`, each a library of its own with one
+public function that returns its table. Only `subsys/nd100` links nd100x, only `subsys/nd500` links
+nd500x, and no file outside its folder includes their headers (checked by a test on the includes).
+
+`SxSubsystem`, a table of functions and a name, kept by a registry (`subsys/subsys.c`):
+
+| Function | What it does |
+|---|---|
+| `name`, `machine` | "ND-100", for the record and the task list |
+| `claims(path, head)` | this subsystem runs this file: by its type today, by its content mark in plan-native-apps step 5 |
+| `bring_up`, `take_down` | the machine (or nothing for native) |
+| `prepare(start)` | makes ready: a place in the waiting list, memory |
+| `run(program)` | on the program's own thread until it ends; gives how it ended |
+| `stop(program)` | any thread, does not wait: abort for ND, wake and refuse for native |
+| `doing(program)` | text for the task list: waiting for machine X, reading keyboard, window wait, running |
+| `available()` | free, or the program that holds it; its count of programs at once (1 today, more after nd-lang steps 9 and 15, then only this number changes) |
+| `window_memory(program)` | access to its memory for the window call, so `mon175` has no machine code in it: the checks of `mon175.c` 40-145 go to their subsystem |
+
+The common part `subsys.c` does what all have in common and is written once: the record, the waiting
+for a machine (today's `take_machine`), the message "waiting for ...", the session's abort, the
+ending. `sx_program_start(session, where, path, args)` is the one way in; `sx_program_stop(number)`
+the one way out; `sx_programs_of(session)` the list for Logout and the task manager. `run.c` is then
+terminal sessions, commands and program lookup only.
+
+**One program record** (today `SxProcInfo`, extended): number, name, machine (its subsystem), log-in
+session, user, terminal or window it came from, state (waiting for the machine, starting, running,
+stopping, ended), started, what it is doing. It is made when a program is asked for, **before** the
+wait for its machine, so a waiting program is listed, stopped and logged out like a running one.
+
+**Who uses only this:** shell, Files window, start menu, task manager, MCP server, Lock, Logout and
+Shutdown. None of them tests the kind.
+
+**Built-in native programs** (windemo, the editor): they are rows of a table in `subsys/native`
+(name, entry function, window size) and are started by `sx_program_start` with a name in place of a
+file, so they get a record, a session and a stop like any other. The Files window moves in two
+steps: first it gets a record and is started and stopped through the interface though its drawing
+stays in the desktop; later it becomes a program with windows of its own.
+
+**.snx** is not designed (open question 1 of `plan-native-apps.md`). The native subsystem's `claims`
+refuses a `.snx` file by name ("native files: not in sintranx yet") until the owner answers; the
+loader then goes in there, and the others do not change. No stand-in is made.
+
+### Session information on everything that runs
+
+| Runs | Subsystem | Session, user | Where |
+|---|---|---|---|
+| a terminal | none (a place, not a program) | its log-in session | terminal record |
+| ND-100, ND-500 program in a terminal | its own | the terminal's | program record |
+| the same, waiting for the machine | its own | the terminal's | program record, state waiting |
+| editor, Files window, window demo | native | the session that opened it | program record |
+| ND machines, kernel thread, MCP server, desktop | none | 0: no session, shown in the system group | task line |
+| RT programs (later) | their machine | 0, with their owner's name | record |
+
+A line without a session can only be a system part: `sx_tasks_add` refuses a user line with session 0.
+
 ## Steps
 
-Sizes: S a few hours, M a day or two. Each ends with all tests green.
+Sizes: S a few hours, M a day or two. Each ends with all tests green. S0 to S6 change no behaviour;
+they come before L1, as Logout and the task list then need only one interface (L4 alone does not).
+They move code the editor works on now; "collides" says which files: start them when the editor is
+committed.
 
-| # | Step | Size | Test, failing first |
-|---|---|---|---|
-| L1 | Session table; number in process record and task line; refused when unknown or ending | M | `unit_session`; `test_proc`: a start in an ending session is refused; `test_tasks`: the lines carry the session; `run` suite: an ND program's record has its terminal's session |
-| L2 | `wm` shows one session; task manager filtered | M | `test_wm`: windows of another session are not drawn (count, hit, focus, button) |
-| L3 | Session's user goes to `SxSession`, Files and demo; runner no longer holds the user | M | a terminal in user A's session lists A's files, at the same time one in B's lists B's |
-| L4 | Start menu separator; rows Lock, Logout, Shutdown (each refuses by name until its step) | S | `test_wm` hit test around the line; unit test of the rows |
-| L5 | Reaper thread; `close_window` uses it (S14 rest) | M | closing a window whose program does not stop for 5 s returns at once |
-| L6 | Logout | M | two sessions: one logs out; only its programs and windows end, the other's run on; a CLOSE refusal keeps the session; needs request 1 for the reservation test (that test stays out, named in BUGS) |
-| L7 | Log-in screen and `--login`, Lock, log in again, second user | M | MCP app test: lock, log in as another user, terminal of the first is not listed on screen but still runs; log in as the first: it is back |
-| L8 | Shutdown, window close box, `shutdown` in MCP | S | app test: a program with a CLOSE answer is asked; quit still at once |
-| L9 | Password check (after request 4) | M | by its measurements |
+| # | Step | Size | What proves it | Collides with the editor |
+|---|---|---|---|---|
+| S0 | Baseline: the tests as they are, plus tests that pin today's answers of a waiting program, an abort while waiting, and the texts shown | S | new tests pass before S1 | tests/test_run.c |
+| S1 | `subsys.h` and the registry with both ND subsystems as thin wrappers of the functions of run.c; callers unchanged | S | all suites | CMakeLists.txt |
+| S2 | ND-100: machine, load, handlers into `subsys/nd100` | M | `run` suite, byte for byte the same texts; a test that no other file includes nd100x headers (fails first) | run/run.c only if the editor changes it |
+| S3 | ND-500 the same | M | as S2 | as S2 |
+| S4 | The window call's memory checks to their subsystem; `mon175.c` keeps the two handlers | S | `nd100_window`, `nd500_window`, bad-address tests | no |
+| S5 | `sx_program_start/stop`, record before the wait; shell and Files use it; the branches on the kind are gone | M | a waiting program has a record and state waiting, and can be stopped by number (fails first); `grep` test: no `SX_PROG_` outside `subsys` and the shell's answer | apps/files.c |
+| S6 | Native table; window demo through it, then the editor; Files window gets a record; machine lines of ND-500 in the task list | M | start and stop of each by number; the demo tests | app/main.c, apps, the editor's files: after its commit |
+| L1 | Session table; number in the program record and task line; refused when unknown or ending | M | `unit_session`; a start in an ending session is refused; lines carry the session | |
+| L2 | `wm` shows one session; task manager filtered | M | `test_wm`: windows of another session are not drawn (count, hit, focus, button) | |
+| L3 | Session's user goes to `SxSession`, Files and demo; runner no longer holds the user | M | a terminal in user A's session lists A's files, at the same time one in B's lists B's | apps/files.c |
+| L4 | Start menu separator; rows Lock, Logout, Shutdown (each refuses by name until its step) | S | `test_wm` hit test around the line; unit test of the rows. Independent of S0-S6 | app/main.c |
+| L5 | Reaper thread; `close_window` uses it (S14 rest) | M | closing a window whose program does not stop for 5 s returns at once | app/main.c |
+| L6 | Logout | M | two sessions: one logs out; only its programs and windows end, the other's run on; a CLOSE refusal keeps the session; needs request 1 for the reservation test (named in BUGS till then) | |
+| L7 | Log-in screen and `--login`, Lock, log in again, second user | M | MCP app test: lock, log in as another user, the first's terminal is not shown but runs; log in as the first: it is back | |
+| L8 | Shutdown, window close box, `shutdown` in MCP | S | app test: a program with a CLOSE answer is asked; quit still at once | |
+| L9 | Password check (after request 4) | M | by its measurements | |
 
-L1 to L5 and L7's layout need nothing that does not exist. L6 is complete but for the reservation
-test. The telnet and ssh kinds are only values until remote log-in is built, and the rule "the same
-user's remote programs go on" is tested with two desktop-kind sessions until then.
+L1 to L5 and L7's layout need nothing that does not exist. The telnet and ssh kinds are only values
+until remote log-in is built; the rule "the same user's remote programs go on" is tested with two
+desktop-kind sessions until then.
 
 ## Questions for the owner
 
