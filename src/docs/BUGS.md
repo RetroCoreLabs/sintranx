@@ -76,14 +76,15 @@ such call goes through the host's monitor thread, proven by a test that runs the
 on a second thread. Fixed 2026-12-02 by nd500x 7df5a19 (Nd500RunRequest.mon_enter, mon_glue);
 sintranx runs those steps on its kernel thread.
 
-## S9 - The ND-500 run test needs a :DOM that is not in this repository yet
+## S9 - The ND-500 run test needs a :DOM that is not in this repository yet (fixed)
 
 `run_nd500_program` (`src/tests/test_run.c`) runs the :DOM named by `SX_TEST_DOM` and fails
 when it is not set, so `make test` fails on a machine without it. With nd-lang's
 `tests/ndlink/TRAP2.DOM` it passes (2026-12-02): the window shows the three lines of nd-lang's
 `tests/oracle/traps/TRAP2.out`. That file is the ND Linker's uncompressed layout (areas at
-fixed file offsets, 6.3 MB on a host disk); a compressed-layout copy of a few KB has been asked
-of nd-lang, to be kept here as test data.
+fixed file offsets, 6.3 MB on a host disk); fixed 2026-12-02: no compressed layout exists
+(nd-lang's ndlink writes only B01), so the file is kept as a sparse tar of 1.6 KB in
+`src/tests/data` and CMake unpacks it for the tests (`src/tests/data/README.md`).
 
 ## S10 - nd500x shifts into the sign bit when it reads a read-only page entry
 
