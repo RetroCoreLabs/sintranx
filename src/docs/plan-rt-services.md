@@ -5,16 +5,22 @@ Outstanding work only; finished items are deleted. Owner's request of 2026-12-02
 **Next:** V0 (a service record is read and checked). V3 and later wait for S1 to S6 and L1 of
 `plan-sessions.md`.
 
-Marks: **(inference)** was not seen directly. **[SINTRAN: ...]** is a place for a SINTRAN III fact that
-another search collects; nothing in this plan states it before it is filled in. Numbers marked
+Marks: **(inference)** was not seen directly. **[not found: ...]** is a SINTRAN III
+fact that was looked for and not found; nothing is stated in its place. Numbers marked
 "chosen" are picks of this plan, easy to change. Read at sintranx 56885cc and the ndmonlib it pins.
+
+SINTRAN facts carry their source and its line number in NDInsight: **RTG** Real Time Guide ND-60.133.02A,
+**VSX** System Documentation ND-820023.1, **SUP** System Supervisor ND-30.003.7, **TUN** Tuning Guide
+ND-30.049.1, **LREL** L release ND-860230.6, **LM** ND-500 Loader Monitor ND-60.136.04A, **YAML** the
+call descriptions (from ND-860228.2). Those lines were read; none was run on lane 2.
 
 ## What the owner asked for (2026-12-02)
 
 More sintranx services, set up and started when sintranx boots, much like Windows services, but as
 programs with no terminal. Their binary may be ND-100, ND-500 or native. SINTRAN's name for it is RT
-(real time); the owner's assumption is that RT programs were served before terminal users
-([SINTRAN: is it so, and by which rule]).
+(real time); the owner's assumption is that RT programs were served before terminal users. That is not a rule: both are
+in one queue ordered by priority, and an RT program may be above or below a terminal's program (RTG 5078,
+section 4).
 
 Already decided: RT programs are services only inside sintranx, never Windows services or systemd
 units; they run with no terminal and go on until stopped; commands, the desktop and the MCP server
@@ -38,24 +44,43 @@ program.
 | Terminal and windows | none | yes | no |
 | Lock, Logout | not touched | ended by Logout | not touched |
 | Shutdown | stopped in order (section 3) | ended first | ended last |
-| Can be stopped by hand | yes, SYSTEM | yes, its user | no |
+| Can be stopped by hand | yes: the user it runs for, or SYSTEM | yes: its user, or SYSTEM | no |
 
 An RT program that a user starts with SINTRAN's own command, with no service record, is an RT program
-but not a service: it is listed in the same group and is not restarted ([SINTRAN: who may start one and
-what it belongs to]).
+but not a service: it is listed in the same group and is not restarted. SINTRAN's commands for RT programs are for a
+user logged in as RT or SYSTEM (RTG 1224). In SINTRAN a terminal's program is itself an RT program,
+BAKnn (RTG 1397); in sintranx's lists only those with no terminal are called RT programs.
 
-**User.** A service runs as the user its record names. Every file call is checked by ndmonlib as that
-user. Starting a program as another user without the password is, in nd-lang's plan (section 4.1), to be
-measured before anything is built. Until that is done only `USER=SYSTEM` is carried out and every
-other user is refused by name. This gives a service more rights than it needs; it is named as a limit, and ends
-with request 5.
+**SINTRAN had a service manager of its own**, for the servers ND delivered with SINTRAN: LIST-SERVERS shows name,
+version and start code (0 by hand or never, 1 at SINTRAN's start, 2 by START-SERVERS); START-SERVERS
+starts those that are passive; both for SYSTEM only (LREL 907-923, 950-960). Our START=MANUAL is code 0 and BOOT is code 1. Code 2
+has no counterpart until its table is known ([not found: where the table is and how START-SERVERS reads it]).
+
+**User.** In SINTRAN an RT program has no logged-in user: it reaches files as user RT, and looks in SYSTEM's
+files when no user is named (RTG 7808, 7814). So the default here is `USER=RT`, and RT must be in
+USERS.JSON (else refused by name). RTENTER must have been given since start before RT programs use
+files (RTG 7810); sintranx does it once at its start, by ndmonlib's command when that exists (request 6).
+A service that runs as another user is sintranx's own addition. It is what "an RT program in a user's name"
+(owner, 2026-12-02) needs. Starting a program as another user without the password is to be measured first (nd-lang's
+plan, 4.1), so until request 5 every user but RT is refused by name.
+
+**ND-500.** No ND-500 RT description was found. A process on the ND-500 may be taken by an ND-100 RT
+program with the N500M call (LM 4887-4889), which is how an ND-500 server ran (inference). A service whose
+program is a :DOM that sintranx starts straight is therefore sintranx's own: to the records it is an RT
+program like the others.
 
 **No terminal.** A service gets a terminal session (`SxSession`) with no window. Writing to the
 terminal goes to its output file (section 2). A terminal read, and any window call that opens a window (175B), stops
-the program by name: "this service has no terminal". [SINTRAN: what an RT program's write to and read
-from the terminal and the error device did.] It must not have terminal number 1: today every session has it, with its
-scratch file SCRATCH01 (`plan-sessions.md`), so two programs would share one scratch file. [SINTRAN:
-what an RT program had as scratch file.]
+the program by name: "this service has no terminal". [not found: what SINTRAN did when an RT program that had reserved no
+terminal read or wrote device 1.] An RT program could reserve a terminal and use it (RTG 6193);
+sintranx refuses that by name for now. It must not have terminal number 1: today every session has it, with its
+scratch file SCRATCH01 (`plan-sessions.md`), so two programs would share one scratch file. An RT program had no scratch file ("file 100") at all
+(RTG 7840), so a service gets none.
+
+**Open files.** In SINTRAN all RT programs share ONE list of open files, with numbers from 100B, and the
+end of an RT program does not close them, so that one program may go on with another's file (RTG 7818,
+7949; Fortran that is not reentrant closes its own files at a normal end). The owner's decision for a process record is the opposite (open files are given back when the
+program ends). Which holds for ND services is Q3. Native services have files of their own.
 
 ## 2. The service record
 
@@ -66,12 +91,12 @@ bad value is refused with the file, the line and the reason; the other services 
 
 | Key | Values | Default |
 |---|---|---|
-| NAME | as the file | from the file |
+| NAME | as the file; at most 7 characters, A to Z and 0 to 9, as an RT name (RTG 2928) | from the file |
 | PROGRAM | a SINTRAN file name with user and type, `(SYSTEM)X:PROG`; or `NATIVE:name` for a built-in native program of `subsys/native` | required |
 | ARGUMENTS | text the program gets as its command line | empty |
-| USER | a user of USERS.JSON | SYSTEM |
+| USER | a user of USERS.JSON | RT |
 | START | BOOT, MANUAL, INTERVAL n unit, AT time, DISABLED | MANUAL |
-| PRIORITY | [SINTRAN: range and default of an RT program's priority] | [SINTRAN] |
+| PRIORITY | 1 to 255; 0 is refused, as such a program never runs (RTG 5012) | 32 (chosen: ND's server programs had 32 and 33, TUN 1967-1977) |
 | AFTER | names of services, which must run first | none |
 | RESTART | NEVER, FAILURE, ALWAYS | FAILURE |
 | STOPTIME | seconds allowed for an ordered stop | 10 (chosen) |
@@ -143,18 +168,24 @@ table are possible; an unknown one is an error in a unit test.
    services window can still start them one by one.
 
 The SINTRAN start-up mode file (`plan-native-apps.md`, OS part 5) may start RT programs too: those are RT
-programs without a record. Which comes first: [SINTRAN: what the machine does at start].
+programs without a record. In SINTRAN the start program starts the timer program, the time slicer and the file tables, then
+gives the initial commands as SYSTEM, then enters user RT, then runs the cold-start file, then starts the
+error program (VSX 8464-8469, 8557, 8573-8650). The programs of an installation were started by a
+batch job, LOAD-MODE, which an initial command appends at every warm start (SUP 2975-3020, 16649). So here the start-up
+mode file is run first, then the BOOT services.
 
 ### Stop, abort, restart
 
 - **Stop** asks. A native program is woken with the stop answer its window call and its waits get
-  (`sx_proc_stop`). An ND program cannot be asked by sintranx, so stop of an ND service is an abort
-  ([SINTRAN: what ABORT does to an RT program, and whether one can catch it]).
+  (`sx_proc_stop`). An ND program cannot be asked by sintranx, so stop of an ND service is an abort. In SINTRAN
+  ABORT ends the program, takes it out of every queue, gives back its reservations, gives no error
+  report, and stops it from being run again until it is started by RT, SET or ABSET (RTG 5596-5611).
+  Files stay open ("Open files", section 1). Nothing read says that a program can catch it.
 - **Abort** ends at the CPU's next slice (5000 instructions on the ND-100, 4096 on the ND-500;
   the `nd100_run.h` tick and nd-lang's plan-many-cpus). A native thread cannot be ended safely by force; it
   becomes "not ending".
 - **Restart** is stop, then start when it has ended.
-- Files and reservations are given back by ndmonlib at the end of the program (`plan-sessions.md`
+- Reservations, and files unless Q3 says otherwise, are given back by ndmonlib at the end of the program (`plan-sessions.md`
   section 7: today a top-level program's end clears the reservations of every session; request 2).
 
 ### A service that fails
@@ -174,6 +205,17 @@ within 10 minutes (chosen) it is "failed" and stays so until SYSTEM starts it; 1
 count to zero. Ending itself within 10 seconds counts as a bad end with ALWAYS, else it would start
 for ever.
 
+SINTRAN's own way is a program that is started when any user RT program ends by an error, QERMS or ABORT
+(DEFINE-TERMINATION-HANDLING RT, ENABLE-TERMINATION-HANDLING RT); it asks RERRP which one and why, and
+may restart it (RTG 9848-9864). The restart table is sintranx's own beside it. When ndmonlib has the
+termination handling, a service must not be restarted by both: the manager then leaves a program alone
+while a handler is enabled (V9). That an aborted service is not restarted agrees with SINTRAN.
+
+The reason a service ended is written in the form SINTRAN gives the error device,
+`hh.mm.ss ERROR n IN program AT address: text` (SUP 13895-13912), in the output file and the log. SINTRAN
+sends run-time errors of RT programs to the error device (SUP 13890); sintranx's error device for
+services is the log file (chosen).
+
 ### A service that hangs
 
 What can be seen: it stays in "starting" (waiting for its machine, which the program record
@@ -189,8 +231,16 @@ INTERVAL and AT are SINTRAN's own time queue, and ndmonlib has none yet: the sta
 gives error 1013B to an ND-500 program and is not made for the ND-100). A second time queue in sintranx would give
 two that do not agree, so there is none: these two kinds are refused by name until request 4. Then
 the manager puts the service in ndmonlib's queue, and a timer on the service thread asks the kernel
-thread for the next due one. Due while it still runs: [SINTRAN: what happens]. Due while
-sintranx was not running: skipped and logged (chosen; [SINTRAN: the real rule]).
+thread for the next due one. The queue's rules, which are ndmonlib's to keep:
+
+- Due while it still runs: it is run once more when it ends, only once however often it was due (RTG 2791,
+  3523, 5198). It is never run twice at the same time.
+- INTERVAL is the least time between two starts, and a delay is carried to the next ones (RTG 5487); when
+  a delay is two intervals one run is lost (YAML 103B).
+- AT is once, and a time already past today means tomorrow (RTG 5322). So a daily service is AT with
+  INTERVAL 24 hours (inference: RTG says nothing of the two together in the lines read). The record allows both.
+- Due while sintranx was not running: skipped and logged (chosen). [not found: what SINTRAN does about times
+  that passed while the machine was off; a start time is kept as time units since restart (RTG 5198).]
 
 ### The one-machine limit (BUGS S14)
 
@@ -220,13 +270,35 @@ does not use. Request 1; no ND service that waits by 104B can be a good service 
 After the log-in sessions have ended (`plan-sessions.md` section 4): nothing new starts; services are
 stopped in the opposite of the start order, those without order between them together, each with its
 STOPTIME and 60 seconds for all (chosen). What has not ended is named in the log; the process then ends without freeing it. MCP
-`quit` and `--exit-after` stop all at once, with no waiting in order. [SINTRAN: whether a controlled
-stop ends RT programs, and in what order.]
+`quit` and `--exit-after` stop all at once, with no waiting in order. In SINTRAN
+a controlled stop is done by hand or by a mode file: users log out; batch, printers, XMSG, the ND-500 and the RT
+programs with RT-open files are stopped; the lists are looked at for anything active or open; then
+STOP-SYSTEM (SUP 2125-2190). SINTRAN gives no order among them, so the order here is sintranx's own. A LIST-RTOPEN-FILES
+that is not empty is named in the log.
 
 ## 4. Priority
 
-[SINTRAN: the scheduler's rule: range of priorities, which a terminal's program has and how it
-changes with time, whether a ready RT program always goes first, what SINTRAN does with two of one priority.]
+SINTRAN's rule:
+
+- One execution queue for RT and terminal programs (RTG 5078), in order of priority, 0 to 255, a newcomer
+  behind those of its own (VSX 1325, RTG 5012-5014). The first in it that does not wait runs. Priority 0 never runs. A
+  higher newcomer takes the CPU at once (RTG 1415-1417). Two of one priority do not share: the
+  first runs until it ends or waits.
+- An RT program's priority is fixed unless PRIOR changes it. A terminal's is moved by the time slicer RTSLI, a
+  program of priority 128 that runs every half second and lowers a program that has used its time (one unit
+  is 240 ms of CPU), and raises it at a break or escape (VSX 1927-1933, 2104-2110; TUN 1895-1905).
+- Usual values: terminals 16 to 48, batch 14 to 37, file servers 23 to 33, spooling 44 (TUN 1967-1977);
+  RTERR and TIMRT 64, RTSLI 128 (RTG 2904-2925). So an RT program of 32 is above a terminal that
+  computes and below one that has just had a key. ND's advice while testing: not above 40 (50B), so
+  that a terminal can still stop it (RTG 4994).
+- A program waiting for a device stands in a queue ordered by priority, behind its equals (RTG 5008).
+- The sources disagree whether an RT program can be time sliced: TUN 1845 says not, VSX 1931 and 2057 say any
+  can be put in. Treated as "not" until measured. An ND-500 process has two
+  priorities, the ND-100 one used when monitor calls are made for it (TUN 1849).
+
+[not found: the scheduler's own code; a default priority for languages without one; the order in which
+monitor calls of several programs are served.]
+
 The RT description has words for the initial and current priority, INPRI and PRITY (nd-lang
 `plan-sintran-state.md` 3.1, from a symbol list).
 
@@ -235,7 +307,7 @@ the same time. Priority therefore has four places, and only some can be honoured
 
 | Place | What sintranx can do | Exact? |
 |---|---|---|
-| Order in the kernel's call queue | take the highest priority first, first come first served within one | yes; a call already running is not cut off. Today the queue is in order of arrival (`kernel.h`) |
+| Order in the kernel's call queue | take the highest priority first, first come first served within one | that SINTRAN serves calls so is inference from its other queues (RTG 5008); a call already running is not cut off. Today the queue is in order of arrival (`kernel.h`) |
 | Waiting for a machine (S14) | highest priority first | yes, but the one that has it is not cut off |
 | Running beside lower programs | **a gate**: at each slice a lower program waits while a higher one is ready | yes within a slice, only if sintranx knows who is ready. A ready program is one not in a wait of a call |
 | Host's threads | `SDL_SetCurrentThreadPriority` | a hint only: SDL says it may fail or need administrator rights |
@@ -249,10 +321,12 @@ host's priority is **not** used for services, except that the kernel thread and 
 at least normal. nd-lang's plan-modern-sintran 4.4 says the same: time slices and order are
 decided by the SINTRAN part, never by the host.
 
-Order of building: the call queue first (after the SINTRAN rule is known), then the gate, after
+Order of building: the call queue first (after request 7), then the gate, after
 several programs at once exist; before that, with one ND program of a kind, it has nothing to choose
 between. The gate's cost, and the price of it: with strict order a loop in a high program holds up
-everyone below for good, as on one CPU. Whether that is wanted on a machine with many is Q2. Until
+everyone below for good, as on one CPU. Whether that is wanted on a machine with many is Q2. A faithful gate
+needs the time slicer too, as a terminal's priority moves; without it every terminal would keep one number.
+Its tables and classes (VSX 4.2 on) are not carved, so V12 is larger than the gate. Until
 built, PRIORITY is kept in the record, shown, and said to be not used. It never claims an effect.
 
 ## 5. Who sees and controls it
@@ -260,8 +334,9 @@ built, PRIORITY is kept in the record, shown, and said to be not used. It never 
 | Place | What |
 |---|---|
 | Task manager, group "RT programs" | the running ones: service name, machine, owner, state, since when. All users see it |
-| Services window (start menu "Services", native) | all services: state with its reason, start kind, AFTER, last end; buttons Start, Stop, Abort, Restart; the output file's last lines; a form for the record. Buttons are off, and say why, for a user other than SYSTEM |
-| SINTRAN commands | through ndmonlib only, each measured first. HELP printed these (`metadata/sintran_commands.txt`): RT, ABORT, RTON, RTOFF, PRIOR, SET, ABSET, INTV, CONCT, DSCNT, LIST-RT-PROGRAMS, LIST-RT-DESCRIPTION, LIST-TIME-QUEUE, LIST-EXECUTION-QUEUE, GET-RT-NAME, RT-PROGRAM-LOG, RT-LOADER, START-SERVERS. [SINTRAN: what each does, who may]. Until then sintranx prints `not in sintranx yet`, as today. sintranx adds no command of its own |
+| Services window (start menu "Services", native) | all services: state with its reason, start kind, AFTER, last end; buttons Start, Stop, Abort, Restart; the output file's last lines; a form for the record. Buttons are off, and say why, where section 6 does not allow them |
+| SINTRAN commands | through ndmonlib only, each measured first. HELP printed these (`metadata/sintran_commands.txt`): RT, ABORT, RTON, RTOFF, PRIOR, SET, ABSET, INTV, CONCT, DSCNT, LIST-RT-PROGRAMS, LIST-RT-DESCRIPTION, LIST-TIME-QUEUE, LIST-EXECUTION-QUEUE, GET-RT-NAME, RT-PROGRAM-LOG, RT-LOADER, START-SERVERS. RT commands are for RT and SYSTEM (RTG 1224). ABORT and SET are as in section 3; RTOFF keeps a program from being started and lets a running one go on
+(RTG 5642-5684), which is what START=DISABLED asks of it. START-SERVERS and LIST-SERVERS: section 1. Until then sintranx prints `not in sintranx yet`, as today. sintranx adds no command of its own |
 | MCP tools | `service_list`, `service_start`, `service_stop`, `service_abort`, `service_restart`, `service_log` (the last lines of the output). MCP is a system tool and not a user; the log says "MCP" |
 | Audit log | every action and every refusal (section 2) |
 
@@ -270,10 +345,14 @@ manager for start and abort. So the window, the command and MCP end in one queue
 
 ## 6. Security
 
-- **Install, change, start, stop:** SYSTEM (decided: system actions need SYSTEM). Any user may look
+- **Install, change, start:** SYSTEM (decided: system actions need SYSTEM; whether the admin group of
+  `plan-sessions.md` may too is settled there). **Stop, abort:** SYSTEM for all but the kernel's own parts;
+  another user only the RT programs in his own name (owner, 2026-12-02). **Shutdown:** the admin group, SYSTEM first.
+  So the window's buttons follow the service's user, not only SYSTEM. Any user may look
   at the list; the output file's own rights decide who reads it. A `MANUAL` service of a normal user's own is not planned.
-- **What it may do:** what its user may, by ndmonlib's checks, and SINTRAN's own RT rights ([SINTRAN: which monitor
-  calls are for RT programs only]). No call is added. No windows, no keyboard, no other program's
+- **What it may do:** what its user may, by ndmonlib's checks, and SINTRAN's own RT rights: the calls that start, stop and set the priority of RT programs
+  are marked for users RT and SYSTEM (YAML 100B, 103B, 105B, 110B; 151B is for all). [not found: calls that
+  are for RT programs alone.] No call is added. No windows, no keyboard, no other program's
   memory. No limit on CPU time exists.
 - **Files:** record and program must not be writable by others (section 2). The rights are read at
   start, so a later change shows at the next start. A program file changed while it runs does not
@@ -282,8 +361,8 @@ manager for start and abort. So the window, the command and MCP end in one queue
   SYSTEM at the log-in, and so install a service. A native service can damage all of sintranx (one process,
   `os-design.md`). The MCP port is open to every program on the same host. None of these is made
   worse by this plan; the services window says the first one in plain text until passwords exist.
-- A service with the same name as a SINTRAN RT program: [SINTRAN: rules of RT names, length]; the
-  name is refused if an RT program has it.
+- A service with the name of a SINTRAN RT program is refused. RT names are 7 characters at most and are never shortened
+  when typed (RTG 2928-2932).
 
 ## 7. Taken from Windows and systemd, as ideas
 
@@ -310,7 +389,8 @@ and systemd.unit not to their end). SDL's header was read in the repository.
    must give back its own only.
 3. **RT programs in the records**: an RT description for a program with no terminal (today MonSystem's
    table holds terminals' background programs only, 8 of them, by terminal), a name, a priority, and the
-   hooks "start this", "end that". A session with **no terminal** (terminal number, scratch file, what a terminal read answers), as measured.
+   hooks "start this", "end that". A session with **no terminal and no scratch file**, what device 1 answers then (to be measured), user RT, and the one list of open files that all
+   RT programs share (RTG 7818-7840; see Q3).
 4. **Time queue and start calls** (100B to 107B, 126B to 130B, 134B to 137B), measured on lane 2.
 5. **Starting a program as another user**: what SINTRAN allows; the rule in section 1.
 6. **Commands** of section 5, one at a time.
@@ -330,12 +410,12 @@ S up to half a day, M one to two days (guesses). Each ends with all tests green.
 | V3 | Real start and stop through `sx_program_start/stop`, with a native test service | M | `test_services`: record, start, running, list in the RT group with session 0, stop, abort, restart; how it ended is a value | S1, S5, S6, L1 |
 | V4 | Boot start, `--no-services`, Shutdown order | M | app test: two services with AFTER start in order; one that does not end is named and Shutdown ends in time; the log-in screen is up although one hangs | V3, L8 |
 | V5 | Not touched by Logout and Lock | S | app test: a service of session 0 runs through both | V3, L6, L7 |
-| V6 | MCP tools; the log lines; the services window | M | `test_mcp_app`: start, stop and list; a user other than SYSTEM is refused | V3; window: its own piece of work after the editor |
+| V6 | MCP tools; the log lines; the services window | M | `test_mcp_app`: start, stop and list; a user not allowed by section 6 is refused | V3; window: its own piece of work after the editor |
 | V7 | ND-100 and ND-500 by hand, the refusals of section 3 | M | `test_services`: BOOT of a :PROG is refused by name; by hand with a free machine works; with a held one is refused with the holder's name | V3 |
 | V8 | Boot services on the ND-100 and ND-500; restart | M | two terminals and a service run together; the refusals of V7 are gone | plan-many-cpus 9 and 15; requests 1, 2 |
 | V9 | RT records and SINTRAN's commands | M | by its lane-2 measurements | requests 3, 6 |
 | V10 | INTERVAL and AT through ndmonlib's queue | M | by its lane-2 measurements; a service that is still running when due | request 4 |
-| V11 | Priority: the call queue | S | a full queue with mixed priorities is served in order | request 7, [SINTRAN] |
+| V11 | Priority: the call queue | S | a full queue with mixed priorities is served in order | request 7 |
 | V12 | Priority: the gate | M | a lower loop stands still while a higher one computes; it goes on when that waits | V8, Q2 |
 
 V0 to V2 need nothing that does not exist and touch no file of the editor's or the sessions' work
@@ -352,5 +432,10 @@ V0 to V2 need nothing that does not exist and touch no file of the editor's or t
   has free CPUs (recommended as the faithful way: order as on the real machine, a looping service can stop
   all users); or shall they run side by side, with priority only deciding who is served first by the kernel
   (faster, nobody is held up, not as SINTRAN)? Needed at V12.
+
+- **Q3.** A program of yours that runs with no terminal leaves a file open when it ends. In SINTRAN the file stays open,
+  any other such program can go on using it, and it must be closed by hand (recommended for ND-100 and ND-500
+  programs, as old programs rely on it); or it is closed at once when the program ends, as you decided
+  for programs in general (tidier, but programs that hand files to each other fail). Needed at V8.
 
 `.snx`'s format stays the open question 1 of `plan-native-apps.md`.
