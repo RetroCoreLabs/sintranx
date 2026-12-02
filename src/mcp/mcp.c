@@ -39,6 +39,7 @@ typedef struct
 {
     int number;      /* 0: the slot is free */
     SxConsole *con;
+    SxSession *session; /* NULL: no `run` */
     int refs;        /* tool calls using con now */
     bool leaving;    /* sx_mcp_remove_terminal is waiting for refs to reach 0 */
 } Terminal;
@@ -70,7 +71,7 @@ typedef struct
 
 /* ---- the terminal list ---- */
 
-static SxConsole *term_take(SxMcp *m, int number)
+static SxConsole *term_take(SxMcp *m, int number, SxSession **session)
 {
     SxConsole *con = NULL;
     SDL_LockMutex(m->lock);
@@ -80,6 +81,10 @@ static SxConsole *term_take(SxMcp *m, int number)
         {
             m->terms[i].refs++;
             con = m->terms[i].con;
+            if (session != NULL)
+            {
+                *session = m->terms[i].session;
+            }
             break;
         }
     }
@@ -102,7 +107,7 @@ static void term_give_back(SxMcp *m, int number)
     SDL_UnlockMutex(m->lock);
 }
 
-int sx_mcp_add_terminal(SxMcp *m, int number, SxConsole *con)
+int sx_mcp_add_terminal(SxMcp *m, int number, SxConsole *con, SxSession *session)
 {
     if (m == NULL || con == NULL || number <= 0)
     {
@@ -127,6 +132,7 @@ int sx_mcp_add_terminal(SxMcp *m, int number, SxConsole *con)
     {
         m->terms[free_slot].number = number;
         m->terms[free_slot].con = con;
+        m->terms[free_slot].session = session;
         m->terms[free_slot].refs = 0;
         m->terms[free_slot].leaving = false;
         rc = 0;
@@ -218,6 +224,13 @@ static const ToolInfo TOOLS[] = {
     {"terminal_close", "Close a terminal window (a program running in it is stopped).",
      "{\"type\":\"object\",\"properties\":{\"terminal\":{\"type\":\"integer\"}},"
      "\"required\":[\"terminal\"]}"},
+    {"run",
+     "Type a command line at a terminal's @ prompt and wait until the shell has finished it. "
+     "Returns how it ended (a command, a program that ended, or a program stopped and why) "
+     "and the screen.",
+     "{\"type\":\"object\",\"properties\":{\"terminal\":{\"type\":\"integer\"},"
+     "\"line\":{\"type\":\"string\"},\"timeout_ms\":{\"type\":\"integer\"}},"
+     "\"required\":[\"terminal\",\"line\"]}"},
     {"quit", "End sintranx.", "{\"type\":\"object\",\"properties\":{}}"},
 };
 
@@ -362,6 +375,78 @@ static cJSON *tool_waitfor(SxMcp *m, SxConsole *con, const cJSON *args)
     return text_result(out, true);
 }
 
+/* Called with call_lock held; lets go of it while waiting. */
+static cJSON *tool_run(SxMcp *m, SxConsole *con, SxSession *session, const cJSON *args)
+{
+    const cJSON *line = cJSON_GetObjectItemCaseSensitive(args, "line");
+    if (session == NULL)
+    {
+        return text_result("this terminal has no session: run is not available", true);
+    }
+    if (!cJSON_IsString(line))
+    {
+        return text_result("line is missing", true);
+    }
+    const cJSON *t = cJSON_GetObjectItemCaseSensitive(args, "timeout_ms");
+    const uint32_t timeout = cJSON_IsNumber(t) && t->valuedouble >= 0
+                                 ? (uint32_t)t->valuedouble
+                                 : WAIT_DEFAULT_MS;
+    SxLineResult before;
+    sx_session_result(session, &before);
+    for (const unsigned char *p = (const unsigned char *)line->valuestring; *p; p++)
+    {
+        if (sx_console_put_key(con, *p) != 0)
+        {
+            return text_result("the terminal took no more keys (closed or full)", true);
+        }
+    }
+    if (sx_console_put_key(con, 015) != 0)
+    {
+        return text_result("the terminal took no more keys (closed or full)", true);
+    }
+    const uint64_t deadline = SDL_GetTicks() + timeout;
+    char screen[SCREEN_BYTES];
+    SxLineResult now;
+    for (;;)
+    {
+        const uint64_t gen = screen_text(con, screen, NULL, NULL);
+        sx_session_result(session, &now);
+        if (now.lines > before.lines)
+        {
+            break;
+        }
+        const uint64_t ticks = SDL_GetTicks();
+        if (ticks >= deadline)
+        {
+            char out[SCREEN_BYTES + 64];
+            (void)snprintf(out, sizeof out, "not finished in time\n%s", screen);
+            return text_result(out, true);
+        }
+        SDL_UnlockMutex(m->call_lock);
+        const int rc = sx_console_wait_change(con, gen, (uint32_t)(deadline - ticks));
+        SDL_LockMutex(m->call_lock);
+        if (rc < 0)
+        {
+            return text_result("the terminal closed", true);
+        }
+    }
+    (void)screen_text(con, screen, NULL, NULL);
+    static char out[SCREEN_BYTES + sizeof now.text + 64];
+    if (!now.ran_program)
+    {
+        (void)snprintf(out, sizeof out, "command\n%s", screen);
+    }
+    else if (now.program_ok)
+    {
+        (void)snprintf(out, sizeof out, "program ended\n%s", screen);
+    }
+    else
+    {
+        (void)snprintf(out, sizeof out, "program stopped: %s\n%s", now.text, screen);
+    }
+    return text_result(out, now.ran_program && !now.program_ok);
+}
+
 static cJSON *tool_tasks(SxMcp *m)
 {
     enum
@@ -453,12 +538,28 @@ static cJSON *call_tool(SxMcp *m, const cJSON *params)
     {
         res = tool_desktop(m, n, args);
     }
+    else if (strcmp(n, "run") == 0)
+    {
+        const cJSON *tn = cJSON_GetObjectItemCaseSensitive(args, "terminal");
+        const int number = cJSON_IsNumber(tn) ? tn->valueint : 0;
+        SxSession *session = NULL;
+        SxConsole *con = term_take(m, number, &session);
+        if (con == NULL)
+        {
+            res = text_result("no such terminal", true);
+        }
+        else
+        {
+            res = tool_run(m, con, session, args);
+            term_give_back(m, number);
+        }
+    }
     else if (strcmp(n, "terminal_readscreen") == 0 || strcmp(n, "terminal_send") == 0 ||
              strcmp(n, "terminal_waitfor") == 0)
     {
         const cJSON *tn = cJSON_GetObjectItemCaseSensitive(args, "terminal");
         const int number = cJSON_IsNumber(tn) ? tn->valueint : 0;
-        SxConsole *con = term_take(m, number);
+        SxConsole *con = term_take(m, number, NULL);
         if (con == NULL)
         {
             res = text_result("no such terminal", true);

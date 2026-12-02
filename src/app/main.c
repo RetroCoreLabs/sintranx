@@ -138,7 +138,7 @@ static Terminal *terminal_open(SxWm *wm, int number)
     {
         SDL_Log("shell thread: %s", SDL_GetError());
     }
-    (void)sx_mcp_add_terminal(s_mcp, number, t->con); /* NULL server: nothing */
+    (void)sx_mcp_add_terminal(s_mcp, number, t->con, t->session); /* NULL server: nothing */
     t->task_id = sx_tasks_add(s_tasks, SX_TASK_USER, title, LOCAL_USER,
                               (t->shell != NULL) ? "shell" : "shell did not start");
     return t;

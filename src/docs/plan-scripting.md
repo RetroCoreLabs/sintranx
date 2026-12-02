@@ -1,6 +1,6 @@
 # Scripting sintranx from outside
 
-Next: the `run` tool (how a program ended, item 1 below), then terminal_waitidle.
+Next: terminal_waitidle. Built since: the `run` tool (types a line, waits until the shell finished it, says how it ended).
 
 Built: the server on 127.0.0.1:5800 (`src/mcp/mcp.h`) with terminal_list, terminal_send,
 terminal_waitfor, terminal_readscreen, tasks_list, terminal_open, terminal_close and quit
@@ -62,7 +62,7 @@ state; calls run one at a time; UI changes go through the UI thread.
 The console already gives a read that leaves the window's drawing alone and a wait for the
 next change (`sx_console_read_grid`, `sx_console_wait_change`).
 
-1. How a program ended, per session (normal end, MON stop and its text, aborted), for `run`.
+(none left for the first tool set)
 
 ## Tests it gives
 

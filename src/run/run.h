@@ -28,6 +28,7 @@
 
 #include <stdbool.h>
 #include <stddef.h>
+#include <stdint.h>
 
 #include "console.h"
 #include "kernel.h"
@@ -105,6 +106,29 @@ void sx_session_destroy(SxRunner *r, SxSession *s);
  * @param s The session; NULL does nothing.
  */
 void sx_session_abort(SxSession *s);
+
+/* How the last command line of a session ended (sx_session_result). */
+typedef struct
+{
+    uint64_t lines;   /* command lines finished in the session so far */
+    bool ran_program; /* the last line ran a program */
+    bool program_ok;  /* ... and it ended by itself */
+    char text[1024];  /* ... else why it did not (a stop notice, "aborted") */
+} SxLineResult;
+
+/**
+ * @brief The shell has finished a command line: publish what it did (a program run by
+ *        sx_run_program during the line, or nothing) and count the line.
+ * @param s The session; NULL does nothing.
+ */
+void sx_session_line_done(SxSession *s);
+
+/**
+ * @brief Read how the last command line ended; safe from any thread.
+ * @param s   The session.
+ * @param out Receives the result; zeroed when s is NULL.
+ */
+void sx_session_result(SxSession *s, SxLineResult *out);
 
 /**
  * @brief Run a program in a session, on the calling thread, until it ends.

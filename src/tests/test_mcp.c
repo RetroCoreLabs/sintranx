@@ -155,8 +155,8 @@ static void test_mcp_terminal_tools(void)
     SxMcp *m = sx_mcp_start(0, NULL, why, sizeof why);
     CHECK(m != NULL);
     SxConsole *c = sx_console_create();
-    CHECK(sx_mcp_add_terminal(m, 3, c) == 0);
-    CHECK(sx_mcp_add_terminal(m, 3, c) == -1); /* the number is in use */
+    CHECK(sx_mcp_add_terminal(m, 3, c, NULL) == 0);
+    CHECK(sx_mcp_add_terminal(m, 3, c, NULL) == -1); /* the number is in use */
     Echo e = {c};
     SDL_Thread *t = SDL_CreateThread(echo_thread, "echo", &e);
     const int fd = connect_to(sx_mcp_port(m));

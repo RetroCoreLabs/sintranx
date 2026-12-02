@@ -85,7 +85,7 @@ target_link_libraries(sxrun PUBLIC sxconsole sxkernel PRIVATE nd100_run nd500_ru
 # submodule (target cjson_objects), the one copy in the program.
 add_library(sxmcp STATIC mcp/mcp.c)
 target_include_directories(sxmcp PUBLIC mcp)
-target_link_libraries(sxmcp PUBLIC sxconsole sxsystem PRIVATE cjson_objects house_warnings)
+target_link_libraries(sxmcp PUBLIC sxconsole sxsystem sxrun PRIVATE cjson_objects house_warnings)
 
 add_library(sxshell STATIC shell/line_editor.c shell/command_lookup.c shell/shell.c ${SX_COMMANDS_C})
 target_include_directories(sxshell PUBLIC shell)

@@ -22,6 +22,7 @@
 #include <stdint.h>
 
 #include "console.h"
+#include "run.h"
 #include "tasks.h"
 
 /* The port: fixed, chosen by the owner 2026-12-02. If it is taken the server does not start. */
@@ -77,9 +78,10 @@ void sx_mcp_stop(SxMcp *m);
  * @param m      The server.
  * @param number The terminal's number (TERM <number>): its id in the tools.
  * @param con    Its console; stays valid until sx_mcp_remove_terminal returns.
+ * @param session Its SINTRAN session, for the `run` tool; NULL: `run` is not available there.
  * @return 0; -1 when an argument is bad, the number is in use or the list is full.
  */
-int sx_mcp_add_terminal(SxMcp *m, int number, SxConsole *con);
+int sx_mcp_add_terminal(SxMcp *m, int number, SxConsole *con, SxSession *session);
 
 /**
  * @brief Take a terminal away from the tools. Returns when no tool call uses its console any

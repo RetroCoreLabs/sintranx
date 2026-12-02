@@ -239,5 +239,6 @@ int sx_shell_run(SxConsole *con, SxRunner *runner, SxSession *session)
         }
         put_text(con, "\r\n");
         run_line(con, runner, session, ed.text);
+        sx_session_line_done(session); /* NULL session: nothing */
     }
 }

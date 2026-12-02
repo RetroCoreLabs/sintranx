@@ -40,6 +40,12 @@ struct SxSession
     SxConsole *con;
     size_t peek_seen;    /* keys waiting at the last peek_waiting (wait_for_new_input) */
     volatile int abort;  /* sx_session_abort */
+
+    /* The line results (sx_session_line_done / sx_session_result), under result_lock: the
+     * shell's thread writes them, the MCP server's threads read them. */
+    SDL_Mutex *result_lock;
+    SxLineResult pending;   /* filled by sx_run_program during the line */
+    SxLineResult published; /* the last finished line */
 };
 
 struct SxRunner
@@ -315,6 +321,12 @@ SxSession *sx_session_create(SxRunner *r, SxConsole *con)
         return NULL;
     }
     s->con = con;
+    s->result_lock = SDL_CreateMutex();
+    if (s->result_lock == NULL)
+    {
+        SDL_free(s);
+        return NULL;
+    }
     s->io.read_char = io_read_char;
     s->io.write_char = io_write_char;
     s->io.char_available = io_char_available;
@@ -328,6 +340,7 @@ SxSession *sx_session_create(SxRunner *r, SxConsole *con)
     int res = -1;
     if (sx_kernel_call(r->kernel, session_init_call, s, &res) != 0 || res != 0)
     {
+        SDL_DestroyMutex(s->result_lock);
         SDL_free(s);
         return NULL;
     }
@@ -356,7 +369,38 @@ void sx_session_destroy(SxRunner *r, SxSession *s)
     {
         (void)sx_kernel_call(r->kernel, session_close_call, s, NULL);
     }
+    SDL_DestroyMutex(s->result_lock);
     SDL_free(s);
+}
+
+void sx_session_line_done(SxSession *s)
+{
+    if (s == NULL)
+    {
+        return;
+    }
+    SDL_LockMutex(s->result_lock);
+    const uint64_t lines = s->published.lines + 1;
+    s->published = s->pending;
+    s->published.lines = lines;
+    memset(&s->pending, 0, sizeof s->pending);
+    SDL_UnlockMutex(s->result_lock);
+}
+
+void sx_session_result(SxSession *s, SxLineResult *out)
+{
+    if (out == NULL)
+    {
+        return;
+    }
+    if (s == NULL)
+    {
+        memset(out, 0, sizeof *out);
+        return;
+    }
+    SDL_LockMutex(s->result_lock);
+    *out = s->published;
+    SDL_UnlockMutex(s->result_lock);
 }
 
 void sx_session_abort(SxSession *s)
@@ -591,5 +635,10 @@ int sx_run_program(SxRunner *r, SxSession *s, SxProgKind kind, const char *path,
         SDL_UnlockMutex(r->nd500_lock);
     }
     sx_console_set_bytes_only(s->con, false);
+    SDL_LockMutex(s->result_lock);
+    s->pending.ran_program = true;
+    s->pending.program_ok = (rc == 0);
+    (void)snprintf(s->pending.text, sizeof s->pending.text, "%s", (rc == 0) ? "" : msg);
+    SDL_UnlockMutex(s->result_lock);
     return rc;
 }

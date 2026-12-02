@@ -68,6 +68,11 @@ def main():
             failures += 1
         except SintranxError:
             pass
+        # run: one call types the line and returns when the shell has finished it.
+        out = sx.call("run", terminal=1, line="li-fi", timeout_ms=10000)
+        if not out.startswith("command\n") or out.count("LIST-FILES: not in sintranx yet") < 2:
+            print("run gave:\n" + out)
+            failures += 1
         # A second window, opened and closed from here; then the program is told to end and
         # must end by itself, with exit code 0.
         n = sx.open_terminal()
