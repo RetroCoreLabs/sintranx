@@ -21,7 +21,7 @@
  *
  * Built: the functions of SxWinFunction, the element kinds of SxWinElementKind, and
  * the events of SxWinEventKind. Every other function code answers BAD-FUNCTION, and QUERY's
- * feature bits name only what is built. ND programs do not reach the call (plan W4).
+ * feature bits name only what is built.
  *
  * Ownership: a program is made known with sx_win_add_program, and everything it opens is its
  * own. Another program's handle gives SX_WIN_NO_SUCH_HANDLE, the same answer as a handle that
@@ -34,7 +34,7 @@
  * thread) draws, turns mouse clicks into events and creates and closes the real windows. One
  * lock covers the service; a program's memory is read and written outside it. Only sx_win_wait
  * waits, on a condition, which releases the lock. The clipboard is called on the UI thread
- * only, without the lock.
+ * only, without the lock; drawing areas become pixels there too (picture.h).
  */
 #ifndef WINCALL_H
 #define WINCALL_H
@@ -60,6 +60,7 @@
 #define SX_WIN_TEXT_MAX      4096 /* bytes in one text */
 #define SX_WIN_AREA_MAX      1048576 /* bytes in a text area */
 #define SX_WIN_ROWS_MAX      4096 /* rows in a list */
+#define SX_WIN_DRAWINGS_EACH 16   /* drawing areas one program may hold */
 #define SX_WIN_BLOCK_MAX     256  /* bytes in one request block */
 #define SX_WIN_MIN_SIZE      32   /* smallest window content, pixels */
 #define SX_WIN_MAX_SIZE      2000
@@ -88,7 +89,8 @@ typedef enum
     SX_WIN_WAIT_EVENT = 0300,
     SX_WIN_SET_TIMER = 0302,
     SX_WIN_CANCEL_TIMER = 0303,
-    SX_WIN_FLUSH_EVENTS = 0304
+    SX_WIN_FLUSH_EVENTS = 0304,
+    SX_WIN_SUBMIT_BATCH = 0401
 } SxWinFunction;
 
 /** Status: 0, or one of these (design section 11). */
@@ -227,6 +229,11 @@ enum
 
     SX_WB_FLUSH_MASK = 16, /* 32 bits, as WAIT-EVENT's */
     SX_WB_FLUSH_SIZE = 20,
+
+    SX_WB_BATCH_AREA = 16,    /* 32 bits */
+    SX_WB_BATCH_ADDRESS = 20, /* 32 bits */
+    SX_WB_BATCH_LENGTH = 24,  /* 32 bits, bytes */
+    SX_WB_BATCH_SIZE = 28,
 
     SX_WB_CREATE_KIND = 16, /* SxWinElementKind */
     SX_WB_CREATE_RESERVED = 18,
@@ -382,7 +389,7 @@ typedef enum
 
 #define SX_WIN_NO_ROW 0xFFFFFFFFu
 
-/** Element kinds (design sections 8 and 18). */
+/** Element kinds (design sections 8, 18 and 19). */
 typedef enum
 {
     SX_WIN_LABEL = 1,
@@ -393,7 +400,8 @@ typedef enum
     SX_WIN_MENU_ITEM = 6,
     SX_WIN_TEXT_AREA = 7,
     SX_WIN_TEXT_FIELD = 8,
-    SX_WIN_LIST = 9
+    SX_WIN_LIST = 9,
+    SX_WIN_DRAWING = 10
 } SxWinElementKind;
 
 /** Handle kinds: the high byte of a handle (design section 7). */
@@ -414,6 +422,7 @@ typedef enum
 #define SX_WIN_FEATURE_WINDOWS  0x0001u
 #define SX_WIN_FEATURE_ELEMENTS 0x0002u
 #define SX_WIN_FEATURE_TIMERS   0x0004u
+#define SX_WIN_FEATURE_DRAWING  0x0008u
 #define SX_WIN_FEATURE_MENUS    0x0040u
 #define SX_WIN_FEATURE_TEXT     0x0080u
 #define SX_WIN_FEATURE_LISTS    0x0100u
@@ -449,6 +458,10 @@ typedef struct
 } SxWinWait;
 
 typedef struct SxWinService SxWinService;
+
+/** @brief Whether a colour field can be shown: a theme role or an exact colour. A GKS index
+ *         is refused, as there is no GKS colour table. */
+bool sx_win_colour_ok(uint32_t v);
 
 /* ---- fields of a block ---- */
 
@@ -660,8 +673,18 @@ uint32_t sx_win_owner(SxWinService *w, uint32_t window);
 /** @brief The close box of a program window was clicked: a CLOSE event for its program. */
 void sx_win_close_box(SxWinService *w, uint32_t window);
 
-/** @brief Draw a program window's elements in its content rectangle. */
+/**
+ * @brief Draw a program window's elements in its content rectangle. Much drawing at once is
+ *        brought on the screen over several calls.
+ * Before r is destroyed sx_win_forget_renderer or sx_win_destroy is called.
+ */
 void sx_win_draw(SDL_Renderer *r, SxWinService *w, uint32_t window, SxRect content);
+
+/** @brief Let go of what is kept in a renderer. */
+void sx_win_forget_renderer(SxWinService *w);
+
+/** @brief Free the pictures of drawing areas that are gone. */
+void sx_win_sweep_pictures(SxWinService *w);
 
 /** @brief Handles in use (tests). */
 size_t sx_win_count(SxWinService *w);

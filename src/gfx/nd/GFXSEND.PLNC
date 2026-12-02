@@ -1,5 +1,6 @@
 % GFXSEND - the graphics library's own call: run in sintranx (tests/test_gfx.c). HELLO, then
-% a batch that fills and is sent by the library. Prints each status and the words kept.
+% a window with a drawing area, a drawing in batches that fill and are sent by the library, a
+% batch that is refused, and a wait for the close box. Prints each status and the words kept.
 %
 % SPDX-License-Identifier: GPL-2.0-only
 % Copyright (C) 2026 RetroCore Labs
@@ -7,10 +8,23 @@ MODULE gfxsend
 $INCLUDE SXGFX:IMPT
 INTEGER ARRAY : stack(0:2000)
 INTEGER2 ARRAY : blk(0:31)
-INTEGER2 ARRAY : bat(0:33)
+INTEGER2 ARRAY : bat(0:35)
+REAL ARRAY : px(0:3) := (0.5, 1.0, 1.0, 0.5)
+REAL ARRAY : py(0:3) := (0.0, 0.0, 0.25, 0.25)
+REAL ARRAY : mx(0:0) := (0.25)
+REAL ARRAY : my(0:0) := (0.75)
+BYTES : dash(0:1) := '- '
+
+ROUTINE VOID, VOID (INTEGER) : put(st)
+    OUTPUT(1, 'I', st)
+    OUTPUT(1, 'A', ' ')
+    OUTPUT(1, 'I', bat(14))
+    OUTPUT(1, 'A', '$')
+ENDROUTINE
 
 PROGRAM : main
-    INTEGER : st, i
+    INTEGER : st
+    INTEGER4 : none, win, area, n4
     INISTACK stack
     SGHELO(blk, 1) =: st
     OUTPUT(1, 'I', SGCALL(blk))
@@ -18,19 +32,40 @@ PROGRAM : main
     SGHELO(blk, 2) =: st
     OUTPUT(1, 'I', SGCALL(blk))
     OUTPUT(1, 'A', '$')
-    % 18 words of stream: the header and three MOVE records of 4 words, the fourth sends
-    SGBEG(bat, 1, 2, 1) =: st
-    FOR i IN 1:4 DO
-        OUTPUT(1, 'I', SGMOV(bat, 0.5, 0.25))
-        OUTPUT(1, 'A', ' ')
-        OUTPUT(1, 'I', bat(14))
-        OUTPUT(1, 'A', '$')
-    ENDFOR
+    0 =: none
+    SGOPNW(blk, 100, 100, 0, none, 0) =: st
+    OUTPUT(1, 'I', SGCALL(blk))
+    OUTPUT(1, 'A', '$')
+    SGGET4(blk, 32) =: win
+    SGMAKE(blk, 10, win, 10, 5, 17, 17, none, 0) =: st
+    OUTPUT(1, 'I', SGCALL(blk))
+    OUTPUT(1, 'A', '$')
+    SGGET4(blk, 40) =: area
+    % 20 words of stream: the fill area does not fit after the line, nor the marker after it
+    SGBEG(bat, area, 2, 1) =: st
+    51413008 =: n4
+    put(SGCOL(bat, n4))
+    put(SGMOV(bat, 0.0, 0.0))
+    put(SGLIN(bat, 1.0, 1.0))
+    put(SGFILL(bat, 4, px, py))
+    put(SGPMRK(bat, 1, mx, my))
+    put(SGTXT(bat, 0.5, 0.75, dash, 1))
     OUTPUT(1, 'I', SGSEND(bat))
     OUTPUT(1, 'A', ' ')
     OUTPUT(1, 'I', bat(0))
     OUTPUT(1, 'A', ' ')
     OUTPUT(1, 'I', bat(13))
+    OUTPUT(1, 'A', '$')
+    % no such area: the batch is kept
+    1 =: n4
+    SGBEG(bat, n4, 2, 1) =: st
+    SGMOV(bat, 0.5, 0.25) =: st
+    put(SGSEND(bat))
+    % the close box is event kind 2
+    -1 =: none
+    4 =: n4
+    SGWAIT(blk, none, n4) =: st
+    OUTPUT(1, 'I', SGCALL(blk))
     OUTPUT(1, 'A', '$')
 ENDROUTINE
 ENDMODULE

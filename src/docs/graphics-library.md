@@ -2,7 +2,7 @@
 
 Built (W5): the native C build `src/gfx/gfx.h`, and the ND-100 and ND-500 build, one PLANC source
 `src/gfx/nd/SXGFX.PLNC`. The bytes are those of `window-call-design.md`; what that document leaves
-open is settled here and marked **not confirmed by the owner**. A change here changes both sources,
+open is settled here, as a technical matter. A change here changes both sources,
 the shared test and its expected bytes in one piece of work.
 
 ## Rules of every routine
@@ -24,7 +24,7 @@ the shared test and its expected bytes in one piece of work.
 | NOT-OPEN | -104 | the batch was not begun |
 
 BAD-ARGUMENT (-2) is also the library's own answer for a wrong space, form or count. Every other
-status is the call's, handed on. The numbers -101 to -104 are not confirmed.
+status is the call's, handed on. The numbers -101 to -104 are settled technically (W7), not asked of the owner.
 
 ## The request blocks
 
@@ -60,11 +60,11 @@ TOO-SMALL nothing is written. Arguments in this order, 16 bits unless said.
 
 C takes address and length of a text as one `SxGfxText`, and CREATE-ELEMENT's fields as one struct.
 
-**SUBMIT-BATCH** (not confirmed): 16 area (32), 20 batch address (32), 24 batch length in bytes (32,
-because a batch may be 65536). Design section 10 names these three fields without offsets.
+**SUBMIT-BATCH**: 16 area (32), 20 batch address (32), 24 batch length in bytes (32), as design
+section 19.
 
-**Not here:** 301, 400, 402, 403 and 500 to 502 have no field layout in the design yet, so there is
-nothing to fill.
+**Not here:** 301, 402, 403 and 500 to 502 are not built in the service; 400 is no function (design
+section 19).
 
 | Other routine | ND entry | C |
 |---|---|---|
@@ -92,7 +92,7 @@ In the ND-100's inline code a variable must not be named as an assembler symbol:
 `SGBEG` / `sx_gfx_batch_begin` (array, area, space, form) begins it; record routines add to it;
 `SGSEND` / `sx_gfx_batch_send` sends it with 401 and leaves an empty batch. A record that does not
 fit any more sends the batch first. With no record in it no call is made. **A refused batch is kept**
-and the record that caused the sending is not put. Until W7 the service answers 401 with BAD-FUNCTION.
+and the record that caused the sending is not put.
 
 The array holds the SUBMIT-BATCH block at byte 0 and the stream from byte 32 (the PLANC build keeps
 its own state in words 14 and 15). A stream is at most 65532 bytes.
@@ -100,7 +100,7 @@ its own state in words 14 and 15). A stream is at most 65532 bytes.
 ### Drawing records
 
 After opcode (16) and length (16, with these 4 bytes), by design section 10. `c` is a coordinate:
-2 bytes in form 1, 4 in form 2. **Field layouts not confirmed**; they keep 32-bit fields at offsets
+2 bytes in form 1, 4 in form 2. The layouts keep 32-bit fields at offsets
 divisible by 4, and every record's length is a multiple of 4.
 
 | Opcode | Record | ND entry | C | Fields | Bytes, form 1 / 2 |
@@ -119,9 +119,8 @@ divisible by 4, and every record's length is a multiple of 4.
 
 A count or text length is 1 to 32767. A record is never split over two batches.
 
-Open for W7: the meaning of the style numbers; whether the current position, colour, styles and clip
-rectangle stay with the drawing area from one batch to the next (the library sends when full, so it
-is written as if they do); and that form 1 holds -2.0 to +2.0, so space 1 (pixels) needs form 2.
+What the records draw, the style numbers and what stays from one batch to the next: design section 19.
+Form 1 holds -2.0 to +2.0, so space 1 (pixels) needs form 2; the service refuses the other.
 
 ## Building and testing
 
@@ -140,8 +139,9 @@ ND-500 linker (nd-lang measured it), so the whole library is loaded.
 | the test itself | native, gcc |
 
 `src/tests/test_gfx.c` (suite `gfx`) has the expected bytes, fills the same blocks and batches
-natively, and compares all three. It also runs `GFXSEND` (a batch that fills and is sent) on both
-machines inside sintranx, so through `run/mon175.c`: `GFXSEND.PROG` from the same tools, and
+natively, and compares all three. It also runs `GFXSEND` (a window, a
+drawing area, batches that fill and are sent, a refused batch) on both machines inside sintranx, so through
+`run/mon175.c`, and compares the window's pixels with one picture written by hand, the native build's too: `GFXSEND.PROG` from the same tools, and
 `GFXSEND.DOM` linked by nd-lang's ndlink in the compressed layout because the real linker's domain
 file is 6 million bytes:
 

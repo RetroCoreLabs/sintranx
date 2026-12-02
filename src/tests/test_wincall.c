@@ -206,10 +206,10 @@ static void test_query_hello(void)
     start(&p, SX_WIN_QUERY, SX_WB_QUERY_SIZE);
     CHECK(run(&p) == SX_WIN_OK);
     CHECK(sx_win_get16(at(&p, 16)) == 1 && sx_win_get16(at(&p, 18)) == 1);
-    CHECK(sx_win_get32(at(&p, 20)) == 0x3C7); /* all that is built */
+    CHECK(sx_win_get32(at(&p, 20)) == 0x3CF); /* all that is built */
     CHECK(sx_win_get16(at(&p, 24)) == 16 && sx_win_get16(at(&p, 26)) == 256);
     CHECK(sx_win_get16(at(&p, 28)) == 64 && sx_win_get16(at(&p, 30)) == 4096);
-    CHECK(sx_win_get32(at(&p, 32)) == 0); /* no drawing batches */
+    CHECK(sx_win_get32(at(&p, 32)) == 65532);
     CHECK(sx_win_get16(at(&p, 36)) == 1600 && sx_win_get16(at(&p, 38)) == 1000);
     start(&p, SX_WIN_HELLO, SX_WB_HELLO_SIZE);
     sx_win_put16(at(&p, SX_WB_HELLO_NEEDED), 1);
@@ -406,7 +406,7 @@ static void test_arguments(void)
     CHECK(run(&p) == SX_WIN_BAD_ARGUMENT && detail(&p) == SX_WB_OPEN_TITLE);
     CHECK(sx_win_count(w) == 0); /* nothing refused left a window */
     const uint32_t win = open_win(&p, "E");
-    CHECK(element(&p, 10, win, 0, 0, "x") == SX_WIN_BAD_ARGUMENT);
+    CHECK(element(&p, 11, win, 0, 0, "x") == SX_WIN_BAD_ARGUMENT);
     CHECK(detail(&p) == SX_WB_CREATE_KIND);
     CHECK(element(&p, SX_WIN_LABEL, win, 400, 0, "x") == SX_WIN_BAD_ARGUMENT);
     CHECK(detail(&p) == SX_WB_CREATE_X);
@@ -644,6 +644,15 @@ static void test_demo(void)
     sx_procs_destroy(procs);
     sx_tasks_destroy(tasks);
     sx_win_destroy(w);
+}
+
+/* True when the pixel has a colour. */
+static bool pixel(SDL_Surface *on, int x, int y, SxColour c)
+{
+    Uint8 r = 0;
+    Uint8 g = 0;
+    Uint8 b = 0;
+    return SDL_ReadSurfacePixel(on, x, y, &r, &g, &b, NULL) && r == c.r && g == c.g && b == c.b;
 }
 
 /* Stopping the demo while it waits (with no time limit) ends it and frees all it held. */
@@ -1457,15 +1466,6 @@ static void test_list(void)
     }
     CHECK(insert_row(&p, l, 0, "x") == SX_WIN_TOO_MANY && detail(&p) == 0);
     sx_win_destroy(w);
-}
-
-/* True when the pixel has a colour. */
-static bool pixel(SDL_Surface *on, int x, int y, SxColour c)
-{
-    Uint8 r = 0;
-    Uint8 g = 0;
-    Uint8 b = 0;
-    return SDL_ReadSurfacePixel(on, x, y, &r, &g, &b, NULL) && r == c.r && g == c.g && b == c.b;
 }
 
 /* What is drawn, on a surface in memory: the menu over the text, the selection, the chosen row

@@ -1812,6 +1812,7 @@ static void win_sync(SxWm *wm)
     }
     sx_win_focus(s_win, program_focused(wm));
     sx_win_run_edits(s_win);
+    sx_win_sweep_pictures(s_win);
 }
 
 /* The host's clipboard for text elements; this thread runs SDL's video. */

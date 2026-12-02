@@ -13,6 +13,8 @@
 #include <string.h>
 
 #include "cliptext.h"
+#include "drawing.h"
+#include "picture.h"
 #include "rowlist.h"
 #include "textedit.h"
 #include "ui.h"
@@ -53,7 +55,8 @@ typedef enum
     OBJ_MENU_ITEM,
     OBJ_TEXT_AREA,
     OBJ_TEXT_FIELD,
-    OBJ_LIST
+    OBJ_LIST,
+    OBJ_DRAWING
 } ObjKind;
 
 /* A window's state on the desktop. */
@@ -88,6 +91,7 @@ typedef struct
     size_t text_len;
     SxText *edit;    /* a text area or field; owned here */
     SxRows *rows;    /* a list; owned here */
+    SxDrawing *drawing; /* a drawing area; owned here */
     uint32_t keyboard; /* a window: the element with its keyboard, 0 none */
     uint32_t menu;     /* a window: the open menu, 0 none */
     int wm_id;       /* a window: WM_NEW, WM_PENDING or the desktop's id */
@@ -149,6 +153,7 @@ struct SxWinService
     uint32_t focus; /* the window with the keyboard, 0 none */
     uint32_t drag;  /* the text being selected with the mouse, 0 none */
     SxWinClipboard clipboard; /* the functions are called without the lock */
+    SxPictures *pictures;     /* UI thread only, without the lock */
     bool clipboard_text;      /* it had text when the desktop last looked */
     bool mouse_taken; /* the press was a menu's: no mouse events until the next one */
 };
@@ -158,7 +163,7 @@ typedef struct
 {
     uint8_t b[SX_WIN_BLOCK_MAX];
     uint8_t *text; /* owned by the call until an object takes it */
-    size_t text_len;
+    size_t text_len; /* SUBMIT-BATCH: the batch */
     uint16_t detail;
     SxWinWait wait;
     size_t out_len; /* GET-TEXT, READ-TEXT: bytes of text to write out */
@@ -202,6 +207,8 @@ SxWinMemory sx_win_native_memory(SxWinNativeMemory *m)
 
 /* ---- the service ---- */
 
+static uint32_t pixel_of(uint32_t colour);
+
 SxWinService *sx_win_create(void)
 {
     SxWinService *w = SDL_calloc(1, sizeof *w);
@@ -211,7 +218,8 @@ SxWinService *sx_win_create(void)
     }
     w->lock = SDL_CreateMutex();
     w->changed = SDL_CreateCondition();
-    if (w->lock == NULL || w->changed == NULL)
+    w->pictures = sx_pictures_create(pixel_of);
+    if (w->lock == NULL || w->changed == NULL || w->pictures == NULL)
     {
         sx_win_destroy(w);
         return NULL;
@@ -230,7 +238,9 @@ void sx_win_destroy(SxWinService *w)
         SDL_free(w->obj[i].text);
         sx_text_destroy(w->obj[i].edit);
         sx_rows_destroy(w->obj[i].rows);
+        sx_drawing_destroy(w->obj[i].drawing);
     }
+    sx_pictures_destroy(w->pictures);
     if (w->changed != NULL)
     {
         SDL_DestroyCondition(w->changed);
@@ -438,6 +448,8 @@ static void free_slot(SxWinService *w, size_t slot)
     o->edit = NULL;
     sx_rows_destroy(o->rows);
     o->rows = NULL;
+    sx_drawing_destroy(o->drawing);
+    o->drawing = NULL;
     o->kind = OBJ_FREE;
 }
 
@@ -632,12 +644,12 @@ static int query(const SxWinService *w, Call *c)
     sx_win_put32(&c->b[SX_WB_QUERY_FEATURES],
                  SX_WIN_FEATURE_WINDOWS | SX_WIN_FEATURE_ELEMENTS | SX_WIN_FEATURE_TIMERS |
                      SX_WIN_FEATURE_MENUS | SX_WIN_FEATURE_TEXT | SX_WIN_FEATURE_LISTS |
-                     SX_WIN_FEATURE_EDITS);
+                     SX_WIN_FEATURE_EDITS | SX_WIN_FEATURE_DRAWING);
     sx_win_put16(&c->b[SX_WB_QUERY_WINDOWS], SX_WIN_WINDOWS_EACH);
     sx_win_put16(&c->b[SX_WB_QUERY_ELEMENTS], SX_WIN_ELEMENTS_EACH);
     sx_win_put16(&c->b[SX_WB_QUERY_EVENTS], SX_WIN_QUEUE);
     sx_win_put16(&c->b[SX_WB_QUERY_TEXT], SX_WIN_TEXT_MAX);
-    sx_win_put32(&c->b[SX_WB_QUERY_BATCH], 0); /* no drawing batches */
+    sx_win_put32(&c->b[SX_WB_QUERY_BATCH], SX_BATCH_MAX);
     sx_win_put16(&c->b[SX_WB_QUERY_SCREEN_W], (uint16_t)w->screen_w);
     sx_win_put16(&c->b[SX_WB_QUERY_SCREEN_H], (uint16_t)w->screen_h);
     return SX_WIN_OK;
@@ -748,7 +760,7 @@ static bool natural_high(ObjKind kind)
 static bool without_text(ObjKind kind)
 {
     return kind == OBJ_CONTAINER || kind == OBJ_MENU_BAR || kind == OBJ_TEXT_AREA ||
-           kind == OBJ_LIST;
+           kind == OBJ_LIST || kind == OBJ_DRAWING;
 }
 
 /* A part of a menu has no place or size of its own. */
@@ -850,6 +862,9 @@ static bool fill_element(Obj *o, Call *c)
                                  o->kind == OBJ_TEXT_AREA);
         back = SX_WIN_ROLE_PANEL;
         break;
+    case OBJ_DRAWING:
+        o->drawing = sx_drawing_create();
+        break;
     case OBJ_LIST:
         o->rows = sx_rows_create();
         back = SX_WIN_ROLE_PANEL;
@@ -859,6 +874,7 @@ static bool fill_element(Obj *o, Call *c)
     }
     const bool edits = (o->kind == OBJ_TEXT_AREA || o->kind == OBJ_TEXT_FIELD);
     if ((edits && o->edit == NULL) || (o->kind == OBJ_LIST && o->rows == NULL) ||
+        (o->kind == OBJ_DRAWING && o->drawing == NULL) ||
         !give_text(o, c))
     {
         return false;
@@ -877,12 +893,22 @@ static bool fill_element(Obj *o, Call *c)
     return true;
 }
 
+static size_t count_drawings(const SxWinService *w, uint32_t owner)
+{
+    size_t n = 0;
+    for (size_t i = 1; i < OBJECTS; i++)
+    {
+        n += (w->obj[i].kind == OBJ_DRAWING && w->obj[i].owner == owner) ? 1u : 0u;
+    }
+    return n;
+}
+
 static int create_element(SxWinService *w, uint32_t owner, Call *c)
 {
     static const ObjKind KINDS[] = {OBJ_FREE,     OBJ_LABEL,     OBJ_BUTTON,
                                     OBJ_CONTAINER, OBJ_MENU_BAR,  OBJ_MENU,
                                     OBJ_MENU_ITEM, OBJ_TEXT_AREA, OBJ_TEXT_FIELD,
-                                    OBJ_LIST};
+                                    OBJ_LIST,      OBJ_DRAWING};
     const uint16_t kind = sx_win_get16(&c->b[SX_WB_CREATE_KIND]);
     const uint32_t parent_handle = sx_win_get32(&c->b[SX_WB_CREATE_PARENT]);
     if (sx_win_get16(&c->b[SX_WB_CREATE_RESERVED]) != 0)
@@ -893,7 +919,7 @@ static int create_element(SxWinService *w, uint32_t owner, Call *c)
     {
         return refuse(c, SX_WB_CREATE_RESERVED2, SX_WIN_RESERVED_NOT_ZERO);
     }
-    if (kind < SX_WIN_LABEL || kind > SX_WIN_LIST)
+    if (kind < SX_WIN_LABEL || kind > SX_WIN_DRAWING)
     {
         return refuse(c, SX_WB_CREATE_KIND, SX_WIN_BAD_ARGUMENT);
     }
@@ -912,6 +938,10 @@ static int create_element(SxWinService *w, uint32_t owner, Call *c)
         return st;
     }
     if (KINDS[kind] == OBJ_MENU_BAR && has_bar(w, parent_handle & SLOT_MASK))
+    {
+        return SX_WIN_TOO_MANY;
+    }
+    if (KINDS[kind] == OBJ_DRAWING && count_drawings(w, owner) >= SX_WIN_DRAWINGS_EACH)
     {
         return SX_WIN_TOO_MANY;
     }
@@ -1056,9 +1086,7 @@ static int destroy_element(SxWinService *w, uint32_t owner, Call *c)
     return st;
 }
 
-/* A colour this sintranx can show: a theme role or an exact colour. A GKS index is refused,
- * as there is no GKS colour table. */
-static bool colour_ok(uint32_t v)
+bool sx_win_colour_ok(uint32_t v)
 {
     const uint32_t kind = v & 0xFF000000u;
     const uint32_t role = v & 0x00FFFFFFu;
@@ -1226,11 +1254,11 @@ static bool put_property(const SxWinService *w, Obj *o, uint16_t number, uint32_
         o->h = (v == 0) ? sx_ui_row_h(sx_ui_default_theme()) : (int)v;
         return true;
     case SX_WIN_PROP_TEXT_COLOUR:
-        o->text_colour = colour_ok(v) ? v : o->text_colour;
-        return colour_ok(v);
+        o->text_colour = sx_win_colour_ok(v) ? v : o->text_colour;
+        return sx_win_colour_ok(v);
     case SX_WIN_PROP_BACKGROUND:
-        o->background = (v == 0 || colour_ok(v)) ? v : o->background;
-        return v == 0 || colour_ok(v);
+        o->background = (v == 0 || sx_win_colour_ok(v)) ? v : o->background;
+        return v == 0 || sx_win_colour_ok(v);
     default:
         return false;
     }
@@ -1490,6 +1518,21 @@ static int remove_rows(SxWinService *w, uint32_t owner, Call *c)
     return SX_WIN_OK;
 }
 
+/* The batch was checked before the lock. */
+static int submit_batch(SxWinService *w, uint32_t owner, Call *c)
+{
+    const Obj *o = find(w, owner, sx_win_get32(&c->b[SX_WB_BATCH_AREA]));
+    if (o == NULL)
+    {
+        return refuse(c, SX_WB_BATCH_AREA, SX_WIN_NO_SUCH_HANDLE);
+    }
+    if (o->kind != OBJ_DRAWING)
+    {
+        return refuse(c, SX_WB_BATCH_AREA, SX_WIN_WRONG_KIND);
+    }
+    return sx_drawing_add(o->drawing, c->text, c->text_len);
+}
+
 static int set_timer(Owner *o, Call *c)
 {
     const uint32_t ms = sx_win_get32(&c->b[SX_WB_TIMER_MS]);
@@ -1650,6 +1693,8 @@ static int run_call(SxWinService *w, uint32_t owner, Call *c)
         return remove_rows(w, owner, c);
     case SX_WIN_EDIT_TEXT:
         return edit_text(w, o, owner, c);
+    case SX_WIN_SUBMIT_BATCH:
+        return submit_batch(w, owner, c);
     case SX_WIN_SET_TIMER:
         return set_timer(o, c);
     case SX_WIN_CANCEL_TIMER:
@@ -1694,6 +1739,7 @@ static const Layout LAYOUTS[] = {
     {SX_WIN_INSERT_ROW, SX_WB_ROW_SIZE, SX_WB_ROW_TEXT},
     {SX_WIN_REMOVE_ROWS, SX_WB_REMOVE_SIZE, 0},
     {SX_WIN_EDIT_TEXT, SX_WB_EDIT_SIZE, 0},
+    {SX_WIN_SUBMIT_BATCH, SX_WB_BATCH_SIZE, 0},
     {SX_WIN_SET_TIMER, SX_WB_TIMER_SIZE, 0},
     {SX_WIN_CANCEL_TIMER, SX_WB_CANCEL_SIZE, 0},
     {SX_WIN_FLUSH_EVENTS, SX_WB_FLUSH_SIZE, 0},
@@ -1788,6 +1834,31 @@ static int copy_text(Call *c, const SxWinMemory *mem, unsigned offset)
     return SX_WIN_OK;
 }
 
+/* Copy SUBMIT-BATCH's batch in and check all of it. */
+static int copy_batch(Call *c, const SxWinMemory *mem)
+{
+    const uint32_t length = sx_win_get32(&c->b[SX_WB_BATCH_LENGTH]);
+    if (length > SX_BATCH_MAX)
+    {
+        return refuse(c, SX_WB_QUERY_BATCH, SX_WIN_TOO_MANY);
+    }
+    if (length < SX_BATCH_HEADER)
+    {
+        return refuse(c, SX_WB_BATCH_LENGTH, SX_WIN_BAD_SIZE);
+    }
+    c->text = SDL_malloc(length);
+    if (c->text == NULL)
+    {
+        return SX_WIN_TOO_MANY;
+    }
+    c->text_len = length;
+    if (!mem->read(mem->context, sx_win_get32(&c->b[SX_WB_BATCH_ADDRESS]), length, c->text))
+    {
+        return refuse(c, SX_WB_BATCH_ADDRESS, SX_WIN_BAD_ADDRESS);
+    }
+    return sx_drawing_check(c->text, length, &c->detail);
+}
+
 int sx_win_call(SxWinService *w, uint32_t owner, const SxWinMemory *mem, uint32_t block,
                 SxWinWait *wait)
 {
@@ -1806,6 +1877,10 @@ int sx_win_call(SxWinService *w, uint32_t owner, const SxWinMemory *mem, uint32_
     if (st == SX_WIN_OK && l->text != 0)
     {
         st = copy_text(&c, mem, l->text);
+    }
+    if (st == SX_WIN_OK && l->function == SX_WIN_SUBMIT_BATCH)
+    {
+        st = copy_batch(&c, mem);
     }
     if (st == SX_WIN_OK)
     {
@@ -2951,9 +3026,15 @@ static SxColour colour_of(uint32_t v)
         return t->selected_text;
     case SX_WIN_ROLE_LINE:
         return t->line;
-    default: /* SX_WIN_ROLE_TEXT; colour_ok let no other value in */
+    default: /* SX_WIN_ROLE_TEXT; sx_win_colour_ok let no other value in */
         return t->text;
     }
+}
+
+static uint32_t pixel_of(uint32_t colour)
+{
+    const SxColour c = colour_of(colour);
+    return 0xFF000000u | ((uint32_t)c.r << 16u) | ((uint32_t)c.g << 8u) | c.b;
 }
 
 /* Fill the part of a rectangle that shows. */
@@ -3095,6 +3176,13 @@ static void draw_element(SDL_Renderer *r, SxWinService *w, const Obj *o, SxRect 
     {
         fill_cut(r, shown, shown, colour_of(o->background));
     }
+    if (o->kind == OBJ_DRAWING)
+    {
+        const SDL_Point at = {place.x, place.y};
+        const SDL_Rect part = {shown.x, shown.y, shown.w, shown.h};
+        sx_picture_draw(w->pictures, handle_of(w, (size_t)(o - w->obj)), r, at, part);
+        return;
+    }
     const SxColour colour = is_disabled(w, o) ? t->dim_text : colour_of(o->text_colour);
     if (!takes_keys(o))
     {
@@ -3164,6 +3252,87 @@ static void draw_menus(SDL_Renderer *r, SxWinService *w, Obj *win, SxRect conten
     draw_frame(r, frame, content, sx_ui_default_theme()->line);
 }
 
+/* Copy out what the picture of a drawing area has not got yet (lock held). */
+static bool picture_new(SxWinService *w, size_t slot, SxPictureNew *n)
+{
+    const Obj *o = &w->obj[slot];
+    memset(n, 0, sizeof *n);
+    n->handle = handle_of(w, slot);
+    n->w = o->w;
+    n->h = o->h;
+    n->text_colour = o->text_colour;
+    n->serial = o->drawing->serial;
+    n->base = o->drawing->base;
+    n->from = sx_picture_from(w->pictures, n);
+    n->length = o->drawing->len - n->from;
+    if (n->length == 0)
+    {
+        return true;
+    }
+    n->bytes = SDL_malloc(n->length);
+    if (n->bytes != NULL)
+    {
+        memcpy(n->bytes, o->drawing->b + n->from, n->length);
+    }
+    return n->bytes != NULL;
+}
+
+/* Bring the pictures of a window's drawing areas up to date; they are played without the lock. */
+static void update_pictures(SxWinService *w, uint32_t window)
+{
+    uint32_t areas[SX_WIN_DRAWINGS_EACH];
+    size_t count = 0;
+    SDL_LockMutex(w->lock);
+    const bool there = window_any(w, window) != NULL;
+    for (size_t i = 1; there && i < OBJECTS && count < SX_WIN_DRAWINGS_EACH; i++)
+    {
+        const Obj *o = &w->obj[i];
+        if (o->kind == OBJ_DRAWING && o->window == (window & SLOT_MASK) && !is_hidden(w, o))
+        {
+            areas[count++] = handle_of(w, i);
+        }
+    }
+    SDL_UnlockMutex(w->lock);
+    for (size_t i = 0; i < count; i++)
+    {
+        SxPictureNew n;
+        SDL_LockMutex(w->lock);
+        const bool ready = find_any(w, areas[i]) != NULL &&
+                           picture_new(w, areas[i] & SLOT_MASK, &n);
+        SDL_UnlockMutex(w->lock);
+        if (ready)
+        {
+            (void)sx_picture_update(w->pictures, &n); /* out of memory: tried at the next frame */
+            SDL_free(n.bytes);
+        }
+    }
+}
+
+static bool still_there(void *context, uint32_t handle)
+{
+    SxWinService *w = context;
+    SDL_LockMutex(w->lock);
+    const bool there = find_any(w, handle) != NULL;
+    SDL_UnlockMutex(w->lock);
+    return there;
+}
+
+void sx_win_sweep_pictures(SxWinService *w)
+{
+    if (w != NULL)
+    {
+        sx_pictures_sweep(w->pictures, still_there, w);
+    }
+}
+
+void sx_win_forget_renderer(SxWinService *w)
+{
+    if (w != NULL)
+    {
+        sx_pictures_forget_renderer(w->pictures);
+    }
+}
+
 void sx_win_draw(SDL_Renderer *r, SxWinService *w, uint32_t window, SxRect content)
 {
     if (r == NULL || w == NULL)
@@ -3171,6 +3340,7 @@ void sx_win_draw(SDL_Renderer *r, SxWinService *w, uint32_t window, SxRect conte
         return;
     }
     sx_ui_fill(r, content, sx_ui_default_theme()->background);
+    update_pictures(w, window);
     SDL_LockMutex(w->lock);
     /* The window's elements in the order they were made, so a later one lies on top. */
     const Obj *list[SX_WIN_ELEMENTS_EACH];

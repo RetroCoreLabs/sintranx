@@ -43,8 +43,9 @@ ENQ status; the text cursor moved to the last point when graph mode ends.
 
 1. GIN encoder/decoder: `src/app/tek_gin.[ch]`, `src/tests/test_tek.c`.
 2. Vector decoder: `src/app/tek_decode.[ch]` (all decoder tests).
-3. The shared drawing core (owner, 2026-12-02): integer device pixels with clipping - lines with
-   dash patterns and phase, points, filled rectangles, polygons, circles, text, writing modes -
+3. The shared drawing core (owner, 2026-12-02): built in `src/draw/raster.[ch]` with lines (RetroTerm's
+   walk, any 16-bit pattern and phase), polygons and text, clipped, 32-bit pixels. Left: circles,
+   writing modes (erase, complement), a 1-byte plane or the plane in 32 bits. It is
    used by the Tektronix plane and later by the window call and GKS
    (`research/gks-in-the-window-call.md`); exact pixels in tests.
 4. Plotter: `src/app/tek_plot.[ch]` (move/draw, point plot, incremental).

@@ -3,8 +3,7 @@
 Outstanding work only; finished items are deleted. Owner's answers of 2026-12-02 are the
 source of every decision written as decided below.
 
-Next: the editor, `plan-editor.md`, with the parts of W8 it needs; then W5, the graphics library
-(owner, 2026-12-02; ND-100 and ND-500 programs reach the window call, src/run/mon175,
+Next: the editor, `plan-editor.md`, with the parts of W8 it needs; then W6 (ND-100 and ND-500 programs reach the window call, src/run/mon175,
 the process record is src/proc). Also open: which national variants a terminal can show (check RetroTerm).
 
 ## What the owner asked for (2026-12-02)
@@ -56,14 +55,10 @@ knows that number). Outstanding:
 
 - **W4, what is left** of ND programs reaching the call (built: `src/run/mon175`): the 175B
   YAML's `calling:` block.
-- **W5. The graphics library**, one description, three builds: native C (SDK), ND-100 and
-  ND-500 from one PLANC source with the real compilers; float-to-fixed rounding to nearest,
-  too-big values refused; record helpers; the drawing batch buffer. One shared test program
-  proves the three give the same records byte for byte.
 - **W6. First ND programs using windows**: the window demo in PLANC on the ND-100 and ND-500,
   driven by tests (a click through the MCP server, ABORT while waiting).
-- **W7. The drawing core** shared with Tektronix (`plan-tektronix.md` step 3), then the
-  drawing stream and pixel areas on top of it.
+- **W7, what is left** (built: drawing areas and 401, design section 19; `src/draw` the core): pixel
+  areas (500 to 502); the core's circles and writing modes, with Tektronix (`plan-tektronix.md` step 3).
 - **W8. Later, in stages** (research/ui-model-research.md section 6): more element kinds (tree,
   check box, scroll bar), layout, 301 GET-EVENT-DATA when the first event
   has data too big for its record, dialogs (built of the parts of section 18 by the program, until

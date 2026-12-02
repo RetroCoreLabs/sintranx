@@ -2,7 +2,7 @@
 
 **Status: confirmed by the owner (2026-12-02).** Built in `src/win/wincall` (W2, W2b) and `src/run/mon175` (W4, ND programs): the header and
 its checks and every function of blocks 0-377 except 301 GET-EVENT-DATA (no event built has data
-too big for its record); the element kinds 1 to 9; events 1 to 14. Every
+too big for its record); 401 SUBMIT-BATCH; the element kinds 1 to 10; events 1 to 15. Every
 other function answers BAD-FUNCTION; what is left is in `plan-native-apps.md`. Section 17 holds
 the details that had to be settled while building. Sources: the "Decided" rows of `plan-native-apps.md`, and
 `research/ui-model-research.md`, `ui-model-research-2.md`, `gks-in-the-window-call.md`,
@@ -86,7 +86,7 @@ shorter one (missing fields are taken as 0).
 | 100-177 | windows | 100 OPEN-WINDOW, 101 CLOSE-WINDOW, 102 SET-TITLE, 103 MOVE-RESIZE, 104 SHOW-HIDE |
 | 200-277 | elements | 200 CREATE-ELEMENT, 201 DESTROY-ELEMENT, 202 SET-PROPERTY, 203 GET-PROPERTY, 204 SET-TEXT, 205 GET-TEXT, 206 REPLACE-TEXT, 207 READ-TEXT, 210 INSERT-ROW, 211 REMOVE-ROWS, 212 EDIT-TEXT |
 | 300-377 | events and timers | 300 WAIT-EVENT, 301 GET-EVENT-DATA, 302 SET-TIMER, 303 CANCEL-TIMER, 304 FLUSH-EVENTS |
-| 400-477 | drawing core | 400 OPEN-DRAWING (an element kind), 401 SUBMIT-BATCH, 402 CLEAR, 403 QUERY-DRAWING |
+| 400-477 | drawing core | 400 OPEN-DRAWING (an element kind: not a function, section 19), 401 SUBMIT-BATCH, 402 CLEAR, 403 QUERY-DRAWING |
 | 500-577 | pixel areas | 500 OPEN-PIXELS, 501 SHOW-PIXELS, 502 CLOSE-PIXELS |
 | 600-677 | images | reserved |
 | 700-777 | fonts, colours, theme | reserved |
@@ -157,8 +157,8 @@ be checked), and that setting decides how 7-bit text from ND programs shows.
 or height 0 = the element's natural size), text (address, length). Out: element handle.
 
 Element kinds, stage 1: 1 label, 2 button, 3 container (holds others, no look of its own);
-stage 2: 4 menu bar, 5 menu, 6 menu item, 7 text area, 8 text field, 9 list (section 18); then in
-later stages tree, check box, scroll area, drawing area (400).
+stage 2: 4 menu bar, 5 menu, 6 menu item, 7 text area, 8 text field, 9 list (section 18); 10 drawing area (section 19); then in
+later stages tree, check box, scroll area.
 
 **Properties** (202 SET-PROPERTY, 203 GET-PROPERTY): a property number (16) and a 32-bit value.
 Numbered so new properties need no new function:
@@ -288,8 +288,9 @@ bytes. Later the thin GKS library sits on top.
 ## 13. Limits (first values; QUERY reports them)
 
 16 windows, 256 elements, 64 queued events, 16 timers and 4 pixel areas per program; text up to
-4096 bytes; a batch up to 65536 bytes. A text area holds up to 1048576 bytes, a text field 4096, a
-list 4096 rows, a program 16 queued edits (212); QUERY's block has no room for these, so their `TOO-MANY` has detail 0.
+4096 bytes; a batch up to 65532 bytes (a multiple of 4 that the ND builds count as 32766 words), 16
+drawing areas a program, 1048576 bytes stored for a drawing area. A text area holds up to 1048576 bytes, a text field 4096, a
+list 4096 rows, a program 16 queued edits (212); QUERY's block has no room for these but the batch, so their `TOO-MANY` has detail 0.
 Over a limit: `TOO-MANY`, named in `detail`.
 
 ## 14. Remote programs, later
@@ -500,3 +501,58 @@ in value. Of 11 and 12 only the latest an element waits. A change made by the pr
 **Lists.** A list needs a width and a height and has no text of its own; a row is at most 4096
 bytes, shown in one line. Rows put in or taken out before the chosen row move it; taking the
 chosen row out leaves none chosen.
+
+## 19. Drawing areas
+
+Built. The record layouts are those of `graphics-library.md`; the points below are technical choices,
+not asked of the owner one by one.
+
+| Function | Fields | Size |
+|---|---|---|
+| 401 SUBMIT-BATCH | 16 drawing area, 20 batch address (32), 24 batch length in bytes (32) | 28 |
+
+**The element.** Kind 10: no text, a width and a height, at most 16 a program (TOO-MANY, detail 0).
+Properties 1 to 8 as other elements; mouse events come as for other elements. 400 is not a function:
+CREATE-ELEMENT makes the area. 402 and 403 are not built: record 11 clears, 203 tells the size.
+500 to 502 are not built. All of them answer BAD-FUNCTION.
+
+**The check.** The whole batch is checked before anything is stored or drawn; a refused batch changes
+nothing. Block faults: length under 8 BAD-SIZE (detail 24), over the limit TOO-MANY (detail 32, QUERY's
+offset), memory BAD-ADDRESS (detail 20), handle (detail 16). Faults in the batch have the **offset in the
+batch** as detail: BAD-VERSION (the stream version, 0), RESERVED-NOT-ZERO, and BAD-ARGUMENT for an unknown
+space, form, opcode (its offset), length (its offset), count, colour, style or character. A length
+must be exactly the record's own; a record is never split over two batches. **Space 1 (pixels) in form
+1 is refused** (BAD-ARGUMENT, 4): form 1 holds -2 to +2 only.
+
+**The store.** The records are kept as sent, at most 1048576 bytes an area with 8 bytes a batch; a
+batch that would go over is refused whole with TOO-MANY, detail 0. CLEAR empties the store, so a
+program that draws on and on clears now and then. The area is redrawn from it when it is uncovered,
+shown again, gets a new size or a new text colour.
+
+**What stays from batch to batch:** the current position, colour, line style, fill style, clip
+rectangle and the place in the line pattern, each position with the space it was given in. There is no
+RESET; CLEAR does not change them (the line pattern begins anew). At first: position 0,0 of space 1,
+line style 1, fill style 1, no clip rectangle, colour 0 of no kind, which is the element's text colour.
+
+**Pixels.** Space 1: x to the right, y downwards, 0,0 the top left pixel of the area. Space 2: the unit
+square lies on the largest square in the lower left of the area, 0 on its first and 1 on its last pixel,
+y upwards. A coordinate goes to the nearest pixel, a half upwards. Drawing is cut by the area.
+
+| Record | Drawn |
+|---|---|
+| 2, 3 | one pixel wide, both ends drawn; each column (row, when steep) the nearest pixel, a tie to the side of the later end, the same from either end |
+| 4 | an asterisk, 7 by 7 pixels, solid |
+| 5 | even-odd, its outline included; the last point is joined to the first. Style 0: the outline only, solid |
+| 6 | the point is the top left of the first character; the labels' font (16 by 16 pixels), only its set pixels. ISO 8859-1 as other text |
+| 8 | 1 solid, 2 dashed (4 drawn, 4 not), 3 dotted (every other), 4 dash and dot (8 drawn, 3 not, 2 drawn, 3 not). The pattern goes on over LINE-TOs and over a polyline's lines; it begins anew at MOVE, at 8, at CLEAR and for each polyline |
+| 9 | 0 hollow, 1 filled; pattern and hatch are refused |
+| 10 | both corners are inside; cuts 2 to 6, not 11 |
+| 11 | the area becomes empty: the background, or what lies under it when there is none |
+
+The line styles and hollow and solid are meant as GKS's line types and interior styles (unverified:
+ISO 7942 is not read). A pattern in a line runs from its left end (upright: from the top) whichever way
+it was drawn, as in RetroTerm.
+
+**Threads.** The call checks and stores. The UI thread copies the new records out with the lock held,
+plays them into pixels without it (`src/win/picture.c`), and gives the pixels to SDL as a texture. A
+frame plays at most about 8 million pixels and edges an area; the rest follows in the next frames.

@@ -526,9 +526,50 @@ static int make_call(void *context, uint32_t block)
     return sx_win_mon175(c->w, 7, c->mem, block);
 }
 
-/* 401 SUBMIT-BATCH is not built in the service: its BAD-FUNCTION is handed on, the batch kept. */
+/* What GFXSEND draws in its area at 10, 5 of its window (17 by 17 pixels), written by hand: the
+ * line from 0,0 to 1,1; the area from 0.5,0 to 1,0.25; the marker at 0.25,0.75; '-' of SDL's font
+ * (six pixels of its fourth row, two by two) at 0.5,0.75, cut off by the area. */
+static const char *const PICTURE[17] = {
+    "................#", ".#..#..#.......#.", "..#.#.#.......#..", "...###.......#...",
+    ".#######....#....", "...###.....#.....", "..#.#.#...#......", ".#..#..#.#.......",
+    "........#........", ".......#.........", "......#.#########", ".....#..#########",
+    "....#...#########", "...#....#########", "..#.....#########", ".#......#########",
+    "#.......#########"};
+
+/* The window as the desktop draws it, against PICTURE. */
+static void same_picture(const char *who, SxWinService *w, uint32_t window)
+{
+    SDL_Surface *on = SDL_CreateSurface(100, 100, SDL_PIXELFORMAT_RGBA32);
+    SDL_Renderer *r = SDL_CreateSoftwareRenderer(on);
+    CHECK(on != NULL && r != NULL);
+    sx_win_draw(r, w, window, (SxRect){0, 0, 100, 100});
+    (void)SDL_FlushRenderer(r);
+    for (int y = 0; y < 17; y++)
+    {
+        for (int x = 0; x < 17; x++)
+        {
+            Uint8 red = 0;
+            Uint8 green = 0;
+            Uint8 blue = 0;
+            CHECK(SDL_ReadSurfacePixel(on, 10 + x, 5 + y, &red, &green, &blue, NULL));
+            const bool ink = (red == 16 && green == 128 && blue == 16);
+            if (ink != (PICTURE[y][x] == '#'))
+            {
+                printf("%s: pixel %d,%d\n", who, x, y);
+                CHECK(false);
+            }
+        }
+    }
+    sx_win_forget_renderer(w);
+    SDL_DestroyRenderer(r);
+    SDL_DestroySurface(on);
+}
+
+/* GFXSEND's calls, native: the batch fills twice and is sent by the library. */
 static void test_native_send(void)
 {
+    static const SxGfxPoint fill[] = {{0.5, 0.0}, {1.0, 0.0}, {1.0, 0.25}, {0.5, 0.25}};
+    static const SxGfxPoint mark[] = {{0.25, 0.75}};
     SxWinService *w = sx_win_create();
     CHECK(sx_win_add_program(w, 7) == SX_WIN_OK);
     static uint8_t memory[256];
@@ -536,21 +577,30 @@ static void test_native_send(void)
     SxWinNativeMemory native = {.base = memory, .size = sizeof memory};
     const SxWinMemory mem = sx_win_native_memory(&native);
     Caller caller = {w, &mem, 0};
-    /* 36 bytes of stream at address 64, as GFXSEND's */
+    const SxGfxBlock block = {memory, 64};
+    CHECK(sx_gfx_open_window(block, 100, 100, 0, (SxGfxText){0, 0}) == 0);
+    CHECK(make_call(&caller, 0) == SX_WIN_OK);
+    const uint32_t window = sx_win_get32(memory + SX_WB_OPEN_HANDLE);
+    const SxGfxElement e = {SX_WIN_DRAWING, window, 10, 5, 17, 17, {0, 0}};
+    CHECK(sx_gfx_create_element(block, &e) == 0 && make_call(&caller, 0) == SX_WIN_OK);
+    const uint32_t area = sx_win_get32(memory + SX_WB_CREATE_HANDLE);
+    caller.calls = 0;
     SxGfxBatch b = {
-        .call = make_call, .context = &caller, .bytes = memory + 64, .address = 64, .room = 68};
+        .call = make_call, .context = &caller, .bytes = memory + 64, .address = 64, .room = 72};
+    CHECK(sx_gfx_batch_begin(&b, area, SX_GFX_SPACE_NDC, SX_GFX_FORM_16) == 0);
+    CHECK(sx_gfx_colour(&b, 0x03108010u) == 0 && sx_gfx_move(&b, 0.0, 0.0) == 0);
+    CHECK(sx_gfx_line(&b, 1.0, 1.0) == 0 && caller.calls == 0);
+    CHECK(sx_gfx_fill_area(&b, 4, fill) == 0 && caller.calls == 1);
+    CHECK(sx_gfx_polymarker(&b, 1, mark) == 0 && caller.calls == 2);
+    CHECK(sx_gfx_text(&b, (SxGfxPoint){0.5, 0.75}, (const uint8_t *)"-", 1) == 0);
+    CHECK(sx_gfx_batch_send(&b) == 0 && caller.calls == 3);
+    same_picture("native", w, window);
+    /* refused: the status is handed on, the batch and the record that caused it are told apart */
     CHECK(sx_gfx_batch_begin(&b, 1, SX_GFX_SPACE_NDC, SX_GFX_FORM_16) == 0);
-    for (int i = 0; i < 3; i++)
-    {
-        CHECK(sx_gfx_move(&b, 0.5, 0.25) == 0 && caller.calls == 0);
-    }
-    CHECK(sx_gfx_move(&b, 0.5, 0.25) == SX_WIN_BAD_FUNCTION && caller.calls == 1);
-    CHECK(b.used == 32);
-    CHECK(sx_gfx_batch_send(&b) == SX_WIN_BAD_FUNCTION && caller.calls == 2);
-    const uint8_t *block = memory + 64;
-    CHECK(sx_win_get16(block) == 0401 && sx_win_get32(block + 16) == 1);
-    CHECK(sx_win_get32(block + 20) == 96 && sx_win_get32(block + 24) == 32);
-    CHECK(sx_win_get16s(block + SX_WB_STATUS) == SX_WIN_BAD_FUNCTION);
+    CHECK(sx_gfx_move(&b, 0.5, 0.25) == 0 && b.used == 16);
+    CHECK(sx_gfx_batch_send(&b) == SX_WIN_NO_SUCH_HANDLE && b.used == 16);
+    CHECK(sx_win_get16(memory + 64) == 0401 && sx_win_get32(memory + 80) == 1);
+    CHECK(sx_win_get32(memory + 84) == 96 && sx_win_get32(memory + 88) == 16);
     sx_win_destroy(w);
 }
 
@@ -575,10 +625,29 @@ static int write_users(const char *dir)
     return fclose(f);
 }
 
-/* Run GFXSEND on its machine in sintranx; what it printed is in the window. */
+typedef struct
+{
+    SxRunner *r;
+    SxSession *s;
+    const char *path;
+    int rc;
+    char why[512];
+} NdRun;
+
+static int SDLCALL nd_run(void *arg)
+{
+    NdRun *run = arg;
+    run->rc = sx_run_program(run->r, run->s, run->path, "", run->why, sizeof run->why);
+    return 0;
+}
+
+/* Run GFXSEND on its machine in sintranx: what is in its window, then what it printed. */
 static void nd_send(const char *program)
 {
-    static const char *const LINES[] = {"0", "-10", "0 8", "0 12", "0 16", "-1 16", "-1 257 32"};
+    /* HELLO twice, OPEN-WINDOW, CREATE-ELEMENT; each record's status and the words in the batch;
+     * the last send's status, its function code and its length; the refused send; WAIT-EVENT */
+    static const char *const LINES[] = {"0",    "-10",  "0",    "0",        "0 8",  "0 12", "0 16",
+                                        "0 16", "0 10", "0 18", "0 257 36", "-3 8", "0"};
     char dir[] = "/tmp/sxgfxXXXXXX";
     CHECK(mkdtemp(dir) != NULL);
     char path[600];
@@ -597,12 +666,26 @@ static void nd_send(const char *program)
     SxConsole *c = sx_console_create();
     SxSession *s = sx_session_create(r, c, "SYSTEM", 0);
     nd_path(path, sizeof path, program);
-    const int rc = sx_run_program(r, s, path, "", why, sizeof why);
-    if (rc != 0)
+    NdRun run = {.r = r, .s = s, .path = path, .rc = -1};
+    SDL_Thread *thread = SDL_CreateThread(nd_run, "gfxsend", &run);
+    SxWinNew opened;
+    memset(&opened, 0, sizeof opened);
+    /* it draws, then waits for the close box */
+    for (int i = 0;
+         i < 2000 && !(opened.handle != 0 && sx_win_waiting(w, opened.owner)); i++)
     {
-        printf("%s: %s\n", program, why);
+        (void)(opened.handle != 0 || sx_win_next_new(w, &opened));
+        SDL_Delay(5);
     }
-    CHECK(rc == 0);
+    CHECK(opened.handle != 0 && sx_win_waiting(w, opened.owner));
+    same_picture(program, w, opened.handle);
+    sx_win_close_box(w, opened.handle);
+    SDL_WaitThread(thread, NULL);
+    if (run.rc != 0)
+    {
+        printf("%s: %s\n", program, run.why);
+    }
+    CHECK(run.rc == 0);
     static char grid[SX_CONSOLE_ROWS][SX_CONSOLE_COLS];
     (void)sx_console_read_grid(c, grid, NULL, NULL);
     for (size_t i = 0; i < sizeof LINES / sizeof LINES[0]; i++)

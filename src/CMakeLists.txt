@@ -134,7 +134,7 @@ target_include_directories(sxdraw PUBLIC draw)
 target_link_libraries(sxdraw PRIVATE house_warnings)
 
 # MON 175B, the window call (win/wincall.h).
-add_library(sxwin STATIC win/wincall.c win/textedit.c win/rowlist.c win/cliptext.c)
+add_library(sxwin STATIC win/wincall.c win/textedit.c win/rowlist.c win/cliptext.c win/drawing.c win/picture.c)
 target_include_directories(sxwin PUBLIC win)
 target_link_libraries(sxwin PUBLIC sxui sxdraw PRIVATE house_warnings)
 # The graphics library, native build (gfx/gfx.h); its ND builds are in gfx/nd.

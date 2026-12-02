@@ -35,7 +35,7 @@ records are among the things shown. Not designed yet; the first thoughts:
   the chosen entry on the right; a field that points at another entry leads to it, and back.
 - Visually: the structures are drawn as boxes with lines to what they point at, an array as a row of
   numbered cells; a click on a box or cell goes into it, with a way back. The lists above are the
-  same data as text. The drawing waits for the drawing areas of the window call (W5, W7).
+  same data as text. The drawing uses the drawing areas of the window call.
 - Shown: the SINTRAN records of ndmonlib (system, sessions, programs, open files, reservations), the
   sintranx records (log-in sessions, program records, subsystems, task list, window call objects and
   event queues, kernel queue).
