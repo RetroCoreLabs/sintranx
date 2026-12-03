@@ -31,6 +31,8 @@
 
 #include "console.h"
 #include "kernel.h"
+
+struct MonCommandStep; /* ndmonlib mon_command_line.h */
 #include "proc.h"
 #include "subsys.h"
 
@@ -122,13 +124,6 @@ void sx_session_wait_room(SxSession *s);
 
 /** @brief Was sx_session_set_line called? false when s is NULL. */
 bool sx_session_is_line(const SxSession *s);
-
-/**
- * @brief Write SINTRAN III's log-out text on the session's terminal: the time, --EXIT-- (as
- *        measured: nd-lang docs/measurements/log-in-out-2026-12-02.md section 3).
- * @param s The session; NULL does nothing.
- */
-void sx_session_say_logout(SxSession *s);
 
 /**
  * @brief Free a session. No program may be running in it.
@@ -240,6 +235,37 @@ int sx_run_program(SxRunner *r, SxSession *s, const char *path, const char *args
  */
 int sx_session_kernel_call(SxRunner *r, SxSession *s, int (*fn)(void *arg), void *arg,
                            int *result);
+
+/**
+ * @brief Begin a line typed at the @ prompt through ndmonlib's command list
+ *        (mon_command_line.h mon_command_begin), on the kernel thread with s served. A password
+ *        check (MON_COMMAND_CHECK) is done there too (mon_command_password_work), so the result
+ *        is never CHECK. ndmonlib writes to the session's console.
+ * @param r The runner.
+ * @param s The session.
+ * @param line The line, without its CR.
+ * @param step Filled by ndmonlib (prompt, secret, command, why).
+ * @return ndmonlib's result (MON_COMMAND_DONE, _ASK, _NOT_SUPPORTED, _NO_ROW, _NO_SUCH, _EMPTY,
+ *         _MODE ...); MON_COMMAND_NOT_SUPPORTED with step->why when the call was not made.
+ */
+int sx_session_line_begin(SxRunner *r, SxSession *s, const char *line,
+                          struct MonCommandStep *step);
+
+/**
+ * @brief The answer to the question sx_session_line_begin or an earlier answer left open
+ *        (mon_command_answer); NULL drops the question (mon_command_cancel) and returns
+ *        MON_COMMAND_DONE. As sx_session_line_begin otherwise.
+ */
+int sx_session_line_answer(SxRunner *r, SxSession *s, const char *answer,
+                           struct MonCommandStep *step);
+
+/**
+ * @brief MODE: the innermost job ends (mon_mode.h mon_mode_end), on the kernel thread; the
+ *        session's console is the job around it, or its window again.
+ * @param r The runner.
+ * @param s The session the job runs in.
+ */
+void sx_session_mode_end(SxRunner *r, SxSession *s);
 
 /**
  * @brief Bytes a program writes to another terminal than its own (ndmonlib mon.h

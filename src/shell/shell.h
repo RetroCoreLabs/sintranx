@@ -32,7 +32,7 @@
  * @param con     The console: keys in, text out.
  * @param runner  Runs programs; NULL: programs cannot be run (the unit tests).
  * @param session The terminal's SINTRAN session; NULL when runner is NULL.
- * @return 0 when the input ended; 1 on EXIT; -1 when con is NULL.
+ * @return 0 when the input ended; 1 on EXIT; 2 after a LOGOUT; -1 when con is NULL.
  */
 int sx_shell_run(SxConsole *con, SxRunner *runner, SxSession *session);
 

@@ -275,3 +275,22 @@ raised: the limit.
 
 memcheck_unit is now one entry for each suite, 23, each with the 900 s limit (the same 23 as the runner's table).
 The waits of unit_ssh end at the text, key or end they wait for, with no time limit of their own.
+
+## S27 - MODE is not carried out at the @ prompt
+
+ndmonlib ef060a9 opens the job (`MON_COMMAND_MODE`, mon_mode.h); sintranx ends it at once and prints
+`MODE: not in sintranx yet` (shell.c). Settled by: the job loop (mon_mode_next, the job's console for the
+lines and their programs, mon_mode_question for questions), the owner's third item of 2026-12-03. Known
+before it is built: ndmonlib keeps ONE job state for the whole process (`mon_mode.c` static `jobs`,
+`depth`), and while a job runs `mon_mode_running()` is true for every session, so a command typed in
+another window then gets no questions asked (mon_command_line.c `go_on`). For nd-lang.
+
+## S28 - CPU time of ND-500 programs: no rate (owner question)
+
+ndmonlib needs the instructions one second of each machine is (`mon_cpu_rate_set`) to give TIME-USED and
+114B. ND-100: the nd100x run library sets it itself at every monitor call from its speed setting
+(`nd100x_ndmon.c` glue_call, `cpu_throttle_get_mhz`, 0.5275 MHz by default), so sintranx sets nothing.
+ND-500: nd500x reads `cpu-instructions-per-second` from its config and has no default, because there is no
+ND-5000 timing model; sintranx sets no ND-500 rate either, so TIME-USED and 114B stop by name for a user who
+ran an ND-500 program, which is correct until a number is known. sintranx has no settings file for such
+values. Question for the owner: where the ND-500 number comes from (a measured ND-5000, or a setting).

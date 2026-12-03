@@ -111,7 +111,7 @@ def shut_down(root, env):
         client.check(sx.shutdown() == "asking: LANE1 over ssh, LANE1 over ssh", "the remote users")
         client.check(sx.shutdown("cancel") == "not shut down", "cancelled")
         a.send("WHO-IS-ON\r")
-        client.check(a.wait("WHO-IS-ON: not in sintranx yet") is not None, "a line goes on")
+        client.check(a.wait(r"===> +\d+  LANE1\r\n") is not None, "a line goes on")
         sx.lock()
         sx.login("NOPASS")
         client.check("NOPASS is not in the group ADMIN" in refusal(sx), "refused by name")

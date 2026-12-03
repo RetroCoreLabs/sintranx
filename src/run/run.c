@@ -22,10 +22,11 @@
 #include <SDL3/SDL.h>
 
 #include "mon.h"
-#include "mon_clock.h"
 #include "mon_command.h"
+#include "mon_command_line.h"
 #include "mon_config.h"
 #include "mon_file_table.h"
+#include "mon_mode.h"
 #include "mon_password.h"
 #include "mon_session.h"
 #include "mon_terminal_state.h"
@@ -419,26 +420,6 @@ bool sx_session_is_line(const SxSession *s)
     return s != NULL && s->room != NULL;
 }
 
-void sx_session_say_logout(SxSession *s)
-{
-    if (s == NULL)
-    {
-        return;
-    }
-    static const char *const MONTHS[12] = {"JANUARY",   "FEBRUARY", "MARCH",    "APRIL",
-                                           "MAY",       "JUNE",     "JULY",     "AUGUST",
-                                           "SEPTEMBER", "OCTOBER",  "NOVEMBER", "DECEMBER"};
-    struct tm t;
-    char text[96];
-    if (mon_date_host_to_sintran(time(NULL), &t) == NULL || t.tm_mon < 0 || t.tm_mon > 11)
-    {
-        return;
-    }
-    (void)snprintf(text, sizeof text, " %02d.%02d.%02d     %2d %s   %d\r\n--EXIT--\r\n", t.tm_hour,
-                   t.tm_min, t.tm_sec, t.tm_mday, MONTHS[t.tm_mon], t.tm_year + 1900);
-    (void)sx_console_write(s->con, text, strlen(text));
-}
-
 void sx_session_destroy(SxRunner *r, SxSession *s)
 {
     if (s == NULL)
@@ -776,4 +757,93 @@ int sx_session_kernel_call(SxRunner *r, SxSession *s, int (*fn)(void *arg), void
     }
     ServedJob j = {s, fn, arg};
     return sx_kernel_call(r->kernel, served_call, &j, result);
+}
+
+typedef struct
+{
+    SxSession *s;
+    const char *line;   /* begin: the line */
+    const char *answer; /* answer: the answer; NULL drops the question */
+    bool begin;
+    MonCommandStep *step;
+} LineJob;
+
+/* A password check runs here too: ndmonlib's records are the kernel thread's, and the check is
+ * one step of the same command (mon_command_line.h). */
+static int line_call(void *arg)
+{
+    LineJob *j = arg;
+    MonSession *before = mon_session_serve(&j->s->mon);
+    int rc = MON_COMMAND_DONE;
+    if (j->begin)
+    {
+        rc = mon_command_begin(j->line, NULL, 0, j->step);
+    }
+    else if (j->answer != NULL)
+    {
+        rc = mon_command_answer(j->answer, j->step);
+    }
+    else
+    {
+        mon_command_cancel();
+    }
+    while (rc == MON_COMMAND_CHECK)
+    {
+        mon_command_password_work(j->step->job);
+        rc = mon_command_answer(NULL, j->step);
+    }
+    (void)mon_session_serve(before);
+    return rc;
+}
+
+static int line_step(SxRunner *r, LineJob *j)
+{
+    if (j->step == NULL)
+    {
+        return MON_COMMAND_NOT_SUPPORTED;
+    }
+    if (r == NULL || j->s == NULL)
+    {
+        memset(j->step, 0, sizeof *j->step);
+        (void)snprintf(j->step->why, sizeof j->step->why, "no SINTRAN session for this terminal");
+        return MON_COMMAND_NOT_SUPPORTED;
+    }
+    int rc = MON_COMMAND_NOT_SUPPORTED;
+    if (sx_kernel_call(r->kernel, line_call, j, &rc) != 0)
+    {
+        (void)snprintf(j->step->why, sizeof j->step->why, "the kernel thread did not take the call");
+        return MON_COMMAND_NOT_SUPPORTED;
+    }
+    return rc;
+}
+
+int sx_session_line_begin(SxRunner *r, SxSession *s, const char *line, MonCommandStep *step)
+{
+    LineJob j = {s, (line != NULL) ? line : "", NULL, true, step};
+    return line_step(r, &j);
+}
+
+int sx_session_line_answer(SxRunner *r, SxSession *s, const char *answer, MonCommandStep *step)
+{
+    LineJob j = {s, NULL, answer, false, step};
+    return line_step(r, &j);
+}
+
+static int mode_end_call(void *arg)
+{
+    SxSession *s = arg;
+    MonSession *before = mon_session_serve(&s->mon);
+    mon_mode_end();
+    /* The job around it, if any, or the window again (mon_mode.h). */
+    s->mon.console = mon_mode_running() ? mon_mode_console() : &s->io;
+    (void)mon_session_serve(before);
+    return 0;
+}
+
+void sx_session_mode_end(SxRunner *r, SxSession *s)
+{
+    if (r != NULL && s != NULL)
+    {
+        (void)sx_kernel_call(r->kernel, mode_end_call, s, NULL);
+    }
 }

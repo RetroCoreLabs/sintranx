@@ -1165,8 +1165,6 @@ static void test_shell_file_commands(void)
         printf("%s\n", screen_text(c, text, sizeof text));
     }
     CHECK(stat(file, &st) != 0);
-    shell_line(c, s, "WHO-IS-ON");
-    CHECK(strstr(screen_text(c, text, sizeof text), "WHO-IS-ON: not in sintranx yet") != NULL);
 
     sx_console_close(c);
     SDL_WaitThread(t, NULL);
@@ -1745,7 +1743,68 @@ static void test_terminal_numbers(void)
     remove_tree(dir);
 }
 
+/* The commands of the log-in at the @ prompt go through ndmonlib's command list
+ * (mon_command_line.h), with its questions: WHO-IS-ON, ENTER, CHANGE-PASSWORD (its answers not
+ * echoed), LOGOUT; a form ndmonlib refuses is printed as it says. */
+static void test_shell_session_commands(void)
+{
+    char dir[] = "/tmp/sxsesXXXXXX";
+    CHECK(mkdtemp(dir) != NULL);
+    CHECK(write_users(dir) == 0);
+    SxKernel *k = sx_kernel_start();
+    CHECK(sx_core_start(k, dir) == 0);
+    char why[512] = "";
+    SxRunner *r = sx_runner_create(k, dir, why, sizeof why);
+    SxConsole *c = sx_console_create();
+    SxSession *s = sx_session_create(r, c, "GUEST", 0);
+    CHECK(s != NULL);
+    ShellArgs a = {c, r, s};
+    SDL_Thread *t = SDL_CreateThread(shell_thread, "shell", &a);
+    CHECK(t != NULL);
+    char text[SX_CONSOLE_ROWS * (SX_CONSOLE_COLS + 1) + 1];
+
+    shell_line(c, s, "WHO-IS-ON");
+    screen_text(c, text, sizeof text);
+    CHECK(strstr(text, "===>") != NULL && strstr(text, "GUEST") != NULL);
+    CHECK(strstr(text, "not in sintranx") == NULL);
+    shell_line(c, s, "ENTER");
+    CHECK(strstr(screen_text(c, text, sizeof text), "not in sintranx") == NULL);
+    /* No password yet: the old one is empty, the new one SECRET; neither is echoed. */
+    shell_line(c, s, "CHANGE-PASSWORD\r\rSECRET");
+    screen_text(c, text, sizeof text);
+    CHECK(strstr(text, "PASSWORD") != NULL && strstr(text, "SECRET") == NULL);
+    CHECK(strstr(text, "not in sintranx") == NULL && strstr(text, "not done") == NULL);
+    char users[600];
+    (void)snprintf(users, sizeof users, "%s/USERS.JSON", dir);
+    FILE *f = fopen(users, "r");
+    char json[4096] = "";
+    CHECK(f != NULL);
+    if (f != NULL)
+    {
+        json[fread(json, 1, sizeof json - 1, f)] = '\0';
+        (void)fclose(f);
+    }
+    CHECK(strstr(json, "pbkdf2") != NULL);
+    if (strstr(json, "pbkdf2") == NULL)
+    {
+        printf("%s\n%s\n", text, json);
+    }
+    shell_line(c, s, "LOGOUT");
+    CHECK(strstr(screen_text(c, text, sizeof text), "--EXIT--") != NULL);
+    /* The shell ends with 2 at a LOGOUT: the window's session is logged out (main.c). */
+    int rc = -1;
+    SDL_WaitThread(t, &rc);
+    CHECK(rc == 2);
+    sx_session_destroy(r, s);
+    sx_console_destroy(c);
+    sx_runner_destroy(r);
+    CHECK(sx_core_stop(k) == 0);
+    sx_kernel_stop(k);
+    remove_tree(dir);
+}
+
 const TestCase run_tests[] = {
+    {"shell_session_commands", test_shell_session_commands},
     {"terminal_numbers", test_terminal_numbers},
     {"nd100_reads_keyboard", test_nd100_reads_keyboard},
     {"nd100_key_parity", test_nd100_key_parity},

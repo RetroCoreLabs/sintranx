@@ -191,9 +191,10 @@ static int SDLCALL shell_thread(void *arg)
 {
     Terminal *t = arg;
     const int rc = sx_shell_run(t->con, s_runner, t->session);
-    if (rc == 1)
+    if (rc == 1 || rc == 2)
     {
-        SDL_SetAtomicInt(&t->exited, 1); /* closing joins this thread, so the loop does it */
+        /* closing joins this thread, so the loop does it; 2: LOGOUT was typed (shell.h) */
+        SDL_SetAtomicInt(&t->exited, rc);
     }
     return rc;
 }
@@ -1670,17 +1671,28 @@ static void ui_run_queue(SxWm *wm, int *next_number)
     }
 }
 
-/* Close the terminals EXIT was typed in. */
+/* Close the terminals EXIT was typed in. A LOGOUT typed at @ (ndmonlib has logged the terminal's
+ * SINTRAN session out and printed --EXIT--) logs the desktop session out as the Logout menu does
+ * (logout_begin: its programs are told to end, its windows go, the log-in page shows); the window
+ * itself closes in any case, since its shell has ended. */
 static void close_exited(SxWm *wm)
 {
+    bool logout = false;
     for (size_t i = wm->count; i > 0; i--)
     {
         const SxWindow *win = &wm->windows[i - 1];
-        if (win->kind == SX_CONTENT_TERMINAL &&
-            SDL_GetAtomicInt(&((Terminal *)win->content)->exited) != 0)
+        const int exited = (win->kind == SX_CONTENT_TERMINAL)
+                               ? SDL_GetAtomicInt(&((Terminal *)win->content)->exited)
+                               : 0;
+        if (exited != 0)
         {
+            logout = logout || (exited == 2);
             close_window(wm, win->id);
         }
+    }
+    if (logout)
+    {
+        logout_begin(wm);
     }
 }
 
