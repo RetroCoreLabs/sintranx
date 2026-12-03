@@ -15,11 +15,13 @@
  */
 #include "run.h"
 
+#include <stddef.h>
 #include <stdio.h>
 #include <string.h>
 
 #include <SDL3/SDL.h>
 
+#include "mon.h"
 #include "mon_clock.h"
 #include "mon_command.h"
 #include "mon_config.h"
@@ -167,9 +169,31 @@ static const SxMon175Caller *find_caller(const struct MonSession *mon)
     return (s->caller.owner != 0) ? &s->caller : NULL;
 }
 
+void sx_runner_terminal_output(void *host, uint16_t terminal_no, const uint8_t *bytes,
+                               size_t count)
+{
+    (void)host;
+    if (bytes == NULL)
+    {
+        return;
+    }
+    /* Every session on ndmonlib's list is an SxSession here: windows and network lines are
+     * made by create() below, and the console session is taken off at the start (core.c). */
+    for (MonSession *m = mon_system()->sessions; m != NULL; m = m->next)
+    {
+        if (m->terminal_no == terminal_no)
+        {
+            const SxSession *s = (const SxSession *)((char *)m - offsetof(SxSession, mon));
+            (void)sx_console_write(s->con, (const char *)bytes, count); /* takes a lock only */
+            return;
+        }
+    }
+    /* No session has the terminal: no window to show the bytes, so they are dropped. */
+}
+
 static int install_window_call(void *arg)
 {
-    (void)arg;
+    mon_set_terminal_output(sx_runner_terminal_output, arg);
     return sx_mon175_install(find_caller);
 }
 
@@ -185,7 +209,7 @@ static int bring_up(SxRunner *r, char *why, size_t whyn)
         return -1;
     }
     int res = -1;
-    if (sx_kernel_call(r->kernel, install_window_call, NULL, &res) != 0 || res != 0)
+    if (sx_kernel_call(r->kernel, install_window_call, r, &res) != 0 || res != 0)
     {
         (void)snprintf(why, whyn, "the window call was not installed");
         return -1;
@@ -333,6 +357,13 @@ static SxSession *create(SxRunner *r, SxConsole *con, const char *user, uint32_t
     s->io.peek_waiting = io_peek_waiting;
     s->io.wait_for_new_input = io_wait_for_new_input;
     s->io.is_typed = io_is_typed;
+    /* io_read_char gives typed bytes with the even-parity bit, as lane 2's terminal card does
+     * (key_as_read). */
+    s->io.even_parity = true;
+    /* Keys reach the console's queue on the window's thread, where no ndmonlib call may be made
+     * (the kernel thread owns the session's 52B mode), so the capital-letter conversion is made
+     * when ndmonlib takes the byte; SINTRAN III makes it when the key is typed (BUGS S26). */
+    s->io.converts_when_typed = false;
     int res = -1;
     if (sx_kernel_call(r->kernel, session_init_call, s, &res) != 0 || res != 0)
     {

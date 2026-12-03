@@ -192,6 +192,7 @@ on lane 2. Tests `text_other_session` and `editor_two` (both failed before: the 
 The editor holds its file with access code 2 until it is closed or opens another file, so a program in
 any terminal, the user's own too, is refused 155B meanwhile, for reading as well as for writing
 (plan-editor.md, "What we take": LED's UPDATE-FILE). Two sessions is what counts, not two users.
+Still so at ndmonlib ef060a9 (2026-12-03: `text_other_session` and `editor_two` pass).
 
 ## S19 - A native program file (.SNX) is not run
 
@@ -203,14 +204,30 @@ to that question, then the loader in `src/subsys/native`.
 
 Built (plan-sessions.md section 4; tests `mcp_app`, `ssh_app`, `unit_logout`, `unit_admin`).
 
-## S21 - MON 30B stops by name in the fourth terminal and later
+## S21 - MON 30B stops by name in the fourth terminal and later - FIXED 2026-12-03
 
-A terminal session has the lowest free number from 2 (ndmonlib `mon_session_add`; 1 is ndmonlib's own
-console session, which nobody sits at). ndmonlib knows the addresses of BAK01 to BAK04 (lane 2); the
-terminals get BAK02 and up in the order they first open, so 30B has an answer in three of them (read in
-ndmonlib `mon_session.c`, not run here). An open Files window or editor takes no number and is not in
-the session list. Settled by: more background programs' addresses measured on lane 2, and a way for a
-host without a console to give its first terminal number 1 (asked of nd-lang).
+Pins nd100x 84ca660, nd500x d9bc14b, ndmonlib ef060a9. Terminal numbers are now SINTRAN's logical
+device numbers from the system's list (ndmonlib `mon_system_set_terminals`, default the lane-2 pack's: 1,
+44B to 47B, 60B to 67B, 7, 17B, 52B to 57B, 70B to 77B, 1040B to 1052B; TADs 1400B to 1411B kept for
+TADADM). `sx_core_start` takes ndmonlib's console session off the list (`mon_session_remove(NULL)`), so
+the first window or ssh line is terminal 1, the next 44B, then 45B (test `terminal_numbers`, failed before:
+45B and 46B for the second and third). ndmonlib now has the BAK01 to BAK99 addresses (BAK01 to BAK04
+measured on lane 2, BAK05 up from the symbol list, not measured; ndmonlib `mon_session.c`). An open Files
+window or editor still takes no number and is not in the session list.
+
+Output a program sends to another terminal (2B, 22B, 24B, 162B, 504B after 122B, ndmonlib
+`mon_set_terminal_output`) goes to that terminal's window, never waiting for it; a terminal no session has
+drops it (`sx_runner_terminal_output`, test `terminal_numbers`).
+
+## S26 - A typed letter becomes a capital when it is read, not when it is typed
+
+With 52B bit 0 (capital letters) on, SINTRAN III converts a key when it is typed: keys typed before 52B
+set the mode were read as typed, keys typed while it was set came as capitals after it was cleared
+(nd-lang probe GTOX, lane 2; ndmonlib `ConsoleIO.converts_when_typed`). sintranx's keys reach the
+console's queue on the window's thread, where no ndmonlib call may be made (the kernel thread owns the
+session's mode), so the console says `converts_when_typed = false` and ndmonlib converts when it takes
+the byte. Differs only when the mode changes between a key and its read. Settled by: the window's key
+path giving each key to the kernel thread as it is typed (`mon_terminal_in_byte`).
 
 ## S22 - unit_ssh failed now and then: the client ended with 255 after LOGOUT - FIXED 2026-12-02
 

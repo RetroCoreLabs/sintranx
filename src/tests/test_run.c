@@ -1575,7 +1575,8 @@ static void test_nd100_abort_while_waiting(void)
     sx_program_doing(sx_runner_subsystems(r), 1, doing, sizeof doing);
     CHECK(info.state == SX_PROC_RUNNING && strcmp(doing, "reading the keyboard") == 0);
     CHECK(strcmp(info.name, "ECHOPROG.BPUN") == 0 && strcmp(info.user, "SYSTEM") == 0);
-    CHECK(info.machine == SX_MACHINE_ND100 && info.session == 0 && info.terminal == 2);
+    /* The first terminal of the system's list (ndmonlib mon_system_set_terminals). */
+    CHECK(info.machine == SX_MACHINE_ND100 && info.session == 0 && info.terminal == 1);
     CHECK(sx_procs_count(procs.t) == 1);
     /* No key: the program is stopped while it waits (S6: the wait is on its own thread). */
     sx_session_abort(s);
@@ -1689,7 +1690,63 @@ static void test_nd100_key_parity(void)
     remove_tree(dir);
 }
 
+static int terminal_no_call(void *arg)
+{
+    (void)arg;
+    return (int)mon_session()->terminal_no;
+}
+
+/* The terminal numbers are SINTRAN's logical device numbers from the system's list (lane-2 pack:
+ * 1, 44B, 45B, ...; ndmonlib mon_system_set_terminals): the first window is terminal 1, since
+ * nobody sits at ndmonlib's console session (mon_session_remove(NULL) after mon_init). Output a
+ * program sends to another terminal goes to that terminal's window (sx_runner_terminal_output);
+ * a terminal with no window drops it. */
+static void test_terminal_numbers(void)
+{
+    char dir[] = "/tmp/sxtnoXXXXXX";
+    CHECK(mkdtemp(dir) != NULL);
+    CHECK(write_users(dir) == 0);
+    SxKernel *k = sx_kernel_start();
+    CHECK(sx_core_start(k, dir) == 0);
+    char why[512] = "";
+    SxRunner *r = sx_runner_create(k, dir, why, sizeof why);
+    CHECK(r != NULL);
+    static const int WANT[3] = {1, 044, 045};
+    SxConsole *c[3];
+    SxSession *s[3];
+    for (int i = 0; i < 3; i++)
+    {
+        c[i] = sx_console_create();
+        s[i] = sx_session_create(r, c[i], "GUEST", 0);
+        CHECK(s[i] != NULL);
+        int no = -1;
+        CHECK(sx_session_kernel_call(r, s[i], terminal_no_call, NULL, &no) == 0);
+        CHECK(no == WANT[i]);
+        if (no != WANT[i])
+        {
+            printf("session %d: terminal %o, wanted %o\n", i, (unsigned)no, (unsigned)WANT[i]);
+        }
+    }
+    static const uint8_t HI[2] = {'H', 'I'};
+    sx_runner_terminal_output(r, 044, HI, sizeof HI);
+    sx_runner_terminal_output(r, 047, HI, sizeof HI); /* nobody has terminal 47B: dropped */
+    char text[SX_CONSOLE_ROWS * (SX_CONSOLE_COLS + 1) + 1];
+    CHECK(strstr(screen_text(c[1], text, sizeof text), "HI") != NULL);
+    CHECK(strstr(screen_text(c[0], text, sizeof text), "HI") == NULL);
+    CHECK(strstr(screen_text(c[2], text, sizeof text), "HI") == NULL);
+    for (int i = 0; i < 3; i++)
+    {
+        sx_session_destroy(r, s[i]);
+        sx_console_destroy(c[i]);
+    }
+    sx_runner_destroy(r);
+    CHECK(sx_core_stop(k) == 0);
+    sx_kernel_stop(k);
+    remove_tree(dir);
+}
+
 const TestCase run_tests[] = {
+    {"terminal_numbers", test_terminal_numbers},
     {"nd100_reads_keyboard", test_nd100_reads_keyboard},
     {"nd100_key_parity", test_nd100_key_parity},
     {"nd100_abort_while_waiting", test_nd100_abort_while_waiting},

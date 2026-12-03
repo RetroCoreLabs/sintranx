@@ -14,6 +14,7 @@
 
 #include "mon.h"
 #include "mon_config.h"
+#include "mon_session.h"
 
 /* Read and written on the kernel thread only. */
 static bool s_started;
@@ -26,6 +27,10 @@ static int core_start_call(void *arg)
     }
     mon_config_set_sintran_root((const char *)arg); /* NULL: ndmonlib's default */
     mon_init();
+    /* Nobody sits at ndmonlib's console session: off the list, so terminal 1 (the first of the
+     * system's list, BAK01 and SCRATCH01) is free for the first window (mon_session.h,
+     * mon_session_remove). */
+    mon_session_remove(NULL);
     s_started = true;
     return 0;
 }

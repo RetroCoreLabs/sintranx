@@ -241,4 +241,18 @@ int sx_run_program(SxRunner *r, SxSession *s, const char *path, const char *args
 int sx_session_kernel_call(SxRunner *r, SxSession *s, int (*fn)(void *arg), void *arg,
                            int *result);
 
+/**
+ * @brief Bytes a program writes to another terminal than its own (ndmonlib mon.h
+ *        mon_set_terminal_output, given to ndmonlib when the runner is made). They go to the
+ *        window of the session that has terminal_no, as they come; a terminal no window has
+ *        drops them. Never waits for the window. On the kernel thread (ndmonlib calls it on the
+ *        thread that makes the monitor call, which is the kernel thread in sintranx).
+ * @param host The runner (SxRunner *).
+ * @param terminal_no SINTRAN's logical device number of the terminal.
+ * @param bytes The bytes, without parity bit.
+ * @param count How many.
+ */
+void sx_runner_terminal_output(void *host, uint16_t terminal_no, const uint8_t *bytes,
+                               size_t count);
+
 #endif
