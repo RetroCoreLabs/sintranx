@@ -261,12 +261,16 @@ class HeldThread:
         end = time.monotonic() + seconds
         while self.tid == 0 and time.monotonic() < end:
             for task in os.listdir(f"/proc/{pid}/task"):
-                with open(f"/proc/{pid}/task/{task}/comm", encoding="ascii") as f:
-                    if f.read().strip() != name:
-                        continue
-                with open(f"/proc/{pid}/task/{task}/wchan", encoding="ascii") as f:
-                    if "futex" in f.read():  # it waits for work, and holds no lock
-                        self.tid = int(task)
+                try:
+                    with open(f"/proc/{pid}/task/{task}/comm", encoding="ascii") as f:
+                        if f.read().strip() != name:
+                            continue
+                    with open(f"/proc/{pid}/task/{task}/wchan", encoding="ascii") as f:
+                        if "futex" in f.read():  # it waits for work, and holds no lock
+                            self.tid = int(task)
+                except FileNotFoundError:
+                    continue  # a thread that ended after listdir
+
             time.sleep(0.02)
         if self.tid == 0:
             raise RuntimeError(f"no thread {name} that waits")
