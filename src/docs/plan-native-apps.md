@@ -122,8 +122,29 @@ header), and hand it to nd100x, nd500x or the native loader.
 
 ### 6. The native program format `.snx` and its SDK
 
-To be designed; the questions that decide it are below. Whatever the format, it carries a mark
-and a version, the entry point, and what the program needs from the kernel.
+Decided by the owner, 2026-12-04 (question 1 below is answered):
+
+- **The file**: a `.snx` is a standard WebAssembly module, plus custom sections of our own that are
+  written down (the mark and version, what the program needs from the kernel, and the like). The
+  name is `.snx`.
+- **The engine**: our own clean-room C engine for WebAssembly, in a repository of its own, `snxwasm`
+  (MIT licence, local for now). It can stop a program in the middle and go on later (resumable). A
+  small pool of worker threads runs the programs, each a time slice at a time; a program that waits
+  (for a key, a file, a letter) is parked and holds no thread.
+- **The way to the kernel**: one checked call door, a MON number and an argument block, as an ND
+  program calls a monitor call. Its exact form is still open: snxwasm `src/docs/snx-format.md`,
+  points C1 to C16.
+- **Windows and screen elements**: MON 175B, the same window call ND-100 and ND-500 programs use.
+- **Services** may be `.snx` programs.
+- **Floating point**: IEEE, as WebAssembly has it. No MON call passes a float, so ND float formats
+  never meet it.
+- **Library**: our own small library over the MON calls now; WASI later.
+- **Native machine-code programs** ("SNN"): parked until the speed of `.snx` is measured.
+- ND-100 and ND-500 programs keep running on the emulated CPUs, as now.
+
+Still to do here: the loader step (5) for the WebAssembly mark, the native subsystem running a `.snx`
+through snxwasm instead of refusing it by name, and the SDK (the library, a build template, a test
+kernel).
 
 ### 8. System settings
 
@@ -133,13 +154,9 @@ when its program ends, the default user.
 
 ## Open questions for the owner (to be asked when the step is reached)
 
-1. **How a .snx program runs.** (a) Loaded into the sintranx process as a shared library:
-   fastest and simplest, but a bad .snx can crash all of sintranx, whatever the gateway does.
-   (b) A host process of its own talking to the gateway over a socket: a crash takes only that
-   program down; slower calls, and no host processes in the browser build (WASM). (c) A
-   sandboxed byte code (for example WebAssembly) run by sintranx: safe and the same file on
-   every host CPU, but slower and a bigger job. The answer decides the format.
-2. The name and suffix for native programs (`.snx` or another).
+1. **How a .snx program runs** - answered 2026-12-04: a standard WebAssembly module with
+   documented custom sections, run by our own engine (snxwasm); see step 6.
+2. The name and suffix for native programs - answered 2026-12-04: `.snx`.
 
 ## OS parts not asked for yet (planner, 2026-12-02)
 
@@ -180,6 +197,5 @@ Each built on SINTRAN III's own model. Order after the steps above, roughly as l
 16. **SDK and debugging:** the call-table header, a build template, a packager, a test kernel;
     the MCP server lists native programs, their handles and queues.
 
-Still open for the owner: how a `.snx` runs (question 1 above, which is also how much a crash
-takes down), batch on SINTRAN's queue or a new scheduler, what survives a restart, and whether
+Still open for the owner (how a `.snx` runs was answered 2026-12-04, step 6): batch on SINTRAN's queue or a new scheduler, what survives a restart, and whether
 remote users get the same limits from the start.
