@@ -118,7 +118,8 @@ def log_out(s):
     s.send("LOGOUT\r")
     check(s.wait(r" \d\d\.\d\d\.\d\d     [ \d]\d [A-Z]+   \d{4}\r\n--EXIT--\r\n") is not None,
           "the log-out text")
-    check(s.ended() == 0, "the client ends with code 0 at LOGOUT")
+    code = s.ended()
+    check(code == 0, f"the client ends with code 0 at LOGOUT, not {code}")
 
 
 def refused(user, password, extra=(), command=()):
@@ -154,7 +155,7 @@ def test_only_a_shell():
 def test_session():
     s = logged_in("lane1", "secret1")
     s.send("WHO-IS-ON\r")
-    check(s.wait("WHO-IS-ON: not in sintranx yet") is not None, "a command")
+    check(s.wait(r"===> +1  LANE1\r\n") is not None, "a command")
     s.send("LIST-FILES ,TERMINAL\r")
     check(s.wait("OWN:DATA") is not None, "the user's own files")
     s.send("XX\x7f\x7fOK:BPUN\r")  # an xterm's BACKSPACE
@@ -182,7 +183,7 @@ def test_characters():
     key; what a program writes is 7-bit, whatever its parity."""
     s = logged_in("LANE1", "secret1")
     s.send("W\xc3\xa5HO-IS\xe2\x82\xac-ON\xf0\x9f\x98\x80\r")  # a-ring, euro sign, a face
-    check(s.wait("WHO-IS-ON: not in sintranx yet") is not None, "a line with such characters")
+    check(s.wait(r"===> +1  LANE1\r\n") is not None, "a line with such characters")
     s.send("ECHO:BPUN\r")
     check(s.wait(r"\?") is not None, "the program asks")
     s.send("\xc3")  # one character in two pieces
