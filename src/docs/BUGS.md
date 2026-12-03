@@ -276,13 +276,21 @@ raised: the limit.
 memcheck_unit is now one entry for each suite, 23, each with the 900 s limit (the same 23 as the runner's table).
 The waits of unit_ssh end at the text, key or end they wait for, with no time limit of their own.
 
-## S27 - MODE is not carried out at the @ prompt
+## S27 - MODE is not carried out at the @ prompt - FIXED 2026-12-03
 
 ndmonlib ef060a9 opens the job (`MON_COMMAND_MODE`, mon_mode.h); sintranx ends it at once and prints
 `MODE: not in sintranx yet` (shell.c). Settled by: the job loop (mon_mode_next, the job's console for the
 lines and their programs, mon_mode_question for questions), the owner's third item of 2026-12-03.
 Since ndmonlib 967f033 a job belongs to its session (`MonSession.mode`; the mon_mode_* calls work on the
 served session).
+
+Fixed: shell.c run_job carries out each line of the job as if typed at @ (sx_session_mode_next puts the
+job's console in before every line, on the kernel thread); a question inside the job is answered by the
+job's next line (sx_session_mode_question); a form ndmonlib has not measured prints `MODE: not carried
+out (<why>)`. Test: test_run.c shell_mode_job (a line, a program reading the job's next byte, a MODE
+inside the job with its OUTPUT FILE: answered from the file). Not done: ESCAPE during a job (SINTRAN
+III's answer to it is not measured); the shell's own texts (`<NAME>: not in sintranx yet`, a program
+not found) go to the window, not to the job's output file.
 
 ## S28 - CPU time of ND-500 programs: no rate (owner question)
 

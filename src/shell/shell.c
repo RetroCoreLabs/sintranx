@@ -19,6 +19,7 @@
 #include "shell.h"
 
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include <strings.h>
 
@@ -26,6 +27,7 @@
 #include "commands_table.h"
 #include "line_editor.h"
 #include "mon_command_line.h"
+#include "mon_mode.h"
 
 #define PROMPT "@"
 #define COLS   80
@@ -223,6 +225,21 @@ static int ask_questions(SxConsole *con, SxRunner *runner, SxSession *session, i
                          MonCommandStep *step)
 {
     char answer[SX_EDIT_MAX + 1];
+    while (rc == MON_COMMAND_ASK && sx_session_mode_running(runner, session))
+    {
+        /* Inside a MODE job the answer is the job's next line; ndmonlib writes the prompt and
+         * the echo (mon_mode.h mon_mode_question). */
+        char *from_job = sx_session_mode_question(runner, session, step->prompt);
+        if (from_job == NULL)
+        {
+            (void)sx_session_line_answer(runner, session, NULL, step);
+            put_text(con, "MODE: not carried out (the job's file has no line left for the "
+                          "question)\r\n");
+            return ANSWER_GONE;
+        }
+        rc = sx_session_line_answer(runner, session, from_job, step);
+        free(from_job);
+    }
     while (rc == MON_COMMAND_ASK)
     {
         put_text(con, step->prompt);
@@ -254,10 +271,13 @@ static void run_line_alone(SxConsole *con, const char *word)
     }
     else
     {
-        (void)snprintf(msg, sizeof msg, "%s: not done: no SINTRAN session for this terminal\r\n", g_sx_command_names[idx]);
+        (void)snprintf(msg, sizeof msg, "%s: not done: no SINTRAN session for this terminal\r\n",
+                       g_sx_command_names[idx]);
     }
     put_text(con, msg);
 }
+
+static bool run_job(SxConsole *con, SxRunner *runner, SxSession *session);
 
 /* One line through ndmonlib's command list (mon_command_line.h): the lookup, the parameters, the
  * questions and the texts are ndmonlib's; a command it does not carry out is named, a form it has
@@ -302,11 +322,7 @@ static bool run_line(SxConsole *con, SxRunner *runner, SxSession *session, const
         (void)snprintf(msg, sizeof msg, "%s: not done: %s\r\n", name, step.why);
         break;
     case MON_COMMAND_MODE:
-        /* ndmonlib has opened the job; its lines are not carried out here yet (PLAN), so the job
-         * ends at once and the shell says so. */
-        sx_session_mode_end(runner, session);
-        (void)snprintf(msg, sizeof msg, "%s: not in sintranx yet\r\n", name);
-        break;
+        return run_job(con, runner, session);
     case MON_COMMAND_EMPTY:
     case ANSWER_GONE:
         return false;
@@ -316,6 +332,34 @@ static bool run_line(SxConsole *con, SxRunner *runner, SxSession *session, const
     }
     put_text(con, msg);
     return false;
+}
+
+/* MODE: ndmonlib has opened the job (MON_COMMAND_MODE). Each line it gives is carried out as if
+ * typed at the @ prompt, with the job's console as the session's (sx_session_mode_next puts it in
+ * again before every line); ndmonlib writes the echo, the texts of the job and the output. A form
+ * ndmonlib has not measured ends the job with its why. Then the job ends and the session's console
+ * is the job around it, or the window (sx_session_mode_end). Returns true when a line of the job
+ * logged out. The file is read whole when the job begins (mon_mode.h), so the job ends by itself;
+ * a program in it ends when the window closes, as at the prompt. */
+static bool run_job(SxConsole *con, SxRunner *runner, SxSession *session)
+{
+    char line[SX_EDIT_MAX + 1];
+    char why[300];
+    char msg[sizeof why + 64];
+    bool out = false;
+    int next = MON_MODE_END;
+    while (!out && (next = sx_session_mode_next(runner, session, line, sizeof line, why,
+                                                sizeof why)) == MON_MODE_RUN)
+    {
+        out = run_line(con, runner, session, line);
+    }
+    if (next == MON_MODE_STOP)
+    {
+        (void)snprintf(msg, sizeof msg, "MODE: not carried out (%s)\r\n", why);
+        put_text(con, msg);
+    }
+    sx_session_mode_end(runner, session);
+    return out;
 }
 
 int sx_shell_run(SxConsole *con, SxRunner *runner, SxSession *session)

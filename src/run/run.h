@@ -268,6 +268,32 @@ int sx_session_line_answer(SxRunner *r, SxSession *s, const char *answer,
 void sx_session_mode_end(SxRunner *r, SxSession *s);
 
 /**
+ * @brief MODE: the next command line of the session's innermost job (mon_mode.h mon_mode_next),
+ *        on the kernel thread. The job's console (mon_mode_console) is made the session's
+ *        console first, so the line, its questions and a program it starts read the job's file
+ *        and write to the job's output. ndmonlib writes the line's echo.
+ * @param r The runner.
+ * @param s The session the job runs in.
+ * @param line Gets the line, without its CR.
+ * @param max Size of line.
+ * @param why Gets the reason with MON_MODE_STOP.
+ * @param why_max Size of why.
+ * @return MON_MODE_RUN, MON_MODE_END or MON_MODE_STOP (also when the call was not made).
+ */
+int sx_session_mode_next(SxRunner *r, SxSession *s, char *line, size_t max, char *why,
+                         size_t why_max);
+
+/** @brief Does a MODE job run in the session (mon_mode_running)? false when r or s is NULL. */
+bool sx_session_mode_running(SxRunner *r, SxSession *s);
+
+/**
+ * @brief A question of a command inside a MODE job (mon_mode_question): ndmonlib writes the
+ *        prompt, the job's next line is the answer.
+ * @return A malloc'd answer the caller frees; NULL when the file has no whole line left.
+ */
+char *sx_session_mode_question(SxRunner *r, SxSession *s, const char *prompt);
+
+/**
  * @brief Bytes a program writes to another terminal than its own (ndmonlib mon.h
  *        mon_set_terminal_output, given to ndmonlib when the runner is made). They go to the
  *        window of the session that has terminal_no, as they come; a terminal no window has

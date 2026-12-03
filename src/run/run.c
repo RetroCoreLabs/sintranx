@@ -811,7 +811,8 @@ static int line_step(SxRunner *r, LineJob *j)
     int rc = MON_COMMAND_NOT_SUPPORTED;
     if (sx_kernel_call(r->kernel, line_call, j, &rc) != 0)
     {
-        (void)snprintf(j->step->why, sizeof j->step->why, "the kernel thread did not take the call");
+        (void)snprintf(j->step->why, sizeof j->step->why,
+                       "the kernel thread did not take the call");
         return MON_COMMAND_NOT_SUPPORTED;
     }
     return rc;
@@ -846,4 +847,94 @@ void sx_session_mode_end(SxRunner *r, SxSession *s)
     {
         (void)sx_kernel_call(r->kernel, mode_end_call, s, NULL);
     }
+}
+
+typedef struct
+{
+    SxSession *s;
+    char *line;
+    size_t max;
+    char *why;
+    size_t why_max;
+    const char *prompt; /* question: the prompt; NULL: the next line */
+    char *answer;       /* question: mon_mode_question's copy */
+} ModeJob;
+
+/* The job's console is put in again before every line: the line, its questions and the program it
+ * starts read from the job's file and write to its output (mon_mode.h). */
+static int mode_call(void *arg)
+{
+    ModeJob *j = arg;
+    MonSession *before = mon_session_serve(&j->s->mon);
+    int rc = MON_MODE_STOP;
+    ConsoleIO *job = mon_mode_console();
+    if (job == NULL)
+    {
+        (void)snprintf(j->why, j->why_max, "no memory for the job");
+    }
+    else
+    {
+        j->s->mon.console = job;
+        if (j->prompt != NULL)
+        {
+            j->answer = mon_mode_question(j->prompt);
+            rc = MON_MODE_RUN;
+        }
+        else
+        {
+            rc = (int)mon_mode_next(j->line, j->max, j->why, j->why_max);
+        }
+    }
+    (void)mon_session_serve(before);
+    return rc;
+}
+
+int sx_session_mode_next(SxRunner *r, SxSession *s, char *line, size_t max, char *why,
+                         size_t why_max)
+{
+    if (line == NULL || max == 0 || why == NULL || why_max == 0)
+    {
+        return MON_MODE_STOP;
+    }
+    line[0] = '\0';
+    why[0] = '\0';
+    ModeJob j = {s, line, max, why, why_max, NULL, NULL};
+    int rc = MON_MODE_STOP;
+    if (r == NULL || s == NULL || sx_kernel_call(r->kernel, mode_call, &j, &rc) != 0)
+    {
+        (void)snprintf(why, why_max, "the kernel thread did not take the call");
+        return MON_MODE_STOP;
+    }
+    return rc;
+}
+
+static int mode_running_call(void *arg)
+{
+    SxSession *s = arg;
+    MonSession *before = mon_session_serve(&s->mon);
+    const int running = mon_mode_running() ? 1 : 0;
+    (void)mon_session_serve(before);
+    return running;
+}
+
+bool sx_session_mode_running(SxRunner *r, SxSession *s)
+{
+    int running = 0;
+    if (r == NULL || s == NULL || sx_kernel_call(r->kernel, mode_running_call, s, &running) != 0)
+    {
+        return false;
+    }
+    return running != 0;
+}
+
+char *sx_session_mode_question(SxRunner *r, SxSession *s, const char *prompt)
+{
+    char why[8];
+    ModeJob j = {s, NULL, 0, why, sizeof why, (prompt != NULL) ? prompt : "", NULL};
+    int rc = MON_MODE_STOP;
+    if (r == NULL || s == NULL || sx_kernel_call(r->kernel, mode_call, &j, &rc) != 0)
+    {
+        return NULL;
+    }
+    return j.answer;
 }

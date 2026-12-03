@@ -1858,7 +1858,80 @@ static void test_time_used_after_nd100(void)
     remove_tree(dir);
 }
 
+/* Write text to <dir>/<name>. Returns 0 on success. */
+static int write_text(const char *dir, const char *name, const char *text)
+{
+    char path[600];
+    (void)snprintf(path, sizeof path, "%s/%s", dir, name);
+    FILE *f = fopen(path, "wb");
+    if (f == NULL)
+    {
+        return -1;
+    }
+    (void)fputs(text, f);
+    return fclose(f);
+}
+
+/* MODE at the @ prompt: the job's lines are carried out as if typed (ndmonlib mon_mode.h); a
+ * program started from the job reads the job's next bytes; a question inside the job (the OUTPUT
+ * FILE: of a MODE in it) is answered by the job's next line; after the job the prompt reads the
+ * window again. Before this, the shell printed "MODE: not in sintranx yet". */
+static void test_shell_mode_job(void)
+{
+    char dir[] = "/tmp/sxmodXXXXXX";
+    CHECK(mkdtemp(dir) != NULL);
+    char path[600];
+    (void)snprintf(path, sizeof path, "%s/SYSTEM", dir);
+    CHECK(mkdir(path, 0755) == 0);
+    (void)snprintf(path, sizeof path, "%s/SYSTEM/ECHOPROG.BPUN", dir);
+    CHECK(write_bpun(path, ECHO_PROGRAM, (uint16_t)SDL_arraysize(ECHO_PROGRAM)) == 0);
+    CHECK(write_users(dir) == 0);
+    static const char job[] = "@WHO-IS-ON\r@ECHOPROG:BPUN\rQ\r@MODE INNER\rTERMINAL\r";
+    CHECK(write_text(dir, "SYSTEM/JOB.MODE", job) == 0);
+    CHECK(write_text(dir, "SYSTEM/INNER.MODE", "@CC INNER LINE\r") == 0);
+    SxKernel *k = sx_kernel_start();
+    CHECK(sx_core_start(k, dir) == 0);
+    char why[512] = "";
+    SxRunner *r = sx_runner_create(k, dir, why, sizeof why);
+    Procs procs;
+    procs_up(&procs, r);
+    SxConsole *c = sx_console_create();
+    SxSession *s = sx_session_create(r, c, "SYSTEM", 0);
+    CHECK(s != NULL);
+    ShellArgs a = {c, r, s};
+    SDL_Thread *t = SDL_CreateThread(shell_thread, "shell", &a);
+    CHECK(t != NULL);
+    char text[SX_CONSOLE_ROWS * (SX_CONSOLE_COLS + 1) + 1];
+
+    shell_line(c, s, "MODE JOB,TERMINAL");
+    screen_text(c, text, sizeof text);
+    const bool ran = strstr(text, "not in sintranx") == NULL &&
+                     strstr(text, "not carried out") == NULL && strstr(text, "===>") != NULL &&
+                     strstr(text, "@ECHOPROG:BPUN") != NULL && strstr(text, "?Q") != NULL &&
+                     strstr(text, "OUTPUT FILE: TERMINAL") != NULL &&
+                     strstr(text, "@CC INNER LINE") != NULL;
+    CHECK(ran);
+    if (!ran)
+    {
+        printf("%s\n", text);
+    }
+    /* The window again: a line typed now is carried out. */
+    shell_line(c, s, "WHO-IS-ON");
+    CHECK(strstr(screen_text(c, text, sizeof text), "@WHO-IS-ON ") != NULL);
+
+    sx_console_close(c);
+    SDL_WaitThread(t, NULL);
+    sx_session_destroy(r, s);
+    sx_console_destroy(c);
+    sx_runner_destroy(r);
+    procs_check_and_free(&procs, 1);
+    CHECK(sx_core_stop(k) == 0);
+    sx_kernel_stop(k);
+    remove_tree(dir);
+}
+
 const TestCase run_tests[] = {
+    {"shell_mode_job", test_shell_mode_job},
     {"time_used_after_nd100", test_time_used_after_nd100},
     {"shell_session_commands", test_shell_session_commands},
     {"terminal_numbers", test_terminal_numbers},
