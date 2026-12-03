@@ -289,8 +289,10 @@ job's console in before every line, on the kernel thread); a question inside the
 job's next line (sx_session_mode_question); a form ndmonlib has not measured prints `MODE: not carried
 out (<why>)`. Test: test_run.c shell_mode_job (a line, a program reading the job's next byte, a MODE
 inside the job with its OUTPUT FILE: answered from the file). Not done: ESCAPE during a job (SINTRAN
-III's answer to it is not measured); the shell's own texts (`<NAME>: not in sintranx yet`, a program
-not found) go to the window, not to the job's output file.
+III's answer to it is not measured).
+2026-12-03: the shell's own texts (`<NAME>: not in sintranx yet`, `no such command or program`,
+`MODE: not carried out`) go into the job's console as ndmonlib's texts do, so into the job's output
+file (`sx_session_write_text`); test: test_run.c shell_mode_own_texts.
 
 ## S28 - CPU time of ND-500 programs: no rate (owner question)
 

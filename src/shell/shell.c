@@ -37,6 +37,16 @@ static void put_text(SxConsole *con, const char *text)
     (void)sx_console_write(con, text, strlen(text));
 }
 
+/* One of sintranx's own texts: into the MODE job's output when a job runs (as ndmonlib does with
+ * its texts, mon_mode.h), else into the window. */
+static void say(SxConsole *con, SxRunner *runner, SxSession *session, const char *text)
+{
+    if (sx_session_write_text(runner, session, text) != 1)
+    {
+        put_text(con, text);
+    }
+}
+
 static void put_n(SxConsole *con, char ch, size_t n)
 {
     char buf[COLS];
@@ -164,14 +174,14 @@ static bool run_program(SxConsole *con, SxRunner *runner, SxSession *session, co
     if (found < 0)
     {
         (void)snprintf(msg, sizeof msg, "program name: not done: %s\r\n", why);
-        put_text(con, msg);
+        say(con, runner, session, msg);
         return true;
     }
     if (sx_run_program(runner, session, path, args, msg, sizeof msg) != 0)
     {
-        put_text(con, "\r\n");
-        put_text(con, msg);
-        put_text(con, "\r\n");
+        say(con, runner, session, "\r\n");
+        say(con, runner, session, msg);
+        say(con, runner, session, "\r\n");
     }
     return true;
 }
@@ -233,7 +243,7 @@ static int ask_questions(SxConsole *con, SxRunner *runner, SxSession *session, i
         if (from_job == NULL)
         {
             (void)sx_session_line_answer(runner, session, NULL, step);
-            put_text(con, "MODE: not carried out (the job's file has no line left for the "
+            say(con, runner, session, "MODE: not carried out (the job's file has no line left for the "
                           "question)\r\n");
             return ANSWER_GONE;
         }
@@ -312,7 +322,7 @@ static bool run_line(SxConsole *con, SxRunner *runner, SxSession *session, const
         if (!run_program(con, runner, session, word, line))
         {
             (void)snprintf(msg, sizeof msg, "%s: no such command or program\r\n", word);
-            put_text(con, msg);
+            say(con, runner, session, msg);
         }
         return false;
     case MON_COMMAND_NO_ROW:
@@ -330,7 +340,7 @@ static bool run_line(SxConsole *con, SxRunner *runner, SxSession *session, const
         (void)snprintf(msg, sizeof msg, "%s: not done: ndmonlib answered %d\r\n", name, rc);
         break;
     }
-    put_text(con, msg);
+    say(con, runner, session, msg);
     return false;
 }
 
@@ -356,7 +366,7 @@ static bool run_job(SxConsole *con, SxRunner *runner, SxSession *session)
     if (next == MON_MODE_STOP)
     {
         (void)snprintf(msg, sizeof msg, "MODE: not carried out (%s)\r\n", why);
-        put_text(con, msg);
+        say(con, runner, session, msg);
     }
     sx_session_mode_end(runner, session);
     return out;

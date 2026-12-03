@@ -248,6 +248,32 @@ int sx_session_kernel_call(SxRunner *r, SxSession *s, int (*fn)(void *arg), void
  */
 int sx_session_set_terminal_type(SxRunner *r, SxSession *s, int32_t type);
 
+/** The terminal type of a terminal window: 103, "TDV 2200/9S 25 ND-NOTIS" (25 lines) in the
+ *  system's VTM list (owner, 2026-12-03). */
+#define SX_WINDOW_TERMINAL_TYPE 103
+
+/**
+ * @brief Give a terminal window's session the window's terminal type, SX_WINDOW_TERMINAL_TYPE,
+ *        where MON 16B reads it.
+ * @param r The runner.
+ * @param s The window's session.
+ * @return 0 when set, -1 when not (bad arguments, kernel stopped).
+ */
+int sx_session_set_window_type(SxRunner *r, SxSession *s);
+
+/**
+ * @brief Write one of sintranx's own texts ("not in sintranx yet", "no such command or program")
+ *        where the session's output goes now: inside a MODE job the job's console, which
+ *        ndmonlib writes to the job's output file or the terminal (mon_mode.h), as it does with
+ *        its own texts. On the kernel thread.
+ * @param r    The runner.
+ * @param s    The session.
+ * @param text The text, ended by 0.
+ * @return 1 when written to a job's console; 0 when no job runs (the caller writes the text to
+ *         the window); -1 for bad arguments or when the kernel is stopping.
+ */
+int sx_session_write_text(SxRunner *r, SxSession *s, const char *text);
+
 /**
  * @brief Begin a line typed at the @ prompt through ndmonlib's command list
  *        (mon_command_line.h mon_command_begin), on the kernel thread with s served. A password

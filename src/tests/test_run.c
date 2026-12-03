@@ -1738,6 +1738,9 @@ static void test_terminal_numbers(void)
     CHECK(sx_session_set_terminal_type(r, s[1], 6) == 0);
     CHECK(sx_session_kernel_call(r, s[0], terminal_type_call, NULL, &type) == 0 && type == 93);
     CHECK(sx_session_kernel_call(r, s[1], terminal_type_call, NULL, &type) == 0 && type == 6);
+    /* A terminal window: 103, TDV 2200/9S 25 ND-NOTIS (owner, 2026-12-03). */
+    CHECK(sx_session_set_window_type(r, s[2]) == 0);
+    CHECK(sx_session_kernel_call(r, s[2], terminal_type_call, NULL, &type) == 0 && type == 103);
     static const uint8_t HI[2] = {'H', 'I'};
     sx_runner_terminal_output(r, 044, HI, sizeof HI);
     sx_runner_terminal_output(r, 047, HI, sizeof HI); /* nobody has terminal 47B: dropped */
@@ -1943,7 +1946,76 @@ static void test_shell_mode_job(void)
     remove_tree(dir);
 }
 
+/* Read <dir>/<name> into out with bit 7 (parity) left out. Returns the length, -1 when missing. */
+static long read_text7(const char *dir, const char *name, char *out, size_t cap)
+{
+    char path[600];
+    (void)snprintf(path, sizeof path, "%s/%s", dir, name);
+    FILE *f = fopen(path, "rb");
+    if (f == NULL || cap == 0)
+    {
+        return -1;
+    }
+    const size_t n = fread(out, 1, cap - 1, f);
+    (void)fclose(f);
+    for (size_t i = 0; i < n; i++)
+    {
+        out[i] = (char)((unsigned char)out[i] & 0x7Fu);
+        out[i] = (out[i] == '\0') ? ' ' : out[i];
+    }
+    out[n] = '\0';
+    return (long)n;
+}
+
+/* sintranx's own texts written during a MODE job (not in sintranx yet) go into the job's
+ * output file, as ndmonlib's own texts do, not onto the window (owner, 2026-12-03). */
+static void test_shell_mode_own_texts(void)
+{
+    char dir[] = "/tmp/sxmotXXXXXX";
+    CHECK(mkdtemp(dir) != NULL);
+    char path[600];
+    (void)snprintf(path, sizeof path, "%s/SYSTEM", dir);
+    CHECK(mkdir(path, 0755) == 0);
+    CHECK(write_users(dir) == 0);
+    /* SET-PERIPHERAL-FILE is a SINTRAN command that ndmonlib does not carry out. */
+    CHECK(write_text(dir, "SYSTEM/JOB.MODE", "@SET-PERIPHERAL-FILE\r@WHO-IS-ON\r") == 0);
+    CHECK(write_text(dir, "SYSTEM/OUT.SYMB", "") == 0);
+    SxKernel *k = sx_kernel_start();
+    CHECK(sx_core_start(k, dir) == 0);
+    char why[512] = "";
+    SxRunner *r = sx_runner_create(k, dir, why, sizeof why);
+    SxConsole *c = sx_console_create();
+    SxSession *s = sx_session_create(r, c, "SYSTEM", 0);
+    CHECK(s != NULL);
+    ShellArgs a = {c, r, s};
+    SDL_Thread *t = SDL_CreateThread(shell_thread, "shell", &a);
+    CHECK(t != NULL);
+    char text[SX_CONSOLE_ROWS * (SX_CONSOLE_COLS + 1) + 1];
+
+    shell_line(c, s, "MODE JOB,OUT");
+    screen_text(c, text, sizeof text);
+    CHECK(strstr(text, "not in sintranx") == NULL);
+    sx_console_close(c);
+    SDL_WaitThread(t, NULL);
+    sx_session_destroy(r, s); /* closes the job's output file */
+    char out[4096];
+    CHECK(read_text7(dir, "SYSTEM/OUT.SYMB", out, sizeof out) > 0);
+    const bool in_file = strstr(out, "SET-PERIPHERAL-FILE: not in sintranx yet") != NULL &&
+                         strstr(out, "===>") != NULL;
+    CHECK(in_file);
+    if (!in_file)
+    {
+        printf("screen:\n%s\nfile:\n%s\n", text, out);
+    }
+    sx_console_destroy(c);
+    sx_runner_destroy(r);
+    CHECK(sx_core_stop(k) == 0);
+    sx_kernel_stop(k);
+    remove_tree(dir);
+}
+
 const TestCase run_tests[] = {
+    {"shell_mode_own_texts", test_shell_mode_own_texts},
     {"shell_mode_job", test_shell_mode_job},
     {"time_used_after_nd100", test_time_used_after_nd100},
     {"shell_session_commands", test_shell_session_commands},

@@ -191,7 +191,8 @@ def login_lock_login():
         sx.waitfor(2, "@", 10000)
         # The locked session's terminal still runs.
         out = sx.call("run", terminal=1, line="who-is-on", timeout_ms=10000)
-        check("WHO-IS-ON" in out, "the locked session's terminal does not answer")
+        # The line is shown as typed; ndmonlib's WHO-IS-ON answers with a "===>" line.
+        check("===>" in out, "the locked session's terminal does not answer")
         sx.lock()
         sx.login("SYSTEM")
         check(sx.sessions() == [(1, "SYSTEM", "desktop", "active"),
@@ -354,7 +355,7 @@ def shutdown_tests():
         sx.send(1, "q")  # the program goes on
         sx.waitfor(1, "q", 10000)
         out = sx.call("run", terminal=1, line="who-is-on", timeout_ms=10000)
-        check("WHO-IS-ON" in out, "after cancel")
+        check("===>" in out, "after cancel")
         wait_question(sx, False, check)
         # The same in a locked session, asked about on the log-in page.
         sx.send(1, "ECHO:BPUN\r")

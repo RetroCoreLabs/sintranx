@@ -773,6 +773,51 @@ int sx_session_set_terminal_type(SxRunner *r, SxSession *s, int32_t type)
     return sx_session_kernel_call(r, s, set_terminal_type_call, &t, NULL);
 }
 
+int sx_session_set_window_type(SxRunner *r, SxSession *s)
+{
+    return sx_session_set_terminal_type(r, s, SX_WINDOW_TERMINAL_TYPE);
+}
+
+typedef struct
+{
+    SxSession *s;
+    const char *text;
+} WriteJob;
+
+/* On the kernel thread: the text into the session's MODE job, if one runs. */
+static int write_text_call(void *arg)
+{
+    const WriteJob *j = arg;
+    MonSession *before = mon_session_serve(&j->s->mon);
+    int rc = 0;
+    ConsoleIO *job = mon_mode_running() ? mon_mode_console() : NULL;
+    if (job != NULL && job->write_char != NULL)
+    {
+        for (const unsigned char *p = (const unsigned char *)j->text; *p != '\0'; p++)
+        {
+            job->write_char(job->context, *p);
+        }
+        rc = 1;
+    }
+    (void)mon_session_serve(before);
+    return rc;
+}
+
+int sx_session_write_text(SxRunner *r, SxSession *s, const char *text)
+{
+    if (r == NULL || s == NULL || text == NULL)
+    {
+        return -1;
+    }
+    WriteJob j = {s, text};
+    int rc = -1;
+    if (sx_kernel_call(r->kernel, write_text_call, &j, &rc) != 0)
+    {
+        return -1;
+    }
+    return rc;
+}
+
 typedef struct
 {
     SxSession *s;
