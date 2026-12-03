@@ -101,3 +101,17 @@ for it (a VM console window kind, a start menu item, a task manager group).
 - One library call in nd100x (and nd500x) that sets up the machine exactly as `--shell` does,
   so sintranx does not copy front-end code (asked 2026-12-01). Running :PROG/:BPUN/:DOM waits
   on it.
+
+## Question boxes and log-out (owner, 2026-12-03)
+
+- **Log-out like Windows/KDE**: only the program's own box comes first (the editor's Save / Do not save /
+  Cancel). Save or Do not save: the log-out goes on by itself (built). Cancel in the program: the log-out
+  stops. The system's list ("Still running: ...", Log out anyway / Cancel) comes only when a program has not
+  answered after about 5 seconds, never at the same moment as a program's box. Today both come at once.
+- **Buttons**: sized by their text, placed from the bottom right with even gaps, Cancel always last at the far
+  right; Enter = the usual choice, Esc = Cancel. Today `button_place` (apps/editdialogs.c) puts them at fixed
+  200-pixel steps, so a long text ("Log out anyway") runs under the next button.
+- **Who asks** (all four): the title names the owner ("Text editor: ...", "SINTRAN: Log out"); system boxes
+  (log-out, shutdown, lock, password) have a title band of their own colour from the theme; an icon at the
+  left (system symbol or the program's icon, with a question or warning mark); a program's box opens centred
+  over its own window and moves with it, a system box in the middle of the screen.
