@@ -452,6 +452,22 @@ int sx_wm_set_box(SxWm *wm, int id, int box_of, bool system)
     return 0;
 }
 
+int sx_wm_set_system_band(SxWm *wm, int id, bool band)
+{
+    SxWindow *win = sx_wm_find(wm, id);
+    if (win == NULL)
+    {
+        return -1;
+    }
+    win->system_band = band;
+    return 0;
+}
+
+bool sx_wm_has_system_band(const SxWindow *win)
+{
+    return win != NULL && (win->system_box || win->system_band);
+}
+
 void sx_wm_set_locked(SxWm *wm, bool locked)
 {
     if (wm == NULL)

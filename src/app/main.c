@@ -570,9 +570,10 @@ static void draw_window(SDL_Renderer *r, const SxWindow *win, bool front)
     fill(r, win->frame, 90, 90, 90); /* border */
     SxRect title = {win->frame.x + SX_WM_BORDER, win->frame.y + SX_WM_BORDER,
                     win->frame.w - (2 * SX_WM_BORDER), SX_WM_TITLE_H};
-    if (win->system_box)
+    if (sx_wm_has_system_band(win))
     {
-        /* the system's own questions: a title band no program window has */
+        /* the system band: the system's own questions, and the windows of a program that
+         * changes the whole system (sx_wm_set_system_band); no other program window has it */
         fill(r, title, front ? 160 : 110, front ? 90 : 70, front ? 20 : 40);
     }
     else if (front)
@@ -3045,6 +3046,12 @@ static void win_sync(SxWm *wm)
                 (void)sx_wm_set_box(wm, id, program_window(wm, n.owner, id),
                                     (n.flags & SX_WIN_FLAG_SYSTEM) != 0);
             }
+            /* A program that changes the whole system (the Services tool): its windows wear
+             * the system band too. Decided by its row here, not by a flag the program sets. */
+            if (sx_native_is_system(s_subsystems, n.owner))
+            {
+                (void)sx_wm_set_system_band(wm, id, true);
+            }
         }
         sx_win_set_shown(s_win, n.handle, id); /* id < 0: no room; the program's window stays unseen */
     }
@@ -3230,8 +3237,53 @@ static bool desktop_start(SxWm *wm, int *next_number, const char *user, const ch
     return true;
 }
 
+/* --help: the options main reads, then the services' (services.h). On stdout, before SDL. */
+static void print_help(void)
+{
+    (void)fputs("sintranx - SINTRAN III as a desktop program\n"
+                "\n"
+                "  --root DIR            the host folder that holds the SINTRAN files\n"
+                "  --user NAME           log in as NAME at start (else the log-in page)\n"
+                "  --password TEXT       the password for --user\n"
+                "  --open ROW            run a start menu row at start\n"
+                "  --mcp-port N          the MCP server on port N (0: any free one)\n"
+                "  --exit-after MS       end by itself after MS milliseconds\n",
+                stdout);
+    (void)fputs(sx_services_options_help(), stdout);
+    (void)fputs("  --help, -h            this text\n", stdout);
+}
+
+/* The services the command line asks for (--start-service=NAME, --ssh): started at this boot,
+ * their records not changed. Each refusal is logged by name; sintranx goes on. */
+static void services_from_line(int argc, char *argv[])
+{
+    char names[SX_SERVICES_MAX][SX_SERVICE_NAME_MAX + 1];
+    size_t n = 0;
+    char why[256] = "";
+    if (sx_services_options(argc, argv, names, SX_SERVICES_MAX, &n, why, sizeof why) != 0)
+    {
+        SDL_Log("%s", why);
+        return;
+    }
+    for (size_t i = 0; i < n; i++)
+    {
+        if (sx_services_boot_once(s_services, names[i], why, sizeof why) != 0)
+        {
+            SDL_Log("--start-service=%s: refused: %s", names[i], why);
+        }
+    }
+}
+
 int main(int argc, char *argv[])
 {
+    for (int i = 1; i < argc; i++)
+    {
+        if (SDL_strcmp(argv[i], "--help") == 0 || SDL_strcmp(argv[i], "-h") == 0)
+        {
+            print_help();
+            return 0;
+        }
+    }
     (void)signal(SIGINT, on_signal); /* before SDL, which would make them the close box */
     (void)signal(SIGTERM, on_signal);
     if (!SDL_Init(SDL_INIT_VIDEO))
@@ -3378,6 +3430,7 @@ int main(int argc, char *argv[])
     }
     s_svc_host = (SxSvcHost){.services = s_services, .stop = tool_stop, .ctx = NULL};
     (void)sx_ssh_service_add(s_services, s_svc_files, argc, argv, &ssh_host); /* -1: said why */
+    services_from_line(argc, argv);
     (void)sx_services_boot(s_services); /* those that do not start say why */
     machine_lines_add();
     sx_win_set_screen(s_win, DESK_W, DESK_H);

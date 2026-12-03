@@ -147,12 +147,41 @@ size_t sx_services_boot(SxServices *s);
 
 /**
  * @brief Start the service at this boot as if its record said BOOT; the record is not changed
- *        (the ssh server's --ssh). A DISABLED service is still refused.
+ *        (--start-service=NAME, and --ssh for SSH). Its AFTER services are started first, as at
+ *        any boot. A service whose record says DISABLED never starts, also not this way.
  * @param s The manager.
  * @param name The service.
- * @return 0, or -1 when there is no such service.
+ * @param why Gets the reason when refused.
+ * @param whyn Room in why.
+ * @return 0 marked, -1 refused: no such service, DISABLED, in a ring of AFTERs, an AFTER that is
+ *         not there or is DISABLED.
  */
-int sx_services_boot_once(SxServices *s, const char *name);
+int sx_services_boot_once(SxServices *s, const char *name, char *why, size_t whyn);
+
+/**
+ * @brief The services the command line asks to start at this boot: each --start-service=NAME
+ *        (it may be given again and again), and SSH for --ssh, which is a shorthand for
+ *        --start-service=SSH (--ssh-port and --ssh-address start the ssh server too, as they
+ *        always have). Small letters are taken as capitals; a name given twice is kept once.
+ *        Whether the names are services is not looked at here (sx_services_boot_once does).
+ * @param argc As main's.
+ * @param argv As main's.
+ * @param names Gets the names.
+ * @param max Room in names.
+ * @param count Gets how many.
+ * @param why Gets the reason when refused.
+ * @param whyn Room in why.
+ * @return 0, or -1: an empty name, a name longer than SX_SERVICE_NAME_MAX or with another
+ *         character than A to Z and 0 to 9, --start-service without "=NAME", more than max names.
+ */
+int sx_services_options(int argc, char *const argv[], char names[][SX_SERVICE_NAME_MAX + 1],
+                        size_t max, size_t *count, char *why, size_t whyn);
+
+/**
+ * @brief The lines --help prints for these options, each ended with a line end.
+ * @return The text.
+ */
+const char *sx_services_options_help(void);
 
 /**
  * @brief Start a stopped service, as a user. Its AFTER services that are stopped are started

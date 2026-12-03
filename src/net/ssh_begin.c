@@ -206,10 +206,7 @@ int sx_ssh_service_add(SxServices *services, SxServiceFiles *files, int argc, ch
         SDL_Log("ssh: %s", why);
         return -1;
     }
-    /* Asked for on the command line: started at this boot, the record left as it is. */
-    if (s_service.from_line)
-    {
-        (void)sx_services_boot_once(services, SX_SSH_SERVICE); /* added just above */
-    }
+    /* Asked for on the command line (--ssh, --ssh-port, --ssh-address): main starts it at this
+     * boot with every --start-service (sx_services_options), the record left as it is. */
     return 0;
 }

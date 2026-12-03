@@ -229,6 +229,15 @@ static const SxNativeProgram ROW_DESK = {.name = "Drawn",
                                          .run = NULL,
                                          .destroy = row_destroy};
 
+static const SxNativeProgram ROW_SYSTEM = {.name = "Whole",
+                                           .what = "a test",
+                                           .memory_size = 0,
+                                           .most = 1,
+                                           .system = true,
+                                           .create = row_create,
+                                           .run = NULL,
+                                           .destroy = row_destroy};
+
 static void check_drawn(SxSubsystems *ss, SxProcTable *t, int *host)
 {
     const SxProgramWhere where = {.user = "GUEST"};
@@ -236,6 +245,7 @@ static void check_drawn(SxSubsystems *ss, SxProcTable *t, int *host)
     SxProcInfo info;
     const uint32_t d = sx_program_start(ss, &where, "Drawn", "", why, sizeof why);
     CHECK(d != 0 && sx_native_instance(ss, d) == host);
+    CHECK(!sx_native_is_system(ss, d));
     CHECK(sx_proc_info(t, d, &info) == 0 && info.state == SX_PROC_RUNNING);
     CHECK(strcmp(info.name, "named") == 0);
     CHECK(!sx_program_stopping(ss, d) && sx_program_stop(ss, d) == 0);
@@ -276,6 +286,12 @@ static void test_native(void)
     sx_programs_reap(ss, true);
     CHECK(sx_procs_count(t) == 0 && s_destroyed == 1);
     check_drawn(ss, t, &host);
+    /* A row marked system (it changes the whole system): its windows wear the system band. */
+    CHECK(sx_native_add(ss, &ROW_SYSTEM, &host) == 0);
+    const uint32_t y = sx_program_start(ss, &where, "Whole", "", why, sizeof why);
+    CHECK(y != 0 && sx_native_is_system(ss, y));
+    CHECK(!sx_native_is_system(ss, 0) && !sx_native_is_system(ss, y + 1000));
+    CHECK(sx_program_stop(ss, y) == 0 && sx_program_closed(ss, y) == 0);
     sx_subsystems_destroy(ss);
     sx_procs_destroy(t);
     sx_tasks_destroy(tasks);

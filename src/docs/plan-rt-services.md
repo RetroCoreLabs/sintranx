@@ -103,8 +103,8 @@ bad value is refused with the file, the line and the reason; the other services 
 | OUTPUT | a SINTRAN file that gets its terminal output and why it ended | `(SYSTEM)name:SLOG` |
 
 The machine is not a field: the subsystem that claims the file decides it (`plan-sessions.md`,
-"Target"). A `.snx` file is refused by name until the owner has decided that format; nothing here
-depends on it.
+"Target"). A `.snx` file (a WebAssembly module, decided 2026-12-04, `plan-native-apps.md` step 6) is
+refused by name until running one is built; services may be `.snx` programs then.
 
 **Who may write it.** SYSTEM. A file's default rights give a friend write and append (ndmonlib
 `mon_file_rights.h`: public R, friend RWA), so a record made with them could be changed by a friend
@@ -165,6 +165,28 @@ table are possible; an unknown one is an error in a unit test.
 4. The log-in screen and the desktop do not wait for this, so a service that does not start cannot keep users out.
 5. `--no-services` starts sintranx with none, so that a bad service can be mended. MCP and the
    services window can still start them one by one.
+
+### Starting services from the command line (built 2026-12-04)
+
+Decided by the owner, 2026-12-04:
+
+- `--start-service=NAME` starts service NAME at this boot, with the services in its AFTER first, as a
+  BOOT service starts. Its record is not changed. It may be given more than once, for several services;
+  small letters are taken as capitals; a name given twice counts once.
+- It is refused by name, in the log, and the service stays stopped: a service that is not there
+  (`--start-service=NOPE: refused: no service NOPE`), a service whose record says DISABLED, a service
+  that needs a DISABLED service (also through others), a service in a ring of AFTERs. A bad name (empty,
+  more than 7 characters, another character than A to Z and 0 to 9) is refused as a whole. sintranx
+  goes on starting in every case.
+- A record that says **DISABLED never starts**: not at boot, not by hand, not from the command line.
+  MANUAL and BOOT records can be started from the command line.
+- `--ssh` is a shorthand for `--start-service=SSH`; `--ssh-port` and `--ssh-address` start the ssh
+  server too (ssh-server.md).
+- `--help` lists these options with the others.
+
+Code: `sx_services_options` and `sx_services_boot_once` (`src/services/services.h`), called from
+`main()` after every service is added and before `sx_services_boot`. Tests: `unit_services`
+(service_start_option, service_options), and the app tests `help_app` and `start_service_app`.
 
 The SINTRAN start-up mode file (`plan-native-apps.md`, OS part 5) may start RT programs too: those are RT
 programs without a record. In SINTRAN the start program starts the timer program, the time slicer and the file tables, then
@@ -323,7 +345,7 @@ built, PRIORITY is kept in the record, shown, and said to be not used. It never 
 | Place | What |
 |---|---|
 | Task manager, group "RT programs" | the running ones: service name, machine, owner, state, since when. All users see it |
-| Services window (start menu "Services", native) | all services: state with its reason, start kind, AFTER, last end; buttons Start, Stop, Abort, Restart; the output file's last lines; a form for the record. Buttons are off, and say why, where section 6 does not allow them |
+| Services window (start menu "Services", native; wears the system band, as the system's question boxes do, because it changes the whole system - owner 2026-12-04, built) | all services: state with its reason, start kind, AFTER, last end; buttons Start, Stop, Abort, Restart; the output file's last lines; a form for the record. Buttons are off, and say why, where section 6 does not allow them |
 | SINTRAN commands | through ndmonlib only, each measured first. HELP printed these (`metadata/sintran_commands.txt`): RT, ABORT, RTON, RTOFF, PRIOR, SET, ABSET, INTV, CONCT, DSCNT, LIST-RT-PROGRAMS, LIST-RT-DESCRIPTION, LIST-TIME-QUEUE, LIST-EXECUTION-QUEUE, GET-RT-NAME, RT-PROGRAM-LOG, RT-LOADER, START-SERVERS. RT commands are for RT and SYSTEM (RTG 1224). ABORT and SET are as in section 3; RTOFF keeps a program from being started and lets a running one go on
 (RTG 5642-5684), which is what START=DISABLED asks of it. START-SERVERS and LIST-SERVERS: section 1. Until then sintranx prints `not in sintranx yet`, as today. sintranx adds no command of its own |
 | MCP tools | `service_list`, `service_start`, `service_stop`, `service_abort`, `service_restart`, `service_log` (the last lines of the output). MCP is a system tool and not a user; the log says "MCP" |
@@ -428,4 +450,4 @@ V0 to V2 need nothing that does not exist and touch no file of the editor's or t
   a file by its number (RTG 7818-7838). Two running services do not share file numbers unless a
   program is found that needs it.
 
-`.snx`'s format stays the open question 1 of `plan-native-apps.md`.
+`.snx`'s format is decided (2026-12-04, `plan-native-apps.md` step 6); running one is not built yet.

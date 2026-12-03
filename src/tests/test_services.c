@@ -306,14 +306,99 @@ static void test_service_start_after(void)
     SxServices *s2 = sx_services_create(NULL);
     Ordered p = {0};
     add_ordered(s2, &p, "SSH", SX_SERVICE_MANUAL, NULL);
-    CHECK(sx_services_boot_once(s2, "NONE") == -1);
-    CHECK(sx_services_boot_once(s2, "SSH") == 0);
+    CHECK(sx_services_boot_once(s2, "NONE", why, sizeof why) == -1);
+    CHECK(sx_services_boot_once(s2, "SSH", why, sizeof why) == 0);
     CHECK(sx_services_boot(s2) == 1 && p.starts == 1);
     sx_services_stop_run(s, "A", NULL);
     sx_services_destroy(s2);
     CHECK(sx_services_stop_begin(s, "C", "SYSTEM", why, sizeof why) == 0);
     sx_services_stop_run(s, "C", NULL);
     sx_services_destroy(s);
+}
+
+/* --start-service: a MANUAL or BOOT service starts for this run with its AFTERs first and its
+ * record unchanged; an unknown or DISABLED one, or one whose AFTER is DISABLED, is refused by
+ * name and never starts. */
+static void test_service_start_option(void)
+{
+    SxServices *s = sx_services_create(NULL);
+    Ordered o[5];
+    memset(o, 0, sizeof o);
+    s_order[0] = '\0';
+    static const char *const AFTER_B[] = {"B", NULL};
+    static const char *const AFTER_D[] = {"D", NULL};
+    add_ordered(s, &o[0], "A", SX_SERVICE_MANUAL, AFTER_B);
+    add_ordered(s, &o[1], "B", SX_SERVICE_MANUAL, NULL);
+    add_ordered(s, &o[2], "C", SX_SERVICE_MANUAL, AFTER_D);
+    add_ordered(s, &o[3], "D", SX_SERVICE_DISABLED, NULL);
+    add_ordered(s, &o[4], "E", SX_SERVICE_DISABLED, NULL);
+    char why[256] = "";
+    CHECK(sx_services_boot_once(s, "NOPE", why, sizeof why) == -1 &&
+          strstr(why, "NOPE") != NULL && strstr(why, "no service") != NULL);
+    CHECK(sx_services_boot_once(s, "E", why, sizeof why) == -1 && strstr(why, "E") != NULL &&
+          strstr(why, "disabled") != NULL);
+    CHECK(sx_services_boot_once(s, "C", why, sizeof why) == -1 && strstr(why, "D") != NULL &&
+          strstr(why, "disabled") != NULL);
+    CHECK(sx_services_boot_once(s, "A", why, sizeof why) == 0);
+    CHECK(sx_services_boot(s) == 2 && strcmp(s_order, "+B+A") == 0);
+    CHECK(o[2].starts == 0 && o[3].starts == 0 && o[4].starts == 0);
+    SxServiceRecord r;
+    CHECK(sx_services_record_at(s, 0, &r) == 0 && r.start == SX_SERVICE_MANUAL);
+    CHECK(sx_services_record_at(s, 4, &r) == 0 && r.start == SX_SERVICE_DISABLED);
+    CHECK(sx_services_stop_begin(s, "B", "SYSTEM", why, sizeof why) == 0);
+    sx_services_stop_run(s, "B", NULL);
+    sx_services_destroy(s);
+}
+
+/* The command line: --start-service=NAME again and again, --ssh as --start-service=SSH (and
+ * --ssh-port, --ssh-address, which start it too); small letters are capitals; a bad name is
+ * refused by name; a name given twice is kept once. */
+/* Run sx_services_options on a line given as one text, words split at spaces (main's argv is
+ * not const, so the words are copied into room of their own). */
+static int options_of(const char *line, char names[][SX_SERVICE_NAME_MAX + 1], size_t *n,
+                      char *why, size_t whyn)
+{
+    static char words[8][40];
+    char *argv[8];
+    int argc = 0;
+    const char *p = line;
+    while (*p != '\0' && argc < 8)
+    {
+        size_t len = 0;
+        while (p[len] != '\0' && p[len] != ' ')
+        {
+            len++;
+        }
+        (void)snprintf(words[argc], sizeof words[0], "%.*s", (int)len, p);
+        argv[argc] = words[argc];
+        argc++;
+        p += (p[len] == ' ') ? len + 1 : len;
+    }
+    return sx_services_options(argc, argv, names, SX_SERVICES_MAX, n, why, whyn);
+}
+
+static void test_service_options(void)
+{
+    char names[SX_SERVICES_MAX][SX_SERVICE_NAME_MAX + 1];
+    size_t n = 99;
+    char why[256] = "";
+    CHECK(options_of("sintranx --root x", names, &n, why, sizeof why) == 0 && n == 0);
+    CHECK(options_of("sintranx --start-service=print --user SYSTEM --start-service=NET "
+                     "--start-service=PRINT", names, &n, why, sizeof why) == 0 && n == 2);
+    CHECK(strcmp(names[0], "PRINT") == 0 && strcmp(names[1], "NET") == 0);
+    CHECK(options_of("sintranx --ssh --start-service=ssh", names, &n, why, sizeof why) == 0 &&
+          n == 1 && strcmp(names[0], "SSH") == 0);
+    CHECK(options_of("sintranx --ssh-port 2223", names, &n, why, sizeof why) == 0 && n == 1 &&
+          strcmp(names[0], "SSH") == 0);
+    CHECK(options_of("sintranx --start-service=", names, &n, why, sizeof why) == -1 &&
+          strstr(why, "--start-service") != NULL);
+    CHECK(options_of("sintranx --start-service=TOOLONGNAME", names, &n, why, sizeof why) == -1 &&
+          strstr(why, "TOOLONGNAME") != NULL);
+    CHECK(options_of("sintranx --start-service=A-B", names, &n, why, sizeof why) == -1 &&
+          strstr(why, "A-B") != NULL);
+    CHECK(options_of("sintranx --start-service SSH", names, &n, why, sizeof why) == -1);
+    CHECK(strstr(sx_services_options_help(), "--start-service=NAME") != NULL &&
+          strstr(sx_services_options_help(), "--ssh") != NULL);
 }
 
 /* A stop stops the services that depend on it first, also through others. */
@@ -417,5 +502,7 @@ const TestCase services_tests[] = {
     {"service_start_after", test_service_start_after},
     {"service_stop_dependants", test_service_stop_dependants},
     {"service_set", test_service_set},
+    {"service_start_option", test_service_start_option},
+    {"service_options", test_service_options},
     {NULL, NULL},
 };

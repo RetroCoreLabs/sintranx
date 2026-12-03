@@ -13,7 +13,8 @@
  * knows no program itself. It is started like any other program, with its name in place of a
  * file (program.h). It has no machine, so it never waits for one.
  *
- * A file of type .snx is claimed and refused by name: what is in one is not designed.
+ * A file of type .snx (a WebAssembly module, plan-native-apps.md step 6) is claimed and refused by
+ * name: running one through snxwasm is not built yet.
  */
 #ifndef SX_NATIVE_PROGRAMS_H
 #define SX_NATIVE_PROGRAMS_H
@@ -30,6 +31,8 @@ typedef struct
     const char *what;   /* the task list's text */
     size_t memory_size; /* bytes of call memory (proc.h); 0: none */
     unsigned most;      /* how many at the same time */
+    bool system;        /* it changes the whole system: its windows wear the system band
+                         * (sx_native_is_system), as the system's question boxes do */
 
     /**
      * @brief Make it. Its number and memory do not exist yet.
@@ -64,5 +67,14 @@ int sx_native_add(SxSubsystems *ss, const SxNativeProgram *program, void *host);
  * @return It; valid until the program is ended. NULL when there is no such native program.
  */
 void *sx_native_instance(SxSubsystems *ss, uint32_t number);
+
+/**
+ * @brief Whether a running program is a native one whose row is marked system
+ *        (SxNativeProgram.system): the desktop gives its windows the system band.
+ * @param ss The registry.
+ * @param number The program's number.
+ * @return True for such a program; false for any other, and for no such program.
+ */
+bool sx_native_is_system(SxSubsystems *ss, uint32_t number);
 
 #endif /* SX_NATIVE_PROGRAMS_H */

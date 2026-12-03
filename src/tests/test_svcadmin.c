@@ -244,6 +244,13 @@ static void add_svc(SxServices *s, Svc *v, const char *name, const char *after)
     CHECK(sx_services_add(s, &r, &ops, why, sizeof why) == 0);
 }
 
+/* The Services tool changes the whole system: its row is marked system, so its own window
+ * wears the system band (sx_native_is_system), not only its question boxes. */
+static void test_tool_system_band(void)
+{
+    CHECK(sx_services_tool_program()->system);
+}
+
 static void test_tool_actions(void)
 {
     SxServices *s = sx_services_create(NULL);
@@ -305,5 +312,6 @@ const TestCase svcadmin_tests[] = {
     {"record_text", test_record_text},
     {"record_files", test_record_files},
     {"tool_actions", test_tool_actions},
+    {"tool_system_band", test_tool_system_band},
     {NULL, NULL},
 };

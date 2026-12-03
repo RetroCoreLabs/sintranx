@@ -265,6 +265,16 @@ set(SX_RUN_ENV SDL_VIDEO_DRIVER=dummy SDL_RENDER_DRIVER=software)
 add_test(NAME run_app COMMAND sintranx --root ${SX_RUN_ROOT} --user SYSTEM --exit-after 2000
                               --mcp-port 0)
 set_tests_properties(run_app PROPERTIES LABELS run ENVIRONMENT "${SX_RUN_ENV}" TIMEOUT 60 RUN_SERIAL TRUE)
+# --help lists the options, --start-service and its shorthand --ssh among them, and ends at once.
+add_test(NAME help_app COMMAND sintranx --help)
+set_tests_properties(help_app PROPERTIES LABELS run ENVIRONMENT "${SX_RUN_ENV}" TIMEOUT 20
+                     PASS_REGULAR_EXPRESSION "--start-service=NAME.*--ssh ")
+# --start-service of a service that is not there is refused by name; sintranx goes on.
+add_test(NAME start_service_app COMMAND sintranx --root ${SX_RUN_ROOT} --user SYSTEM
+                                        --exit-after 1500 --mcp-port 0 --start-service=nope)
+set_tests_properties(start_service_app PROPERTIES LABELS run ENVIRONMENT "${SX_RUN_ENV}" TIMEOUT 60
+                     RUN_SERIAL TRUE
+                     PASS_REGULAR_EXPRESSION "--start-service=NOPE: refused: no service NOPE")
 
 # The real program driven through its MCP server (tests/test_mcp_app.py), on a free port
 # (--mcp-port 0), so a sintranx on 5800 is never touched.

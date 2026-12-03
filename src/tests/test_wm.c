@@ -635,6 +635,32 @@ static void test_wm_keyboard_box(void)
     CHECK(sx_wm_set_keyboard_box(&g_wm, 999, true) == -1);
 }
 
+/* A window of a program that changes the whole system (the Services tool) wears the system
+ * band, as the system's question boxes do, but stays a window: not a box, not moved. A plain
+ * window and a program's question box do not wear it. */
+static void test_wm_system_band(void)
+{
+    sx_wm_init(&g_wm, 1600, 1000);
+    const int plain = sx_wm_open(&g_wm, "plain", SX_CONTENT_PROGRAM, NULL, 400, 300, 1.0f, 0);
+    const int tool = sx_wm_open(&g_wm, "Services", SX_CONTENT_PROGRAM, NULL, 400, 300, 1.0f, 0);
+    const int sys = sx_wm_open(&g_wm, "ask", SX_CONTENT_PROGRAM, NULL, 200, 100, 1.0f, 0);
+    const int ask = sx_wm_open(&g_wm, "ask2", SX_CONTENT_PROGRAM, NULL, 200, 100, 1.0f, 0);
+    const SxRect before = sx_wm_find(&g_wm, tool)->frame;
+    CHECK(sx_wm_set_system_band(&g_wm, tool, true) == 0);
+    CHECK(sx_wm_set_system_band(&g_wm, 999, true) == -1);
+    CHECK(sx_wm_set_box(&g_wm, sys, 0, true) == 0);
+    CHECK(sx_wm_set_box(&g_wm, ask, plain, false) == 0);
+    const SxWindow *t = sx_wm_find(&g_wm, tool);
+    CHECK(!t->system_box && !t->question && t->box_of == 0);
+    CHECK(t->frame.x == before.x && t->frame.y == before.y);
+    CHECK(sx_wm_has_system_band(t));
+    CHECK(sx_wm_has_system_band(sx_wm_find(&g_wm, sys)));
+    CHECK(!sx_wm_has_system_band(sx_wm_find(&g_wm, plain)));
+    CHECK(!sx_wm_has_system_band(sx_wm_find(&g_wm, ask)));
+    CHECK(!sx_wm_has_system_band(NULL));
+    CHECK(sx_wm_set_system_band(&g_wm, tool, false) == 0 && !sx_wm_has_system_band(t));
+}
+
 /* Locked: the taskbar, the start menu and windows not set unlocked do not react; a system box
  * opens in the middle of the work area. */
 static void test_wm_locked(void)
@@ -671,6 +697,7 @@ static void test_wm_locked(void)
 
 const TestCase wm_tests[] = {
     {"wm_locked", test_wm_locked},
+    {"wm_system_band", test_wm_system_band},
     {"wm_no_focus", test_wm_no_focus},
     {"wm_keyboard_box", test_wm_keyboard_box},
     {"wm_boxes", test_wm_boxes},

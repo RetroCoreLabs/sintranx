@@ -104,9 +104,11 @@ SxSsh *sx_ssh_begin(int argc, char *const argv[], const SxSshHost *host);
  *        whether it starts at boot. When there is no such file it is made once, from
  *        (SYSTEM)SSH:SXCF: START=BOOT for ON=YES, else MANUAL; after that ON= is not read for the
  *        boot (PORT and ADDRESS still are, at every start). A refused SSH:SRVC is left as it is
- *        and the server does not start at boot (the log says why). --ssh, --ssh-port or
- *        --ssh-address start it at this boot without changing the record; a DISABLED record still
- *        refuses. A start by hand takes the
+ *        and the server does not start at boot (the log says why). --ssh (the shorthand for
+ *        --start-service=SSH), --ssh-port or --ssh-address start it at this boot without
+ *        changing the record: main does that with every --start-service (sx_services_options,
+ *        sx_services_boot_once), not this function; a DISABLED record still refuses. A start by
+ *        hand takes the
  *        command line's place when one was given, else reads the setting again (ON is not looked
  *        at: SYSTEM asked), else SX_SSH_ADDRESS and SX_SSH_PORT. A stop tells each connected
  *        user its text, ends the program and logs the user out (sx_ssh_shut_down).

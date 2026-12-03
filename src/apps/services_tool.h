@@ -14,8 +14,11 @@
  * mode, depends on), buttons Start, Stop, Restart, the start modes Automatic, Manual, Disabled,
  * a field for depends-on with Set, and a line saying what the last action did or why a service
  * was refused. A stop that ends other services or users' connections asks first, in a system
- * question box (SX_WIN_FLAG_SYSTEM). Changes go into the service record (service_file.h) through
- * the service manager's store.
+ * question box (SX_WIN_FLAG_SYSTEM). The window itself wears the system band too, because it
+ * changes the whole system (owner, 2026-12-04): its row is marked system
+ * (SxNativeProgram.system), and the desktop gives its windows the band (sx_native_is_system,
+ * sx_wm_set_system_band). Changes go into the service record (service_file.h) through the
+ * service manager's store.
  *
  * The actions are sx_svc_act, which the window calls and the tests drive with no window.
  * Threads: the program's own thread; a stop waits there until the service has stopped.

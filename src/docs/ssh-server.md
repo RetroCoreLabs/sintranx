@@ -18,7 +18,8 @@ build/sintranx --root <root> --ssh --ssh-address 0.0.0.0    reachable from the n
 ssh SYSTEM@localhost -p 2222
 ```
 
-`--ssh-port` and `--ssh-address` switch it on too. The log says where it listens and the host key's
+`--ssh` is a shorthand for `--start-service=SSH` (see "Starting services from the command line" in
+`plan-rt-services.md`); `--ssh-port` and `--ssh-address` switch it on too. The log says where it listens and the host key's
 fingerprint; the client shows the same fingerprint at the first connection. When the port is taken
 the log says so and there is no ssh server: no other port is tried.
 
@@ -38,8 +39,10 @@ Whether it starts at boot is kept in its service record `(SYSTEM)SSH:SRVC` (src/
 not in `ON=`. At the first start without that file it is made from `ON=`: `START=BOOT` for `ON=YES`,
 else `START=MANUAL`; from then on `ON=` is not read for the boot, and the Services tool or the MCP tool
 service_set_mode changes `START=` (Automatic, Manual, Disabled). `PORT=` and `ADDRESS=` are still read
-at every start. `--ssh` and the other options start it at that boot without changing the record; a
-record that says `DISABLED` refuses even then.
+at every start. `--ssh` (or `--start-service=SSH`) and the other options start it at that boot without
+changing the record. A record that says `DISABLED` refuses even then: the log says
+`--start-service=SSH: refused: service SSH is disabled` and the server does not start. MANUAL and BOOT
+records can be started this way.
 
 On WSL a client on Windows reaches it at localhost too (a connection was tried). Another machine on the
 network reaches it only when Windows hands the port on. Not tried here: `netsh interface portproxy

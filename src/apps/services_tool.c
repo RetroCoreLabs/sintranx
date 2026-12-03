@@ -412,6 +412,7 @@ const SxNativeProgram *sx_services_tool_program(void)
                                         .what = "native program, MON 175B",
                                         .memory_size = SX_CALLS_MEMORY,
                                         .most = 1,
+                                        .system = true, /* it changes the whole system */
                                         .create = tool_create,
                                         .run = tool_run,
                                         .destroy = SDL_free};

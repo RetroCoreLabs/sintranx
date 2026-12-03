@@ -104,6 +104,7 @@ typedef struct
     int box_of;       /* a question box: the window it belongs to and moves with; 0 none */
     bool question;    /* a program's question box (sx_wm_set_box) */
     bool system_box;  /* a system question: a title band of its own, the screen's middle */
+    bool system_band; /* the system's title band on a plain window (sx_wm_set_system_band) */
     bool unlocked;    /* reacts while the desktop is locked (sx_wm_set_locked) */
     SxContentKind kind;
     uint32_t session; /* the session it belongs to; shown only while the desktop shows that one */
@@ -330,6 +331,25 @@ int sx_wm_set_keyboard_box(SxWm *wm, int id, bool on);
  * @return 0, or -1 when there is no such window.
  */
 int sx_wm_set_box(SxWm *wm, int id, int box_of, bool system);
+
+/**
+ * @brief Give a window the system's title band, the one system question boxes wear: for the
+ *        windows of a program that changes the whole system (the Services tool). The window stays
+ *        a window: it is not made a box and not moved.
+ * @param wm   The window manager.
+ * @param id   The window.
+ * @param band True to wear it, false not.
+ * @return 0, or -1 when there is no such window.
+ */
+int sx_wm_set_system_band(SxWm *wm, int id, bool band);
+
+/**
+ * @brief Whether a window's title is drawn with the system band: a system question box
+ *        (sx_wm_set_box) or a window set so (sx_wm_set_system_band).
+ * @param win The window; NULL: false.
+ * @return True when it wears it.
+ */
+bool sx_wm_has_system_band(const SxWindow *win);
 
 /**
  * @brief Lock or free the desktop. Locked, the start menu and the taskbar do not react, and of

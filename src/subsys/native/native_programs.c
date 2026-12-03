@@ -50,7 +50,8 @@ static Row *find_row(Native *n, const char *name)
     return NULL;
 }
 
-/* A file of the native kind. What is in one is not designed (plan-native-apps.md, question 1). */
+/* A file of the native kind: a WebAssembly module run by snxwasm (plan-native-apps.md, step 6),
+ * not run yet. */
 static bool is_native_file(const char *path)
 {
     const char *dot = strrchr(path, '.');
@@ -174,4 +175,11 @@ void *sx_native_instance(SxSubsystems *ss, uint32_t number)
     const SxSubsystem *sub = NULL;
     const SxProgram *p = sx_program_look(ss, number, &sub);
     return (p != NULL && sub == &SUBSYSTEM) ? ((const Instance *)p->instance)->program : NULL;
+}
+
+bool sx_native_is_system(SxSubsystems *ss, uint32_t number)
+{
+    const SxSubsystem *sub = NULL;
+    const SxProgram *p = sx_program_look(ss, number, &sub);
+    return p != NULL && sub == &SUBSYSTEM && ((const Instance *)p->instance)->row->program->system;
 }

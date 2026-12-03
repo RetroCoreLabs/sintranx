@@ -474,20 +474,126 @@ size_t sx_services_boot(SxServices *s)
     return started;
 }
 
-int sx_services_boot_once(SxServices *s, const char *name)
+/* record_problem for v and, through its AFTERs, every service it waits for: a DISABLED one
+ * deeper down refuses it too. With the lock held. depth: record_problem has ruled out a ring
+ * before the AFTERs are walked, so this ends within the table. */
+static void tree_problem(SxServices *s, Service *v, size_t depth, char *out, size_t n)
 {
-    if (s == NULL)
+    record_problem(s, v, out, n);
+    for (size_t i = 0; out[0] == '\0' && i < v->record.after_count && depth < SX_SERVICES_MAX;
+         i++)
+    {
+        Service *d = find(s, v->record.after[i]);
+        char sub[PROBLEM_MAX] = "";
+        tree_problem(s, d, depth + 1, sub, sizeof sub); /* d is there: record_problem saw it */
+        if (sub[0] != '\0')
+        {
+            (void)snprintf(out, n, "service %s needs %s: %.150s", v->record.name,
+                           v->record.after[i], sub);
+        }
+    }
+}
+
+int sx_services_boot_once(SxServices *s, const char *name, char *why, size_t whyn)
+{
+    if (s == NULL || name == NULL || why == NULL || whyn == 0)
     {
         return -1;
     }
+    why[0] = '\0';
     SDL_LockMutex(s->lock);
     Service *v = find(s, name);
-    if (v != NULL)
+    if (v == NULL)
+    {
+        (void)snprintf(why, whyn, "no service %s", name);
+    }
+    else
+    {
+        tree_problem(s, v, 0, why, whyn);
+    }
+    if (v != NULL && why[0] == '\0')
     {
         v->boot_once = true;
     }
     SDL_UnlockMutex(s->lock);
-    return (v != NULL) ? 0 : -1;
+    return (why[0] == '\0') ? 0 : -1;
+}
+
+int sx_services_options(int argc, char *const argv[], char names[][SX_SERVICE_NAME_MAX + 1],
+                        size_t max, size_t *count, char *why, size_t whyn)
+{
+    static const char OPTION[] = "--start-service";
+    if (argv == NULL || names == NULL || count == NULL || why == NULL || whyn == 0)
+    {
+        return -1;
+    }
+    *count = 0;
+    why[0] = '\0';
+    for (int i = 1; i < argc; i++)
+    {
+        char name[SX_SERVICE_NAME_MAX + 2] = "";
+        const char *a = argv[i];
+        const char *value = NULL;
+        if (strcmp(a, "--ssh") == 0 || strcmp(a, "--ssh-port") == 0 ||
+            strcmp(a, "--ssh-address") == 0)
+        {
+            value = "SSH"; /* --ssh is --start-service=SSH; the other two start it too */
+        }
+        else if (strncmp(a, OPTION, sizeof OPTION - 1) == 0 &&
+                 (a[sizeof OPTION - 1] == '=' || a[sizeof OPTION - 1] == '\0'))
+        {
+            if (a[sizeof OPTION - 1] == '\0')
+            {
+                (void)snprintf(why, whyn, "%s: give the service as %s=NAME", OPTION, OPTION);
+                return -1;
+            }
+            value = a + sizeof OPTION;
+        }
+        if (value == NULL)
+        {
+            continue;
+        }
+        const size_t len = strlen(value);
+        for (size_t k = 0; k < len && k < sizeof name - 1; k++)
+        {
+            const char c = value[k];
+            name[k] = (c >= 'a' && c <= 'z') ? (char)(c - 'a' + 'A') : c;
+        }
+        if (len > SX_SERVICE_NAME_MAX || !name_ok(name, sizeof name))
+        {
+            (void)snprintf(why, whyn, "%s=%.40s: not a service name (1 to %d of A to Z and 0 to 9)",
+                           OPTION, value, SX_SERVICE_NAME_MAX);
+            return -1;
+        }
+        bool twice = false;
+        for (size_t k = 0; k < *count; k++)
+        {
+            twice = twice || (strcmp(names[k], name) == 0);
+        }
+        if (twice)
+        {
+            continue;
+        }
+        if (*count >= max)
+        {
+            (void)snprintf(why, whyn, "%s: more than %zu services", OPTION, max);
+            return -1;
+        }
+        memcpy(names[*count], name, SX_SERVICE_NAME_MAX + 1); /* name_ok: at most 7 and a zero */
+        (*count)++;
+    }
+    return 0;
+}
+
+const char *sx_services_options_help(void)
+{
+    return "  --start-service=NAME  start service NAME (and the services it needs first) for this\n"
+           "                        run; its record is not changed. May be given more than once.\n"
+           "                        Refused by name: an unknown service, one whose record says\n"
+           "                        DISABLED, one that needs a DISABLED service.\n"
+           "  --ssh                 the same as --start-service=SSH (the ssh server)\n"
+           "  --ssh-port N          the ssh server on port N; starts it as --ssh does\n"
+           "  --ssh-address A       the ssh server on address A; starts it as --ssh does\n";
 }
 
 int sx_services_start(SxServices *s, const char *name, const char *user, char *why, size_t whyn)
