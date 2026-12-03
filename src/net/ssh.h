@@ -22,6 +22,7 @@
 #include <stddef.h>
 
 #include "run.h"
+#include "service_file.h"
 #include "services.h"
 #include "session.h"
 #include "tasks.h"
@@ -94,23 +95,31 @@ SxSsh *sx_ssh_begin(int argc, char *const argv[], const SxSshHost *host);
 
 /* The ssh server as a service (services.h): its name, and what its users are told at a stop. */
 #define SX_SSH_SERVICE  "SSH"
+#define SX_SSH_PROGRAM  "SINTRANX:SSH" /* its record's PROGRAM: a part built into sintranx */
 #define SX_SSH_STOPPING "\r\nThe ssh server is stopping.\r\n"
 
 /**
  * @brief Add the ssh server to the services (src/docs/PLAN.md, "The ssh server as the first
- *        service"). Its record starts it at boot when --ssh, --ssh-port or --ssh-address is given,
- *        or else when (SYSTEM)SSH:SXCF says ON=YES; else by hand only. A start by hand takes the
+ *        service"). Its record is (SYSTEM)SSH:SRVC (service_file.h), the one place that says
+ *        whether it starts at boot. When there is no such file it is made once, from
+ *        (SYSTEM)SSH:SXCF: START=BOOT for ON=YES, else MANUAL; after that ON= is not read for the
+ *        boot (PORT and ADDRESS still are, at every start). A refused SSH:SRVC is left as it is
+ *        and the server does not start at boot (the log says why). --ssh, --ssh-port or
+ *        --ssh-address start it at this boot without changing the record; a DISABLED record still
+ *        refuses. A start by hand takes the
  *        command line's place when one was given, else reads the setting again (ON is not looked
  *        at: SYSTEM asked), else SX_SSH_ADDRESS and SX_SSH_PORT. A stop tells each connected
  *        user its text, ends the program and logs the user out (sx_ssh_shut_down).
  * @param services The manager.
+ * @param files The record files; NULL: none are read or made (the record is MANUAL).
  * @param argc As main's.
  * @param argv As main's.
  * @param host What the server works with; copied. check NULL: sintranx's own password check.
  * @return 0 added; -1 not (a bad option, or a sintranx built without the server); the log says
  *         why.
  */
-int sx_ssh_service_add(SxServices *services, int argc, char *const argv[], const SxSshHost *host);
+int sx_ssh_service_add(SxServices *services, SxServiceFiles *files, int argc, char *const argv[],
+                       const SxSshHost *host);
 
 /** @brief End every connection, as a dropped line, and stop. Waits. NULL does nothing. */
 void sx_ssh_stop(SxSsh *s);

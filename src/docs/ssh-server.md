@@ -3,8 +3,8 @@
 sintranx can be reached with any ssh client: `ssh USER@host -p 2222` gives a SINTRAN terminal of its
 own in the running sintranx. The server is part of sintranx (`src/net`) and its first service
 (`src/services`): started at boot when asked for, else off; SYSTEM stops and starts it while sintranx
-runs (the start menu row "ssh server: stop or start", or the MCP tools service_list, service_stop and
-service_start). A stop with users connected first shows SYSTEM who they are (Stop / Cancel); then each
+runs (the start menu's "Services" tool, SYSTEM only, or the MCP tools service_list, service_stop,
+service_start, service_set_mode and service_depends). A stop with users connected first shows SYSTEM who they are (Stop / Cancel); then each
 gets the line "The ssh server is stopping.", his program is ended and his line ends as at LOGOUT. A
 start by hand reads the setting below again (ON is not looked at), unless the command line gave the
 server's place.
@@ -33,6 +33,13 @@ ADDRESS=127.0.0.1
 
 The file is refused as a whole, with the reason in the log, for a line it cannot have, and when a
 user other than SYSTEM may write, append to or delete it.
+
+Whether it starts at boot is kept in its service record `(SYSTEM)SSH:SRVC` (src/services/service_file.h),
+not in `ON=`. At the first start without that file it is made from `ON=`: `START=BOOT` for `ON=YES`,
+else `START=MANUAL`; from then on `ON=` is not read for the boot, and the Services tool or the MCP tool
+service_set_mode changes `START=` (Automatic, Manual, Disabled). `PORT=` and `ADDRESS=` are still read
+at every start. `--ssh` and the other options start it at that boot without changing the record; a
+record that says `DISABLED` refuses even then.
 
 On WSL a client on Windows reaches it at localhost too (a connection was tried). Another machine on the
 network reaches it only when Windows hands the port on. Not tried here: `netsh interface portproxy

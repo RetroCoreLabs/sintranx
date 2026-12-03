@@ -176,9 +176,246 @@ static void test_service_stop_start(void)
     sx_tasks_destroy(t);
 }
 
+/* ---- AFTER: order, rings, missing, stop with dependants ---- */
+
+/* The order fakes start and stop in: each start and stop writes its name here. */
+static char s_order[128];
+
+typedef struct
+{
+    const char *name;
+    int starts;
+    int stops;
+} Ordered;
+
+static int ordered_start(void *ctx, char *where, size_t wheren, char *why, size_t whyn)
+{
+    Ordered *o = ctx;
+    (void)why;
+    (void)whyn;
+    o->starts++;
+    (void)snprintf(s_order + strlen(s_order), sizeof s_order - strlen(s_order), "+%s", o->name);
+    where[0] = (wheren > 0) ? '\0' : where[0];
+    return 0;
+}
+
+static void ordered_stop(void *ctx, const char *text)
+{
+    Ordered *o = ctx;
+    (void)text;
+    o->stops++;
+    (void)snprintf(s_order + strlen(s_order), sizeof s_order - strlen(s_order), "-%s", o->name);
+}
+
+/* Add a service named name, with start and the AFTER list (NULL-ended). */
+static void add_ordered(SxServices *s, Ordered *o, const char *name, SxServiceStart start,
+                        const char *const *after)
+{
+    char why[160];
+    SxServiceRecord r = {.start = start};
+    (void)snprintf(r.name, sizeof r.name, "%s", name);
+    (void)snprintf(r.what, sizeof r.what, "%s server", name);
+    for (size_t i = 0; after != NULL && after[i] != NULL; i++)
+    {
+        (void)snprintf(r.after[i], sizeof r.after[i], "%s", after[i]);
+        r.after_count = i + 1;
+    }
+    o->name = name;
+    const SxServiceOps ops = {ordered_start, ordered_stop, NULL, o};
+    CHECK(sx_services_add(s, &r, &ops, why, sizeof why) == 0);
+}
+
+/* AFTER names are checked in the record: a bad one, itself, twice. */
+static void test_service_record_after(void)
+{
+    char why[160];
+    SxServiceRecord r = {.name = "A", .what = "a", .start = SX_SERVICE_DISABLED};
+    CHECK(sx_service_record_check(&r, why, sizeof why) == 0);
+    (void)snprintf(r.after[0], sizeof r.after[0], "B");
+    r.after_count = 1;
+    CHECK(sx_service_record_check(&r, why, sizeof why) == 0);
+    (void)snprintf(r.after[1], sizeof r.after[1], "A");
+    r.after_count = 2;
+    CHECK(sx_service_record_check(&r, why, sizeof why) == -1 && strstr(why, "itself") != NULL);
+    (void)snprintf(r.after[1], sizeof r.after[1], "B");
+    CHECK(sx_service_record_check(&r, why, sizeof why) == -1 && strstr(why, "twice") != NULL);
+    (void)snprintf(r.after[1], sizeof r.after[1], "b-1");
+    CHECK(sx_service_record_check(&r, why, sizeof why) == -1);
+    r.after_count = SX_SERVICE_AFTER_MAX + 1;
+    CHECK(sx_service_record_check(&r, why, sizeof why) == -1);
+}
+
+/* Boot: AFTER first, by name; a ring, a missing and a DISABLED AFTER refused by name. */
+static void test_service_boot_order(void)
+{
+    SxServices *s = sx_services_create(NULL);
+    Ordered o[8];
+    memset(o, 0, sizeof o);
+    s_order[0] = '\0';
+    static const char *const AFTER_B[] = {"B", NULL};
+    static const char *const AFTER_D[] = {"D", NULL};
+    static const char *const AFTER_F[] = {"F", NULL};
+    static const char *const AFTER_E[] = {"E", NULL};
+    static const char *const AFTER_H[] = {"H", NULL};
+    add_ordered(s, &o[0], "A", SX_SERVICE_BOOT, AFTER_B);
+    add_ordered(s, &o[1], "B", SX_SERVICE_MANUAL, NULL);
+    add_ordered(s, &o[2], "C", SX_SERVICE_BOOT, AFTER_D); /* D is not there */
+    add_ordered(s, &o[3], "E", SX_SERVICE_BOOT, AFTER_F);
+    add_ordered(s, &o[4], "F", SX_SERVICE_BOOT, AFTER_E); /* a ring E -> F -> E */
+    add_ordered(s, &o[5], "G", SX_SERVICE_BOOT, AFTER_H);
+    add_ordered(s, &o[6], "H", SX_SERVICE_DISABLED, NULL);
+    CHECK(sx_services_boot(s) == 2);
+    CHECK(strcmp(s_order, "+B+A") == 0);
+    char why[256];
+    CHECK(sx_services_problem(s, "C", why, sizeof why) == 0 && strstr(why, "D") != NULL &&
+          strstr(why, "not there") != NULL);
+    CHECK(sx_services_problem(s, "E", why, sizeof why) == 0 && strstr(why, "ring") != NULL &&
+          strstr(why, "E -> F -> E") != NULL);
+    CHECK(sx_services_problem(s, "F", why, sizeof why) == 0 && strstr(why, "F -> E -> F") != NULL);
+    CHECK(sx_services_problem(s, "G", why, sizeof why) == 0 && strstr(why, "H") != NULL &&
+          strstr(why, "disabled") != NULL);
+    CHECK(sx_services_problem(s, "A", why, sizeof why) == 0 && why[0] == '\0');
+    CHECK(o[2].starts == 0 && o[3].starts == 0 && o[4].starts == 0 && o[5].starts == 0);
+    char list[1024];
+    CHECK(sx_services_list(s, list, sizeof list) == 7);
+    CHECK(strstr(list, "A running boot after=B\n") != NULL);
+    CHECK(strstr(list, "H stopped disabled\n") != NULL);
+    CHECK(strstr(list, "C stopped boot after=D refused: ") != NULL);
+    /* By hand: a DISABLED service is refused; the ring still is. */
+    CHECK(sx_services_start(s, "H", "SYSTEM", why, sizeof why) == -1 &&
+          strstr(why, "disabled") != NULL);
+    CHECK(sx_services_start(s, "E", "SYSTEM", why, sizeof why) == -1 && strstr(why, "ring"));
+    sx_services_destroy(s);
+}
+
+/* A start by hand starts its stopped AFTER services first; boot_once starts a MANUAL one. */
+static void test_service_start_after(void)
+{
+    SxServices *s = sx_services_create(NULL);
+    Ordered o[3];
+    memset(o, 0, sizeof o);
+    s_order[0] = '\0';
+    static const char *const AFTER_B[] = {"B", NULL};
+    static const char *const AFTER_C[] = {"C", NULL};
+    add_ordered(s, &o[0], "A", SX_SERVICE_MANUAL, AFTER_B);
+    add_ordered(s, &o[1], "B", SX_SERVICE_MANUAL, AFTER_C);
+    add_ordered(s, &o[2], "C", SX_SERVICE_MANUAL, NULL);
+    char why[256];
+    CHECK(sx_services_start(s, "A", "SYSTEM", why, sizeof why) == 0);
+    CHECK(strcmp(s_order, "+C+B+A") == 0);
+    SxServices *s2 = sx_services_create(NULL);
+    Ordered p = {0};
+    add_ordered(s2, &p, "SSH", SX_SERVICE_MANUAL, NULL);
+    CHECK(sx_services_boot_once(s2, "NONE") == -1);
+    CHECK(sx_services_boot_once(s2, "SSH") == 0);
+    CHECK(sx_services_boot(s2) == 1 && p.starts == 1);
+    sx_services_stop_run(s, "A", NULL);
+    sx_services_destroy(s2);
+    CHECK(sx_services_stop_begin(s, "C", "SYSTEM", why, sizeof why) == 0);
+    sx_services_stop_run(s, "C", NULL);
+    sx_services_destroy(s);
+}
+
+/* A stop stops the services that depend on it first, also through others. */
+static void test_service_stop_dependants(void)
+{
+    SxServices *s = sx_services_create(NULL);
+    Ordered o[4];
+    memset(o, 0, sizeof o);
+    static const char *const AFTER_B[] = {"B", NULL};
+    static const char *const AFTER_A[] = {"A", NULL};
+    add_ordered(s, &o[0], "A", SX_SERVICE_BOOT, AFTER_B);
+    add_ordered(s, &o[1], "B", SX_SERVICE_BOOT, NULL);
+    add_ordered(s, &o[2], "C", SX_SERVICE_BOOT, AFTER_A);
+    add_ordered(s, &o[3], "D", SX_SERVICE_BOOT, NULL);
+    CHECK(sx_services_boot(s) == 4);
+    char names[128];
+    CHECK(sx_services_dependants(s, "B", names, sizeof names) == 2);
+    CHECK(strcmp(names, "A, C") == 0);
+    CHECK(sx_services_dependants(s, "D", names, sizeof names) == 0 && names[0] == '\0');
+    char why[160];
+    s_order[0] = '\0';
+    CHECK(sx_services_stop_begin(s, "B", "SYSTEM", why, sizeof why) == 0);
+    SxServiceState st = SX_SERVICE_RUNNING;
+    CHECK(sx_services_state(s, "C", &st) == 0 && st == SX_SERVICE_STOPPING);
+    CHECK(sx_services_state(s, "D", &st) == 0 && st == SX_SERVICE_RUNNING);
+    sx_services_stop_run(s, "B", NULL);
+    CHECK(strcmp(s_order, "-C-A-B") == 0);
+    CHECK(sx_services_state(s, "A", &st) == 0 && st == SX_SERVICE_STOPPED);
+    CHECK(sx_services_stop_begin(s, "D", "SYSTEM", why, sizeof why) == 0);
+    sx_services_stop_run(s, "D", NULL);
+    sx_services_destroy(s);
+}
+
+/* A fake store: keeps the last record saved, or refuses. */
+typedef struct
+{
+    int saves;
+    bool refuse;
+    SxServiceRecord last;
+} Store;
+
+static int store_save(void *ctx, const SxServiceRecord *r, char *why, size_t whyn)
+{
+    Store *st = ctx;
+    if (st->refuse)
+    {
+        (void)snprintf(why, whyn, "the disc is full");
+        return -1;
+    }
+    st->saves++;
+    st->last = *r;
+    return 0;
+}
+
+/* Start mode and AFTER changed by SYSTEM, saved; a ring and a missing name refused. */
+static void test_service_set(void)
+{
+    SxServices *s = sx_services_create(NULL);
+    Ordered o[2];
+    memset(o, 0, sizeof o);
+    add_ordered(s, &o[0], "A", SX_SERVICE_MANUAL, NULL);
+    add_ordered(s, &o[1], "B", SX_SERVICE_MANUAL, NULL);
+    char why[256];
+    CHECK(sx_services_set_start(s, "A", "SYSTEM", SX_SERVICE_BOOT, why, sizeof why) == -1);
+    Store st = {0};
+    const SxServiceStore store = {store_save, &st};
+    sx_services_set_store(s, &store);
+    CHECK(sx_services_set_start(s, "A", "GUEST", SX_SERVICE_BOOT, why, sizeof why) == -1);
+    CHECK(sx_services_set_start(s, "X", "SYSTEM", SX_SERVICE_BOOT, why, sizeof why) == -1);
+    CHECK(sx_services_set_start(s, "A", "SYSTEM", SX_SERVICE_DISABLED, why, sizeof why) == 0);
+    CHECK(st.saves == 1 && st.last.start == SX_SERVICE_DISABLED && strcmp(st.last.name, "A") == 0);
+    SxServiceRecord r;
+    CHECK(sx_services_record_at(s, 0, &r) == 0 && r.start == SX_SERVICE_DISABLED);
+    CHECK(sx_services_record_at(s, 2, &r) == -1);
+    CHECK(sx_services_set_after(s, "A", "SYSTEM", " b ", why, sizeof why) == 0);
+    CHECK(st.saves == 2 && st.last.after_count == 1 && strcmp(st.last.after[0], "B") == 0);
+    CHECK(sx_services_set_after(s, "B", "SYSTEM", "A", why, sizeof why) == -1);
+    CHECK(strstr(why, "ring") != NULL && strstr(why, "B -> A -> B") != NULL && st.saves == 2);
+    CHECK(sx_services_set_after(s, "B", "SYSTEM", "NOPE", why, sizeof why) == -1);
+    CHECK(strstr(why, "NOPE") != NULL);
+    CHECK(sx_services_set_after(s, "B", "SYSTEM", "A,,", why, sizeof why) == -1);
+    st.refuse = true;
+    CHECK(sx_services_set_start(s, "B", "SYSTEM", SX_SERVICE_BOOT, why, sizeof why) == -1);
+    CHECK(strstr(why, "the disc is full") != NULL);
+    CHECK(sx_services_record_at(s, 1, &r) == 0 && r.start == SX_SERVICE_MANUAL);
+    CHECK(sx_services_set_after(s, "A", "SYSTEM", "", why, sizeof why) == -1);
+    CHECK(sx_services_record_at(s, 0, &r) == 0 && r.after_count == 1);
+    st.refuse = false;
+    CHECK(sx_services_set_after(s, "A", "SYSTEM", "", why, sizeof why) == 0);
+    CHECK(st.last.after_count == 0);
+    CHECK(strcmp(sx_service_start_word(SX_SERVICE_DISABLED), "disabled") == 0);
+    sx_services_destroy(s);
+}
+
 const TestCase services_tests[] = {
     {"service_record", test_service_record},
     {"service_boot", test_service_boot},
     {"service_stop_start", test_service_stop_start},
+    {"service_record_after", test_service_record_after},
+    {"service_boot_order", test_service_boot_order},
+    {"service_start_after", test_service_start_after},
+    {"service_stop_dependants", test_service_stop_dependants},
+    {"service_set", test_service_set},
     {NULL, NULL},
 };

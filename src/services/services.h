@@ -40,20 +40,37 @@ typedef enum
     SX_SERVICE_STOPPING
 } SxServiceState;
 
-/* When it starts: plan-rt-services.md section 2, START (the first two of its values). */
+/* When it starts: plan-rt-services.md section 2, START (three of its values). */
 typedef enum
 {
     SX_SERVICE_MANUAL = 0, /* by hand only; SINTRAN's LIST-SERVERS start code 0 */
-    SX_SERVICE_BOOT        /* at sintranx's start too; start code 1 */
+    SX_SERVICE_BOOT,       /* at sintranx's start too; start code 1 */
+    SX_SERVICE_DISABLED    /* never: a start is refused by name */
 } SxServiceStart;
 
-/* The service record: what is kept about a service when nothing of it runs. */
+#define SX_SERVICE_PROGRAM_MAX 40 /* "SINTRANX:SSH", "(SYSTEM)X:PROG" */
+#define SX_SERVICE_AFTER_MAX   8  /* services one service may depend on */
+
+/* The service record: what is kept about a service when nothing of it runs. The file form of
+ * it is service_file.h. */
 typedef struct
 {
     char name[SX_SERVICE_NAME_MAX + 1];
     char what[SX_TASK_NAME_MAX + 1]; /* its row's name in the task list ("ssh server") */
     SxServiceStart start;
+    char program[SX_SERVICE_PROGRAM_MAX + 1]; /* what it runs; "" not given */
+    /* AFTER: the services that must be running before this one starts (plan section 2). */
+    char after[SX_SERVICE_AFTER_MAX][SX_SERVICE_NAME_MAX + 1];
+    size_t after_count;
 } SxServiceRecord;
+
+/* Where a changed record is kept (service_file.h in the program, a fake in the tests). save
+ * returns 0, or -1 and why; then the change is not made. */
+typedef struct
+{
+    int (*save)(void *ctx, const SxServiceRecord *r, char *why, size_t whyn);
+    void *ctx;
+} SxServiceStore;
 
 /* The service's own work. Never called with the manager's lock held. */
 typedef struct
@@ -79,7 +96,8 @@ typedef struct SxServices SxServices;
  * @param why Gets the reason when refused.
  * @param whyn Room in why.
  * @return 0, or -1: no name, a name longer than SX_SERVICE_NAME_MAX or with another character than
- *         A to Z and 0 to 9, no row name, an unknown start.
+ *         A to Z and 0 to 9, no row name, an unknown start, an AFTER name that is not a service
+ *         name, is the service itself or is there twice, more than SX_SERVICE_AFTER_MAX of them.
  */
 int sx_service_record_check(const SxServiceRecord *r, char *why, size_t whyn);
 
@@ -109,15 +127,37 @@ int sx_services_add(SxServices *s, const SxServiceRecord *r, const SxServiceOps 
                     size_t whyn);
 
 /**
- * @brief Start every service whose record says BOOT, in the order added. Those that do not start
- *        stay stopped; each says why in the log.
+ * @brief Where changed records are saved. Without one sx_services_set_start and
+ *        sx_services_set_after are refused.
  * @param s The manager.
- * @return How many were started.
+ * @param store Copied; NULL takes it away.
+ */
+void sx_services_set_store(SxServices *s, const SxServiceStore *store);
+
+/**
+ * @brief Start every service whose record says BOOT (or marked by sx_services_boot_once), by name.
+ *        A service's AFTER services are started first, and it starts only when they run. Refused
+ *        by name, in the log and in the list (sx_services_list, sx_services_problem): a service in
+ *        a ring of AFTERs (the ring written out), an AFTER that is not there or is DISABLED, an
+ *        AFTER that did not start. Those that do not start stay stopped.
+ * @param s The manager.
+ * @return How many were started, AFTER services started for another included.
  */
 size_t sx_services_boot(SxServices *s);
 
 /**
- * @brief Start a stopped service, as a user.
+ * @brief Start the service at this boot as if its record said BOOT; the record is not changed
+ *        (the ssh server's --ssh). A DISABLED service is still refused.
+ * @param s The manager.
+ * @param name The service.
+ * @return 0, or -1 when there is no such service.
+ */
+int sx_services_boot_once(SxServices *s, const char *name);
+
+/**
+ * @brief Start a stopped service, as a user. Its AFTER services that are stopped are started
+ *        first; a DISABLED service, a ring, or an AFTER missing, DISABLED or not starting is
+ *        refused by name.
  * @param s The manager.
  * @param name The service.
  * @param user Who asks; only SX_SERVICES_ADMIN may.
@@ -138,7 +178,19 @@ int sx_services_start(SxServices *s, const char *name, const char *user, char *w
 size_t sx_services_users(SxServices *s, const char *name, char *names, size_t size);
 
 /**
- * @brief The first step of a stop: a running service is marked stopping. The caller then runs
+ * @brief The running services that depend on a service, also through others: those a stop of it
+ *        stops first. What SYSTEM is asked about before the stop.
+ * @param s The manager.
+ * @param name The service.
+ * @param names Gets their names with ", " between; "" none.
+ * @param size Room in names.
+ * @return How many.
+ */
+size_t sx_services_dependants(SxServices *s, const char *name, char *names, size_t size);
+
+/**
+ * @brief The first step of a stop: a running service is marked stopping, and with it every
+ *        running service that depends on it (sx_services_dependants). The caller then runs
  *        sx_services_stop_run on a thread that may wait.
  * @param s The manager.
  * @param name The service.
@@ -151,8 +203,9 @@ int sx_services_stop_begin(SxServices *s, const char *name, const char *user, ch
                            size_t whyn);
 
 /**
- * @brief The second step: the service's stop, which waits; then it is stopped. Does nothing for a
- *        service that is not stopping.
+ * @brief The second step: the services that depend on it and are stopping are stopped first,
+ *        then the service itself; each stop waits. Does nothing for a service that is not
+ *        stopping.
  * @param s The manager.
  * @param name The service.
  * @param text What its connected users are told (SxServiceOps.stop); NULL nothing.
@@ -170,12 +223,70 @@ int sx_services_state(SxServices *s, const char *name, SxServiceState *out);
 
 /**
  * @brief The services, one a line: "NAME state start where", e.g. "SSH running boot
- *        127.0.0.1:2222".
+ *        127.0.0.1:2222"; start is boot, manual or disabled; then " after=A,B" when it depends on
+ *        others, and " refused: why" when its last start was refused (sx_services_problem).
  * @param s The manager.
  * @param text Gets the lines; "" none.
  * @param n Room in text.
  * @return How many services.
  */
 size_t sx_services_list(SxServices *s, char *text, size_t n);
+
+/**
+ * @brief The n-th service's record (in the order added).
+ * @param s The manager.
+ * @param n Its place.
+ * @param out Gets the record.
+ * @return 0, or -1 past the end.
+ */
+int sx_services_record_at(SxServices *s, size_t n, SxServiceRecord *out);
+
+/**
+ * @brief Why the service's last start was refused (a ring, an AFTER missing or not starting, its
+ *        own start's reason); cleared when it starts.
+ * @param s The manager.
+ * @param name The service.
+ * @param out Gets the text; "" none.
+ * @param n Room in out.
+ * @return 0, or -1 when there is no such service.
+ */
+int sx_services_problem(SxServices *s, const char *name, char *out, size_t n);
+
+/**
+ * @brief Change when a service starts, as a user, and save the record (sx_services_set_store).
+ *        A running service goes on running.
+ * @param s The manager.
+ * @param name The service.
+ * @param user Who asks; only SX_SERVICES_ADMIN may.
+ * @param start The new start.
+ * @param why Gets the reason when refused.
+ * @param whyn Room in why.
+ * @return 0, or -1: not allowed, no such service, a bad start, no store, the save failed (the
+ *         record is then as it was).
+ */
+int sx_services_set_start(SxServices *s, const char *name, const char *user, SxServiceStart start,
+                          char *why, size_t whyn);
+
+/**
+ * @brief Change what a service depends on, as a user, and save the record.
+ * @param s The manager.
+ * @param name The service.
+ * @param user Who asks; only SX_SERVICES_ADMIN may.
+ * @param after Names with commas between ("NET,PRINT"); "" none. Spaces around a name are
+ *              passed over; small letters are taken as capitals.
+ * @param why Gets the reason when refused.
+ * @param whyn Room in why.
+ * @return 0, or -1: not allowed, no such service, a bad name, a name that is no service, a ring
+ *         (written out in why), no store, the save failed (the record is then as it was).
+ */
+int sx_services_set_after(SxServices *s, const char *name, const char *user, const char *after,
+                          char *why, size_t whyn);
+
+/**
+ * @brief A start word as the list and the record file write it: "boot", "manual", "disabled".
+ * @param start The start.
+ * @return The word; "?" for an unknown start.
+ */
+const char *sx_service_start_word(SxServiceStart start);
 
 #endif /* SX_SERVICES_H */

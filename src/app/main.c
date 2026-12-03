@@ -27,6 +27,8 @@
 #include <stdlib.h>
 
 #include "files.h"
+#include "service_file.h"
+#include "services_tool.h"
 #include "wincall.h"
 #include "windemo.h"
 #include "drawdemo.h"
@@ -167,8 +169,13 @@ static SxSubsystems *s_subsystems;
  * the moves and the release too, wherever the mouse is by then. */
 static int s_mouse_window = -1;
 
-/* The services (services.h): the ssh server is the first (ssh.h, sx_ssh_service_add). */
+/* The services (services.h): the ssh server is the first (ssh.h, sx_ssh_service_add). Their
+ * records are SINTRAN files (service_file.h); the Services tool (services_tool.h) works on them. */
 static SxServices *s_services;
+static SxServiceFiles *s_svc_files;
+static SxSvcHost s_svc_host;
+
+static void menu_up(SxWm *wm);
 
 /* A shutdown (plan-sessions.md section 4). */
 static struct
@@ -887,6 +894,7 @@ static void page_show(SxWm *wm)
 {
     s_login = 0;
     sx_wm_show_session(wm, 0);
+    menu_up(wm);
     s_mouse_window = -1;
     s_page_mode = PAGE_LOGIN;
     page_wipe();
@@ -959,6 +967,7 @@ static int desktop_enter(SxWm *wm, int *next_number, const char *user, char *why
     s_page_mode = PAGE_LOGIN;
     page_wipe();
     sx_wm_show_session(wm, s_login);
+    menu_up(wm); /* SYSTEM has rows the others do not */
     if (locked == 0 && terminal_open(wm, *next_number) != NULL)
     {
         (*next_number)++;
@@ -1786,6 +1795,41 @@ static void service_ask_forget(void)
     SDL_SetAtomicInt(&s_svc_ask.answer, SX_QUESTION_OPEN);
 }
 
+/* When the ssh server is stopping (itself, or as a service that depends on a stopped one): the
+ * ssh users' log-in sessions end; their lines remove them, as at a shutdown. */
+static void ssh_users_end(void)
+{
+    SxServiceState st = SX_SERVICE_STOPPED;
+    if (sx_services_state(s_services, SX_SSH_SERVICE, &st) != 0 || st != SX_SERVICE_STOPPING)
+    {
+        return;
+    }
+    SxLoginInfo list[SX_LOGINS_MAX];
+    const size_t n = sx_logins_list(s_logins, list, SX_LOGINS_MAX);
+    for (size_t i = 0; i < n && i < SX_LOGINS_MAX; i++)
+    {
+        if (list[i].kind == SX_LOGIN_SSH)
+        {
+            (void)sx_login_set_ending(s_logins, list[i].number); /* its line removes it */
+        }
+    }
+}
+
+/* The Services tool's stop (SxSvcHost.stop), on the tool's own thread: as service_stop_now, but
+ * the stop runs here and is waited for, so that a restart can start it again after. */
+static int tool_stop(void *ctx, const char *name, const char *user, char *why, size_t whyn)
+{
+    (void)ctx;
+    if (sx_services_stop_begin(s_services, name, user, why, whyn) != 0)
+    {
+        return -1;
+    }
+    ssh_users_end();
+    sx_services_stop_run(s_services, name, SX_SSH_STOPPING);
+    (void)snprintf(why, whyn, "service %s stopped", name);
+    return 0;
+}
+
 /* Stop it now: the ssh users' sessions end (their lines remove them, as at a shutdown), each
  * user is told, the server stops on the reaper's thread. */
 static int service_stop_now(const char *name, char *why, size_t whyn)
@@ -1795,15 +1839,7 @@ static int service_stop_now(const char *name, char *why, size_t whyn)
     {
         return -1;
     }
-    SxLoginInfo list[SX_LOGINS_MAX];
-    const size_t n = sx_logins_list(s_logins, list, SX_LOGINS_MAX);
-    for (size_t i = 0; i < n && SDL_strcmp(name, SX_SSH_SERVICE) == 0; i++)
-    {
-        if (list[i].kind == SX_LOGIN_SSH)
-        {
-            (void)sx_login_set_ending(s_logins, list[i].number); /* its line removes it */
-        }
-    }
+    ssh_users_end();
     (void)snprintf(stopping, sizeof stopping, "%s", name);
     sx_reaper_add(s_reaper, service_stop_run, stopping);
     (void)snprintf(why, whyn, "stopping");
@@ -1822,8 +1858,10 @@ static int service_stop_want(const char *name, const char *answer, char *why, si
         return waiting ? 0 : -1;
     }
     char names[LOGOUT_NAMES];
+    char deps[LOGOUT_NAMES];
     const size_t users = sx_services_users(s_services, name, names, sizeof names);
-    if (users == 0 || SDL_strcmp(answer, "stop") == 0)
+    const size_t dependants = sx_services_dependants(s_services, name, deps, sizeof deps);
+    if ((users == 0 && dependants == 0) || SDL_strcmp(answer, "stop") == 0)
     {
         service_ask_forget();
         return service_stop_now(name, why, whyn);
@@ -1837,10 +1875,17 @@ static int service_stop_want(const char *name, const char *answer, char *why, si
     }
     if (s_svc_ask.box == 0)
     {
-        char text[LOGOUT_NAMES + 96];
-        (void)snprintf(text, sizeof text,
-                       "Connected: %s. They are told, their programs end and they are logged out.",
-                       names);
+        char text[2 * LOGOUT_NAMES + 128];
+        (void)snprintf(text, sizeof text, "%s%s%s%s%s", (dependants > 0) ? "It also stops: " : "",
+                       (dependants > 0) ? deps : "", (dependants > 0) ? ". " : "",
+                       (users > 0) ? "Connected: " : "",
+                       (users > 0) ? names : "");
+        if (users > 0)
+        {
+            const size_t used = strlen(text);
+            (void)snprintf(text + used, sizeof text - used,
+                           ". They are told, their programs end and they are logged out.");
+        }
         const SxProgramWhere where = {.user = login_user_name(), .session = s_login};
         (void)snprintf(s_svc_ask.name, sizeof s_svc_ask.name, "%s", name);
         SDL_SetAtomicInt(&s_svc_ask.answer, SX_QUESTION_OPEN);
@@ -1852,7 +1897,9 @@ static int service_stop_want(const char *name, const char *answer, char *why, si
             return -1;
         }
     }
-    (void)snprintf(why, whyn, "asking: %s", names);
+    (void)snprintf(why, whyn, "asking: %s%s%s", names,
+                   (dependants > 0) ? ((users > 0) ? "; it also stops " : "it also stops ") : "",
+                   (dependants > 0) ? deps : "");
     return 0;
 }
 
@@ -1879,28 +1926,6 @@ static void service_tick(void)
         {
             shutdown_notice(why);
         }
-    }
-}
-
-/* The start menu's row: SYSTEM stops a running ssh server, or starts a stopped one. */
-static void menu_ssh_server(SxWm *wm, int *next_number)
-{
-    (void)wm;
-    (void)next_number;
-    char why[256] = "";
-    SxServiceState st = SX_SERVICE_STOPPED;
-    if (sx_services_state(s_services, SX_SSH_SERVICE, &st) != 0)
-    {
-        shutdown_notice("ssh server: this sintranx was built without it");
-        return;
-    }
-    const int rc = (st == SX_SERVICE_RUNNING)
-                       ? service_stop_want(SX_SSH_SERVICE, "", why, sizeof why)
-                       : sx_services_start(s_services, SX_SSH_SERVICE, login_user_name(), why,
-                                           sizeof why);
-    if (rc != 0)
-    {
-        shutdown_notice(why);
     }
 }
 
@@ -2087,6 +2112,31 @@ static int service_from_mcp(const UiRequest *r)
     if (SDL_strcmp(r->user, "start") == 0)
     {
         return sx_services_start(s_services, r->name, login_user_name(), r->out, r->outn);
+    }
+    if (SDL_strcmp(r->user, "set_mode") == 0)
+    {
+        /* The Services tool's words, or the record's. */
+        static const struct
+        {
+            const char *word;
+            SxSvcAction action;
+        } MODES[] = {{"automatic", SX_SVC_AUTOMATIC}, {"boot", SX_SVC_AUTOMATIC},
+                     {"manual", SX_SVC_MANUAL},       {"disabled", SX_SVC_DISABLED}};
+        for (size_t i = 0; i < sizeof MODES / sizeof MODES[0]; i++)
+        {
+            if (SDL_strcasecmp(r->answer, MODES[i].word) == 0)
+            {
+                return sx_svc_act(&s_svc_host, login_user_name(), MODES[i].action, r->name, "",
+                                  false, r->out, r->outn);
+            }
+        }
+        (void)snprintf(r->out, r->outn, "mode: automatic, manual or disabled");
+        return -1;
+    }
+    if (SDL_strcmp(r->user, "depends") == 0)
+    {
+        return sx_svc_act(&s_svc_host, login_user_name(), SX_SVC_DEPENDS, r->name, r->answer,
+                          false, r->out, r->outn);
     }
     return service_stop_want(r->name, r->answer, r->out, r->outn);
 }
@@ -2510,7 +2560,8 @@ static bool subsystems_up(void)
            sx_native_add(s_subsystems, sx_notice_program(), NULL) == 0 &&
            sx_native_add(s_subsystems, sx_logout_question_program(), &s_logout.answer) == 0 &&
            sx_native_add(s_subsystems, sx_shutdown_question_program(), &s_shutdown.answer) == 0 &&
-           sx_native_add(s_subsystems, sx_service_question_program(), &s_svc_ask.answer) == 0;
+           sx_native_add(s_subsystems, sx_service_question_program(), &s_svc_ask.answer) == 0 &&
+           sx_native_add(s_subsystems, sx_services_tool_program(), &s_svc_host) == 0;
 }
 
 /* The task lines of the machines: one a subsystem that has any. */
@@ -2577,6 +2628,14 @@ static void menu_task_manager(SxWm *wm, int *next_number)
     tasks_open(wm);
 }
 
+/* Services, SYSTEM's tool for the services (services_tool.h); its menu row is SYSTEM's only. */
+static void menu_services(SxWm *wm, int *next_number)
+{
+    (void)wm;
+    (void)next_number;
+    (void)start_native(sx_services_tool_program(), "");
+}
+
 /* The rows for the log-in session. */
 static void menu_lock(SxWm *wm, int *next_number)
 {
@@ -2612,34 +2671,47 @@ typedef struct
     const char *label;
     void (*open)(SxWm *wm, int *next_number);
     bool line_above; /* a dividing line above it */
+    bool admin_only; /* shown only to SX_SERVICES_ADMIN */
 } MenuEntry;
 
 static const MenuEntry MENU[] = {
-    {"New terminal", menu_new_terminal, false},
-    {"File browser", menu_file_browser, false},
-    {"Text editor", menu_text_editor, false},
-    {"Window demo", menu_window_demo, false},
-    {"Drawing demo", menu_drawing_demo, false},
-    {"Task manager", menu_task_manager, false},
-    {"ssh server: stop or start", menu_ssh_server, false},
-    {"Change password", menu_change_password, true},
-    {"Lock", menu_lock, false},
-    {"Logout", menu_logout, false},
-    {"Shutdown", menu_shutdown, false},
+    {"New terminal", menu_new_terminal, false, false},
+    {"File browser", menu_file_browser, false, false},
+    {"Text editor", menu_text_editor, false, false},
+    {"Window demo", menu_window_demo, false, false},
+    {"Drawing demo", menu_drawing_demo, false, false},
+    {"Task manager", menu_task_manager, false, false},
+    {"Services", menu_services, false, true},
+    {"Change password", menu_change_password, true, false},
+    {"Lock", menu_lock, false, false},
+    {"Logout", menu_logout, false, false},
+    {"Shutdown", menu_shutdown, false, false},
 };
 #define MENU_COUNT (sizeof MENU / sizeof MENU[0])
 _Static_assert(MENU_COUNT <= SX_WM_MENU_MAX, "the start menu holds SX_WM_MENU_MAX rows");
 
+/* The menu's shown rows: which MENU entry each is. */
+static size_t s_menu_rows[MENU_COUNT];
+static size_t s_menu_count;
+
+/* The start menu for the desktop's user: rows for SYSTEM only are left out for the others. */
 static void menu_up(SxWm *wm)
 {
     const char *labels[MENU_COUNT];
     bool lines[MENU_COUNT];
+    const bool admin = s_login != 0 && SDL_strcasecmp(login_user_name(), SX_SERVICES_ADMIN) == 0;
+    s_menu_count = 0;
     for (size_t i = 0; i < MENU_COUNT; i++)
     {
-        labels[i] = MENU[i].label;
-        lines[i] = MENU[i].line_above;
+        if (MENU[i].admin_only && !admin)
+        {
+            continue;
+        }
+        labels[s_menu_count] = MENU[i].label;
+        lines[s_menu_count] = MENU[i].line_above;
+        s_menu_rows[s_menu_count++] = i;
     }
-    sx_wm_set_menu(wm, labels, MENU_COUNT, lines);
+    sx_wm_set_menu(wm, labels, s_menu_count, lines);
 }
 
 /* The 175B bits for the keyboard's modifier keys. */
@@ -2880,9 +2952,9 @@ static void keyboards_sync(SxWm *wm)
 static void mouse_down(SxWm *wm, int x, int y, int clicks, int *next_number)
 {
     SxHit hit = sx_wm_mouse_down(wm, x, y, clicks);
-    if (hit.kind == SX_HIT_MENU_ITEM && hit.item >= 0 && (size_t)hit.item < MENU_COUNT)
+    if (hit.kind == SX_HIT_MENU_ITEM && hit.item >= 0 && (size_t)hit.item < s_menu_count)
     {
-        MENU[hit.item].open(wm, next_number);
+        MENU[s_menu_rows[hit.item]].open(wm, next_number);
     }
     else if (hit.kind == SX_HIT_CLOSE)
     {
@@ -3294,7 +3366,18 @@ int main(int argc, char *argv[])
     {
         SDL_Log("services: out of memory");
     }
-    (void)sx_ssh_service_add(s_services, argc, argv, &ssh_host); /* -1: it said why */
+    s_svc_files = sx_service_files_open(s_runner);
+    if (s_svc_files == NULL)
+    {
+        SDL_Log("services: no SYSTEM session for the service records; changes cannot be saved");
+    }
+    else
+    {
+        const SxServiceStore store = {sx_service_files_store, s_svc_files};
+        sx_services_set_store(s_services, &store);
+    }
+    s_svc_host = (SxSvcHost){.services = s_services, .stop = tool_stop, .ctx = NULL};
+    (void)sx_ssh_service_add(s_services, s_svc_files, argc, argv, &ssh_host); /* -1: said why */
     (void)sx_services_boot(s_services); /* those that do not start say why */
     machine_lines_add();
     sx_win_set_screen(s_win, DESK_W, DESK_H);
@@ -3401,6 +3484,8 @@ int main(int argc, char *argv[])
     s_reaper = NULL;
     sx_services_destroy(s_services); /* the reaper has run every stop */
     s_services = NULL;
+    sx_service_files_close(s_svc_files);
+    s_svc_files = NULL;
     sx_mcp_stop(s_mcp);
     SDL_DestroyMutex(s_check_lock);
     SDL_DestroyCondition(s_ui_done);

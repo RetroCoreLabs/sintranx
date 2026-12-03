@@ -262,10 +262,25 @@ static const ToolInfo TOOLS[] = {
      "{\"type\":\"object\",\"properties\":{\"answer\":{\"type\":\"string\",\"enum\":[\"anyway\","
      "\"cancel\"]},\"user\":{\"type\":\"string\"},\"password\":{\"type\":\"string\"}}}"},
     {"service_list",
-     "The services, one a line: name, state (stopped, running, stopping), start (boot, manual), "
-     "and where while it runs.",
+     "The services, one a line: name, state (stopped, running, stopping), start (boot, manual, "
+     "disabled), where while it runs, after=NAMES when it depends on others, refused: why when "
+     "its last start was refused.",
      "{\"type\":\"object\",\"properties\":{}}"},
-    {"service_start", "Start a stopped service (SSH). The desktop's user must be SYSTEM.",
+    {"service_set_mode",
+     "Set when a service starts and save it in its record (SYSTEM)NAME:SRVC: automatic (at boot), "
+     "manual or disabled. The desktop's user must be SYSTEM.",
+     "{\"type\":\"object\",\"properties\":{\"name\":{\"type\":\"string\"},"
+     "\"mode\":{\"type\":\"string\",\"enum\":[\"automatic\",\"manual\",\"disabled\"]}},"
+     "\"required\":[\"name\",\"mode\"]}"},
+    {"service_depends",
+     "Set the services a service depends on (they are started first and must run), names with "
+     "commas between, empty for none; saved in its record. A ring or an unknown name is refused. "
+     "The desktop's user must be SYSTEM.",
+     "{\"type\":\"object\",\"properties\":{\"name\":{\"type\":\"string\"},"
+     "\"after\":{\"type\":\"string\"}},\"required\":[\"name\",\"after\"]}"},
+    {"service_start",
+     "Start a stopped service (SSH), and first the services it depends on. The desktop's user "
+     "must be SYSTEM.",
      "{\"type\":\"object\",\"properties\":{\"name\":{\"type\":\"string\"}},"
      "\"required\":[\"name\"]}"},
     {"service_stop",
@@ -618,8 +633,12 @@ static cJSON *tool_session(SxMcp *m, const char *n, const cJSON *args)
     }
     else if (strncmp(n, "service_", 8) == 0)
     {
+        /* The value goes where a stop's answer goes: mode for set_mode, after for depends. */
+        const char *value = (strcmp(n, "service_set_mode") == 0) ? string_arg(args, "mode")
+                            : (strcmp(n, "service_depends") == 0) ? string_arg(args, "after")
+                                                                    : string_arg(args, "answer");
         rc = (host.service != NULL) ? host.service(host.ctx, n + 8, string_arg(args, "name"),
-                                                   string_arg(args, "answer"), text, sizeof text)
+                                                   value, text, sizeof text)
                                     : -1;
     }
     cJSON *typed = cJSON_GetObjectItemCaseSensitive(args, "password");
@@ -635,7 +654,8 @@ static bool is_session_tool(const char *n)
     return strcmp(n, "session_list") == 0 || strcmp(n, "lock") == 0 || strcmp(n, "login") == 0 ||
            strcmp(n, "logout") == 0 || strcmp(n, "shutdown") == 0 ||
            strcmp(n, "service_list") == 0 || strcmp(n, "service_start") == 0 ||
-           strcmp(n, "service_stop") == 0;
+           strcmp(n, "service_stop") == 0 || strcmp(n, "service_set_mode") == 0 ||
+           strcmp(n, "service_depends") == 0;
 }
 
 static cJSON *call_tool(SxMcp *m, const cJSON *params)

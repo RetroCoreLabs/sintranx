@@ -107,18 +107,18 @@ for it (a VM console window kind, a start menu item, a task manager group).
   title band yet; programs have no icons of their own yet, so every box shows a drawn question or warning
   mark.
 
-## The ssh server as the first service (owner, 2026-12-03) - what is left
+## Services: the ssh server and the Services tool (owner, 2026-12-03) - what is left
 
-The service manager (`src/services`) has the ssh server as its one service. Left:
+The service manager (`src/services`) keeps each record as a SINTRAN file `(SYSTEM)NAME:SRVC`
+(`service_file.h`), starts services after the ones in their AFTER, and SYSTEM has the tool "Services"
+(`src/apps/services_tool.c`, a start menu row for SYSTEM only). Left:
 
-- **Stop and start in the task manager**: the task manager window only shows text; SYSTEM stops and starts
-  the ssh server with the start menu row "ssh server: stop or start" or the MCP tools service_stop and
-  service_start. The row is in the menu of every user; another user gets "only SYSTEM may ...".
-- **The service record as a file**: the ssh server's record is made from its setting (`SSH:SXCF` ON=YES or
-  --ssh: start at boot; else by hand), not read from a `(SYSTEM)SSH:SRVC` file (plan-rt-services.md
-  section 2). The other keys of that section, the service thread and the service log are not built.
-- The stop's question has no test that clicks Stop in the box; the MCP answer "stop" is tested
-  (test_ssh_app.py), the box is the shutdown's question program.
+- The ssh server is the only service. Records of other programs (`PROGRAM=(SYSTEM)X:PROG`) wait for V3 of
+  plan-rt-services.md; a `:SRVC` file of a service sintranx does not have is not read.
+- A save deletes the old record and makes it again (ndmonlib's file layer has no replace); a crash
+  between the two leaves no record, and the ssh server's is then made again from `SSH:SXCF` at the next start.
+- The question boxes (Stop / Cancel) are not clicked by a test; the MCP answer "stop" and the tool's
+  actions (`sx_svc_act`) are tested. The tool's window is not drawn in a test.
 
 ## Users: SINTRAN's commands, then a window (owner, 2026-12-03)
 

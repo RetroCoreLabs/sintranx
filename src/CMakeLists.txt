@@ -158,9 +158,9 @@ target_link_libraries(sxgfx PUBLIC sxwin PRIVATE house_warnings)
 add_library(sxproc STATIC proc/proc.c)
 target_include_directories(sxproc PUBLIC proc)
 target_link_libraries(sxproc PUBLIC sxwin sxsystem SDL3::SDL3-static PRIVATE house_warnings)
-add_library(sxapps STATIC apps/files.c apps/windemo.c apps/drawdemo.c apps/wincalls.c apps/editdialogs.c apps/editor.c apps/notice.c)
+add_library(sxapps STATIC apps/files.c apps/windemo.c apps/drawdemo.c apps/wincalls.c apps/editdialogs.c apps/editor.c apps/notice.c apps/services_tool.c)
 target_include_directories(sxapps PUBLIC apps)
-target_link_libraries(sxapps PUBLIC sxnativesub sxproc sxwin sxgfx sxui sxnative sxrun sxconsole PRIVATE house_warnings)
+target_link_libraries(sxapps PUBLIC sxnativesub sxproc sxwin sxgfx sxui sxnative sxrun sxconsole sxservices PRIVATE house_warnings)
 
 # The log-in page (login/page.h).
 add_library(sxlogin STATIC login/page.c login/logout.c)
@@ -184,7 +184,7 @@ else()
     add_library(sxnet STATIC net/ssh_none.c)
 endif()
 target_include_directories(sxnet PUBLIC net)
-target_link_libraries(sxnet PUBLIC sxrun sxsession sxsystem sxservices PRIVATE sxshell house_warnings)
+target_link_libraries(sxnet PUBLIC sxrun sxsession sxsystem sxservices sxservicefile PRIVATE sxshell house_warnings)
 
 # The desktop's window manager: where windows are, front-to-back order, hit testing. No SDL.
 # The log-in sessions (session/session.h).
@@ -193,6 +193,10 @@ target_include_directories(sxsession PUBLIC session)
 target_link_libraries(sxsession PUBLIC SDL3::SDL3-static PRIVATE house_warnings)
 
 add_library(sxservices STATIC services/services.c)
+# The service records as SINTRAN files (services/service_file.h): kernel jobs in a SYSTEM session.
+add_library(sxservicefile STATIC services/service_file.c)
+target_include_directories(sxservicefile PUBLIC services)
+target_link_libraries(sxservicefile PUBLIC sxservices sxrun sxconsole mon PRIVATE house_warnings)
 target_include_directories(sxservices PUBLIC services)
 target_link_libraries(sxservices PUBLIC sxsystem SDL3::SDL3-static PRIVATE house_warnings)
 
@@ -215,11 +219,11 @@ target_link_libraries(sxdesktop PRIVATE house_warnings)
 add_executable(sintranx app/main.c)
 target_link_libraries(sintranx PRIVATE sxnet sxproc sxwin sxapps sxui sxnative sxmcp sxcore sxkernel sxsystem sxdesktop sxshell sxconsole
                       SDL3::SDL3-static ${SX_PLATFORM_LIBS} house_warnings)
-target_link_libraries(sintranx PRIVATE sxlogin sxservices)
+target_link_libraries(sintranx PRIVATE sxlogin sxservices sxservicefile)
 
 enable_testing()
 add_executable(sintranx_unit_tests tests/test_main.c tests/test_console.c tests/test_shell.c tests/test_wm.c tests/test_tasks.c tests/test_kernel.c tests/test_core.c tests/test_run.c tests/test_mcp.c tests/test_native.c tests/test_files.c tests/test_wincall.c tests/test_proc.c tests/test_tek.c tests/test_editor.c tests/test_subsys.c tests/test_session.c tests/test_page.c tests/test_logout.c tests/test_password.c tests/test_services.c)
-target_link_libraries(sintranx_unit_tests PRIVATE mon sxservices sxlogin sxsubsys sxtek sxproc sxwin sxapps sxui sxcore sxkernel sxsystem sxdesktop sxshell sxnative sxrun sxmcp sxconsole house_warnings)
+target_link_libraries(sintranx_unit_tests PRIVATE mon sxservices sxservicefile sxlogin sxsubsys sxtek sxproc sxwin sxapps sxui sxcore sxkernel sxsystem sxdesktop sxshell sxnative sxrun sxmcp sxconsole house_warnings)
 # test_password.c sees the begin and the end of a hash.
 target_link_options(sintranx_unit_tests PRIVATE -Wl,--wrap=mon_password_check)
 
@@ -240,8 +244,8 @@ set(SX_TEST_ENV "SX_TEST_SRC=${CMAKE_CURRENT_SOURCE_DIR}"
     "SX_TEST_DOM=${CMAKE_CURRENT_SOURCE_DIR}/tests/data/TRAP2.DOM"
     "SX_TEST_WINDOW_DOM=${CMAKE_CURRENT_SOURCE_DIR}/tests/data/WINDOW.DOM")
 
-list(APPEND SX_SUITES gfx draw admin)
-target_sources(sintranx_unit_tests PRIVATE tests/test_gfx.c tests/test_draw.c tests/test_admin.c)
+list(APPEND SX_SUITES gfx draw admin svcadmin)
+target_sources(sintranx_unit_tests PRIVATE tests/test_gfx.c tests/test_draw.c tests/test_admin.c tests/test_svcadmin.c)
 target_link_libraries(sintranx_unit_tests PRIVATE sxgfx)
 
 foreach(suite IN LISTS SX_SUITES)

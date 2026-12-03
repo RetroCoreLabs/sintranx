@@ -99,6 +99,49 @@ def desktop(root, env, *options):
     raise RuntimeError("sintranx ended early")
 
 
+def records(root, env):
+    """The service record (SYSTEM)SSH:SRVC: made from SSH:SXCF ON=YES at the first boot, then the
+    one place for the start mode; changed by service_set_mode and service_depends, which refuse
+    an unknown name and a ring; MANUAL is kept over a restart, and SSH:SXCF ON=YES no longer
+    starts it."""
+    path = os.path.join(root, "SYSTEM", "SSH.SRVC")
+    with open(path, encoding="ascii", newline="") as f:
+        text = f.read()
+    client.check(text == "NAME=SSH\r\nPROGRAM=SINTRANX:SSH\r\nSTART=BOOT\r\nAFTER=\r\n", text)
+    app, sx, log = desktop(root, env, "--user", "SYSTEM")
+    try:
+        said = sx.call("service_set_mode", name="SSH", mode="manual")
+        client.check(said == "service SSH: saved", "set_mode: " + said)
+        with open(path, encoding="ascii", newline="") as f:
+            client.check("START=MANUAL\r\n" in f.read(), "saved in the file")
+        for after, word in (("NOPE", "NOPE"), ("SSH", "itself")):
+            try:
+                said = sx.call("service_depends", name="SSH", after=after)
+            except SintranxError as e:
+                said = str(e)
+            client.check(word in said, "depends refused: " + said)
+        listed = sx.call("service_list")
+        client.check(listed.startswith("SSH running manual "), listed)
+        sx.quit()
+        app.wait(30)
+    finally:
+        if app.poll() is None:
+            app.kill()
+        app.wait()
+    app, sx, log = desktop(root, env, "--user", "SYSTEM")
+    try:
+        listed = sx.call("service_list")
+        client.check(listed == "SSH stopped manual\n", "not at boot: " + listed)
+        said = sx.call("service_set_mode", name="SSH", mode="automatic")
+        client.check(said == "service SSH: saved", "set_mode: " + said)
+        sx.quit()
+        app.wait(30)
+    finally:
+        if app.poll() is None:
+            app.kill()
+        app.wait()
+
+
 def shut_down(root, env):
     """A shutdown with two ssh users, one in a program, and a locked session: the question names
     them, their lines get a text and end in order, and nobody else gets in."""
@@ -223,6 +266,7 @@ def main():
                 app.kill()
             app.wait()
         service(root, env)
+        records(root, env)
         shut_down(root, env)
     return 1 if client.FAILED else 0
 

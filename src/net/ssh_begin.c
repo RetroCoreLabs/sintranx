@@ -9,6 +9,7 @@
  * See the LICENSE file in the repository root.
  */
 #include <stdio.h>
+#include <string.h>
 
 #include <SDL3/SDL.h>
 
@@ -132,7 +133,50 @@ static size_t service_users(void *ctx, char *names, size_t size)
     return count;
 }
 
-int sx_ssh_service_add(SxServices *services, int argc, char *const argv[], const SxSshHost *host)
+/* The ssh server's record: (SYSTEM)SSH:SRVC; made once from SSH:SXCF ON= when there is none. */
+static void service_record(SxServiceFiles *files, const SxSshHost *host, SxServiceRecord *r)
+{
+    char why[512] = "";
+    const int got = (files != NULL) ? sx_service_files_load(files, SX_SSH_SERVICE, r, why,
+                                                            sizeof why)
+                                    : 0;
+    if (got == 1 && strcmp(r->program, SX_SSH_PROGRAM) != 0)
+    {
+        SDL_Log("ssh: (SYSTEM)SSH:SRVC: PROGRAM is %s, not %s; not started at boot", r->program,
+                SX_SSH_PROGRAM);
+    }
+    if (got == 1)
+    {
+        r->start = (strcmp(r->program, SX_SSH_PROGRAM) == 0) ? r->start : SX_SERVICE_MANUAL;
+        return;
+    }
+    if (got < 0)
+    {
+        SDL_Log("ssh: service record refused, not started at boot: %s", why);
+        return; /* the file is left as it is; MANUAL in this run */
+    }
+    SxSshOptions setting = s_service.given;
+    setting.on = false;
+    if (host->runner != NULL &&
+        sx_ssh_setting(sx_runner_kernel(host->runner), &setting, why, sizeof why) != 0)
+    {
+        SDL_Log("ssh: %s", why);
+        setting.on = false;
+    }
+    r->start = setting.on ? SX_SERVICE_BOOT : SX_SERVICE_MANUAL;
+    if (files != NULL && sx_service_files_save(files, r, why, sizeof why) != 0)
+    {
+        SDL_Log("ssh: (SYSTEM)SSH:SRVC not made: %s", why);
+    }
+    else if (files != NULL)
+    {
+        SDL_Log("ssh: (SYSTEM)SSH:SRVC made from SSH:SXCF: START=%s",
+                setting.on ? "BOOT" : "MANUAL");
+    }
+}
+
+int sx_ssh_service_add(SxServices *services, SxServiceFiles *files, int argc, char *const argv[],
+                       const SxSshHost *host)
 {
     char why[512];
     if (services == NULL || host == NULL)
@@ -151,22 +195,21 @@ int sx_ssh_service_add(SxServices *services, int argc, char *const argv[], const
         s_service.host.check = check_password;
         s_service.host.ctx = host->runner;
     }
-    SxSshOptions boot = s_service.given;
-    /* Asked for on the command line: the setting is not looked at. */
-    if (!boot.on && host->runner != NULL &&
-        sx_ssh_setting(sx_runner_kernel(host->runner), &boot, why, sizeof why) != 0)
-    {
-        SDL_Log("ssh: not started at boot: %s", why);
-        boot.on = false;
-    }
     SxServiceRecord r = {.name = SX_SSH_SERVICE,
                          .what = "ssh server",
-                         .start = boot.on ? SX_SERVICE_BOOT : SX_SERVICE_MANUAL};
+                         .start = SX_SERVICE_MANUAL,
+                         .program = SX_SSH_PROGRAM};
+    service_record(files, host, &r);
     const SxServiceOps ops = {service_start, service_stop, service_users, NULL};
     if (sx_services_add(services, &r, &ops, why, sizeof why) != 0)
     {
         SDL_Log("ssh: %s", why);
         return -1;
+    }
+    /* Asked for on the command line: started at this boot, the record left as it is. */
+    if (s_service.from_line)
+    {
+        (void)sx_services_boot_once(services, SX_SSH_SERVICE); /* added just above */
     }
     return 0;
 }

@@ -10,12 +10,17 @@
  */
 #include "services.h"
 
+#include <stdint.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 #include <SDL3/SDL.h>
 
-#define WHERE_MAX 24
+#define WHERE_MAX   24
+#define PROBLEM_MAX 192
+
+_Static_assert(SX_SERVICES_MAX <= 32, "the ring search keeps the services seen in 32 bits");
 
 typedef struct
 {
@@ -23,7 +28,9 @@ typedef struct
     SxServiceOps ops;
     SxServiceState state;
     char where[WHERE_MAX];
-    int task_id; /* its row in the task list; -1 none */
+    char problem[PROBLEM_MAX]; /* why its last start was refused; "" none */
+    bool boot_once;            /* start at this boot as if BOOT (sx_services_boot_once) */
+    int task_id;               /* its row in the task list; -1 none */
 } Service;
 
 struct SxServices
@@ -32,9 +39,81 @@ struct SxServices
     SxTasks *tasks;
     Service table[SX_SERVICES_MAX];
     size_t count;
+    size_t started; /* starts that worked, ever: sx_services_boot counts with it */
+    SxServiceStore store;
+    bool has_store;
 };
 
 static const char *const STATE_NAMES[] = {"stopped", "running", "stopping"};
+
+const char *sx_service_start_word(SxServiceStart start)
+{
+    switch (start)
+    {
+    case SX_SERVICE_MANUAL:
+        return "manual";
+    case SX_SERVICE_BOOT:
+        return "boot";
+    case SX_SERVICE_DISABLED:
+        return "disabled";
+    default:
+        return "?";
+    }
+}
+
+/* A service name: 1 to SX_SERVICE_NAME_MAX of A to Z and 0 to 9 (an RT name, RTG 2928). */
+static bool name_ok(const char *name, size_t room)
+{
+    const size_t n = strnlen(name, room);
+    if (n == 0 || n > SX_SERVICE_NAME_MAX)
+    {
+        return false;
+    }
+    for (size_t i = 0; i < n; i++)
+    {
+        const char c = name[i];
+        if (!((c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9')))
+        {
+            return false;
+        }
+    }
+    return true;
+}
+
+/* The AFTER list of a record: names, not itself, none twice. */
+static int after_check(const SxServiceRecord *r, char *why, size_t whyn)
+{
+    if (r->after_count > SX_SERVICE_AFTER_MAX)
+    {
+        (void)snprintf(why, whyn, "service %s: at most %d services in AFTER", r->name,
+                       SX_SERVICE_AFTER_MAX);
+        return -1;
+    }
+    for (size_t i = 0; i < r->after_count; i++)
+    {
+        if (!name_ok(r->after[i], sizeof r->after[i]))
+        {
+            (void)snprintf(why, whyn, "service %s: AFTER %.8s is not a service name (A to Z, 0 to "
+                           "9, 1 to %d)", r->name, r->after[i], SX_SERVICE_NAME_MAX);
+            return -1;
+        }
+        if (strcmp(r->after[i], r->name) == 0)
+        {
+            (void)snprintf(why, whyn, "service %s: it cannot wait for itself", r->name);
+            return -1;
+        }
+        for (size_t j = 0; j < i; j++)
+        {
+            if (strcmp(r->after[i], r->after[j]) == 0)
+            {
+                (void)snprintf(why, whyn, "service %s: %s is in AFTER twice", r->name,
+                               r->after[i]);
+                return -1;
+            }
+        }
+    }
+    return 0;
+}
 
 int sx_service_record_check(const SxServiceRecord *r, char *why, size_t whyn)
 {
@@ -42,33 +121,30 @@ int sx_service_record_check(const SxServiceRecord *r, char *why, size_t whyn)
     {
         return -1;
     }
-    const size_t n = strnlen(r->name, sizeof r->name);
-    if (n == 0 || n > SX_SERVICE_NAME_MAX)
+    if (strnlen(r->name, sizeof r->name) == 0 ||
+        strnlen(r->name, sizeof r->name) > SX_SERVICE_NAME_MAX)
     {
         (void)snprintf(why, whyn, "a service's name has 1 to %d characters",
                        SX_SERVICE_NAME_MAX);
         return -1;
     }
-    for (size_t i = 0; i < n; i++)
+    if (!name_ok(r->name, sizeof r->name))
     {
-        const char c = r->name[i];
-        if (!((c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9')))
-        {
-            (void)snprintf(why, whyn, "service %s: a name has only A to Z and 0 to 9", r->name);
-            return -1;
-        }
+        (void)snprintf(why, whyn, "service %s: a name has only A to Z and 0 to 9", r->name);
+        return -1;
     }
     if (r->what[0] == '\0')
     {
         (void)snprintf(why, whyn, "service %s: no name for its row in the task list", r->name);
         return -1;
     }
-    if (r->start != SX_SERVICE_MANUAL && r->start != SX_SERVICE_BOOT)
+    if (r->start != SX_SERVICE_MANUAL && r->start != SX_SERVICE_BOOT &&
+        r->start != SX_SERVICE_DISABLED)
     {
         (void)snprintf(why, whyn, "service %s: an unknown start", r->name);
         return -1;
     }
-    return 0;
+    return after_check(r, why, whyn);
 }
 
 SxServices *sx_services_create(SxTasks *tasks)
@@ -100,6 +176,18 @@ void sx_services_destroy(SxServices *s)
     }
     SDL_DestroyMutex(s->lock);
     SDL_free(s);
+}
+
+void sx_services_set_store(SxServices *s, const SxServiceStore *store)
+{
+    if (s == NULL)
+    {
+        return;
+    }
+    SDL_LockMutex(s->lock);
+    s->has_store = store != NULL && store->save != NULL;
+    s->store = s->has_store ? *store : (SxServiceStore){0};
+    SDL_UnlockMutex(s->lock);
 }
 
 /* The service of that name; NULL none. With the lock held. */
@@ -169,12 +257,100 @@ static bool may(const char *user, const char *name, char *why, size_t whyn)
     {
         return true;
     }
-    (void)snprintf(why, whyn, "only %s may stop and start service %s", SX_SERVICES_ADMIN,
+    (void)snprintf(why, whyn, "only %s may stop, start and change service %s", SX_SERVICES_ADMIN,
                    (name != NULL) ? name : "");
     return false;
 }
 
-/* Start one, the right to do so already checked. */
+/* ---- AFTER: rings ---- */
+
+/* Is there a way along AFTERs from service at back to service target? path gets the services on
+ * the way, len how many. seen: the services already looked at. With the lock held. Depth is at
+ * most SX_SERVICES_MAX, as each service is entered once. */
+static bool ring_walk(SxServices *s, size_t at, size_t target, size_t *path, size_t depth,
+                      size_t *len, uint32_t *seen)
+{
+    path[depth] = at;
+    *seen |= (uint32_t)1u << at;
+    const SxServiceRecord *r = &s->table[at].record;
+    for (size_t i = 0; i < r->after_count; i++)
+    {
+        const Service *d = find(s, r->after[i]);
+        if (d == NULL)
+        {
+            continue;
+        }
+        const size_t di = (size_t)(d - s->table);
+        if (di == target)
+        {
+            *len = depth + 1;
+            return true;
+        }
+        if ((*seen & ((uint32_t)1u << di)) == 0u && depth + 1 < SX_SERVICES_MAX &&
+            ring_walk(s, di, target, path, depth + 1, len, seen))
+        {
+            return true;
+        }
+    }
+    return false;
+}
+
+/* The ring of AFTERs through service i, written "E -> F -> E"; false when it is in none. With
+ * the lock held. */
+static bool ring_text(SxServices *s, size_t i, char *out, size_t n)
+{
+    size_t path[SX_SERVICES_MAX];
+    size_t len = 0;
+    uint32_t seen = 0;
+    if (!ring_walk(s, i, i, path, 0, &len, &seen))
+    {
+        return false;
+    }
+    size_t used = 0;
+    out[0] = '\0';
+    for (size_t k = 0; k < len && used < n; k++)
+    {
+        const int w = snprintf(out + used, n - used, "%s -> ", s->table[path[k]].record.name);
+        used = (w > 0) ? used + (size_t)w : used;
+    }
+    if (used < n)
+    {
+        (void)snprintf(out + used, n - used, "%s", s->table[i].record.name);
+    }
+    return true;
+}
+
+/* Why service v cannot start because of its record: DISABLED, in a ring, an AFTER missing or
+ * DISABLED. "" when it can. With the lock held. */
+static void record_problem(SxServices *s, Service *v, char *out, size_t n)
+{
+    char ring[PROBLEM_MAX / 2];
+    out[0] = '\0';
+    if (v->record.start == SX_SERVICE_DISABLED)
+    {
+        (void)snprintf(out, n, "service %s is disabled", v->record.name);
+        return;
+    }
+    if (ring_text(s, (size_t)(v - s->table), ring, sizeof ring))
+    {
+        (void)snprintf(out, n, "service %s is in a ring of AFTERs: %s", v->record.name, ring);
+        return;
+    }
+    for (size_t i = 0; i < v->record.after_count; i++)
+    {
+        const Service *d = find(s, v->record.after[i]);
+        if (d == NULL || d->record.start == SX_SERVICE_DISABLED)
+        {
+            (void)snprintf(out, n, "service %s needs %s, which is %s", v->record.name,
+                           v->record.after[i], (d == NULL) ? "not there" : "disabled");
+            return;
+        }
+    }
+}
+
+/* ---- start ---- */
+
+/* Start one, the right to do so and its AFTERs already seen to. */
 static int start_one(SxServices *s, const char *name, char *why, size_t whyn)
 {
     SDL_LockMutex(s->lock);
@@ -196,6 +372,8 @@ static int start_one(SxServices *s, const char *name, char *why, size_t whyn)
     SDL_LockMutex(s->lock);
     v->state = (rc == 0) ? SX_SERVICE_RUNNING : SX_SERVICE_STOPPED;
     (void)snprintf(v->where, sizeof v->where, "%s", (rc == 0) ? where : "");
+    (void)snprintf(v->problem, sizeof v->problem, "%s", (rc == 0) ? "" : why);
+    s->started += (rc == 0) ? 1u : 0u;
     show(s, v);
     SDL_UnlockMutex(s->lock);
     if (rc == 0)
@@ -205,36 +383,111 @@ static int start_one(SxServices *s, const char *name, char *why, size_t whyn)
     return rc;
 }
 
+/* Keep a refusal as the service's problem and give it as why. */
+static int refuse(SxServices *s, const char *name, const char *problem, char *why, size_t whyn)
+{
+    SDL_LockMutex(s->lock);
+    Service *v = find(s, name);
+    if (v != NULL)
+    {
+        (void)snprintf(v->problem, sizeof v->problem, "%s", problem);
+    }
+    SDL_UnlockMutex(s->lock);
+    (void)snprintf(why, whyn, "%s", problem);
+    return -1;
+}
+
+/* Start a service after its AFTERs, which are started first when stopped. top: the service
+ * asked for, which must be stopped; an AFTER that runs already is fine. */
+static int start_tree(SxServices *s, const char *name, bool top, size_t depth, char *why,
+                      size_t whyn)
+{
+    char problem[PROBLEM_MAX] = "";
+    SDL_LockMutex(s->lock);
+    Service *v = find(s, name);
+    if (v == NULL || (!top && v->state == SX_SERVICE_RUNNING))
+    {
+        (void)snprintf(why, whyn, (v == NULL) ? "no service %s" : "service %s runs",
+                       (name != NULL) ? name : "");
+        SDL_UnlockMutex(s->lock);
+        return (v == NULL) ? -1 : 0;
+    }
+    record_problem(s, v, problem, sizeof problem);
+    const SxServiceRecord r = v->record;
+    SDL_UnlockMutex(s->lock);
+    if (problem[0] != '\0')
+    {
+        return refuse(s, name, problem, why, whyn);
+    }
+    for (size_t i = 0; i < r.after_count; i++)
+    {
+        char sub[PROBLEM_MAX] = "";
+        /* depth: no ring is left here (record_problem), so this ends within the table. */
+        if (depth >= SX_SERVICES_MAX ||
+            start_tree(s, r.after[i], false, depth + 1, sub, sizeof sub) != 0)
+        {
+            (void)snprintf(problem, sizeof problem, "service %s needs %s, which did not start: "
+                           "%.100s", r.name, r.after[i], sub);
+            return refuse(s, name, problem, why, whyn);
+        }
+    }
+    return start_one(s, name, why, whyn);
+}
+
+/* Order two names for the boot (qsort). */
+static int by_name(const void *a, const void *b)
+{
+    return strcmp((const char *)a, (const char *)b);
+}
+
 size_t sx_services_boot(SxServices *s)
 {
     if (s == NULL)
     {
         return 0;
     }
-    size_t started = 0;
+    char names[SX_SERVICES_MAX][SX_SERVICE_NAME_MAX + 1];
+    size_t n = 0;
     SDL_LockMutex(s->lock);
-    const size_t count = s->count;
-    SDL_UnlockMutex(s->lock);
-    for (size_t i = 0; i < count; i++)
+    const size_t before = s->started;
+    for (size_t i = 0; i < s->count; i++)
     {
-        SDL_LockMutex(s->lock);
-        const SxServiceRecord r = s->table[i].record;
-        SDL_UnlockMutex(s->lock);
-        char why[256] = "";
-        if (r.start != SX_SERVICE_BOOT)
+        const Service *v = &s->table[i];
+        if (v->record.start == SX_SERVICE_BOOT || v->boot_once)
         {
-            continue;
-        }
-        if (start_one(s, r.name, why, sizeof why) == 0)
-        {
-            started++;
-        }
-        else
-        {
-            SDL_Log("service %s: not started: %s", r.name, why);
+            (void)snprintf(names[n++], sizeof names[0], "%s", v->record.name);
         }
     }
+    SDL_UnlockMutex(s->lock);
+    qsort(names, n, sizeof names[0], by_name);
+    for (size_t i = 0; i < n; i++)
+    {
+        char why[PROBLEM_MAX] = "";
+        if (start_tree(s, names[i], false, 0, why, sizeof why) != 0)
+        {
+            SDL_Log("service %s: not started: %s", names[i], why);
+        }
+    }
+    SDL_LockMutex(s->lock);
+    const size_t started = s->started - before;
+    SDL_UnlockMutex(s->lock);
     return started;
+}
+
+int sx_services_boot_once(SxServices *s, const char *name)
+{
+    if (s == NULL)
+    {
+        return -1;
+    }
+    SDL_LockMutex(s->lock);
+    Service *v = find(s, name);
+    if (v != NULL)
+    {
+        v->boot_once = true;
+    }
+    SDL_UnlockMutex(s->lock);
+    return (v != NULL) ? 0 : -1;
 }
 
 int sx_services_start(SxServices *s, const char *name, const char *user, char *why, size_t whyn)
@@ -243,7 +496,12 @@ int sx_services_start(SxServices *s, const char *name, const char *user, char *w
     {
         return -1;
     }
-    return start_one(s, name, why, whyn);
+    SxServiceState st = SX_SERVICE_STOPPED;
+    if (sx_services_state(s, name, &st) != 0 || st != SX_SERVICE_STOPPED)
+    {
+        return start_one(s, name, why, whyn); /* says which */
+    }
+    return start_tree(s, name, true, 0, why, whyn);
 }
 
 size_t sx_services_users(SxServices *s, const char *name, char *names, size_t size)
@@ -265,6 +523,70 @@ size_t sx_services_users(SxServices *s, const char *name, char *names, size_t si
     return (running && ops.users != NULL) ? ops.users(ops.ctx, names, size) : 0;
 }
 
+/* ---- stop ---- */
+
+/* Mark in out the running services that depend on service i, also through others. With the
+ * lock held. */
+static void mark_dependants(SxServices *s, size_t i, bool out[SX_SERVICES_MAX])
+{
+    memset(out, 0, sizeof(bool) * SX_SERVICES_MAX);
+    bool more = true;
+    while (more)
+    {
+        more = false;
+        for (size_t k = 0; k < s->count; k++)
+        {
+            const Service *v = &s->table[k];
+            for (size_t a = 0; !out[k] && k != i && v->state == SX_SERVICE_RUNNING &&
+                               a < v->record.after_count;
+                 a++)
+            {
+                const Service *d = find(s, v->record.after[a]);
+                const size_t di = (d != NULL) ? (size_t)(d - s->table) : SX_SERVICES_MAX;
+                if (di == i || (di < SX_SERVICES_MAX && out[di]))
+                {
+                    out[k] = true;
+                    more = true;
+                }
+            }
+        }
+    }
+}
+
+size_t sx_services_dependants(SxServices *s, const char *name, char *names, size_t size)
+{
+    if (names == NULL || size == 0)
+    {
+        return 0;
+    }
+    names[0] = '\0';
+    if (s == NULL)
+    {
+        return 0;
+    }
+    size_t count = 0;
+    size_t used = 0;
+    bool marks[SX_SERVICES_MAX];
+    SDL_LockMutex(s->lock);
+    const Service *v = find(s, name);
+    if (v != NULL)
+    {
+        mark_dependants(s, (size_t)(v - s->table), marks);
+        for (size_t k = 0; k < s->count; k++)
+        {
+            if (marks[k])
+            {
+                const int w = snprintf(names + used, size - used, "%s%s",
+                                       (count > 0) ? ", " : "", s->table[k].record.name);
+                used = (w > 0 && (size_t)w < size - used) ? used + (size_t)w : used;
+                count++;
+            }
+        }
+    }
+    SDL_UnlockMutex(s->lock);
+    return count;
+}
+
 int sx_services_stop_begin(SxServices *s, const char *name, const char *user, char *why,
                            size_t whyn)
 {
@@ -282,35 +604,70 @@ int sx_services_stop_begin(SxServices *s, const char *name, const char *user, ch
     }
     else
     {
-        v->state = SX_SERVICE_STOPPING;
-        show(s, v);
+        bool marks[SX_SERVICES_MAX];
+        mark_dependants(s, (size_t)(v - s->table), marks);
+        for (size_t k = 0; k < s->count; k++)
+        {
+            if (marks[k] || &s->table[k] == v)
+            {
+                s->table[k].state = SX_SERVICE_STOPPING;
+                show(s, &s->table[k]);
+            }
+        }
         rc = 0;
     }
     SDL_UnlockMutex(s->lock);
     return rc;
 }
 
-void sx_services_stop_run(SxServices *s, const char *name, const char *text)
+/* Stop a stopping service after the stopping services that depend on it. depth: no ring can be
+ * here (refused at every start and change), so it ends within the table. */
+static void stop_tree(SxServices *s, const char *name, const char *text, size_t depth)
 {
-    if (s == NULL)
-    {
-        return;
-    }
+    char kids[SX_SERVICES_MAX][SX_SERVICE_NAME_MAX + 1];
+    size_t n = 0;
     SDL_LockMutex(s->lock);
     Service *v = find(s, name);
     const bool stopping = v != NULL && v->state == SX_SERVICE_STOPPING;
-    const SxServiceOps ops = stopping ? v->ops : (SxServiceOps){0};
+    for (size_t k = 0; stopping && k < s->count; k++)
+    {
+        const Service *d = &s->table[k];
+        for (size_t a = 0; d != v && d->state == SX_SERVICE_STOPPING && a < d->record.after_count;
+             a++)
+        {
+            if (strcmp(d->record.after[a], name) == 0)
+            {
+                (void)snprintf(kids[n++], sizeof kids[0], "%s", d->record.name);
+                break;
+            }
+        }
+    }
     SDL_UnlockMutex(s->lock);
     if (!stopping)
     {
         return;
     }
+    for (size_t i = 0; i < n && depth < SX_SERVICES_MAX; i++)
+    {
+        stop_tree(s, kids[i], text, depth + 1);
+    }
+    SDL_LockMutex(s->lock);
+    const SxServiceOps ops = v->ops;
+    SDL_UnlockMutex(s->lock);
     ops.stop(ops.ctx, text);
     SDL_LockMutex(s->lock);
     v->state = SX_SERVICE_STOPPED;
     v->where[0] = '\0';
     show(s, v);
     SDL_UnlockMutex(s->lock);
+}
+
+void sx_services_stop_run(SxServices *s, const char *name, const char *text)
+{
+    if (s != NULL)
+    {
+        stop_tree(s, name, text, 0);
+    }
 }
 
 int sx_services_state(SxServices *s, const char *name, SxServiceState *out)
@@ -329,6 +686,21 @@ int sx_services_state(SxServices *s, const char *name, SxServiceState *out)
     return (v != NULL) ? 0 : -1;
 }
 
+/* ---- list and records ---- */
+
+/* " after=A,B" for a record, "" when it has none. */
+static void after_words(const SxServiceRecord *r, char *out, size_t n)
+{
+    size_t used = 0;
+    out[0] = '\0';
+    for (size_t i = 0; i < r->after_count && used < n; i++)
+    {
+        const int w = snprintf(out + used, n - used, "%s%s", (i == 0) ? " after=" : ",",
+                               r->after[i]);
+        used = (w > 0) ? used + (size_t)w : used;
+    }
+}
+
 size_t sx_services_list(SxServices *s, char *text, size_t n)
 {
     if (text == NULL || n == 0)
@@ -345,10 +717,12 @@ size_t sx_services_list(SxServices *s, char *text, size_t n)
     for (size_t i = 0; i < s->count; i++)
     {
         const Service *v = &s->table[i];
-        const int w = snprintf(text + used, n - used, "%s %s %s%s%s\n", v->record.name,
-                               STATE_NAMES[v->state],
-                               (v->record.start == SX_SERVICE_BOOT) ? "boot" : "manual",
-                               (v->where[0] != '\0') ? " " : "", v->where);
+        char after[SX_SERVICE_AFTER_MAX * (SX_SERVICE_NAME_MAX + 1) + 8];
+        after_words(&v->record, after, sizeof after);
+        const int w = snprintf(text + used, n - used, "%s %s %s%s%s%s%s%s\n", v->record.name,
+                               STATE_NAMES[v->state], sx_service_start_word(v->record.start),
+                               (v->where[0] != '\0') ? " " : "", v->where, after,
+                               (v->problem[0] != '\0') ? " refused: " : "", v->problem);
         if (w < 0 || (size_t)w >= n - used)
         {
             break;
@@ -358,4 +732,183 @@ size_t sx_services_list(SxServices *s, char *text, size_t n)
     const size_t count = s->count;
     SDL_UnlockMutex(s->lock);
     return count;
+}
+
+int sx_services_record_at(SxServices *s, size_t n, SxServiceRecord *out)
+{
+    if (s == NULL || out == NULL)
+    {
+        return -1;
+    }
+    SDL_LockMutex(s->lock);
+    const bool there = n < s->count;
+    if (there)
+    {
+        *out = s->table[n].record;
+    }
+    SDL_UnlockMutex(s->lock);
+    return there ? 0 : -1;
+}
+
+int sx_services_problem(SxServices *s, const char *name, char *out, size_t n)
+{
+    if (s == NULL || out == NULL || n == 0)
+    {
+        return -1;
+    }
+    out[0] = '\0';
+    SDL_LockMutex(s->lock);
+    const Service *v = find(s, name);
+    if (v != NULL)
+    {
+        (void)snprintf(out, n, "%s", v->problem);
+    }
+    SDL_UnlockMutex(s->lock);
+    return (v != NULL) ? 0 : -1;
+}
+
+/* ---- changes ---- */
+
+/* Save a changed record through the store, then put it in the table. */
+static int save_change(SxServices *s, const SxServiceRecord *r, char *why, size_t whyn)
+{
+    SDL_LockMutex(s->lock);
+    const SxServiceStore store = s->store;
+    const bool has = s->has_store;
+    SDL_UnlockMutex(s->lock);
+    if (!has)
+    {
+        (void)snprintf(why, whyn, "service %s: there is no place to keep service records",
+                       r->name);
+        return -1;
+    }
+    if (store.save(store.ctx, r, why, whyn) != 0)
+    {
+        return -1;
+    }
+    SDL_LockMutex(s->lock);
+    Service *v = find(s, r->name);
+    if (v != NULL)
+    {
+        v->record = *r;
+    }
+    SDL_UnlockMutex(s->lock);
+    (void)snprintf(why, whyn, "service %s: saved", r->name);
+    return 0;
+}
+
+int sx_services_set_start(SxServices *s, const char *name, const char *user, SxServiceStart start,
+                          char *why, size_t whyn)
+{
+    if (s == NULL || why == NULL || whyn == 0 || !may(user, name, why, whyn))
+    {
+        return -1;
+    }
+    SDL_LockMutex(s->lock);
+    const Service *v = find(s, name);
+    SxServiceRecord r = (v != NULL) ? v->record : (SxServiceRecord){0};
+    SDL_UnlockMutex(s->lock);
+    if (v == NULL)
+    {
+        (void)snprintf(why, whyn, "no service %s", (name != NULL) ? name : "");
+        return -1;
+    }
+    r.start = start;
+    if (sx_service_record_check(&r, why, whyn) != 0)
+    {
+        return -1;
+    }
+    return save_change(s, &r, why, whyn);
+}
+
+/* "net, Print" into the record's AFTER: capitals, spaces around a name passed over. */
+static int after_parse(const char *text, SxServiceRecord *r, char *why, size_t whyn)
+{
+    r->after_count = 0;
+    const char *p = text;
+    while (*p == ' ')
+    {
+        p++;
+    }
+    if (*p == '\0')
+    {
+        return 0;
+    }
+    for (;;)
+    {
+        char word[SX_SERVICE_NAME_MAX + 2];
+        size_t len = 0;
+        while (*p == ' ')
+        {
+            p++;
+        }
+        for (; *p != ',' && *p != '\0' && *p != ' '; p++)
+        {
+            word[(len < sizeof word - 1) ? len : sizeof word - 1] = (char)SDL_toupper(*p);
+            len++;
+        }
+        while (*p == ' ')
+        {
+            p++;
+        }
+        word[(len < sizeof word - 1) ? len : sizeof word - 1] = '\0';
+        if (len == 0 || len > SX_SERVICE_NAME_MAX || r->after_count >= SX_SERVICE_AFTER_MAX ||
+            (*p != ',' && *p != '\0'))
+        {
+            (void)snprintf(why, whyn, "service %s: depends on: names of 1 to %d of A to Z and 0 "
+                           "to 9 with commas between, at most %d", r->name, SX_SERVICE_NAME_MAX,
+                           SX_SERVICE_AFTER_MAX);
+            return -1;
+        }
+        (void)snprintf(r->after[r->after_count++], sizeof r->after[0], "%.*s", SX_SERVICE_NAME_MAX, word);
+        if (*p == '\0')
+        {
+            return 0;
+        }
+        p++;
+    }
+}
+
+int sx_services_set_after(SxServices *s, const char *name, const char *user, const char *after,
+                          char *why, size_t whyn)
+{
+    if (s == NULL || why == NULL || whyn == 0 || after == NULL || !may(user, name, why, whyn))
+    {
+        return -1;
+    }
+    SDL_LockMutex(s->lock);
+    Service *v = find(s, name);
+    SxServiceRecord r = (v != NULL) ? v->record : (SxServiceRecord){0};
+    int rc = (v != NULL) ? 0 : -1;
+    if (v == NULL)
+    {
+        (void)snprintf(why, whyn, "no service %s", (name != NULL) ? name : "");
+    }
+    if (rc == 0)
+    {
+        rc = (after_parse(after, &r, why, whyn) == 0 && after_check(&r, why, whyn) == 0) ? 0 : -1;
+    }
+    for (size_t i = 0; rc == 0 && i < r.after_count; i++)
+    {
+        if (find(s, r.after[i]) == NULL)
+        {
+            (void)snprintf(why, whyn, "service %s: there is no service %s", r.name, r.after[i]);
+            rc = -1;
+        }
+    }
+    if (rc == 0)
+    {
+        /* Tried in the table, then put back: the save decides. */
+        const SxServiceRecord old = v->record;
+        char ring[PROBLEM_MAX / 2];
+        v->record = r;
+        if (ring_text(s, (size_t)(v - s->table), ring, sizeof ring))
+        {
+            (void)snprintf(why, whyn, "service %s: that makes a ring of AFTERs: %s", r.name, ring);
+            rc = -1;
+        }
+        v->record = old;
+    }
+    SDL_UnlockMutex(s->lock);
+    return (rc == 0) ? save_change(s, &r, why, whyn) : -1;
 }
