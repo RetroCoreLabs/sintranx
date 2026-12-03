@@ -280,10 +280,9 @@ The waits of unit_ssh end at the text, key or end they wait for, with no time li
 
 ndmonlib ef060a9 opens the job (`MON_COMMAND_MODE`, mon_mode.h); sintranx ends it at once and prints
 `MODE: not in sintranx yet` (shell.c). Settled by: the job loop (mon_mode_next, the job's console for the
-lines and their programs, mon_mode_question for questions), the owner's third item of 2026-12-03. Known
-before it is built: ndmonlib keeps ONE job state for the whole process (`mon_mode.c` static `jobs`,
-`depth`), and while a job runs `mon_mode_running()` is true for every session, so a command typed in
-another window then gets no questions asked (mon_command_line.c `go_on`). For nd-lang.
+lines and their programs, mon_mode_question for questions), the owner's third item of 2026-12-03.
+Since ndmonlib 967f033 a job belongs to its session (`MonSession.mode`; the mon_mode_* calls work on the
+served session).
 
 ## S28 - CPU time of ND-500 programs: no rate (owner question)
 
