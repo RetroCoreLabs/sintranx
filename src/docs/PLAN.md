@@ -115,3 +115,7 @@ for it (a VM console window kind, a start menu item, a task manager group).
   (log-out, shutdown, lock, password) have a title band of their own colour from the theme; an icon at the
   left (system symbol or the program's icon, with a question or warning mark); a program's box opens centred
   over its own window and moves with it, a system box in the middle of the screen.
+- **Desktop during a log-out**: while the log-out waits, the desktop goes grey behind the boxes; the start
+  menu, the taskbar and other windows do not react, only the boxes the log-out waits on and the windows they
+  belong to. Esc or Cancel ends the log-out and frees everything. Today the start menu works and new programs
+  can be started meanwhile (each one then also holds the log-out up).
