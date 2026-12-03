@@ -142,6 +142,10 @@ Order:
    programs in locked sessions are asked but shown in the list as "locked session of USER", and each remote
    user as "USER over ssh" (chosen: he loses his line). The list offers "Shut down" and "Cancel"; with
    nothing to list there is no question. On the log-in page the question is on the page.
+   The same rules as a log-out (owner, 2026-12-03, "Same as log-out"; one function for both,
+   `sx_ask_step` in login/logout.c): the programs' own boxes first, the system's list only 5 seconds
+   (SX_LOGOUT_ANSWER_MS) after the programs were asked or a program's box was last open; the desktop is grey
+   and locked while it waits; Esc, or Cancel in the list or in a program's own box, ends the shutdown.
 2. The ssh server takes no new connections; each remote user gets the line "sintranx is shutting down." and his
    line ends as at LOGOUT. All sessions to ending, all reaped, time limit 10 seconds. Nobody can log in, and the
    page says "Shutting down".

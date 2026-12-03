@@ -105,18 +105,20 @@ for it (a VM console window kind, a start menu item, a task manager group).
 
 - **Who asks**: the lock and the password change are fields on the log-in page, not boxes, so they have no
   title band yet; programs have no icons of their own yet, so every box shows a drawn question or warning
-  mark. The shutdown keeps its old timing (its list after 0.3 seconds, beside any program's box) and does not
-  lock the desktop.
+  mark.
 
-## The ssh server as the first service (owner, 2026-12-03)
+## The ssh server as the first service (owner, 2026-12-03) - what is left
 
-The ssh server becomes the first sintranx service ([plan-rt-services.md](plan-rt-services.md)): its
-setting `(SYSTEM)SSH:SXCF` starts it at boot when ON=YES; it is listed in the task list's service group;
-SYSTEM stops and starts it there while sintranx runs. Stopping with users connected: SYSTEM first sees
-who is connected (Stop / Cancel); then each user gets "The ssh server is stopping", their program is
-ended and they are logged out, as at a shutdown. This builds the first parts of the service plan
-(service record, service manager) that TADADM and a print server use later. Today: fixed at start-up
-(--ssh or the setting), runs until sintranx closes.
+The service manager (`src/services`) has the ssh server as its one service. Left:
+
+- **Stop and start in the task manager**: the task manager window only shows text; SYSTEM stops and starts
+  the ssh server with the start menu row "ssh server: stop or start" or the MCP tools service_stop and
+  service_start. The row is in the menu of every user; another user gets "only SYSTEM may ...".
+- **The service record as a file**: the ssh server's record is made from its setting (`SSH:SXCF` ON=YES or
+  --ssh: start at boot; else by hand), not read from a `(SYSTEM)SSH:SRVC` file (plan-rt-services.md
+  section 2). The other keys of that section, the service thread and the service log are not built.
+- The stop's question has no test that clicks Stop in the box; the MCP answer "stop" is tested
+  (test_ssh_app.py), the box is the shutdown's question program.
 
 ## Users: SINTRAN's commands, then a window (owner, 2026-12-03)
 

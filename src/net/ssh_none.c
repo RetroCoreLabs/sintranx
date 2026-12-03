@@ -25,6 +25,13 @@ SxSsh *sx_ssh_begin(int argc, char *const argv[], const SxSshHost *host)
     return NULL;
 }
 
+int sx_ssh_service_add(SxServices *services, int argc, char *const argv[], const SxSshHost *host)
+{
+    (void)services;
+    (void)sx_ssh_begin(argc, argv, host); /* says so when the server is asked for */
+    return -1;
+}
+
 void sx_ssh_stop(SxSsh *s)
 {
     (void)s;

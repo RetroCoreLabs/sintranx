@@ -35,13 +35,15 @@ static const char *row(int r)
 static void test_tasks_empty(void)
 {
     SxTasks *t = sx_tasks_create(NULL);
-    CHECK(sx_tasks_format(t, SX_TASKS_ALL_SESSIONS, "", &g_grid[0][0], ROWS, COLS) == 8);
+    CHECK(sx_tasks_format(t, SX_TASKS_ALL_SESSIONS, "", &g_grid[0][0], ROWS, COLS) == 11);
     CHECK(strcmp(row(0), "User programs") == 0);
     CHECK(strcmp(row(1), "  (none)") == 0);
     CHECK(strcmp(row(2), "") == 0);
     CHECK(strcmp(row(3), "RT programs") == 0);
-    CHECK(strcmp(row(6), "System parts (no user started them)") == 0);
+    CHECK(strcmp(row(6), "Services") == 0);
     CHECK(strcmp(row(7), "  (none)") == 0);
+    CHECK(strcmp(row(9), "System parts (no user started them)") == 0);
+    CHECK(strcmp(row(10), "  (none)") == 0);
     sx_tasks_destroy(t);
 }
 
@@ -57,7 +59,7 @@ static void test_tasks_add_change_remove(void)
     (void)sx_tasks_format(t, SX_TASKS_ALL_SESSIONS, "", &g_grid[0][0], ROWS, COLS);
     CHECK(strcmp(row(1), "  TERM 1               local        shell") == 0);
     CHECK(strcmp(row(2), "  TERM 2               local        LIST-FILES") == 0);
-    CHECK(strcmp(row(8), "  Desktop                           UI thread") == 0);
+    CHECK(strcmp(row(11), "  Desktop                           UI thread") == 0);
     CHECK(sx_tasks_remove(t, a) == 0);
     CHECK(sx_tasks_remove(t, a) == -1);
     CHECK(sx_tasks_set_what(t, a, "x") == -1);
@@ -98,12 +100,14 @@ static void test_tasks_session(void)
     CHECK(sx_tasks_add(t, SX_TASK_RT, "RTG", "GUEST", "", 0) > 0);
     CHECK(sx_tasks_add(t, SX_TASK_RT, "RTS", "RT", "", 0) > 0);
     CHECK(sx_tasks_add(t, SX_TASK_SYSTEM, "Desktop", "", "", 0) > 0);
-    CHECK(sx_tasks_format(t, a, "guest", &g_grid[0][0], ROWS, COLS) == 8);
+    CHECK(sx_tasks_add(t, SX_TASK_SERVICE, "ssh server", "", "stopped", 0) > 0);
+    CHECK(sx_tasks_add(t, SX_TASK_SERVICE, "x", "", "", a) == -1); /* no session's */
+    CHECK(sx_tasks_format(t, a, "guest", &g_grid[0][0], ROWS, COLS) == 11);
     CHECK(strncmp(row(1), "  TERM 1", 8) == 0 && strncmp(row(4), "  RTG", 5) == 0);
-    CHECK(strncmp(row(7), "  Desktop", 9) == 0);
-    CHECK(sx_tasks_format(t, b, "SYSTEM", &g_grid[0][0], ROWS, COLS) == 8);
+    CHECK(strncmp(row(7), "  ssh server", 12) == 0 && strncmp(row(10), "  Desktop", 9) == 0);
+    CHECK(sx_tasks_format(t, b, "SYSTEM", &g_grid[0][0], ROWS, COLS) == 11);
     CHECK(strncmp(row(1), "  TERM 2", 8) == 0 && strcmp(row(4), "  (none)") == 0);
-    CHECK(sx_tasks_format(t, SX_TASKS_ALL_SESSIONS, "", &g_grid[0][0], ROWS, COLS) == 10);
+    CHECK(sx_tasks_format(t, SX_TASKS_ALL_SESSIONS, "", &g_grid[0][0], ROWS, COLS) == 13);
     CHECK(sx_tasks_format(t, a, NULL, &g_grid[0][0], ROWS, COLS) == -1);
     sx_tasks_destroy(t);
     sx_logins_destroy(l);

@@ -184,13 +184,17 @@ else()
     add_library(sxnet STATIC net/ssh_none.c)
 endif()
 target_include_directories(sxnet PUBLIC net)
-target_link_libraries(sxnet PUBLIC sxrun sxsession sxsystem PRIVATE sxshell house_warnings)
+target_link_libraries(sxnet PUBLIC sxrun sxsession sxsystem sxservices PRIVATE sxshell house_warnings)
 
 # The desktop's window manager: where windows are, front-to-back order, hit testing. No SDL.
 # The log-in sessions (session/session.h).
 add_library(sxsession STATIC session/session.c session/reaper.c)
 target_include_directories(sxsession PUBLIC session)
 target_link_libraries(sxsession PUBLIC SDL3::SDL3-static PRIVATE house_warnings)
+
+add_library(sxservices STATIC services/services.c)
+target_include_directories(sxservices PUBLIC services)
+target_link_libraries(sxservices PUBLIC sxsystem SDL3::SDL3-static PRIVATE house_warnings)
 
 add_library(sxsystem STATIC system/tasks.c)
 target_include_directories(sxsystem PUBLIC system)
@@ -211,11 +215,11 @@ target_link_libraries(sxdesktop PRIVATE house_warnings)
 add_executable(sintranx app/main.c)
 target_link_libraries(sintranx PRIVATE sxnet sxproc sxwin sxapps sxui sxnative sxmcp sxcore sxkernel sxsystem sxdesktop sxshell sxconsole
                       SDL3::SDL3-static ${SX_PLATFORM_LIBS} house_warnings)
-target_link_libraries(sintranx PRIVATE sxlogin)
+target_link_libraries(sintranx PRIVATE sxlogin sxservices)
 
 enable_testing()
-add_executable(sintranx_unit_tests tests/test_main.c tests/test_console.c tests/test_shell.c tests/test_wm.c tests/test_tasks.c tests/test_kernel.c tests/test_core.c tests/test_run.c tests/test_mcp.c tests/test_native.c tests/test_files.c tests/test_wincall.c tests/test_proc.c tests/test_tek.c tests/test_editor.c tests/test_subsys.c tests/test_session.c tests/test_page.c tests/test_logout.c tests/test_password.c)
-target_link_libraries(sintranx_unit_tests PRIVATE mon sxlogin sxsubsys sxtek sxproc sxwin sxapps sxui sxcore sxkernel sxsystem sxdesktop sxshell sxnative sxrun sxmcp sxconsole house_warnings)
+add_executable(sintranx_unit_tests tests/test_main.c tests/test_console.c tests/test_shell.c tests/test_wm.c tests/test_tasks.c tests/test_kernel.c tests/test_core.c tests/test_run.c tests/test_mcp.c tests/test_native.c tests/test_files.c tests/test_wincall.c tests/test_proc.c tests/test_tek.c tests/test_editor.c tests/test_subsys.c tests/test_session.c tests/test_page.c tests/test_logout.c tests/test_password.c tests/test_services.c)
+target_link_libraries(sintranx_unit_tests PRIVATE mon sxservices sxlogin sxsubsys sxtek sxproc sxwin sxapps sxui sxcore sxkernel sxsystem sxdesktop sxshell sxnative sxrun sxmcp sxconsole house_warnings)
 # test_password.c sees the begin and the end of a hash.
 target_link_options(sintranx_unit_tests PRIVATE -Wl,--wrap=mon_password_check)
 
@@ -227,7 +231,7 @@ endif()
 
 # One ctest entry per suite (the runner's --suite), as nd100x registers one per test program,
 # so a failure names its suite. Label "unit".
-set(SX_SUITES console shell wm tasks kernel core run mcp native files wincall proc tek editor subsys session page logout password)
+set(SX_SUITES console shell wm tasks kernel core run mcp native files wincall proc tek editor subsys session page logout password services)
 if(TARGET sx_libssh)
     list(APPEND SX_SUITES ssh)
 endif()

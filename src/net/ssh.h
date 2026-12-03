@@ -22,6 +22,7 @@
 #include <stddef.h>
 
 #include "run.h"
+#include "services.h"
 #include "session.h"
 #include "tasks.h"
 
@@ -90,6 +91,26 @@ SxSsh *sx_ssh_start(const SxSshOptions *opt, const SxSshHost *host, char *why, s
  * @return The server; NULL: none.
  */
 SxSsh *sx_ssh_begin(int argc, char *const argv[], const SxSshHost *host);
+
+/* The ssh server as a service (services.h): its name, and what its users are told at a stop. */
+#define SX_SSH_SERVICE  "SSH"
+#define SX_SSH_STOPPING "\r\nThe ssh server is stopping.\r\n"
+
+/**
+ * @brief Add the ssh server to the services (src/docs/PLAN.md, "The ssh server as the first
+ *        service"). Its record starts it at boot when --ssh, --ssh-port or --ssh-address is given,
+ *        or else when (SYSTEM)SSH:SXCF says ON=YES; else by hand only. A start by hand takes the
+ *        command line's place when one was given, else reads the setting again (ON is not looked
+ *        at: SYSTEM asked), else SX_SSH_ADDRESS and SX_SSH_PORT. A stop tells each connected
+ *        user its text, ends the program and logs the user out (sx_ssh_shut_down).
+ * @param services The manager.
+ * @param argc As main's.
+ * @param argv As main's.
+ * @param host What the server works with; copied. check NULL: sintranx's own password check.
+ * @return 0 added; -1 not (a bad option, or a sintranx built without the server); the log says
+ *         why.
+ */
+int sx_ssh_service_add(SxServices *services, int argc, char *const argv[], const SxSshHost *host);
 
 /** @brief End every connection, as a dropped line, and stop. Waits. NULL does nothing. */
 void sx_ssh_stop(SxSsh *s);

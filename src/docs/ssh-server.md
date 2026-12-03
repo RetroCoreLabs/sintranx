@@ -1,8 +1,13 @@
 # The ssh server
 
 sintranx can be reached with any ssh client: `ssh USER@host -p 2222` gives a SINTRAN terminal of its
-own in the running sintranx. The server is part of sintranx (`src/net`), started and stopped with it.
-It is off unless asked for.
+own in the running sintranx. The server is part of sintranx (`src/net`) and its first service
+(`src/services`): started at boot when asked for, else off; SYSTEM stops and starts it while sintranx
+runs (the start menu row "ssh server: stop or start", or the MCP tools service_list, service_stop and
+service_start). A stop with users connected first shows SYSTEM who they are (Stop / Cancel); then each
+gets the line "The ssh server is stopping.", his program is ended and his line ends as at LOGOUT. A
+start by hand reads the setting below again (ON is not looked at), unless the command line gave the
+server's place.
 
 ## Start it and reach it
 

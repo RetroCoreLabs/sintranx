@@ -68,6 +68,37 @@ size_t sx_logout_left(SxSubsystems *ss, SxProcTable *t, uint32_t session, uint32
  */
 uint64_t sx_logout_due(uint64_t due, uint64_t now, bool box_open);
 
+/* What a log-out or a shutdown that waits does next. A shutdown follows the log-out's rules
+ * (owner, 2026-12-03, "Same as log-out"): the programs' own boxes first, the system's question
+ * only SX_LOGOUT_ANSWER_MS after the last one. */
+typedef enum
+{
+    SX_ASK_WAIT = 0, /* nothing yet */
+    SX_ASK_GO,       /* nothing is left, or the system's question was answered yes */
+    SX_ASK_CANCEL,   /* Cancel in the system's question, or in a program's own (REFUSE-CLOSE) */
+    SX_ASK_SHOW      /* time to show the system's question */
+} SxAskStep;
+
+/* What the desktop sees once a frame. */
+typedef struct
+{
+    uint64_t now;  /* SDL_GetTicks */
+    size_t left;   /* programs not ended (sx_logout_left, sx_shutdown_left) */
+    int answer;    /* the system question's answer, SX_QUESTION_ (notice.h) */
+    bool box_open; /* a program shows a question box of its own (sx_logout_box_open) */
+    bool refused;  /* a program said no (sx_logout_refused) */
+    bool shown;    /* the system's question is up already */
+} SxAskSeen;
+
+/**
+ * @brief The next step of a log-out or a shutdown that waits; the one rule for both.
+ * @param due When the system's question may come (sx_logout_due); moved on while a program's
+ *            box is open. At first the moment the programs were asked plus SX_LOGOUT_ANSWER_MS.
+ * @param seen What is seen now.
+ * @return The step; SX_ASK_WAIT for a NULL argument.
+ */
+SxAskStep sx_ask_step(uint64_t *due, const SxAskSeen *seen);
+
 /** @brief Whether a program of the session shows a question box of its own (sx_wm_set_box). */
 bool sx_logout_box_open(const SxWm *wm, uint32_t session);
 

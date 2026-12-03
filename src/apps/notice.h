@@ -32,4 +32,8 @@ const SxNativeProgram *sx_logout_question_program(void);
 /** @brief The shutdown question, as the log-out one; "Shut down" and "Cancel". */
 const SxNativeProgram *sx_shutdown_question_program(void);
 
+/** @brief The question before a service with users connected is stopped, as the log-out one;
+ *         its parameters name them; "Stop" and "Cancel". */
+const SxNativeProgram *sx_service_question_program(void);
+
 #endif /* SX_NOTICE_H */

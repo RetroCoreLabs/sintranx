@@ -57,6 +57,29 @@ uint64_t sx_logout_due(uint64_t due, uint64_t now, bool box_open)
     return (box_open && later > due) ? later : due;
 }
 
+SxAskStep sx_ask_step(uint64_t *due, const SxAskSeen *seen)
+{
+    if (due == NULL || seen == NULL)
+    {
+        return SX_ASK_WAIT;
+    }
+    *due = sx_logout_due(*due, seen->now, seen->box_open);
+    /* SX_QUESTION_ (notice.h): above 0 the first button, below 0 Cancel */
+    if (seen->left == 0 || seen->answer > 0)
+    {
+        return SX_ASK_GO;
+    }
+    if (seen->answer < 0 || seen->refused)
+    {
+        return SX_ASK_CANCEL;
+    }
+    if (!seen->shown && !seen->box_open && seen->now >= *due)
+    {
+        return SX_ASK_SHOW;
+    }
+    return SX_ASK_WAIT;
+}
+
 bool sx_logout_box_open(const SxWm *wm, uint32_t session)
 {
     for (size_t i = 0; i < wm->count; i++)

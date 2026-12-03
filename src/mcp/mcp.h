@@ -46,6 +46,10 @@ typedef struct
     int (*login)(void *ctx, const char *user, const char *password, char *out, size_t outn);
     int (*shutdown)(void *ctx, const char *answer, const char *user, const char *password,
                     char *out, size_t outn);
+    /* The services (services/services.h): action "list", "start" or "stop"; name the
+     * service; answer, for a stop with users connected, "stop" or "cancel" ("" none). */
+    int (*service)(void *ctx, const char *action, const char *name, const char *answer, char *out,
+                   size_t outn);
 } SxMcpHost;
 
 /**

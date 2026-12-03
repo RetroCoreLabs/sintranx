@@ -133,6 +133,53 @@ def shut_down(root, env):
         app.wait()
 
 
+def service(root, env):
+    """The ssh server as a service: started at boot by its setting, listed, stopped by SYSTEM
+    with users connected (who is shown first, Cancel keeps them), then each user is told and
+    logged out, and it starts again."""
+    app, sx, log = desktop(root, env, "--user", "SYSTEM")
+    try:
+        listed = sx.call("service_list")
+        client.check(listed.startswith("SSH running boot 127.0.0.1:%d\n" % client.PORT), listed)
+        tasks = sx.tasks()
+        client.check(re.search(r"Services\n  ssh server +running 127\.0\.0\.1:", tasks)
+                     is not None, tasks)
+        a = client.logged_in("lane1", PASSWORD)
+        b = client.logged_in("lane1", PASSWORD)
+        b.send("ECHO:BPUN\r")
+        client.check(b.wait(r"\?") is not None, "a program waits for a key")
+        said = sx.call("service_stop", name="SSH")
+        client.check(said == "asking: LANE1 over ssh, LANE1 over ssh", "who: " + said)
+        client.check(sx.call("service_stop", name="SSH", answer="cancel") == "not stopped",
+                     "cancelled")
+        a.send("WHO-IS-ON\r")
+        client.check(a.wait(r"===> +\d+  LANE1\r\n") is not None, "a line goes on")
+        said = sx.call("service_stop", name="SSH", answer="stop")
+        client.check(said == "stopping", "stop: " + said)
+        for s in (a, b):
+            client.check(s.wait("\r\nThe ssh server is stopping\\.\r\n") is not None, "the text")
+            client.check(s.ended() == 0, "the line ends in order: %s" % s.code)
+        code, out, _ = client.refused("lane1", PASSWORD)
+        client.check(code == 255 and out == "", "nobody gets in while it is stopped")
+        listed = sx.call("service_list")
+        client.check(listed == "SSH stopped boot\n", listed)
+        client.check(not any(k == "ssh" for _, _, k, _ in sx.sessions()), "logged out")
+        said = sx.call("service_start", name="SSH")
+        client.check(said == "started 127.0.0.1:%d" % client.PORT, "start: " + said)
+        c = client.logged_in("lane1", PASSWORD)
+        client.log_out(c)
+        said = sx.call("service_stop", name="SSH")
+        client.check(said == "stopping", "nobody connected: no question: " + said)
+        sx.quit()
+        app.wait(30)
+        text = log()
+        client.check("ssh: stopped" in text, text)
+    finally:
+        if app.poll() is None:
+            app.kill()
+        app.wait()
+
+
 def refusal(sx):
     try:
         return sx.shutdown()
@@ -175,6 +222,7 @@ def main():
             if app.poll() is None:
                 app.kill()
             app.wait()
+        service(root, env)
         shut_down(root, env)
     return 1 if client.FAILED else 0
 

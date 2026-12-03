@@ -261,6 +261,20 @@ static const ToolInfo TOOLS[] = {
      "\"shutting down\", or \"asking\" and what is left, which answer decides: anyway or cancel.",
      "{\"type\":\"object\",\"properties\":{\"answer\":{\"type\":\"string\",\"enum\":[\"anyway\","
      "\"cancel\"]},\"user\":{\"type\":\"string\"},\"password\":{\"type\":\"string\"}}}"},
+    {"service_list",
+     "The services, one a line: name, state (stopped, running, stopping), start (boot, manual), "
+     "and where while it runs.",
+     "{\"type\":\"object\",\"properties\":{}}"},
+    {"service_start", "Start a stopped service (SSH). The desktop's user must be SYSTEM.",
+     "{\"type\":\"object\",\"properties\":{\"name\":{\"type\":\"string\"}},"
+     "\"required\":[\"name\"]}"},
+    {"service_stop",
+     "Stop a running service (SSH). The desktop's user must be SYSTEM. With users connected it "
+     "says \"asking\" and who, and shows the question on the desktop; answer stop or cancel "
+     "decides. At a stop each user is told, their program is ended and they are logged out.",
+     "{\"type\":\"object\",\"properties\":{\"name\":{\"type\":\"string\"},"
+     "\"answer\":{\"type\":\"string\",\"enum\":[\"stop\",\"cancel\"]}},"
+     "\"required\":[\"name\"]}"},
     {"quit", "End sintranx at once.", "{\"type\":\"object\",\"properties\":{}}"},
 };
 
@@ -602,6 +616,12 @@ static cJSON *tool_session(SxMcp *m, const char *n, const cJSON *args)
                                  string_arg(args, "password"), text, sizeof text)
                  : -1;
     }
+    else if (strncmp(n, "service_", 8) == 0)
+    {
+        rc = (host.service != NULL) ? host.service(host.ctx, n + 8, string_arg(args, "name"),
+                                                   string_arg(args, "answer"), text, sizeof text)
+                                    : -1;
+    }
     cJSON *typed = cJSON_GetObjectItemCaseSensitive(args, "password");
     if (cJSON_IsString(typed))
     {
@@ -613,7 +633,9 @@ static cJSON *tool_session(SxMcp *m, const char *n, const cJSON *args)
 static bool is_session_tool(const char *n)
 {
     return strcmp(n, "session_list") == 0 || strcmp(n, "lock") == 0 || strcmp(n, "login") == 0 ||
-           strcmp(n, "logout") == 0 || strcmp(n, "shutdown") == 0;
+           strcmp(n, "logout") == 0 || strcmp(n, "shutdown") == 0 ||
+           strcmp(n, "service_list") == 0 || strcmp(n, "service_start") == 0 ||
+           strcmp(n, "service_stop") == 0;
 }
 
 static cJSON *call_tool(SxMcp *m, const cJSON *params)

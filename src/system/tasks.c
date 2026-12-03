@@ -35,7 +35,7 @@ struct SxTasks
 };
 
 static const char *const GROUP_TITLES[SX_TASK_GROUPS] = {
-    "User programs", "RT programs", "System parts (no user started them)"};
+    "User programs", "RT programs", "Services", "System parts (no user started them)"};
 
 SxTasks *sx_tasks_create(SxLogins *logins)
 {
@@ -173,7 +173,7 @@ static size_t put_row(char *out, size_t rows, size_t cols, size_t r, const char 
 /* Is the entry in the list of a session and its user? The system parts are in every list. */
 static bool listed(const TaskEntry *e, uint32_t login, const char *user)
 {
-    if (login == SX_TASKS_ALL_SESSIONS || e->group == SX_TASK_SYSTEM)
+    if (login == SX_TASKS_ALL_SESSIONS || e->group == SX_TASK_SYSTEM || e->group == SX_TASK_SERVICE)
     {
         return true;
     }

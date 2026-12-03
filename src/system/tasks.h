@@ -12,6 +12,7 @@
  * Entries are in three groups (owner idea, 2026-12-01, src/docs/PLAN.md):
  *   - user: a terminal and what runs in it, with the user it belongs to;
  *   - RT: RT programs;
+ *   - service: the services sintranx starts at boot or by hand (services/services.h);
  *   - system: parts no user started (the kernel thread, the file system, COSMOS, XMSG ...).
  * Only parts that really run are listed; a group with nothing in it says so.
  *
@@ -36,6 +37,7 @@ typedef enum
 {
     SX_TASK_USER = 0,
     SX_TASK_RT,
+    SX_TASK_SERVICE, /* services (services/services.h), listed also while stopped */
     SX_TASK_SYSTEM,
     SX_TASK_GROUPS
 } SxTaskGroup;

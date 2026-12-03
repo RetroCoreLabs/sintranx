@@ -928,9 +928,8 @@ SxSsh *sx_ssh_start(const SxSshOptions *opt, const SxSshHost *host, char *why, s
         free_server(s);
         return NULL;
     }
-    char what[SX_TASK_WHAT_MAX + 1];
-    (void)snprintf(what, sizeof what, "%.15s:%u", opt->address, s->port);
-    s->task_id = sx_tasks_add(host->tasks, SX_TASK_SYSTEM, "ssh server", "", what, 0);
+    /* No row of its own in the task list: the service manager has it, in the service group,
+     * there also while the server is stopped (services.h). Its lines add their own rows. */
     s->accept_thread = SDL_CreateThread(accept_thread, "ssh server", s);
     if (s->accept_thread == NULL)
     {

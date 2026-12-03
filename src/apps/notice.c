@@ -91,6 +91,11 @@ static void shutdown_run(void *program, SxProgram *p)
     question_ask(program, p, "Shut down", "Shut down");
 }
 
+static void service_run(void *program, SxProgram *p)
+{
+    question_ask(program, p, "Stop a service", "Stop");
+}
+
 const SxNativeProgram *sx_logout_question_program(void)
 {
     static const SxNativeProgram ROW = {.name = "Log-out question",
@@ -111,6 +116,18 @@ const SxNativeProgram *sx_shutdown_question_program(void)
                                         .most = 8,
                                         .create = question_create,
                                         .run = shutdown_run,
+                                        .destroy = SDL_free};
+    return &ROW;
+}
+
+const SxNativeProgram *sx_service_question_program(void)
+{
+    static const SxNativeProgram ROW = {.name = "Service question",
+                                        .what = "native program, MON 175B",
+                                        .memory_size = SX_CALLS_MEMORY,
+                                        .most = 8,
+                                        .create = question_create,
+                                        .run = service_run,
                                         .destroy = SDL_free};
     return &ROW;
 }

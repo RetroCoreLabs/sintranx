@@ -336,6 +336,41 @@ static void test_logout_due(void)
     CHECK(SX_LOGOUT_ANSWER_MS == 5000u);
 }
 
+/* The one rule of a log-out and a shutdown: a program's box first, the system's question only
+ * SX_LOGOUT_ANSWER_MS after the programs were asked or a box was last open (the shutdown asked
+ * after 0.3 seconds before), Cancel or a program's no ends it. */
+static void test_ask_step(void)
+{
+    const uint64_t asked = 1000;
+    uint64_t due = asked + SX_LOGOUT_ANSWER_MS;
+    SxAskSeen seen = {.now = asked + 300, .left = 2};
+    CHECK(sx_ask_step(&due, &seen) == SX_ASK_WAIT); /* the old shutdown asked here */
+    seen.now = asked + 4000;
+    seen.box_open = true; /* a program's own box: no system question while it is open */
+    CHECK(sx_ask_step(&due, &seen) == SX_ASK_WAIT);
+    seen.now = asked + 5000;
+    CHECK(sx_ask_step(&due, &seen) == SX_ASK_WAIT);
+    seen.box_open = false;
+    seen.now = asked + 9999;
+    CHECK(sx_ask_step(&due, &seen) == SX_ASK_WAIT);
+    seen.now = asked + 10000; /* 5 seconds after the box was last seen */
+    CHECK(sx_ask_step(&due, &seen) == SX_ASK_SHOW);
+    seen.shown = true;
+    CHECK(sx_ask_step(&due, &seen) == SX_ASK_WAIT);
+    seen.answer = SX_QUESTION_CANCEL;
+    CHECK(sx_ask_step(&due, &seen) == SX_ASK_CANCEL);
+    seen.answer = SX_QUESTION_OPEN;
+    seen.refused = true;
+    CHECK(sx_ask_step(&due, &seen) == SX_ASK_CANCEL);
+    seen.refused = false;
+    seen.answer = SX_QUESTION_YES;
+    CHECK(sx_ask_step(&due, &seen) == SX_ASK_GO);
+    seen.answer = SX_QUESTION_OPEN;
+    seen.left = 0;
+    CHECK(sx_ask_step(&due, &seen) == SX_ASK_GO);
+    CHECK(sx_ask_step(NULL, &seen) == SX_ASK_WAIT);
+}
+
 /* Cancel in a program's own question (REFUSE-CLOSE) is seen once; a program that only stays
  * open has not answered. */
 static void test_logout_cancel(void)
@@ -406,6 +441,7 @@ static void test_logout_lock(void)
 
 const TestCase logout_tests[] = {
     {"logout_due", test_logout_due},
+    {"ask_step", test_ask_step},
     {"logout_cancel", test_logout_cancel},
     {"logout_lock", test_logout_lock},
     {"logout_programs", test_logout_programs},
