@@ -129,3 +129,11 @@ who is connected (Stop / Cancel); then each user gets "The ssh server is stoppin
 ended and they are logged out, as at a shutdown. This builds the first parts of the service plan
 (service record, service manager) that TADADM and a print server use later. Today: fixed at start-up
 (--ssh or the setting), runs until sintranx closes.
+
+## Users: SINTRAN's commands, then a window (owner, 2026-12-03)
+
+CREATE-USER, DELETE-USER, LIST-USERS and GIVE-USER-SPACE are measured on lane 2 and built in ndmonlib's
+command list by nd-lang (asked 2026-12-03); sintranx carries them out at @ and over ssh. Then a "Users"
+program for SYSTEM: a window listing the users with New, Remove, Set password and Page quota, done
+through the same command forms, no second way. Today only a password can be changed (start menu,
+CHANGE-PASSWORD).
