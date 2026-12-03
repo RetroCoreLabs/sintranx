@@ -137,3 +137,18 @@ command list by nd-lang (asked 2026-12-03); sintranx carries them out at @ and o
 program for SYSTEM: a window listing the users with New, Remove, Set password and Page quota, done
 through the same command forms, no second way. Today only a password can be changed (start menu,
 CHANGE-PASSWORD).
+
+## Reentrant programs and RT programs (owner, 2026-12-03)
+
+Now (quick): programs always run emulated on nd100x; around them a name table (name, program, start,
+restart) shaped like SINTRAN's reentrant subsystem table, filled by DUMP-REENTRANT,
+DUMP-PROGRAM-REENTRANT, DEFINE-REENTRANT-PROGRAM, DELETE-REENTRANT and shown by LIST-REENTRANT; found at @
+after the commands and before :PROG files (abbreviations as SINTRAN). A program's pages are loaded once
+and shared by every user's CPU; each run gets a private copy of the pages it writes (SINTRAN's
+copy-on-write, Real Time Guide chapter 15). RT <name> and ABORT <name> start and stop RT programs by name.
+The commands are C in ndmonlib (nd-lang). No segment numbers and no RT-LOADER yet: a program or mode file
+that needs them stops with a named error.
+Later (backfill): real segments, RT descriptions, RT-LOADER, MON 167B/212B, from the carve
+(NDInsight re/command-processor/, carving started 2026-12-03) and lane-2 measurements (the six listed by
+the research: LIST-REENTRANT, a DUMP/LIST/DELETE cycle, two users at once, name clashes, warm/cold start,
+ND-500 standard domains). Open: whether nd100x can map one page into several CPUs.
