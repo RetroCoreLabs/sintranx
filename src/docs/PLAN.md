@@ -119,3 +119,13 @@ for it (a VM console window kind, a start menu item, a task manager group).
   menu, the taskbar and other windows do not react, only the boxes the log-out waits on and the windows they
   belong to. Esc or Cancel ends the log-out and frees everything. Today the start menu works and new programs
   can be started meanwhile (each one then also holds the log-out up).
+
+## The ssh server as the first service (owner, 2026-12-03)
+
+The ssh server becomes the first sintranx service ([plan-rt-services.md](plan-rt-services.md)): its
+setting `(SYSTEM)SSH:SXCF` starts it at boot when ON=YES; it is listed in the task list's service group;
+SYSTEM stops and starts it there while sintranx runs. Stopping with users connected: SYSTEM first sees
+who is connected (Stop / Cancel); then each user gets "The ssh server is stopping", their program is
+ended and they are logged out, as at a shutdown. This builds the first parts of the service plan
+(service record, service manager) that TADADM and a print server use later. Today: fixed at start-up
+(--ssh or the setting), runs until sintranx closes.
