@@ -421,6 +421,28 @@ int sx_wm_set_hidden(SxWm *wm, int id, bool hidden)
     return 0;
 }
 
+int sx_wm_set_no_focus(SxWm *wm, int id, bool no_focus)
+{
+    SxWindow *win = sx_wm_find(wm, id);
+    if (win == NULL)
+    {
+        return -1;
+    }
+    win->no_focus = no_focus;
+    return 0;
+}
+
+int sx_wm_set_keyboard_box(SxWm *wm, int id, bool on)
+{
+    SxWindow *win = sx_wm_find(wm, id);
+    if (win == NULL)
+    {
+        return -1;
+    }
+    win->keyboard_box = on;
+    return 0;
+}
+
 int sx_wm_set_title(SxWm *wm, int id, const char *title)
 {
     SxWindow *win = sx_wm_find(wm, id);
@@ -440,7 +462,7 @@ SxWindow *sx_wm_focused(SxWm *wm)
     }
     for (size_t i = wm->count; i > 0; i--)
     {
-        if (sx_wm_is_shown(wm, &wm->windows[i - 1]))
+        if (sx_wm_is_shown(wm, &wm->windows[i - 1]) && !wm->windows[i - 1].no_focus)
         {
             return &wm->windows[i - 1];
         }
@@ -480,7 +502,7 @@ SxRect sx_wm_box_rect(const SxWindow *win, SxHitKind kind)
 {
     SxRect r = {0, 0, 0, 0};
     bool off = false;
-    int slot = 0; /* counted from the right: close 0, maximise 1, minimise 2 */
+    int slot = 0; /* counted from the right: close 0, maximise 1, minimise 2, keyboard 3 */
     if (win == NULL)
     {
         return r;
@@ -498,6 +520,10 @@ SxRect sx_wm_box_rect(const SxWindow *win, SxHitKind kind)
     case SX_HIT_MINIMIZE:
         slot = 2;
         off = win->no_minimize;
+        break;
+    case SX_HIT_KEYBOARD:
+        slot = 3;
+        off = !win->keyboard_box;
         break;
     default:
         return r;
@@ -699,7 +725,8 @@ SxHit sx_wm_hit(const SxWm *wm, int x, int y)
     {
         return hit_taskbar(wm, x, y);
     }
-    static const SxHitKind BOXES[] = {SX_HIT_CLOSE, SX_HIT_MAXIMIZE, SX_HIT_MINIMIZE};
+    static const SxHitKind BOXES[] = {SX_HIT_CLOSE, SX_HIT_MAXIMIZE, SX_HIT_MINIMIZE,
+                                      SX_HIT_KEYBOARD};
     for (size_t i = wm->count; i > 0; i--)
     {
         const SxWindow *win = &wm->windows[i - 1];

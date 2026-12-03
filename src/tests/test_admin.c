@@ -19,6 +19,7 @@
 #include "admin.h"
 #include "core.h"
 #include "kernel.h"
+#include "keyboard_setting.h"
 #include "mon_file_table.h"
 #include "test.h"
 
@@ -168,7 +169,51 @@ static void test_admin_no_file_access(void)
     world_down(&w);
 }
 
+/* The keyboard language's text: LANGUAGE=code; the language is unchanged when refused. */
+static void test_keyboard_setting_text(void)
+{
+    char why[256] = "";
+    RtLanguage l = SX_KEYBOARD_DEFAULT;
+    CHECK(l == RT_LANG_NORWEGIAN);
+    CHECK(sx_keyboard_setting_text("", 0, &l, why, sizeof why) == 0 && l == RT_LANG_NORWEGIAN);
+    static const char SV[] = "\nlanguage=SV\r\n";
+    CHECK(sx_keyboard_setting_text(SV, strlen(SV), &l, why, sizeof why) == 0 &&
+          l == RT_LANG_SWEDISH);
+    static const char DE[] = "\xcc" "ANGUAGE=de\x8d\n"; /* with parity bits: L and CR */
+    CHECK(sx_keyboard_setting_text(DE, strlen(DE), &l, why, sizeof why) == 0 &&
+          l == RT_LANG_GERMAN);
+    static const char *const BAD[] = {"LANGUAGE=xx", "LANGUAGE=", "LANGUAGE=no ", "KEYS=no",
+                                      "LANGUAGE=no\nX=1", "\x01"};
+    for (size_t i = 0; i < sizeof BAD / sizeof BAD[0]; i++)
+    {
+        why[0] = '\0';
+        CHECK(sx_keyboard_setting_text(BAD[i], strlen(BAD[i]), &l, why, sizeof why) == -1);
+        CHECK(l == RT_LANG_GERMAN && why[0] != '\0');
+    }
+}
+
+/* The file (SYSTEM)KEYBOARD:SXCF counts only when nobody but SYSTEM may change it. */
+static void test_keyboard_setting_file(void)
+{
+    World w;
+    world_up(&w);
+    char why[256];
+    RtLanguage l = SX_KEYBOARD_DEFAULT;
+    CHECK(sx_keyboard_setting(w.k, &l, why, sizeof why) == 0 && l == RT_LANG_NORWEGIAN);
+    put(&w, "SYSTEM/KEYBOARD.SXCF", "LANGUAGE=DK\n");
+    put(&w, "SYSTEM/KEYBOARD.SXCF.xat", "{\"rights\": 1055}\n"); /* only SYSTEM writes */
+    CHECK(sx_keyboard_setting(w.k, &l, why, sizeof why) == 0 && l == RT_LANG_DANISH);
+    l = RT_LANG_NORWEGIAN;
+    put(&w, "SYSTEM/KEYBOARD.SXCF.xat", "{\"rights\": 3103}\n"); /* public write: refused */
+    CHECK(sx_keyboard_setting(w.k, &l, why, sizeof why) == -1 && l == RT_LANG_NORWEGIAN);
+    CHECK(strstr(why, "may change it") != NULL);
+    CHECK(sx_keyboard_setting(w.k, NULL, why, sizeof why) == -1);
+    world_down(&w);
+}
+
 const TestCase admin_tests[] = {
+    {"keyboard_setting_text", test_keyboard_setting_text},
+    {"keyboard_setting_file", test_keyboard_setting_file},
     {"admin_file", test_admin_file},
     {"admin_no_file_access", test_admin_no_file_access},
     {NULL, NULL},

@@ -209,6 +209,21 @@ static void test_mcp_terminal_tools(void)
                out, sizeof out) == 200);
     CHECK(strstr(out, "no such terminal") != NULL);
 
+    /* The TDV 2200's own key names (rt_keys_find_name), Norwegian or English: SLUTT is EXIT. */
+    memset(out, 0, sizeof out);
+    CHECK(post(fd, "/mcp",
+               "{\"jsonrpc\":\"2.0\",\"id\":7,\"method\":\"tools/call\",\"params\":{\"name\":"
+               "\"terminal_send\",\"arguments\":{\"terminal\":3,\"keys\":[\"SLUTT\",\"exit\","
+               "\"UP\"]}}}",
+               out, sizeof out) == 200);
+    CHECK(strstr(out, "\"text\":\"sent\"") != NULL);
+    memset(out, 0, sizeof out);
+    CHECK(post(fd, "/mcp",
+               "{\"jsonrpc\":\"2.0\",\"id\":8,\"method\":\"tools/call\",\"params\":{\"name\":"
+               "\"terminal_send\",\"arguments\":{\"terminal\":3,\"keys\":[\"NO-SUCH-KEY\"]}}}",
+               out, sizeof out) == 200);
+    CHECK(strstr(out, "unknown key name") != NULL);
+
     (void)close(fd);
     sx_console_close(c);
     SDL_WaitThread(t, NULL);

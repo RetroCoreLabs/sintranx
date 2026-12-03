@@ -241,6 +241,78 @@ static void test_console_host_keys(void)
     sx_console_destroy(c);
 }
 
+/* The on-screen keyboard's index of the TDV key with this name; -1 when none. */
+static int vk_index_of(const char *name)
+{
+    const int key = rt_keys_find_name(name);
+    for (int i = 0; key >= 0 && i < rt_vkeyboard_count(); i++)
+    {
+        RtVKey v;
+        if (rt_vkeyboard_key(i, &v) == 1 && v.key == key)
+        {
+            return i;
+        }
+    }
+    return -1;
+}
+
+/* A TDV key by its name (the MCP tool terminal_send): at the @ prompt the line editor gets its
+ * own key for the cursor keys and the key's byte for a one-byte key; a key of several bytes
+ * (MERK: ESC [ 0 0 _) gives the line editor nothing. While a program runs, the bytes the
+ * TDV 2200 sends. */
+static void test_console_tdv_key(void)
+{
+    SxConsole *c = sx_console_create();
+    uint16_t keys[16];
+    CHECK(sx_console_tdv_key(c, rt_keys_find_name("UP"), 0) == 0);
+    CHECK(sx_console_tdv_key(c, rt_keys_find_name("RETURN"), 0) == 0);
+    CHECK(sx_console_tdv_key(c, rt_keys_find_name("MERK"), 0) == 1);
+    CHECK(sx_console_peek_keys(c, keys, 16) == 2 && keys[0] == SX_KEY_UP && keys[1] == 015);
+    (void)sx_console_poll_key(c);
+    (void)sx_console_poll_key(c);
+    sx_console_set_bytes_only(c, true);
+    CHECK(sx_console_tdv_key(c, rt_keys_find_name("MERK"), 0) == 0);
+    static const uint16_t MERK[5] = {033, '[', '0', '0', '_'};
+    const size_t n = sx_console_peek_keys(c, keys, 16);
+    CHECK(n == 5 && memcmp(keys, MERK, sizeof MERK) == 0);
+    CHECK(sx_console_tdv_key(c, -2, 0) == -1);
+    CHECK(sx_console_tdv_key(NULL, 0, 0) == -1);
+    sx_console_destroy(c);
+}
+
+/* The on-screen keyboard at the @ prompt: the cursor keys reach the line editor as its own
+ * keys (SX_KEY_), not as the TDV's escape sequences; RETURN as CR. */
+static void test_console_vk_at_prompt(void)
+{
+    SxConsole *c = sx_console_create();
+    RtVKeyboard kb;
+    memset(&kb, 0, sizeof kb);
+    const int up = vk_index_of("UP");
+    const int left = vk_index_of("LEFT");
+    const int ret = vk_index_of("RETURN");
+    CHECK(up >= 0 && left >= 0 && ret >= 0);
+    CHECK(sx_console_vk_press(c, &kb, up) == 0);
+    CHECK(sx_console_vk_press(c, &kb, left) == 0);
+    CHECK(sx_console_vk_press(c, &kb, ret) == 0);
+    uint16_t keys[16];
+    const size_t n = sx_console_peek_keys(c, keys, 16);
+    CHECK(n == 3 && keys[0] == SX_KEY_UP && keys[1] == SX_KEY_LEFT && keys[2] == 015);
+    sx_console_destroy(c);
+}
+
+/* The keyboard language: Norwegian until set (the system setting, main.c). */
+static void test_console_language(void)
+{
+    SxConsole *c = sx_console_create();
+    CHECK(sx_console_language(c) == RT_LANG_NORWEGIAN);
+    sx_console_set_language(c, RT_LANG_GERMAN);
+    CHECK(sx_console_language(c) == RT_LANG_GERMAN);
+    sx_console_set_language(c, RT_LANG_COUNT); /* not a language: unchanged */
+    CHECK(sx_console_language(c) == RT_LANG_GERMAN);
+    CHECK(sx_console_language(NULL) == RT_LANG_NORWEGIAN);
+    sx_console_destroy(c);
+}
+
 /* The window's picture: the console's copy drawn by rt_render is pixel for pixel the
  * library's own terminal, fed the same bytes, drawn the same way. */
 static void test_console_pixels(void)
@@ -400,6 +472,9 @@ const TestCase console_tests[] = {
     {"console_vt100_rows", test_console_vt100_rows},
     {"console_put_bytes", test_console_put_bytes},
     {"console_host_keys", test_console_host_keys},
+    {"console_tdv_key", test_console_tdv_key},
+    {"console_vk_at_prompt", test_console_vk_at_prompt},
+    {"console_language", test_console_language},
     {"console_pixels", test_console_pixels},
     {"console_keys_in_order", test_console_keys_in_order},
     {"console_full_buffer_loses_key", test_console_full_buffer_loses_key},

@@ -37,6 +37,7 @@
 #include "admin.h"
 #include "core.h"
 #include "kernel.h"
+#include "keyboard_setting.h"
 #include "logout.h"
 #include "mcp.h"
 #include "native_programs.h"
@@ -58,7 +59,6 @@
 /* A TDV 2200 screen as rt_render draws it: 80 x 25 cells of 8 x 14 pixels at scale 1. */
 #define TERM_BASE_W    640
 #define TERM_BASE_H    350
-#define TERM_TYPE_TDV  93 /* Tandberg TDV 2200/9S ND-NOTIS in DDBTABLES-G06:VTM */
 /* The task manager: 80 x 25 characters of SDL's debug font. */
 #define TASKS_BASE_W   (SX_CONSOLE_COLS * FONT_PX)
 #define TASKS_BASE_H   (SX_CONSOLE_ROWS * FONT_PX)
@@ -84,7 +84,25 @@ typedef struct
     uint32_t *pixels;
     SDL_Texture *texture;
     RtVKeyboard keyboard; /* the on-screen keyboard's state for this terminal (SHIFT, CAPS) */
+    int keyboard_window;  /* the window of its on-screen keyboard; 0: not open */
 } Terminal;
+
+/* A terminal's on-screen TDV 2200 keyboard (rt_vk_render). It never takes the keyboard focus
+ * (sx_wm_set_no_focus): the keys typed go on to the terminal. term is NULL once the terminal
+ * has ended; keyboards_sync then closes the window. UI thread only. */
+typedef struct
+{
+    Terminal *term;
+    int percent;           /* the scale it is drawn at, RT_VK_PERCENT_MIN .. _MAX */
+    int pix_w;             /* the pixels at that scale (rt_vk_render_size) */
+    int pix_h;
+    uint32_t *pixels;
+    SDL_Texture *texture;
+    bool drawn;            /* the pixels show the state below */
+    RtVKeyboard state;     /* the terminal's keyboard as drawn */
+    RtLampState lamps[RT_LAMPS];
+    uint32_t blink;        /* half seconds of SDL_GetTicks as drawn: lamps blink */
+} KeyboardWin;
 
 /* A file browser window: the program's number (program.h) and what it draws. */
 typedef struct
@@ -96,6 +114,10 @@ typedef struct
 /* Everything that runs, for the task manager (system/tasks.h). Made before any terminal and
  * freed after the last one. */
 static SxTasks *s_tasks;
+
+/* The keyboard language of every terminal window: (SYSTEM)KEYBOARD:SXCF, read at the start
+ * (session/keyboard_setting.h); Norwegian without one (owner, 2026-12-03). */
+static RtLanguage s_language = SX_KEYBOARD_DEFAULT;
 
 /* The log-in sessions (session/session.h), and the one the desktop shows; 0: none. */
 static SxLogins *s_logins;
@@ -323,7 +345,8 @@ static Terminal *terminal_open(SxWm *wm, int number)
     t->con = sx_console_create(); /* a TDV 2200 (owner, 2026-12-03) */
     t->screen = SDL_calloc(1, sizeof *t->screen);
     t->pixels = SDL_calloc((size_t)TERM_BASE_W * TERM_BASE_H, sizeof *t->pixels);
-    t->keyboard.language = RT_LANG_NORWEGIAN;
+    t->keyboard.language = s_language;
+    sx_console_set_language(t->con, s_language);
     if (t->con == NULL || t->screen == NULL || t->pixels == NULL)
     {
         sx_console_destroy(t->con);
@@ -334,8 +357,9 @@ static Terminal *terminal_open(SxWm *wm, int number)
     }
     char title[SX_WM_TITLE_MAX + 1];
     (void)snprintf(title, sizeof title, "TERM %d", number);
-    if (sx_wm_open(wm, title, SX_CONTENT_TERMINAL, t, TERM_BASE_W, TERM_BASE_H, TERM_DEF_SCALE,
-                   s_login) < 0)
+    const int id = sx_wm_open(wm, title, SX_CONTENT_TERMINAL, t, TERM_BASE_W, TERM_BASE_H,
+                              TERM_DEF_SCALE, s_login);
+    if (id < 0)
     {
         sx_console_destroy(t->con);
         SDL_free(t->screen);
@@ -343,12 +367,13 @@ static Terminal *terminal_open(SxWm *wm, int number)
         SDL_free(t);
         return NULL;
     }
+    (void)sx_wm_set_keyboard_box(wm, id, true); /* opens its on-screen keyboard */
     t->session = sx_session_create(s_runner, t->con, login_user_name(), s_login); /* NULL: no runner */
     if (t->session != NULL)
     {
-        /* What MON 16B tells a program: the window is a TDV 2200 (ndmonlib's own default is 6,
-         * a VT100). */
-        (void)sx_session_set_terminal_type(s_runner, t->session, TERM_TYPE_TDV);
+        /* What MON 16B tells a program: the window is a TDV 2200 of 25 lines, type 103
+         * (ndmonlib's own default is 6, a VT100). */
+        (void)sx_session_set_window_type(s_runner, t->session);
     }
     t->shell = SDL_CreateThread(shell_thread, "shell", t);
     if (t->shell == NULL)
@@ -464,6 +489,75 @@ static void draw_tasks(SDL_Renderer *r, SxRect area, float scale)
     SDL_SetRenderScale(r, 1.0f, 1.0f);
 }
 
+/* The scale of a keyboard window as rt_vk_render takes it. */
+static int keyboard_percent(float scale)
+{
+    const int percent = (int)((scale * 100.0f) + 0.5f);
+    return SDL_clamp(percent, RT_VK_PERCENT_MIN, RT_VK_PERCENT_MAX);
+}
+
+/* The pixels and texture of a keyboard window for the window's scale now; false when there is
+ * no memory for them. */
+static bool keyboard_pixels(SDL_Renderer *r, KeyboardWin *kw, float scale)
+{
+    const int percent = keyboard_percent(scale);
+    if (percent != kw->percent || kw->pixels == NULL)
+    {
+        int w = 0;
+        int h = 0;
+        rt_vk_render_size(percent, &w, &h);
+        SDL_free(kw->pixels);
+        kw->pixels = SDL_calloc((size_t)w * (size_t)h, sizeof *kw->pixels);
+        if (kw->texture != NULL)
+        {
+            SDL_DestroyTexture(kw->texture);
+            kw->texture = NULL;
+        }
+        kw->percent = percent;
+        kw->pix_w = w;
+        kw->pix_h = h;
+        kw->drawn = false;
+    }
+    if (kw->pixels != NULL && kw->texture == NULL)
+    {
+        kw->texture = SDL_CreateTexture(r, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_STREAMING,
+                                        kw->pix_w, kw->pix_h);
+        (void)SDL_SetTextureScaleMode(kw->texture, SDL_SCALEMODE_NEAREST);
+        kw->drawn = false;
+    }
+    return kw->pixels != NULL && kw->texture != NULL;
+}
+
+/* A terminal's on-screen keyboard: drawn again when the keyboard's state (SHIFT, CAPS, the key
+ * held), a lamp of the terminal, the scale, or the half second of the blinking changed. */
+static void draw_keyboard(SDL_Renderer *r, const SxWindow *win)
+{
+    KeyboardWin *kw = win->content;
+    const SxRect area = sx_wm_content_rect(win);
+    if (kw->term == NULL || !keyboard_pixels(r, kw, win->scale))
+    {
+        fill(r, area, 40, 40, 40);
+        return;
+    }
+    const Terminal *t = kw->term;
+    const uint32_t now = (uint32_t)SDL_GetTicks();
+    if (!kw->drawn || SDL_memcmp(&kw->state, &t->keyboard, sizeof kw->state) != 0 ||
+        SDL_memcmp(kw->lamps, t->screen->lamps, sizeof kw->lamps) != 0 ||
+        kw->blink != now / 500u)
+    {
+        const RtSurface surface = {kw->pixels, kw->pix_w, kw->pix_h, (size_t)kw->pix_w * 4u,
+                                   RT_PIXEL_ARGB32};
+        (void)rt_vk_render(&t->keyboard, t->screen->lamps, kw->percent, now, &surface);
+        (void)SDL_UpdateTexture(kw->texture, NULL, kw->pixels, kw->pix_w * 4);
+        kw->state = t->keyboard;
+        SDL_memcpy(kw->lamps, t->screen->lamps, sizeof kw->lamps);
+        kw->blink = now / 500u;
+        kw->drawn = true;
+    }
+    const SDL_FRect dst = {(float)area.x, (float)area.y, (float)area.w, (float)area.h};
+    (void)SDL_RenderTexture(r, kw->texture, NULL, &dst);
+}
+
 static void draw_window(SDL_Renderer *r, const SxWindow *win, bool front)
 {
     fill(r, win->frame, 90, 90, 90); /* border */
@@ -496,6 +590,12 @@ static void draw_window(SDL_Renderer *r, const SxWindow *win, bool front)
         fill(r, box, 170, 40, 40);
         text(r, box.x + 3, box.y + 3, "x");
     }
+    box = sx_wm_box_rect(win, SX_HIT_KEYBOARD);
+    if (box.w > 0)
+    {
+        fill(r, box, 80, 80, 100);
+        text(r, box.x + 3, box.y + 3, "K");
+    }
     if (win->kind == SX_CONTENT_TASKS)
     {
         draw_tasks(r, sx_wm_content_rect(win), win->scale);
@@ -507,6 +607,10 @@ static void draw_window(SDL_Renderer *r, const SxWindow *win, bool front)
     else if (win->kind == SX_CONTENT_FILES)
     {
         sx_files_draw(r, ((const FilesWin *)win->content)->files, sx_wm_content_rect(win));
+    }
+    else if (win->kind == SX_CONTENT_KEYBOARD)
+    {
+        draw_keyboard(r, win);
     }
     else if (win->kind == SX_CONTENT_TERMINAL)
     {
@@ -586,6 +690,42 @@ static void draw(SDL_Renderer *r, SxWm *wm, bool blink)
     SDL_RenderPresent(r);
 }
 
+/* The end of a keyboard window's contents; its terminal no longer has one. */
+static void keyboard_free(KeyboardWin *kw)
+{
+    if (kw == NULL)
+    {
+        return;
+    }
+    if (kw->term != NULL)
+    {
+        kw->term->keyboard_window = 0;
+        kw->term->keyboard.held = 0;
+    }
+    if (kw->texture != NULL)
+    {
+        SDL_DestroyTexture(kw->texture);
+    }
+    SDL_free(kw->pixels);
+    SDL_free(kw);
+}
+
+/* A terminal ends: its keyboard window is hidden at once and closed by keyboards_sync. It is not
+ * closed here, since the callers walk the window list while they close windows. */
+static void keyboard_orphan(SxWm *wm, Terminal *t)
+{
+    SxWindow *kwin = (t != NULL) ? sx_wm_find(wm, t->keyboard_window) : NULL;
+    if (kwin != NULL && kwin->kind == SX_CONTENT_KEYBOARD)
+    {
+        ((KeyboardWin *)kwin->content)->term = NULL;
+        (void)sx_wm_set_hidden(wm, kwin->id, true);
+    }
+    if (t != NULL)
+    {
+        t->keyboard_window = 0;
+    }
+}
+
 /* Close a window and stop what runs in it. */
 static void close_window(SxWm *wm, int id)
 {
@@ -596,8 +736,11 @@ static void close_window(SxWm *wm, int id)
     }
     Terminal *t = (win->kind == SX_CONTENT_TERMINAL) ? (Terminal *)win->content : NULL;
     FilesWin *fw = (win->kind == SX_CONTENT_FILES) ? (FilesWin *)win->content : NULL;
+    KeyboardWin *kw = (win->kind == SX_CONTENT_KEYBOARD) ? (KeyboardWin *)win->content : NULL;
     (void)sx_wm_close(wm, id);
+    keyboard_orphan(wm, t);
     terminal_end(t);
+    keyboard_free(kw);
     if (fw != NULL)
     {
         (void)sx_program_closed(s_subsystems, fw->number); /* started by this window: it is there */
@@ -1954,7 +2097,7 @@ static void terminal_text(SxWm *wm, const char *utf8)
         return;
     }
     const RtModel model = sx_console_model(t->con);
-    const RtLanguage lang = (model == RT_MODEL_VT100) ? RT_LANG_USASCII : RT_LANG_NORWEGIAN;
+    const RtLanguage lang = (model == RT_MODEL_VT100) ? RT_LANG_USASCII : sx_console_language(t->con);
     const char *p = utf8;
     while (*p != '\0')
     {
@@ -2382,6 +2525,93 @@ static void program_text(uint32_t window, const char *utf8)
     }
 }
 
+/* Open a terminal's on-screen keyboard, or bring the open one to the front. Its own small
+ * window, as wide as the terminal at the default scale, that never takes the keyboard. */
+static void keyboard_open(SxWm *wm, const SxWindow *term_win)
+{
+    Terminal *t = (term_win != NULL && term_win->kind == SX_CONTENT_TERMINAL)
+                      ? (Terminal *)term_win->content
+                      : NULL;
+    if (t == NULL || sx_console_model(t->con) != RT_MODEL_TDV2200)
+    {
+        return; /* rt_vkeyboard.h: the keyboard of a TDV 2200 only */
+    }
+    if (t->keyboard_window != 0)
+    {
+        (void)sx_wm_raise(wm, t->keyboard_window);
+        return;
+    }
+    KeyboardWin *kw = SDL_calloc(1, sizeof *kw);
+    if (kw == NULL)
+    {
+        return;
+    }
+    kw->term = t;
+    int w = 0;
+    int h = 0;
+    rt_vk_render_size(100, &w, &h);
+    const float scale = SDL_clamp((TERM_BASE_W * TERM_DEF_SCALE) / (float)w,
+                                  RT_VK_PERCENT_MIN / 100.0f, RT_VK_PERCENT_MAX / 100.0f);
+    char title[SX_WM_TITLE_MAX + 1];
+    (void)snprintf(title, sizeof title, "KEYBOARD TERM %d", t->number);
+    const int id = sx_wm_open(wm, title, SX_CONTENT_KEYBOARD, kw, w, h, scale, term_win->session);
+    if (id < 0)
+    {
+        SDL_free(kw);
+        return;
+    }
+    (void)sx_wm_set_no_focus(wm, id, true);
+    t->keyboard_window = id;
+}
+
+/* A click on an on-screen keyboard: the key under the mouse is shown held and pressed
+ * (sx_console_vk_press: at the @ prompt the line editor's keys, while a program runs the bytes
+ * the TDV sends). */
+static void keyboard_click(const SxWindow *win, int x, int y)
+{
+    KeyboardWin *kw = win->content;
+    const SxRect rc = sx_wm_content_rect(win);
+    if (kw->term == NULL || rc.w <= 0 || rc.h <= 0 || kw->pix_w <= 0)
+    {
+        return;
+    }
+    /* From the window's pixels to the drawing's: the texture is stretched over the contents. */
+    const int px = ((x - rc.x) * kw->pix_w) / rc.w;
+    const int py = ((y - rc.y) * kw->pix_h) / rc.h;
+    const int index = rt_vk_render_at(kw->percent, px, py);
+    if (index >= 0)
+    {
+        kw->term->keyboard.held = index + 1;
+        (void)sx_console_vk_press(kw->term->con, &kw->term->keyboard, index);
+    }
+}
+
+/* The mouse button is up: no key of any on-screen keyboard is held. */
+static void keyboards_release(SxWm *wm)
+{
+    for (size_t i = 0; i < wm->count; i++)
+    {
+        const SxWindow *win = &wm->windows[i];
+        if (win->kind == SX_CONTENT_KEYBOARD && ((KeyboardWin *)win->content)->term != NULL)
+        {
+            ((KeyboardWin *)win->content)->term->keyboard.held = 0;
+        }
+    }
+}
+
+/* Once a frame: close the keyboard windows whose terminal has ended (keyboard_orphan). */
+static void keyboards_sync(SxWm *wm)
+{
+    for (size_t i = wm->count; i > 0; i--)
+    {
+        const SxWindow *win = &wm->windows[i - 1];
+        if (win->kind == SX_CONTENT_KEYBOARD && ((KeyboardWin *)win->content)->term == NULL)
+        {
+            close_window(wm, win->id);
+        }
+    }
+}
+
 static void mouse_down(SxWm *wm, int x, int y, int clicks, int *next_number)
 {
     SxHit hit = sx_wm_mouse_down(wm, x, y, clicks);
@@ -2402,10 +2632,18 @@ static void mouse_down(SxWm *wm, int x, int y, int clicks, int *next_number)
             close_window(wm, hit.window_id);
         }
     }
+    else if (hit.kind == SX_HIT_KEYBOARD)
+    {
+        keyboard_open(wm, sx_wm_find(wm, hit.window_id));
+    }
     else if (hit.kind == SX_HIT_CONTENT)
     {
         SxWindow *win = sx_wm_find(wm, hit.window_id);
-        if (win != NULL && win->kind == SX_CONTENT_PROGRAM)
+        if (win != NULL && win->kind == SX_CONTENT_KEYBOARD)
+        {
+            keyboard_click(win, x, y);
+        }
+        else if (win != NULL && win->kind == SX_CONTENT_PROGRAM)
         {
             const SxRect rc = sx_wm_content_rect(win);
             sx_win_click(s_win, (uint32_t)(uintptr_t)win->content, x - rc.x, y - rc.y, clicks,
@@ -2541,6 +2779,7 @@ static void handle_event(const SDL_Event *ev, SxWm *wm, int *next_number)
         break;
     case SDL_EVENT_MOUSE_BUTTON_UP:
         sx_wm_mouse_up(wm);
+        keyboards_release(wm);
         program_release(wm, (int)ev->button.x, (int)ev->button.y, ev->button.button);
         break;
     case SDL_EVENT_CLIPBOARD_UPDATE:
@@ -2573,6 +2812,17 @@ static void handle_event(const SDL_Event *ev, SxWm *wm, int *next_number)
         break;
     default:
         break;
+    }
+}
+
+/* The keyboard language of the terminal windows from (SYSTEM)KEYBOARD:SXCF; a refused file is
+ * named in the log and the language stays Norwegian. NULL kernel: no SINTRAN core, Norwegian. */
+static void keyboard_language_read(SxKernel *kernel)
+{
+    char why[256] = "";
+    if (kernel != NULL && sx_keyboard_setting(kernel, &s_language, why, sizeof why) != 0)
+    {
+        SDL_Log("keyboard language Norwegian: %s", why);
     }
 }
 
@@ -2692,6 +2942,7 @@ int main(int argc, char *argv[])
         SDL_Log("the ND-100 machine did not start: %s", why);
     }
     sx_runner_set_procs(s_runner, s_procs);
+    keyboard_language_read(core_up ? kernel : NULL);
     bool login_ok = true; /* a refused --user ends sintranx */
     static SxWm wm;
     sx_wm_init(&wm, DESK_W, DESK_H);
@@ -2777,6 +3028,7 @@ int main(int argc, char *argv[])
         }
         ui_run_queue(&wm, &next_number);
         close_exited(&wm);
+        keyboards_sync(&wm);
         sx_programs_reap(s_subsystems, false);
         files_close_stopped(&wm);
         win_sync(&wm);

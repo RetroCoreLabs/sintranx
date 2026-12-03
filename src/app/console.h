@@ -148,7 +148,10 @@ int sx_console_host_key(SxConsole *c, int host, unsigned mods, int shell_key);
  * @brief A key of the on-screen TDV 2200 keyboard was pressed (rt_vkeyboard_press). Its bytes
  *        go in; a PUSH key sends what the terminal holds for it; CLEAR is carried out by the
  *        terminal. Other keys the terminal acts on itself (print, menu, BREAK, on line) do
- *        nothing here.
+ *        nothing here. At the @ prompt (not bytes only) the line editor gets its own keys: the
+ *        cursor and editing keys as SX_KEY_ codes (by the PC key with the same label,
+ *        RtKeyInfo.host), a key of one byte as that byte (RETURN CR, letters in the 7-bit
+ *        national code), and a key of several bytes (a function key) nothing.
  * @param c        The console.
  * @param keyboard The keyboard's state, changed (SHIFT, CTRL, CAPS, LOCK).
  * @param index    Key of rt_vkeyboard_key.
@@ -156,6 +159,34 @@ int sx_console_host_key(SxConsole *c, int host, unsigned mods, int shell_key);
  *         here; -1 for bad arguments or when the bytes did not fit.
  */
 int sx_console_vk_press(SxConsole *c, RtVKeyboard *keyboard, int index);
+
+/**
+ * @brief A TDV 2200 key pressed by its number (rt_keys_find_name, for the MCP tool
+ *        terminal_send), as the on-screen keyboard presses it: function keys give their
+ *        extended codes in both modes (rt_vkeyboard_press), the console's language. While a
+ *        program runs its bytes go in; a PUSH key sends what the terminal holds for it. At the
+ *        @ prompt see sx_console_vk_press.
+ * @param c    The console.
+ * @param key  The key's number, 0 to rt_keys_count() - 1.
+ * @param mods RT_MOD_ bits held.
+ * @return As sx_console_vk_press; -1 also for a key number outside the keyboard.
+ */
+int sx_console_tdv_key(SxConsole *c, int key, unsigned mods);
+
+/**
+ * @brief Set the console's keyboard language (the system setting, session/keyboard_setting.h):
+ *        what the TDV 2200's keys and typed national letters send. Norwegian until set.
+ * @param c        The console; NULL does nothing.
+ * @param language A language below RT_LANG_COUNT; another value changes nothing.
+ */
+void sx_console_set_language(SxConsole *c, RtLanguage language);
+
+/**
+ * @brief The console's keyboard language.
+ * @param c The console.
+ * @return The language; RT_LANG_NORWEGIAN when c is NULL.
+ */
+RtLanguage sx_console_language(SxConsole *c);
 
 /**
  * @brief Take the oldest key waiting; wait until there is one.

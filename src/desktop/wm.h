@@ -69,7 +69,8 @@ typedef enum
     SX_CONTENT_TERMINAL = 0,
     SX_CONTENT_TASKS, /* the task manager: a text list, no keyboard */
     SX_CONTENT_FILES,  /* the file browser (apps/files.h): mouse, no keyboard yet */
-    SX_CONTENT_PROGRAM /* a window a program opened with MON 175B (win/wincall.h) */
+    SX_CONTENT_PROGRAM, /* a window a program opened with MON 175B (win/wincall.h) */
+    SX_CONTENT_KEYBOARD /* a terminal's on-screen TDV 2200 keyboard: mouse only */
 } SxContentKind;
 
 typedef struct
@@ -98,6 +99,8 @@ typedef struct
     int open_w; /* the base size the window opened with */
     int open_h;
     bool hidden; /* not on the desktop, no taskbar button (sx_wm_set_hidden) */
+    bool no_focus;     /* never has the keyboard, also in front (sx_wm_set_no_focus) */
+    bool keyboard_box; /* the title bar has the keyboard box (sx_wm_set_keyboard_box) */
     SxContentKind kind;
     uint32_t session; /* the session it belongs to; shown only while the desktop shows that one */
     void *content; /* owned by the caller, not by the window manager */
@@ -116,7 +119,8 @@ typedef enum
     SX_HIT_MENU_ITEM,    /* an item of the open start menu: SxHit.item; -1 a dividing line */
     SX_HIT_TASK_BUTTON,  /* a window's taskbar button */
     SX_HIT_TASKBAR,      /* the taskbar where there is no button */
-    SX_HIT_RESIZE        /* a resizable window's right or bottom border or that corner */
+    SX_HIT_RESIZE,       /* a resizable window's right or bottom border or that corner */
+    SX_HIT_KEYBOARD      /* a window's keyboard box: open its on-screen keyboard */
 } SxHitKind;
 
 typedef struct
@@ -291,6 +295,27 @@ int sx_wm_move_resize(SxWm *wm, int id, int x, int y, int w, int h);
 int sx_wm_set_hidden(SxWm *wm, int id, bool hidden);
 
 /**
+ * @brief Say that a window never takes the keyboard (the on-screen keyboard). It is raised by a
+ *        click as any window, but sx_wm_focused passes over it: the keys go on to the window
+ *        below it.
+ * @param wm       The window manager.
+ * @param id       The window.
+ * @param no_focus true: never the keyboard.
+ * @return 0, or -1 when there is no such window.
+ */
+int sx_wm_set_no_focus(SxWm *wm, int id, bool no_focus);
+
+/**
+ * @brief Give a window's title bar the keyboard box, left of the minimise box, or take it away.
+ *        A click on it is SX_HIT_KEYBOARD.
+ * @param wm The window manager.
+ * @param id The window.
+ * @param on true: the box is there.
+ * @return 0, or -1 when there is no such window.
+ */
+int sx_wm_set_keyboard_box(SxWm *wm, int id, bool on);
+
+/**
  * @brief Change a window's title.
  * @param wm    The window manager.
  * @param id    The window.
@@ -300,7 +325,8 @@ int sx_wm_set_hidden(SxWm *wm, int id, bool hidden);
 int sx_wm_set_title(SxWm *wm, int id, const char *title);
 
 /**
- * @brief The window with the keyboard: the front-most one that is not minimised or hidden.
+ * @brief The window with the keyboard: the front-most one that is not minimised or hidden
+ *        and not set no-focus (sx_wm_set_no_focus).
  * @param wm The window manager.
  * @return The window, or NULL when every window is minimised or hidden, or there is none.
  */

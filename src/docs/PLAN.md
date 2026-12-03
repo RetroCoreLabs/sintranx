@@ -18,10 +18,9 @@ nd-lang `docs/plan-modern-sintran.md`.
 
 ## Terminal emulation (after the editor and graphics; owner, 2026-12-02)
 
-- The terminal window needs VT100 (terminal type 6) or, better, TDV 2200 (terminal type 93), and the
-  virtual keyboard. Window size: 80 x 25 for TDV, 80 x 24 for VT100. Today it is plain text
-  80 x 24 (BUGS S15).
-- The TDV emulation in C: an agent of its own, from the RetroTermWeb repository.
+- The on-screen keyboard window (the K box in a terminal's title bar) has no test that clicks it:
+  the window manager's part and the console's part are unit tested, the clicks in main.c are not.
+- A VT100 window (an ssh line) has no on-screen keyboard: RetroTermWeb has only the TDV 2200's.
 
 ## Inspector: the debugger tool for SYSTEM (owner, 2026-12-02)
 

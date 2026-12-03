@@ -30,6 +30,7 @@
 #include <SDL3/SDL.h>
 
 #include "cJSON.h"
+#include "retroterm/rt_keys.h"
 
 #define MAX_TERMINALS 64
 #define MAX_REQUEST (1024 * 1024) /* largest request body taken */
@@ -211,7 +212,9 @@ static const ToolInfo TOOLS[] = {
      "\"required\":[\"terminal\"]}"},
     {"terminal_send",
      "Type into a terminal: the text as keys (use \\r for RETURN), then the named keys "
-     "(UP, DOWN, LEFT, RIGHT, HOME, END, DELETE, RETURN, ESCAPE, BACKSPACE, TAB).",
+     "(UP, DOWN, LEFT, RIGHT, HOME, END, DELETE, RETURN, ESCAPE, BACKSPACE, TAB, or any key "
+     "of the TDV 2200 by its Norwegian or English name: MERK, FELT, SLUTT, HELP, P1 ...; "
+     "at the @ prompt a key of several bytes does nothing).",
      "{\"type\":\"object\",\"properties\":{\"terminal\":{\"type\":\"integer\"},"
      "\"text\":{\"type\":\"string\"},\"keys\":{\"type\":\"array\",\"items\":{\"type\":"
      "\"string\"}}},\"required\":[\"terminal\"]}"},
@@ -349,11 +352,16 @@ static cJSON *tool_send(SxConsole *con, const cJSON *args)
     cJSON_ArrayForEach(k, keys)
     {
         const int key = cJSON_IsString(k) ? named_key(k->valuestring) : -1;
-        if (key < 0)
+        /* Not one of the names above: a key of the TDV 2200 (rt_keys_find_name), pressed as
+         * the on-screen keyboard presses it. */
+        const int tdv = (key < 0 && cJSON_IsString(k)) ? rt_keys_find_name(k->valuestring) : -1;
+        if (key < 0 && tdv < 0)
         {
             return text_result("unknown key name", true);
         }
-        if (sx_console_put_key(con, (uint16_t)key) != 0)
+        const int rc = (key >= 0) ? sx_console_put_key(con, (uint16_t)key)
+                                  : sx_console_tdv_key(con, tdv, 0);
+        if (rc < 0)
         {
             return text_result("the terminal took no more keys (closed or full)", true);
         }

@@ -38,6 +38,7 @@ struct SxConsole
     size_t count;
     bool closed;
     bool bytes_only; /* sx_console_set_bytes_only */
+    RtLanguage language; /* sx_console_set_language; 0 is RT_LANG_NORWEGIAN */
     void (*output)(void *ctx, const char *text, size_t len); /* sx_console_set_output */
     void *output_ctx;
 };
@@ -198,7 +199,7 @@ static int host_key_bytes(SxConsole *c, int host, unsigned mods, uint8_t *out, s
         const RtKeyModes modes = rt_keys_modes(&state, RT_LANG_USASCII);
         return rt_keys_vt100_host(host, mods, &modes, out, cap);
     }
-    const RtKeyModes modes = rt_keys_modes(&state, RT_LANG_NORWEGIAN);
+    const RtKeyModes modes = rt_keys_modes(&state, c->language);
     const RtKeyPress press = rt_keys_tdv_host(host, mods, &modes, out, cap);
     if (press.bytes == RT_KEYS_E_PUSH)
     {
@@ -251,30 +252,75 @@ int sx_console_host_key(SxConsole *c, int host, unsigned mods, int shell_key)
     return rc;
 }
 
-int sx_console_vk_press(SxConsole *c, RtVKeyboard *keyboard, int index)
+/* The line editor's key for a key of the TDV keyboard at the @ prompt: the cursor and editing
+ * keys by the PC key with the same label (RtKeyInfo.host), a key of one byte as that byte;
+ * -1 for a key of several bytes (a function key), which the line editor has no use for. */
+static int prompt_key(int key, const uint8_t *bytes, size_t n)
 {
-    if (c == NULL || keyboard == NULL)
+    const RtKeyInfo *info = rt_keys_info(key);
+    switch ((info != NULL) ? info->host : 0)
+    {
+    case RT_HOST_UP:
+        return (int)SX_KEY_UP;
+    case RT_HOST_DOWN:
+        return (int)SX_KEY_DOWN;
+    case RT_HOST_LEFT:
+        return (int)SX_KEY_LEFT;
+    case RT_HOST_RIGHT:
+        return (int)SX_KEY_RIGHT;
+    case RT_HOST_HOME:
+        return (int)SX_KEY_HOME;
+    case RT_HOST_END:
+        return (int)SX_KEY_END;
+    case RT_HOST_DELETE:
+        return (int)SX_KEY_DELETE;
+    default:
+        break;
+    }
+    return (n == 1) ? bytes[0] : -1;
+}
+
+/* The bytes of a TDV key into the keys: while a program runs as they are; at the @ prompt as
+ * prompt_key gives them. 0, 1 when nothing goes in, -1 when they did not fit. Lock held. */
+static int deliver(SxConsole *c, int key, const uint8_t *bytes, size_t n)
+{
+    if (c->bytes_only)
+    {
+        return ring_put_bytes(c, bytes, n);
+    }
+    const int shell_key = prompt_key(key, bytes, n);
+    if (shell_key < 0)
+    {
+        return 1;
+    }
+    if (c->closed || c->count >= SX_CONSOLE_KEYS)
     {
         return -1;
     }
-    uint8_t out[RT_KEYS_MAX];
+    c->keys[(c->head + c->count) % SX_CONSOLE_KEYS] = (uint16_t)shell_key;
+    c->count++;
+    SDL_BroadcastCondition(c->key_ready);
+    return 0;
+}
+
+/* What a press of a TDV key does (sx_console_vk_press, sx_console_tdv_key). Lock held. */
+static int press_result(SxConsole *c, const RtKeyPress *press, const uint8_t *out)
+{
     int rc = 1;
-    SDL_LockMutex(c->lock);
-    const RtKeyPress press = rt_vkeyboard_press(keyboard, index, 0, out, sizeof out);
-    if (press.bytes > 0)
+    if (press->bytes > 0)
     {
-        rc = ring_put_bytes(c, out, (size_t)press.bytes);
+        rc = deliver(c, press->key, out, (size_t)press->bytes);
     }
-    else if (press.bytes == RT_KEYS_E_PUSH)
+    else if (press->bytes == RT_KEYS_E_PUSH)
     {
         size_t n = 0;
-        const uint8_t *push = rt_term_push_key(c->term, press.push, &n);
-        rc = (push != NULL && n > 0) ? ring_put_bytes(c, push, n) : 1;
+        const uint8_t *push = rt_term_push_key(c->term, press->push, &n);
+        rc = (push != NULL && n > 0) ? deliver(c, press->key, push, n) : 1;
     }
-    else if (press.bytes == RT_KEYS_E_LOCAL)
+    else if (press->bytes == RT_KEYS_E_LOCAL)
     {
         rc = 1;
-        if (press.local == RT_LOCAL_CLEAR)
+        if (press->local == RT_LOCAL_CLEAR)
         {
             rt_term_clear_key(c->term);
             c->changed = true;
@@ -282,18 +328,80 @@ int sx_console_vk_press(SxConsole *c, RtVKeyboard *keyboard, int index)
             SDL_BroadcastCondition(c->grid_changed);
             rc = 0;
         }
-        else if (press.local == RT_LOCAL_SHIFT || press.local == RT_LOCAL_CTRL ||
-                 press.local == RT_LOCAL_CAPS || press.local == RT_LOCAL_LOCK)
-        {
-            rc = 0; /* the keyboard's own state changed */
-        }
     }
-    else if (press.bytes == RT_KEYS_E_ARGUMENT)
+    else if (press->bytes == RT_KEYS_E_ARGUMENT)
     {
         rc = -1;
     }
+    return rc;
+}
+
+int sx_console_vk_press(SxConsole *c, RtVKeyboard *keyboard, int index)
+{
+    if (c == NULL || keyboard == NULL)
+    {
+        return -1;
+    }
+    uint8_t out[RT_KEYS_MAX];
+    SDL_LockMutex(c->lock);
+    const RtKeyPress press = rt_vkeyboard_press(keyboard, index, 0, out, sizeof out);
+    int rc = press_result(c, &press, out);
+    if (press.bytes == RT_KEYS_E_LOCAL &&
+        (press.local == RT_LOCAL_SHIFT || press.local == RT_LOCAL_CTRL ||
+         press.local == RT_LOCAL_CAPS || press.local == RT_LOCAL_LOCK))
+    {
+        rc = 0; /* the keyboard's own state changed */
+    }
     SDL_UnlockMutex(c->lock);
     return rc;
+}
+
+int sx_console_tdv_key(SxConsole *c, int key, unsigned mods)
+{
+    if (c == NULL || key < 0 || key >= rt_keys_count())
+    {
+        return -1;
+    }
+    uint8_t out[RT_KEYS_MAX];
+    SDL_LockMutex(c->lock);
+    /* Extended codes in both modes, as the on-screen keyboard (rt_vkeyboard_press). */
+    const RtKeyModes modes = {.extended = true, .language = c->language};
+    RtKeyPress press = {.key = key, .mods = mods};
+    press.bytes = rt_keys_tdv_press(key, mods, &modes, out, sizeof out);
+    if (press.bytes == RT_KEYS_E_LOCAL)
+    {
+        press.local = rt_keys_local(key, mods);
+    }
+    if (press.bytes == RT_KEYS_E_PUSH)
+    {
+        press.push = rt_keys_push_number(key, mods);
+    }
+    const int rc = press_result(c, &press, out);
+    SDL_UnlockMutex(c->lock);
+    return rc;
+}
+
+void sx_console_set_language(SxConsole *c, RtLanguage language)
+{
+    if (c == NULL || (int)language < 0 || language >= RT_LANG_COUNT)
+    {
+        return;
+    }
+    SDL_LockMutex(c->lock);
+    c->language = language;
+    SDL_UnlockMutex(c->lock);
+}
+
+RtLanguage sx_console_language(SxConsole *c)
+{
+    if (c == NULL)
+    {
+        return RT_LANG_NORWEGIAN;
+    }
+    SDL_LockMutex(c->lock);
+    const RtLanguage language = c->language;
+    SDL_UnlockMutex(c->lock);
+    return language;
 }
 
 int sx_console_put_key(SxConsole *c, uint16_t key)

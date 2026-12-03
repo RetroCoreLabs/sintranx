@@ -117,7 +117,8 @@ target_include_directories(sxrun PUBLIC run)
 target_link_libraries(sxrun PUBLIC sxconsole sxkernel sxproc sxsubsys PRIVATE sxnd100 sxnd500 sxnativesub mon house_warnings)
 
 # The group ADMIN and the files of SYSTEM that say what sintranx does (session/admin.h).
-target_sources(sxrun PRIVATE session/admin.c session/system_file.c)
+target_sources(sxrun PRIVATE session/admin.c session/system_file.c session/keyboard_setting.c)
+target_include_directories(sxrun PUBLIC session)
 
 # The password hash is made slow on purpose (600000 rounds). In an unoptimised build one check
 # takes seconds, so this one file is always optimised.

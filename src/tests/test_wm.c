@@ -601,7 +601,43 @@ static void test_wm_sessions(void)
     CHECK(sx_wm_focused(&g_wm)->id == b && sx_wm_find(&g_wm, b)->frame.x == title.x);
 }
 
+/* A window that takes no keyboard (the on-screen keyboard): in front after a click, but the
+ * window below it keeps the keyboard. */
+static void test_wm_no_focus(void)
+{
+    sx_wm_init(&g_wm, 1600, 1000);
+    const int term = open_one("TERM 1");
+    const int kb = sx_wm_open(&g_wm, "KEYS", SX_CONTENT_KEYBOARD, NULL, 300, 100, 1.0f, 0);
+    CHECK(sx_wm_set_no_focus(&g_wm, kb, true) == 0);
+    CHECK(sx_wm_focused(&g_wm)->id == term);
+    const SxRect f = sx_wm_find(&g_wm, kb)->frame;
+    CHECK(sx_wm_mouse_down(&g_wm, f.x + 50, f.y + f.h - 10, 1).kind == SX_HIT_CONTENT);
+    sx_wm_mouse_up(&g_wm);
+    CHECK(g_wm.windows[g_wm.count - 1].id == kb); /* raised */
+    CHECK(sx_wm_focused(&g_wm)->id == term);
+    CHECK(sx_wm_set_no_focus(&g_wm, 999, true) == -1);
+    /* Only a no-focus window on the desktop: nothing has the keyboard. */
+    CHECK(sx_wm_close(&g_wm, term) == 0);
+    CHECK(sx_wm_focused(&g_wm) == NULL);
+}
+
+/* The keyboard box: on a window that asks for it, left of the minimise box. */
+static void test_wm_keyboard_box(void)
+{
+    sx_wm_init(&g_wm, 1600, 1000);
+    const int id = open_one("TERM 1");
+    CHECK(sx_wm_box_rect(sx_wm_find(&g_wm, id), SX_HIT_KEYBOARD).w == 0);
+    CHECK(sx_wm_set_keyboard_box(&g_wm, id, true) == 0);
+    const SxRect kb = sx_wm_box_rect(sx_wm_find(&g_wm, id), SX_HIT_KEYBOARD);
+    const SxRect mn = sx_wm_box_rect(sx_wm_find(&g_wm, id), SX_HIT_MINIMIZE);
+    CHECK(kb.w == SX_WM_BOX && kb.x + kb.w < mn.x && kb.y == mn.y);
+    CHECK(sx_wm_hit(&g_wm, kb.x + 2, kb.y + 2).kind == SX_HIT_KEYBOARD);
+    CHECK(sx_wm_set_keyboard_box(&g_wm, 999, true) == -1);
+}
+
 const TestCase wm_tests[] = {
+    {"wm_no_focus", test_wm_no_focus},
+    {"wm_keyboard_box", test_wm_keyboard_box},
     {"wm_boxes", test_wm_boxes},
     {"wm_start_menu", test_wm_start_menu},
     {"wm_menu_line", test_wm_menu_line},
