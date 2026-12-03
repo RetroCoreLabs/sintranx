@@ -183,29 +183,15 @@ void sx_mcp_remove_terminal(SxMcp *m, int number)
 
 /* ---- the screen as text ---- */
 
-/* The 25 rows, trailing blanks cut, joined with LF. out must hold SX_CONSOLE_ROWS *
- * (SX_CONSOLE_COLS + 1) + 1 bytes. Returns the change count of the copy. */
+#define SCREEN_BYTES SX_CONSOLE_TEXT_MAX
+
+/* The rows of the terminal's screen (25 on a TDV 2200, 24 on a VT100) as UTF-8, trailing
+ * blanks cut, each ended by LF (sx_console_read_text). out must hold SCREEN_BYTES bytes.
+ * Returns the change count of the copy. */
 static uint64_t screen_text(SxConsole *con, char *out, int *col, int *row)
 {
-    char grid[SX_CONSOLE_ROWS][SX_CONSOLE_COLS];
-    const uint64_t gen = sx_console_read_grid(con, grid, col, row);
-    size_t n = 0;
-    for (int r = 0; r < SX_CONSOLE_ROWS; r++)
-    {
-        int len = SX_CONSOLE_COLS;
-        while (len > 0 && grid[r][len - 1] == ' ')
-        {
-            len--;
-        }
-        memcpy(out + n, grid[r], (size_t)len);
-        n += (size_t)len;
-        out[n++] = '\n';
-    }
-    out[n] = '\0';
-    return gen;
+    return sx_console_read_text(con, out, SCREEN_BYTES, col, row);
 }
-
-#define SCREEN_BYTES (SX_CONSOLE_ROWS * (SX_CONSOLE_COLS + 1) + 1)
 
 /* ---- the tools ---- */
 
@@ -219,7 +205,8 @@ typedef struct
 static const ToolInfo TOOLS[] = {
     {"terminal_list", "List the terminal windows: their numbers (the id the other tools take).",
      "{\"type\":\"object\",\"properties\":{}}"},
-    {"terminal_readscreen", "The 25 lines of a terminal's screen and the cursor.",
+    {"terminal_readscreen",
+     "The lines of a terminal's screen (25 on a TDV 2200, 24 on a VT100) and the cursor.",
      "{\"type\":\"object\",\"properties\":{\"terminal\":{\"type\":\"integer\"}},"
      "\"required\":[\"terminal\"]}"},
     {"terminal_send",

@@ -1,5 +1,5 @@
 /*
- * console.c - one console window's text grid, cursor and typed-ahead keys (see console.h).
+ * console.c - one console window's terminal screen and typed-ahead keys (see console.h).
  *
  * SPDX-License-Identifier: GPL-2.0-only
  * Copyright (C) 2026 RetroCore Labs
@@ -7,6 +7,11 @@
  * This program is free software; you can redistribute it and/or modify it under the terms of
  * the GNU General Public License version 2 as published by the Free Software Foundation.
  * See the LICENSE file in the repository root.
+ *
+ * The screen is an RtTerm of the RetroTermWeb C library. The library has no lock
+ * (rt_screen.h): every call on the RtTerm is made here with the console's lock held, and its
+ * send callback (an answer of the terminal) runs inside rt_term_feed, so it puts the answer
+ * into the key ring without taking the lock again.
  */
 #include "console.h"
 
@@ -14,17 +19,17 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "retroterm/rt_term.h"
+
 struct SxConsole
 {
     SDL_Mutex *lock;
     SDL_Condition *key_ready;
     SDL_Condition *grid_changed; /* broadcast on every change of the grid, and at close */
 
-    char grid[SX_CONSOLE_ROWS][SX_CONSOLE_COLS];
-    int col;
-    int row;
-    uint64_t key_waits;
-    uint64_t wakes;       /* sx_console_wake calls: a waiting reader returns 0 */   /* sx_console_wait_keys calls that had to block (sx_console_key_waits) */
+    RtTerm *term; /* the screen; used only with lock held */
+    uint64_t key_waits;   /* sx_console_wait_keys calls that had to block (sx_console_key_waits) */
+    uint64_t wakes;       /* sx_console_wake calls: a waiting reader returns 0 */
     bool changed;         /* for the window's drawing: cleared by sx_console_snapshot */
     uint64_t generation;  /* for readers outside the window: counts every grid change */
 
@@ -37,7 +42,33 @@ struct SxConsole
     void *output_ctx;
 };
 
-SxConsole *sx_console_create(void)
+/* Put bytes into the key ring, all or none. Called with the lock held. */
+static int ring_put_bytes(SxConsole *c, const uint8_t *bytes, size_t len)
+{
+    if (c->closed || (SX_CONSOLE_KEYS - c->count) < len)
+    {
+        return -1;
+    }
+    for (size_t i = 0; i < len; i++)
+    {
+        c->keys[(c->head + c->count) % SX_CONSOLE_KEYS] = bytes[i];
+        c->count++;
+    }
+    if (len > 0)
+    {
+        SDL_BroadcastCondition(c->key_ready); /* a reader and a waiter may both wait */
+    }
+    return 0;
+}
+
+/* RtCallbacks.send: an answer of the terminal, as it goes on the line to the host. Runs inside
+ * rt_term_feed, with the console's lock held. An answer that does not fit is lost whole. */
+static void term_send(void *ctx, const uint8_t *data, size_t length)
+{
+    (void)ring_put_bytes(ctx, data, length);
+}
+
+SxConsole *sx_console_create_as(RtModel model, bool answers)
 {
     SxConsole *c = calloc(1, sizeof *c);
     if (c == NULL)
@@ -47,14 +78,33 @@ SxConsole *sx_console_create(void)
     c->lock = SDL_CreateMutex();
     c->key_ready = SDL_CreateCondition();
     c->grid_changed = SDL_CreateCondition();
-    if (c->lock == NULL || c->key_ready == NULL || c->grid_changed == NULL)
+    RtCallbacks callbacks;
+    memset(&callbacks, 0, sizeof callbacks);
+    callbacks.ctx = c;
+    callbacks.send = answers ? term_send : NULL; /* NULL: the terminal is silent */
+    c->term = rt_term_create(model, NULL, &callbacks);
+    if (c->lock == NULL || c->key_ready == NULL || c->grid_changed == NULL || c->term == NULL)
     {
         sx_console_destroy(c);
         return NULL;
     }
-    memset(c->grid, ' ', sizeof c->grid);
     c->changed = true;
     return c;
+}
+
+SxConsole *sx_console_create(void)
+{
+    return sx_console_create_as(RT_MODEL_TDV2200, true);
+}
+
+RtModel sx_console_model(SxConsole *c)
+{
+    return (c == NULL) ? RT_MODEL_TDV2200 : rt_term_model(c->term);
+}
+
+int sx_console_rows(SxConsole *c)
+{
+    return (c == NULL) ? 0 : rt_term_rows(c->term);
 }
 
 void sx_console_destroy(SxConsole *c)
@@ -63,6 +113,7 @@ void sx_console_destroy(SxConsole *c)
     {
         return;
     }
+    rt_term_destroy(c->term);
     if (c->key_ready != NULL)
     {
         SDL_DestroyCondition(c->key_ready);
@@ -78,26 +129,6 @@ void sx_console_destroy(SxConsole *c)
     free(c);
 }
 
-/* Move every row up one and blank the bottom row. Called with the lock held. */
-static void scroll_up(SxConsole *c)
-{
-    memmove(c->grid[0], c->grid[1], (size_t)(SX_CONSOLE_ROWS - 1) * SX_CONSOLE_COLS);
-    memset(c->grid[SX_CONSOLE_ROWS - 1], ' ', SX_CONSOLE_COLS);
-}
-
-/* Called with the lock held. */
-static void new_line(SxConsole *c)
-{
-    if (c->row == SX_CONSOLE_ROWS - 1)
-    {
-        scroll_up(c);
-    }
-    else
-    {
-        c->row++;
-    }
-}
-
 int sx_console_write(SxConsole *c, const char *text, size_t len)
 {
     if (c == NULL || (text == NULL && len > 0))
@@ -109,38 +140,21 @@ int sx_console_write(SxConsole *c, const char *text, size_t len)
     {
         c->output(c->output_ctx, text, len);
     }
-    for (size_t i = 0; i < len; i++)
+    uint8_t chunk[256];
+    size_t done = 0;
+    while (done < len)
     {
-        uint8_t ch = (uint8_t)((uint8_t)text[i] & 0x7Fu); /* drop the parity bit */
-        switch (ch)
+        size_t n = len - done;
+        if (n > sizeof chunk)
         {
-        case 0x0Du: /* CR, 015 */
-            c->col = 0;
-            break;
-        case 0x0Au: /* LF, 012 */
-            new_line(c);
-            break;
-        case 0x08u: /* BS, 010 */
-            if (c->col > 0)
-            {
-                c->col--;
-            }
-            break;
-        default:
-            if (ch < 0x20u || ch == 0x7Fu)
-            {
-                break; /* BEL and the other control bytes draw nothing */
-            }
-            if (c->col == SX_CONSOLE_COLS)
-            {
-                /* The line is full: the next character goes on a new line. */
-                c->col = 0;
-                new_line(c);
-            }
-            c->grid[c->row][c->col] = (char)ch;
-            c->col++;
-            break;
+            n = sizeof chunk;
         }
+        for (size_t i = 0; i < n; i++)
+        {
+            chunk[i] = (uint8_t)((uint8_t)text[done + i] & 0x7Fu); /* drop the parity bit */
+        }
+        rt_term_feed(c->term, chunk, n);
+        done += n;
     }
     c->changed = true;
     c->generation++;
@@ -160,6 +174,126 @@ void sx_console_set_output(SxConsole *c, void (*fn)(void *ctx, const char *text,
     c->output = fn;
     c->output_ctx = ctx;
     SDL_UnlockMutex(c->lock);
+}
+
+int sx_console_put_bytes(SxConsole *c, const uint8_t *bytes, size_t len)
+{
+    if (c == NULL || (bytes == NULL && len > 0))
+    {
+        return -1;
+    }
+    SDL_LockMutex(c->lock);
+    const int rc = ring_put_bytes(c, bytes, len);
+    SDL_UnlockMutex(c->lock);
+    return rc;
+}
+
+/* The bytes a key of the host sends on this terminal, for its modes now. Lock held. */
+static int host_key_bytes(SxConsole *c, int host, unsigned mods, uint8_t *out, size_t cap)
+{
+    RtState state;
+    rt_term_state(c->term, &state);
+    if (rt_term_model(c->term) == RT_MODEL_VT100)
+    {
+        const RtKeyModes modes = rt_keys_modes(&state, RT_LANG_USASCII);
+        return rt_keys_vt100_host(host, mods, &modes, out, cap);
+    }
+    const RtKeyModes modes = rt_keys_modes(&state, RT_LANG_NORWEGIAN);
+    const RtKeyPress press = rt_keys_tdv_host(host, mods, &modes, out, cap);
+    if (press.bytes == RT_KEYS_E_PUSH)
+    {
+        size_t n = 0;
+        const uint8_t *push = rt_term_push_key(c->term, press.push, &n);
+        if (push == NULL || n == 0 || n > cap)
+        {
+            return RT_KEYS_E_NOTHING;
+        }
+        memcpy(out, push, n);
+        return (int)n;
+    }
+    return press.bytes;
+}
+
+int sx_console_host_key(SxConsole *c, int host, unsigned mods, int shell_key)
+{
+    if (c == NULL)
+    {
+        return -1;
+    }
+    int rc = 0;
+    SDL_LockMutex(c->lock);
+    if (!c->bytes_only)
+    {
+        if (shell_key >= 0 && c->count < SX_CONSOLE_KEYS && !c->closed)
+        {
+            c->keys[(c->head + c->count) % SX_CONSOLE_KEYS] = (uint16_t)shell_key;
+            c->count++;
+            SDL_BroadcastCondition(c->key_ready);
+        }
+        else if (shell_key >= 0)
+        {
+            rc = -1;
+        }
+        SDL_UnlockMutex(c->lock);
+        return rc;
+    }
+    uint8_t out[RT_KEYS_MAX];
+    const int n = host_key_bytes(c, host, mods, out, sizeof out);
+    if (n > 0)
+    {
+        rc = ring_put_bytes(c, out, (size_t)n);
+    }
+    else if (n == RT_KEYS_E_TEXT)
+    {
+        rc = 1;
+    }
+    SDL_UnlockMutex(c->lock);
+    return rc;
+}
+
+int sx_console_vk_press(SxConsole *c, RtVKeyboard *keyboard, int index)
+{
+    if (c == NULL || keyboard == NULL)
+    {
+        return -1;
+    }
+    uint8_t out[RT_KEYS_MAX];
+    int rc = 1;
+    SDL_LockMutex(c->lock);
+    const RtKeyPress press = rt_vkeyboard_press(keyboard, index, 0, out, sizeof out);
+    if (press.bytes > 0)
+    {
+        rc = ring_put_bytes(c, out, (size_t)press.bytes);
+    }
+    else if (press.bytes == RT_KEYS_E_PUSH)
+    {
+        size_t n = 0;
+        const uint8_t *push = rt_term_push_key(c->term, press.push, &n);
+        rc = (push != NULL && n > 0) ? ring_put_bytes(c, push, n) : 1;
+    }
+    else if (press.bytes == RT_KEYS_E_LOCAL)
+    {
+        rc = 1;
+        if (press.local == RT_LOCAL_CLEAR)
+        {
+            rt_term_clear_key(c->term);
+            c->changed = true;
+            c->generation++;
+            SDL_BroadcastCondition(c->grid_changed);
+            rc = 0;
+        }
+        else if (press.local == RT_LOCAL_SHIFT || press.local == RT_LOCAL_CTRL ||
+                 press.local == RT_LOCAL_CAPS || press.local == RT_LOCAL_LOCK)
+        {
+            rc = 0; /* the keyboard's own state changed */
+        }
+    }
+    else if (press.bytes == RT_KEYS_E_ARGUMENT)
+    {
+        rc = -1;
+    }
+    SDL_UnlockMutex(c->lock);
+    return rc;
 }
 
 int sx_console_put_key(SxConsole *c, uint16_t key)
@@ -333,6 +467,36 @@ void sx_console_close(SxConsole *c)
     SDL_UnlockMutex(c->lock);
 }
 
+
+/* The codes of the terminal's cells as a grid of characters, and its cursor. A cell holds
+ * the code it received: 0 (never written) is a blank, a code above 127 is '?'. Lock held. */
+static void grid_of(const SxConsole *c, char out[SX_CONSOLE_ROWS][SX_CONSOLE_COLS], int *col,
+                    int *row)
+{
+    memset(out, ' ', (size_t)SX_CONSOLE_ROWS * SX_CONSOLE_COLS);
+    const int rows = rt_term_rows(c->term);
+    for (int r = 0; r < rows && r < SX_CONSOLE_ROWS; r++)
+    {
+        const RtCell *cells = rt_term_row(c->term, r);
+        for (int k = 0; cells != NULL && k < SX_CONSOLE_COLS; k++)
+        {
+            const uint32_t code = cells[k].codepoint;
+            if (code >= 0x20u && code < 0x7Fu)
+            {
+                out[r][k] = (char)code;
+            }
+            else if (code > 0x7Fu)
+            {
+                out[r][k] = '?';
+            }
+        }
+    }
+    RtState state;
+    rt_term_state(c->term, &state);
+    *col = state.col;
+    *row = state.row;
+}
+
 uint64_t sx_console_read_grid(SxConsole *c, char out[SX_CONSOLE_ROWS][SX_CONSOLE_COLS],
                               int *cur_col, int *cur_row)
 {
@@ -340,18 +504,20 @@ uint64_t sx_console_read_grid(SxConsole *c, char out[SX_CONSOLE_ROWS][SX_CONSOLE
     {
         return 0;
     }
+    int col = 0;
+    int row = 0;
     SDL_LockMutex(c->lock);
-    memcpy(out, c->grid, sizeof c->grid);
+    grid_of(c, out, &col, &row);
+    const uint64_t gen = c->generation;
+    SDL_UnlockMutex(c->lock);
     if (cur_col != NULL)
     {
-        *cur_col = c->col;
+        *cur_col = col;
     }
     if (cur_row != NULL)
     {
-        *cur_row = c->row;
+        *cur_row = row;
     }
-    const uint64_t gen = c->generation;
-    SDL_UnlockMutex(c->lock);
     return gen;
 }
 
@@ -388,10 +554,11 @@ int sx_console_column(SxConsole *c)
     {
         return -1;
     }
+    RtState state;
     SDL_LockMutex(c->lock);
-    const int col = c->col;
+    rt_term_state(c->term, &state);
     SDL_UnlockMutex(c->lock);
-    return col;
+    return state.col;
 }
 
 bool sx_console_snapshot(SxConsole *c, char out[SX_CONSOLE_ROWS][SX_CONSOLE_COLS],
@@ -402,12 +569,101 @@ bool sx_console_snapshot(SxConsole *c, char out[SX_CONSOLE_ROWS][SX_CONSOLE_COLS
         return false;
     }
     SDL_LockMutex(c->lock);
-    memcpy(out, c->grid, sizeof c->grid);
-    /* A full line leaves the cursor past the last column; it is drawn on the last column. */
-    *cur_col = c->col < SX_CONSOLE_COLS ? c->col : SX_CONSOLE_COLS - 1;
-    *cur_row = c->row;
+    grid_of(c, out, cur_col, cur_row);
     bool changed = c->changed;
     c->changed = false;
     SDL_UnlockMutex(c->lock);
     return changed;
+}
+
+bool sx_console_copy(SxConsole *c, RtScreen *screen)
+{
+    if (c == NULL || screen == NULL)
+    {
+        return false;
+    }
+    SDL_LockMutex(c->lock);
+    const bool changed = rt_term_copy(c->term, screen);
+    SDL_UnlockMutex(c->lock);
+    return changed;
+}
+
+/* Put one Unicode character as UTF-8; returns the bytes written (1 to 4). */
+static size_t put_utf8(char *out, uint32_t cp)
+{
+    if (cp < 0x80u)
+    {
+        out[0] = (char)cp;
+        return 1;
+    }
+    if (cp < 0x800u)
+    {
+        out[0] = (char)(0xC0u | (cp >> 6u));
+        out[1] = (char)(0x80u | (cp & 0x3Fu));
+        return 2;
+    }
+    if (cp < 0x10000u)
+    {
+        out[0] = (char)(0xE0u | (cp >> 12u));
+        out[1] = (char)(0x80u | ((cp >> 6u) & 0x3Fu));
+        out[2] = (char)(0x80u | (cp & 0x3Fu));
+        return 3;
+    }
+    out[0] = (char)(0xF0u | ((cp >> 18u) & 0x07u));
+    out[1] = (char)(0x80u | ((cp >> 12u) & 0x3Fu));
+    out[2] = (char)(0x80u | ((cp >> 6u) & 0x3Fu));
+    out[3] = (char)(0x80u | (cp & 0x3Fu));
+    return 4;
+}
+
+/* One row as UTF-8, trailing blanks cut, then LF. Lock held. Returns the bytes written. */
+static size_t row_text(const SxConsole *c, int r, char *out)
+{
+    const RtCell *cells = rt_term_row(c->term, r);
+    size_t n = 0;
+    size_t keep = 0; /* bytes up to the last character that is not a blank */
+    for (int k = 0; cells != NULL && k < SX_CONSOLE_COLS; k++)
+    {
+        uint32_t cp = (cells[k].codepoint == 0u) ? 0x20u : rt_cell_unicode(&cells[k]);
+        if (cp == 0u || cp < 0x20u || cp == 0x7Fu)
+        {
+            cp = (cells[k].codepoint < 0x20u) ? 0x20u : (uint32_t)'?';
+        }
+        n += put_utf8(out + n, cp);
+        if (cp != 0x20u)
+        {
+            keep = n;
+        }
+    }
+    out[keep] = '\n';
+    return keep + 1;
+}
+
+uint64_t sx_console_read_text(SxConsole *c, char *out, size_t cap, int *cur_col, int *cur_row)
+{
+    if (c == NULL || out == NULL || cap < SX_CONSOLE_TEXT_MAX)
+    {
+        return 0;
+    }
+    size_t n = 0;
+    SDL_LockMutex(c->lock);
+    const int rows = rt_term_rows(c->term);
+    for (int r = 0; r < rows && r < SX_CONSOLE_ROWS; r++)
+    {
+        n += row_text(c, r, out + n);
+    }
+    RtState state;
+    rt_term_state(c->term, &state);
+    const uint64_t gen = c->generation;
+    SDL_UnlockMutex(c->lock);
+    out[n] = '\0';
+    if (cur_col != NULL)
+    {
+        *cur_col = state.col;
+    }
+    if (cur_row != NULL)
+    {
+        *cur_row = state.row;
+    }
+    return gen;
 }

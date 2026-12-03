@@ -759,6 +759,20 @@ int sx_session_kernel_call(SxRunner *r, SxSession *s, int (*fn)(void *arg), void
     return sx_kernel_call(r->kernel, served_call, &j, result);
 }
 
+/* On the kernel thread, the session served: the type of its own terminal (device 1). */
+static int set_terminal_type_call(void *arg)
+{
+    const int32_t *type = arg;
+    mon_set_terminal_type(1u, *type);
+    return 0;
+}
+
+int sx_session_set_terminal_type(SxRunner *r, SxSession *s, int32_t type)
+{
+    int32_t t = type;
+    return sx_session_kernel_call(r, s, set_terminal_type_call, &t, NULL);
+}
+
 typedef struct
 {
     SxSession *s;

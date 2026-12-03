@@ -28,6 +28,7 @@
 #include <SDL3/SDL.h>
 
 #include "console.h"
+#include "mon_terminal_state.h"
 #include "core.h"
 #include "kernel.h"
 #include "mon_file_table.h"
@@ -1694,6 +1695,12 @@ static int terminal_no_call(void *arg)
     return (int)mon_session()->terminal_no;
 }
 
+static int terminal_type_call(void *arg)
+{
+    (void)arg;
+    return (int)mon_get_terminal_type(1u);
+}
+
 /* The terminal numbers are SINTRAN's logical device numbers from the system's list (lane-2 pack:
  * 1, 44B, 45B, ...; ndmonlib mon_system_set_terminals): the first window is terminal 1, since
  * nobody sits at ndmonlib's console session (mon_session_remove(NULL) after mon_init). Output a
@@ -1725,6 +1732,12 @@ static void test_terminal_numbers(void)
             printf("session %d: terminal %o, wanted %o\n", i, (unsigned)no, (unsigned)WANT[i]);
         }
     }
+    /* A window's terminal type: set per session, read back where MON 16B reads it. */
+    int type = -1;
+    CHECK(sx_session_set_terminal_type(r, s[0], 93) == 0);
+    CHECK(sx_session_set_terminal_type(r, s[1], 6) == 0);
+    CHECK(sx_session_kernel_call(r, s[0], terminal_type_call, NULL, &type) == 0 && type == 93);
+    CHECK(sx_session_kernel_call(r, s[1], terminal_type_call, NULL, &type) == 0 && type == 6);
     static const uint8_t HI[2] = {'H', 'I'};
     sx_runner_terminal_output(r, 044, HI, sizeof HI);
     sx_runner_terminal_output(r, 047, HI, sizeof HI); /* nobody has terminal 47B: dropped */

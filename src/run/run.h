@@ -237,6 +237,18 @@ int sx_session_kernel_call(SxRunner *r, SxSession *s, int (*fn)(void *arg), void
                            int *result);
 
 /**
+ * @brief Set the SINTRAN terminal type of a session's own terminal, where MON 16B
+ *        GetTerminalType reads it (ndmonlib mon_set_terminal_type, device 1). The number is
+ *        one of the system's VTM list (DDBTABLES-G06:VTM: 6 DEC VT100, 93 Tandberg
+ *        TDV 2200/9S ND-NOTIS).
+ * @param r    The runner.
+ * @param s    The session.
+ * @param type The type number.
+ * @return 0 when set, -1 when not (bad arguments, kernel stopped).
+ */
+int sx_session_set_terminal_type(SxRunner *r, SxSession *s, int32_t type);
+
+/**
  * @brief Begin a line typed at the @ prompt through ndmonlib's command list
  *        (mon_command_line.h mon_command_begin), on the kernel thread with s served. A password
  *        check (MON_COMMAND_CHECK) is done there too (mon_command_password_work), so the result

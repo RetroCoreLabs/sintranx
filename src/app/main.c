@@ -51,9 +51,17 @@
 #include "tasks.h"
 #include "wm.h"
 
+#include "retroterm/rt_render.h"
+#include "retroterm/rt_vk_render.h"
+
 #define FONT_PX        8    /* SDL's debug font: 8 x 8 pixels at scale 1 */
-#define TERM_BASE_W    (SX_CONSOLE_COLS * FONT_PX)
-#define TERM_BASE_H    (SX_CONSOLE_ROWS * FONT_PX)
+/* A TDV 2200 screen as rt_render draws it: 80 x 25 cells of 8 x 14 pixels at scale 1. */
+#define TERM_BASE_W    640
+#define TERM_BASE_H    350
+#define TERM_TYPE_TDV  93 /* Tandberg TDV 2200/9S ND-NOTIS in DDBTABLES-G06:VTM */
+/* The task manager: 80 x 25 characters of SDL's debug font. */
+#define TASKS_BASE_W   (SX_CONSOLE_COLS * FONT_PX)
+#define TASKS_BASE_H   (SX_CONSOLE_ROWS * FONT_PX)
 #define FILES_BASE_W   960 /* the file browser's contents at scale 1, pixels */
 #define FILES_BASE_H   480
 #define TERM_DEF_SCALE 2.0f /* the default font size: 16 x 16 pixel cells */
@@ -69,6 +77,13 @@ typedef struct
     int task_id; /* its entry in the task list; -1 when it has none */
     SxSession *session; /* its SINTRAN session (run.h); NULL when programs cannot run */
     SDL_AtomicInt exited; /* EXIT was typed: the main loop closes the window */
+    /* The picture (UI thread only): the screen copied from the console, drawn by rt_render
+     * into pixels, shown as a texture. The texture is freed by terminal_end, on this thread. */
+    RtScreen *screen;
+    RtPainter painter;
+    uint32_t *pixels;
+    SDL_Texture *texture;
+    RtVKeyboard keyboard; /* the on-screen keyboard's state for this terminal (SHIFT, CAPS) */
 } Terminal;
 
 /* A file browser window: the program's number (program.h) and what it draws. */
@@ -240,6 +255,63 @@ static int key_byte(const SDL_KeyboardEvent *k)
     return -1;
 }
 
+/* The RT_HOST_ code (rt_keys.h) of an SDL key, for the bytes a TDV 2200 sends for it while a
+ * program runs; 0 for a key that has none. */
+static int sdl_host_key(SDL_Keycode key)
+{
+    if (key >= SDLK_A && key <= SDLK_Z)
+    {
+        return 'A' + (int)(key - SDLK_A);
+    }
+    if (key >= SDLK_0 && key <= SDLK_9)
+    {
+        return '0' + (int)(key - SDLK_0);
+    }
+    if (key >= SDLK_F1 && key <= SDLK_F12)
+    {
+        return RT_HOST_F1 + (int)(key - SDLK_F1);
+    }
+    if (key >= SDLK_KP_1 && key <= SDLK_KP_9)
+    {
+        return RT_HOST_PAD_0 + 1 + (int)(key - SDLK_KP_1);
+    }
+    // clang-format off
+    static const struct { SDL_Keycode sdl; int host; } MAP[] = {
+        {SDLK_BACKSPACE, RT_HOST_BACKSPACE}, {SDLK_TAB, RT_HOST_TAB},
+        {SDLK_RETURN, RT_HOST_RETURN},       {SDLK_ESCAPE, RT_HOST_ESCAPE},
+        {SDLK_SPACE, RT_HOST_SPACE},         {SDLK_PAGEUP, RT_HOST_PAGEUP},
+        {SDLK_PAGEDOWN, RT_HOST_PAGEDOWN},   {SDLK_END, RT_HOST_END},
+        {SDLK_HOME, RT_HOST_HOME},           {SDLK_LEFT, RT_HOST_LEFT},
+        {SDLK_UP, RT_HOST_UP},               {SDLK_RIGHT, RT_HOST_RIGHT},
+        {SDLK_DOWN, RT_HOST_DOWN},           {SDLK_PRINTSCREEN, RT_HOST_PRINT},
+        {SDLK_INSERT, RT_HOST_INSERT},       {SDLK_DELETE, RT_HOST_DELETE},
+        {SDLK_KP_0, RT_HOST_PAD_0},          {SDLK_KP_MULTIPLY, RT_HOST_PAD_MULTIPLY},
+        {SDLK_KP_PLUS, RT_HOST_PAD_PLUS},    {SDLK_KP_COMMA, RT_HOST_PAD_COMMA},
+        {SDLK_KP_MINUS, RT_HOST_PAD_MINUS},  {SDLK_KP_PERIOD, RT_HOST_PAD_PERIOD},
+        {SDLK_KP_DIVIDE, RT_HOST_PAD_DIVIDE}, {SDLK_KP_ENTER, RT_HOST_PAD_ENTER},
+    };
+    // clang-format on
+    for (size_t i = 0; i < SDL_arraysize(MAP); i++)
+    {
+        if (MAP[i].sdl == key)
+        {
+            return MAP[i].host;
+        }
+    }
+    return 0;
+}
+
+/* The RT_MOD_ bits of SDL's modifier state. */
+static unsigned sdl_host_mods(SDL_Keymod mod)
+{
+    unsigned m = 0;
+    m |= ((mod & SDL_KMOD_SHIFT) != 0) ? (unsigned)RT_MOD_SHIFT : 0u;
+    m |= ((mod & SDL_KMOD_CTRL) != 0) ? (unsigned)RT_MOD_CTRL : 0u;
+    m |= ((mod & SDL_KMOD_ALT) != 0) ? (unsigned)RT_MOD_ALT : 0u;
+    m |= ((mod & SDL_KMOD_CAPS) != 0) ? (unsigned)RT_MOD_CAPS : 0u;
+    return m;
+}
+
 static Terminal *terminal_open(SxWm *wm, int number)
 {
     Terminal *t = SDL_calloc(1, sizeof *t);
@@ -248,9 +320,15 @@ static Terminal *terminal_open(SxWm *wm, int number)
         return NULL;
     }
     t->number = number;
-    t->con = sx_console_create();
-    if (t->con == NULL)
+    t->con = sx_console_create(); /* a TDV 2200 (owner, 2026-12-03) */
+    t->screen = SDL_calloc(1, sizeof *t->screen);
+    t->pixels = SDL_calloc((size_t)TERM_BASE_W * TERM_BASE_H, sizeof *t->pixels);
+    t->keyboard.language = RT_LANG_NORWEGIAN;
+    if (t->con == NULL || t->screen == NULL || t->pixels == NULL)
     {
+        sx_console_destroy(t->con);
+        SDL_free(t->screen);
+        SDL_free(t->pixels);
         SDL_free(t);
         return NULL;
     }
@@ -260,10 +338,18 @@ static Terminal *terminal_open(SxWm *wm, int number)
                    s_login) < 0)
     {
         sx_console_destroy(t->con);
+        SDL_free(t->screen);
+        SDL_free(t->pixels);
         SDL_free(t);
         return NULL;
     }
     t->session = sx_session_create(s_runner, t->con, login_user_name(), s_login); /* NULL: no runner */
+    if (t->session != NULL)
+    {
+        /* What MON 16B tells a program: the window is a TDV 2200 (ndmonlib's own default is 6,
+         * a VT100). */
+        (void)sx_session_set_terminal_type(s_runner, t->session, TERM_TYPE_TDV);
+    }
     t->shell = SDL_CreateThread(shell_thread, "shell", t);
     if (t->shell == NULL)
     {
@@ -287,6 +373,8 @@ static void terminal_reap(void *arg)
     sx_session_destroy(s_runner, t->session);
     sx_console_destroy(t->con);
     (void)sx_tasks_remove(s_tasks, t->task_id); /* -1 when it had no entry: nothing to do */
+    SDL_free(t->screen);
+    SDL_free(t->pixels);
     SDL_free(t);
 }
 
@@ -296,6 +384,11 @@ static void terminal_end(Terminal *t)
     if (t == NULL)
     {
         return;
+    }
+    if (t->texture != NULL)
+    {
+        SDL_DestroyTexture(t->texture); /* made on this thread; the reaper may not touch it */
+        t->texture = NULL;
     }
     sx_session_abort(t->session); /* a program running there ends at its next slice */
     sx_console_close(t->con);     /* the shell's (or the program's) key read returns -1 */
@@ -316,31 +409,39 @@ static void text(SDL_Renderer *r, int x, int y, const char *s)
     SDL_RenderDebugText(r, (float)x, (float)y, s);
 }
 
-static void draw_terminal(SDL_Renderer *r, SxRect area, float scale, Terminal *t,
-                          bool cursor_on)
+/* A terminal's screen: copied from its console (rt_term_copy), the rows that changed drawn by
+ * rt_render into the terminal's pixels, those put into its texture, the texture scaled into
+ * the content rectangle. The cursor is shown in the front window only. */
+static void draw_terminal(SDL_Renderer *r, SxRect area, Terminal *t, bool front)
 {
-    static char grid[SX_CONSOLE_ROWS][SX_CONSOLE_COLS];
-    int cur_col = 0;
-    int cur_row = 0;
-    (void)sx_console_snapshot(t->con, grid, &cur_col, &cur_row);
-    fill(r, area, 0, 0, 0);
-    SDL_SetRenderScale(r, scale, scale);
-    SDL_SetRenderDrawColor(r, 0, 230, 0, 255);
-    const float ox = (float)area.x / scale;
-    const float oy = (float)area.y / scale;
-    char line[SX_CONSOLE_COLS + 1];
-    for (int row = 0; row < SX_CONSOLE_ROWS; row++)
+    if (t->texture == NULL)
     {
-        SDL_memcpy(line, grid[row], SX_CONSOLE_COLS);
-        line[SX_CONSOLE_COLS] = '\0';
-        SDL_RenderDebugText(r, ox, oy + (float)(row * 8), line);
+        t->texture = SDL_CreateTexture(r, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_STREAMING,
+                                       TERM_BASE_W, TERM_BASE_H);
+        if (t->texture == NULL)
+        {
+            fill(r, area, 0, 0, 0);
+            return;
+        }
+        (void)SDL_SetTextureScaleMode(t->texture, SDL_SCALEMODE_NEAREST);
+        SDL_memset(&t->painter, 0, sizeof t->painter); /* new pixels: draw everything */
     }
-    if (cursor_on)
+    (void)sx_console_copy(t->con, t->screen);
+    if (!front)
     {
-        SDL_FRect box = {ox + (float)(cur_col * 8), oy + (float)((cur_row * 8) + 7), 8.0f, 1.0f};
-        SDL_RenderFillRect(r, &box);
+        t->screen->state.cursor_visible = false; /* the copy only; the next copy sets it */
     }
-    SDL_SetRenderScale(r, 1.0f, 1.0f);
+    /* Windows are TDV 2200 consoles: 640 x 350 at scale 1, the size of the pixels. */
+    const RtLook look = rt_render_look(sx_console_model(t->con));
+    const RtSurface surface = {t->pixels, TERM_BASE_W, TERM_BASE_H, (size_t)TERM_BASE_W * 4u,
+                               RT_PIXEL_ARGB32};
+    if (rt_render_paint(&t->painter, t->screen, &look, NULL, (uint32_t)SDL_GetTicks(), &surface,
+                        NULL, 0) > 0)
+    {
+        (void)SDL_UpdateTexture(t->texture, NULL, t->pixels, TERM_BASE_W * 4);
+    }
+    const SDL_FRect dst = {(float)area.x, (float)area.y, (float)area.w, (float)area.h};
+    (void)SDL_RenderTexture(r, t->texture, NULL, &dst);
 }
 
 /* The task manager: the task list as 80 x 25 text, grey on dark blue. */
@@ -363,7 +464,7 @@ static void draw_tasks(SDL_Renderer *r, SxRect area, float scale)
     SDL_SetRenderScale(r, 1.0f, 1.0f);
 }
 
-static void draw_window(SDL_Renderer *r, const SxWindow *win, bool front, bool blink)
+static void draw_window(SDL_Renderer *r, const SxWindow *win, bool front)
 {
     fill(r, win->frame, 90, 90, 90); /* border */
     SxRect title = {win->frame.x + SX_WM_BORDER, win->frame.y + SX_WM_BORDER,
@@ -413,8 +514,7 @@ static void draw_window(SDL_Renderer *r, const SxWindow *win, bool front, bool b
                         win->frame.w - (2 * SX_WM_BORDER),
                         win->frame.h - SX_WM_TITLE_H - (2 * SX_WM_BORDER)};
         fill(r, inner, 0, 0, 0); /* a maximised terminal is centred on black */
-        draw_terminal(r, sx_wm_content_rect(win), win->scale, (Terminal *)win->content,
-                      front && blink);
+        draw_terminal(r, sx_wm_content_rect(win), (Terminal *)win->content, front);
     }
 }
 
@@ -479,7 +579,7 @@ static void draw(SDL_Renderer *r, SxWm *wm, bool blink)
     {
         if (sx_wm_is_shown(wm, &wm->windows[i]))
         {
-            draw_window(r, &wm->windows[i], &wm->windows[i] == front, blink);
+            draw_window(r, &wm->windows[i], &wm->windows[i] == front);
         }
     }
     draw_taskbar(r, wm);
@@ -1818,12 +1918,57 @@ static int host_shutdown(void *ctx, const char *answer, const char *user, const 
     return ui_send(&r);
 }
 
-static void send_key(SxWm *wm, uint16_t key)
+static Terminal *terminal_focused(SxWm *wm)
 {
     SxWindow *win = sx_wm_focused(wm);
-    if (win != NULL && win->kind == SX_CONTENT_TERMINAL)
+    return (win != NULL && win->kind == SX_CONTENT_TERMINAL) ? (Terminal *)win->content : NULL;
+}
+
+/* A key pressed in a terminal window. At the shell it gives the editing code of key_byte;
+ * while a program runs, the bytes the TDV 2200 sends for it (ESCAPE, function keys, cursor
+ * keys: rt_keys_tdv_host). A key that types a character comes as text; with CTRL no text
+ * comes, so its control byte goes in here. */
+static void terminal_key(SxWm *wm, const SDL_KeyboardEvent *k, int b)
+{
+    Terminal *t = terminal_focused(wm);
+    if (t == NULL)
     {
-        (void)sx_console_put_key(((Terminal *)win->content)->con, key);
+        return;
+    }
+    const int host = sdl_host_key(k->key);
+    const int rc = sx_console_host_key(t->con, host, sdl_host_mods(k->mod), b);
+    if (rc == 1 && b >= 0 && ((k->mod & SDL_KMOD_CTRL) != 0))
+    {
+        (void)sx_console_put_key(t->con, (uint16_t)b);
+    }
+}
+
+/* Text typed in a terminal window: each character as the terminal's keyboard sends it
+ * (rt_keys_char): ASCII as it is, a national letter as the 7-bit code of the Norwegian set
+ * (a TDV 2200), a character the set has not as nothing. */
+static void terminal_text(SxWm *wm, const char *utf8)
+{
+    Terminal *t = terminal_focused(wm);
+    if (t == NULL)
+    {
+        return;
+    }
+    const RtModel model = sx_console_model(t->con);
+    const RtLanguage lang = (model == RT_MODEL_VT100) ? RT_LANG_USASCII : RT_LANG_NORWEGIAN;
+    const char *p = utf8;
+    while (*p != '\0')
+    {
+        const Uint32 cp = SDL_StepUTF8(&p, NULL);
+        if (cp == 0)
+        {
+            break;
+        }
+        uint8_t out[RT_KEYS_MAX];
+        const int n = rt_keys_char(cp, 0, lang, rt_keys_encoding(model), out, sizeof out);
+        if (n == 1 && out[0] < 0200) /* a 7-bit line: a byte with bit 7 is not sent */
+        {
+            (void)sx_console_put_key(t->con, out[0]);
+        }
     }
 }
 
@@ -1839,7 +1984,7 @@ static void tasks_open(SxWm *wm)
             return;
         }
     }
-    (void)sx_wm_open(wm, "Task manager", SX_CONTENT_TASKS, NULL, TERM_BASE_W, TERM_BASE_H,
+    (void)sx_wm_open(wm, "Task manager", SX_CONTENT_TASKS, NULL, TASKS_BASE_W, TASKS_BASE_H,
                      TERM_DEF_SCALE, s_login);
 }
 
@@ -2412,9 +2557,9 @@ static void handle_event(const SDL_Event *ev, SxWm *wm, int *next_number)
             sx_win_key(s_win, program, code, (uint16_t)((code != 0) ? 0 : b),
                        win_modifiers(ev->key.mod));
         }
-        else if (b >= 0)
+        else if (program == 0)
         {
-            send_key(wm, (uint16_t)b);
+            terminal_key(wm, &ev->key, b);
         }
         break;
     }
@@ -2424,14 +2569,7 @@ static void handle_event(const SDL_Event *ev, SxWm *wm, int *next_number)
             program_text(program_focused(wm), ev->text.text);
             break;
         }
-        /* 7-bit terminal: only ASCII characters go through. */
-        for (const char *p = ev->text.text; *p != '\0'; p++)
-        {
-            if ((unsigned char)*p < 0200)
-            {
-                send_key(wm, (uint16_t)(unsigned char)*p);
-            }
-        }
+        terminal_text(wm, ev->text.text);
         break;
     default:
         break;

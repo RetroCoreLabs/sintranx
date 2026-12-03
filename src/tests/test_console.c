@@ -12,7 +12,11 @@
 #include "test.h"
 
 #include <SDL3/SDL.h>
+#include <stdlib.h>
 #include <string.h>
+
+#include "retroterm/rt_keys.h"
+#include "retroterm/rt_render.h"
 
 static char g_grid[SX_CONSOLE_ROWS][SX_CONSOLE_COLS];
 
@@ -102,9 +106,184 @@ static void test_console_wraps_full_line(void)
     full[SX_CONSOLE_COLS] = '\0';
     write_str(c, full);
     (void)row_text(c, 0, &col, &row);
-    CHECK(row == 0 && col == SX_CONSOLE_COLS - 1); /* drawn on the last column */
+    CHECK(row == 0 && col == SX_CONSOLE_COLS - 1);
+    /* A TDV 2200 stops at the last column (2215 4.2.7, EOL STOP, its default): the next
+     * character overwrites it and the cursor stays (owner, 2026-12-03). */
     write_str(c, "y");
-    CHECK(strcmp(row_text(c, 1, &col, &row), "y") == 0);
+    CHECK(row_text(c, 0, &col, &row)[SX_CONSOLE_COLS - 1] == 'y');
+    CHECK(row == 0 && col == SX_CONSOLE_COLS - 1);
+    CHECK(strcmp(row_text(c, 1, &col, &row), "") == 0);
+    CHECK(sx_console_column(c) == SX_CONSOLE_COLS - 1);
+    sx_console_destroy(c);
+}
+
+/* Feed bytes to a terminal of the library itself, for comparing the console with it. */
+static RtTerm *reference_term(RtModel model, const char *bytes, size_t len)
+{
+    RtTerm *t = rt_term_create(model, NULL, NULL);
+    if (t != NULL)
+    {
+        rt_term_feed(t, (const uint8_t *)bytes, len);
+    }
+    return t;
+}
+
+/* Escape sequences are carried out (on at power-on): CSI row;col H places the cursor. The
+ * grid is the same as the library's own terminal fed the same bytes. */
+static void test_console_escape_sequences(void)
+{
+    SxConsole *c = sx_console_create();
+    const char bytes[] = "AB\033[3;5HX";
+    sx_console_write(c, bytes, sizeof bytes - 1);
+    int col;
+    int row;
+    CHECK(strcmp(row_text(c, 2, &col, &row), "    X") == 0);
+    CHECK(row == 2 && col == 5);
+    RtTerm *ref = reference_term(RT_MODEL_TDV2200, bytes, sizeof bytes - 1);
+    CHECK(ref != NULL);
+    for (int r = 0; ref != NULL && r < SX_CONSOLE_ROWS; r++)
+    {
+        const RtCell *cells = rt_term_row(ref, r);
+        for (int k = 0; k < SX_CONSOLE_COLS; k++)
+        {
+            const uint32_t cp = cells[k].codepoint == 0 ? ' ' : cells[k].codepoint;
+            CHECK(g_grid[r][k] == (char)cp);
+        }
+    }
+    rt_term_destroy(ref);
+    sx_console_destroy(c);
+}
+
+/* A question from the host (CSI 6 n, cursor position report) is answered into the keys, as
+ * the terminal sends it; a console made without answers (an ssh line: the client is the
+ * terminal) keeps quiet. */
+static void test_console_answers(void)
+{
+    SxConsole *c = sx_console_create();
+    write_str(c, "\033[6n");
+    uint16_t keys[16];
+    const size_t n = sx_console_peek_keys(c, keys, 16);
+    CHECK(n >= 3 && keys[0] == 033 && keys[1] == '[');
+    CHECK(n > 0 && keys[n - 1] == 'R');
+    sx_console_destroy(c);
+    SxConsole *q = sx_console_create_as(RT_MODEL_VT100, false);
+    CHECK(q != NULL);
+    write_str(q, "\033[6n");
+    CHECK(sx_console_peek_keys(q, keys, 16) == 0);
+    sx_console_destroy(q);
+}
+
+/* A VT100 console has 24 rows: the 25th row of the grid stays blank and the screen scrolls
+ * at row 24. */
+static void test_console_vt100_rows(void)
+{
+    SxConsole *c = sx_console_create_as(RT_MODEL_VT100, true);
+    CHECK(sx_console_rows(c) == 24);
+    CHECK(sx_console_model(c) == RT_MODEL_VT100);
+    for (int i = 0; i < 30; i++)
+    {
+        write_str(c, "Z\r\n");
+    }
+    int col;
+    int row;
+    CHECK(strcmp(row_text(c, 24, &col, &row), "") == 0);
+    CHECK(row == 23);
+    sx_console_destroy(c);
+    SxConsole *tdv = sx_console_create();
+    CHECK(sx_console_rows(tdv) == 25);
+    sx_console_destroy(tdv);
+}
+
+/* A key's bytes go in all together or not at all. */
+static void test_console_put_bytes(void)
+{
+    SxConsole *c = sx_console_create();
+    const uint8_t seq[] = {033, '[', 'A'};
+    CHECK(sx_console_put_bytes(c, seq, sizeof seq) == 0);
+    for (int i = 3; i < SX_CONSOLE_KEYS - 1; i++)
+    {
+        CHECK(sx_console_put_key(c, 'k') == 0);
+    }
+    CHECK(sx_console_put_bytes(c, seq, sizeof seq) == -1); /* 1 free, 3 needed */
+    CHECK(sx_console_peek_keys(c, NULL, 0) == SX_CONSOLE_KEYS - 1);
+    sx_console_destroy(c);
+}
+
+/* Keys of the host: at the shell the editing code, while a program runs the bytes the
+ * TDV 2200 sends (rt_keys_tdv_host): ESCAPE is 033, F1 a sequence. */
+static void test_console_host_keys(void)
+{
+    SxConsole *c = sx_console_create();
+    CHECK(sx_console_host_key(c, RT_HOST_UP, 0, (int)SX_KEY_UP) == 0);
+    uint16_t keys[16];
+    CHECK(sx_console_peek_keys(c, keys, 16) == 1 && keys[0] == SX_KEY_UP);
+    (void)sx_console_poll_key(c);
+    sx_console_set_bytes_only(c, true);
+    CHECK(sx_console_host_key(c, RT_HOST_ESCAPE, 0, 033) == 0);
+    CHECK(sx_console_peek_keys(c, keys, 16) == 1 && keys[0] == 033);
+    (void)sx_console_poll_key(c);
+    CHECK(sx_console_host_key(c, RT_HOST_F1, 0, -1) == 0);
+    uint8_t want[RT_KEYS_MAX];
+    RtState st;
+    RtTerm *ref = reference_term(RT_MODEL_TDV2200, "", 0);
+    rt_term_state(ref, &st);
+    const RtKeyModes modes = rt_keys_modes(&st, RT_LANG_NORWEGIAN);
+    const RtKeyPress p = rt_keys_tdv_host(RT_HOST_F1, 0, &modes, want, sizeof want);
+    CHECK(p.bytes >= 1);
+    const size_t n = sx_console_peek_keys(c, keys, 16);
+    CHECK(p.bytes >= 1 && n == (size_t)p.bytes);
+    for (size_t i = 0; p.bytes >= 1 && i < n && i < (size_t)p.bytes; i++)
+    {
+        CHECK(keys[i] == want[i]);
+    }
+    CHECK(sx_console_host_key(c, 'A', 0, -1) == 1); /* a letter: its text comes */
+    rt_term_destroy(ref);
+    sx_console_destroy(c);
+}
+
+/* The window's picture: the console's copy drawn by rt_render is pixel for pixel the
+ * library's own terminal, fed the same bytes, drawn the same way. */
+static void test_console_pixels(void)
+{
+    SxConsole *c = sx_console_create();
+    const char bytes[] = "@LIST-FILES\r\n\033[1mBOLD\033[0m \033[7mREV\033[0m\r\nend";
+    sx_console_write(c, bytes, sizeof bytes - 1);
+    static RtScreen mine;
+    static RtScreen ref_screen;
+    memset(&mine, 0, sizeof mine);
+    memset(&ref_screen, 0, sizeof ref_screen);
+    CHECK(sx_console_copy(c, &mine));
+    RtTerm *ref = reference_term(RT_MODEL_TDV2200, bytes, sizeof bytes - 1);
+    CHECK(rt_term_copy(ref, &ref_screen));
+    const RtLook look = rt_render_look(RT_MODEL_TDV2200);
+    int w = 0;
+    int h = 0;
+    rt_render_size(&mine, &look, &w, &h);
+    CHECK(w == 640 && h == 350);
+    uint32_t *a = calloc((size_t)w * (size_t)h, sizeof *a);
+    uint32_t *b = calloc((size_t)w * (size_t)h, sizeof *b);
+    CHECK(a != NULL && b != NULL);
+    if (a != NULL && b != NULL)
+    {
+        RtSurface sa = {a, w, h, (size_t)w * 4u, RT_PIXEL_ARGB32};
+        RtSurface sb = {b, w, h, (size_t)w * 4u, RT_PIXEL_ARGB32};
+        static RtPainter pa;
+        static RtPainter pb;
+        memset(&pa, 0, sizeof pa);
+        memset(&pb, 0, sizeof pb);
+        CHECK(rt_render_paint(&pa, &mine, &look, NULL, 0, &sa, NULL, 0) > 0);
+        CHECK(rt_render_paint(&pb, &ref_screen, &look, NULL, 0, &sb, NULL, 0) > 0);
+        CHECK(memcmp(a, b, (size_t)w * (size_t)h * sizeof *a) == 0);
+        size_t lit = 0; /* the text is drawn: not every pixel is the background */
+        for (size_t i = 0; i < (size_t)w * (size_t)h; i++)
+        {
+            lit += (a[i] != a[0]) ? 1u : 0u;
+        }
+        CHECK(lit > 100);
+    }
+    free(a);
+    free(b);
+    rt_term_destroy(ref);
     sx_console_destroy(c);
 }
 
@@ -216,6 +395,12 @@ const TestCase console_tests[] = {
     {"console_parity_and_control", test_console_parity_and_control},
     {"console_scrolls", test_console_scrolls},
     {"console_wraps_full_line", test_console_wraps_full_line},
+    {"console_escape_sequences", test_console_escape_sequences},
+    {"console_answers", test_console_answers},
+    {"console_vt100_rows", test_console_vt100_rows},
+    {"console_put_bytes", test_console_put_bytes},
+    {"console_host_keys", test_console_host_keys},
+    {"console_pixels", test_console_pixels},
     {"console_keys_in_order", test_console_keys_in_order},
     {"console_full_buffer_loses_key", test_console_full_buffer_loses_key},
     {"console_read_waits_for_key", test_console_read_waits_for_key},

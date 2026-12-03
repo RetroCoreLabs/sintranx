@@ -15,3 +15,6 @@
 	path = src/external/mbedtls
 	url = https://github.com/Mbed-TLS/mbedtls.git
 	shallow = true
+[submodule "src/external/RetroTermWeb"]
+	path = src/external/RetroTermWeb
+	url = git@github.com:RetroCoreLabs/RetroTermWeb.git

@@ -14,8 +14,11 @@
  * waits for a key. One mutex inside the console guards every field; it is the only lock, so
  * there is no lock order to keep.
  *
- * Phase 1 is a plain text console. The TDV 2200 terminal (escape sequences, function keys)
- * is section 7 of the plan (nd-lang docs/plan-modern-sintran.md) and is not here.
+ * The screen is a terminal of the RetroTermWeb C library (src/external/RetroTermWeb/c,
+ * rt_term.h): a TDV 2200 (80 x 25) unless made otherwise, or a VT100 (80 x 24). Escape
+ * sequences are carried out from the start; a line stops at the last column (TDV EOL STOP)
+ * and further characters overwrite that column. What the terminal answers (a cursor report)
+ * goes into the keys, as the real terminal sends it on the line.
  */
 #ifndef SX_CONSOLE_H
 #define SX_CONSOLE_H
@@ -24,8 +27,12 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include "retroterm/rt_keys.h"
+#include "retroterm/rt_screen.h"
+#include "retroterm/rt_vkeyboard.h"
+
 #define SX_CONSOLE_COLS 80
-#define SX_CONSOLE_ROWS 25 /* a TDV terminal: 80 x 25 */
+#define SX_CONSOLE_ROWS 25 /* a TDV terminal: 80 x 25; a VT100 leaves the last row blank */
 #define SX_CONSOLE_KEYS 1024 /* keys typed ahead and not read yet */
 
 /* Keys that are not a byte: the cursor and editing keys. Codes 0..255 are the byte a key
@@ -50,17 +57,39 @@ typedef struct SxConsole SxConsole;
 SxConsole *sx_console_create(void);
 
 /**
+ * @brief Make a console of a given terminal model.
+ * @param model   RT_MODEL_TDV2200 (80 x 25) or RT_MODEL_VT100 (80 x 24).
+ * @param answers true: what the terminal answers goes into the keys. false for a console
+ *                whose real terminal is elsewhere (an ssh line: its client answers).
+ * @return The console, or NULL when memory or the SDL mutex could not be had.
+ */
+SxConsole *sx_console_create_as(RtModel model, bool answers);
+
+/**
+ * @brief The terminal model of a console.
+ * @param c The console.
+ * @return Its model; RT_MODEL_TDV2200 when c is NULL.
+ */
+RtModel sx_console_model(SxConsole *c);
+
+/**
+ * @brief Rows the console's terminal has.
+ * @param c The console.
+ * @return 25 (TDV 2200) or 24 (VT100); 0 when c is NULL.
+ */
+int sx_console_rows(SxConsole *c);
+
+/**
  * @brief Free a console. No other thread may use it any more.
  * @param c The console; NULL does nothing.
  */
 void sx_console_destroy(SxConsole *c);
 
 /**
- * @brief Put text on the grid at the cursor.
- *
- * CR (015) moves to column 0, LF (012) to the next line (the grid scrolls up at the bottom),
- * BS (010) one column left, BEL (007) is ignored. Other bytes below 040 and DEL are not
- * drawn. The parity bit (0200) is dropped, as a terminal on a 7-bit line does.
+ * @brief Give bytes to the console's terminal, which carries them out as the TDV 2200 or
+ *        VT100 does (rt_term_feed): text at the cursor, CR, LF (the screen scrolls at the
+ *        bottom), BS, escape sequences. The parity bit (0200) is dropped first, as a terminal
+ *        on a 7-bit line does.
  *
  * @param c    The console.
  * @param text The bytes to write; need not end in a NUL.
@@ -90,6 +119,43 @@ void sx_console_set_output(SxConsole *c, void (*fn)(void *ctx, const char *text,
  *         (the key is lost).
  */
 int sx_console_put_key(SxConsole *c, uint16_t key);
+
+/**
+ * @brief Bytes of one key (a function key's sequence): all go in, or none.
+ * @param c     The console.
+ * @param bytes The bytes.
+ * @param len   How many.
+ * @return 0 when kept; -1 when c is NULL, bytes is NULL with len above 0, the console is
+ *         closed or there is no room for all of them.
+ */
+int sx_console_put_bytes(SxConsole *c, const uint8_t *bytes, size_t len);
+
+/**
+ * @brief A key of the host keyboard. At the shell (every key kept) shell_key goes in; while
+ *        a program runs (bytes only) the bytes the terminal sends for the key go in, as
+ *        rt_keys_tdv_host or rt_keys_vt100_host give them for the terminal's modes.
+ * @param c         The console.
+ * @param host      RT_HOST_ code of the key.
+ * @param mods      RT_MOD_ bits held.
+ * @param shell_key What the shell gets (a byte or an SX_KEY_ code); -1: nothing.
+ * @return 0 when something went in or the key sends nothing; 1 when the key types a
+ *         character that comes as text (SDL_EVENT_TEXT_INPUT); -1 when c is NULL or the
+ *         keys did not fit.
+ */
+int sx_console_host_key(SxConsole *c, int host, unsigned mods, int shell_key);
+
+/**
+ * @brief A key of the on-screen TDV 2200 keyboard was pressed (rt_vkeyboard_press). Its bytes
+ *        go in; a PUSH key sends what the terminal holds for it; CLEAR is carried out by the
+ *        terminal. Other keys the terminal acts on itself (print, menu, BREAK, on line) do
+ *        nothing here.
+ * @param c        The console.
+ * @param keyboard The keyboard's state, changed (SHIFT, CTRL, CAPS, LOCK).
+ * @param index    Key of rt_vkeyboard_key.
+ * @return 0 when bytes went in or the key acts without bytes; 1 when the key sends nothing
+ *         here; -1 for bad arguments or when the bytes did not fit.
+ */
+int sx_console_vk_press(SxConsole *c, RtVKeyboard *keyboard, int index);
 
 /**
  * @brief Take the oldest key waiting; wait until there is one.
@@ -163,9 +229,9 @@ void sx_console_close(SxConsole *c);
  * @brief Copy the grid for a reader outside the window (a script, a test), without touching
  *        the "changed" flag the window's drawing reads.
  * @param c       The console.
- * @param out     Receives the grid, row by row.
- * @param cur_col Receives the cursor column (SX_CONSOLE_COLS after a full line); NULL: not
- *                wanted.
+ * @param out     Receives the grid, row by row: the code each cell received (0..127), blank
+ *                where nothing is written, '?' for a code above 127.
+ * @param cur_col Receives the cursor column; NULL: not wanted.
  * @param cur_row Receives the cursor row; NULL: not wanted.
  * @return The change count of the copy: pass it to sx_console_wait_change. 0 when c or out
  *         is NULL (nothing copied).
@@ -186,9 +252,36 @@ int sx_console_wait_change(SxConsole *c, uint64_t seen, uint32_t timeout_ms);
 /**
  * @brief The cursor column, without touching the "changed" flag the window's drawing reads.
  * @param c The console.
- * @return 0 .. SX_CONSOLE_COLS (SX_CONSOLE_COLS after a full line); -1 when c is NULL.
+ * @return 0 .. SX_CONSOLE_COLS - 1 (a full line leaves it on the last column); -1 when c is
+ *         NULL.
  */
 int sx_console_column(SxConsole *c);
+
+/**
+ * @brief Bring a copy of the terminal's screen up to date (rt_term_copy), for drawing it with
+ *        rt_render or reading its cells and lamps. Leaves the "changed" flag alone.
+ * @param c      The console.
+ * @param screen The copy; zero it before its first use.
+ * @return true when anything changed since the copy was last brought up to date; false when
+ *         nothing did, or an argument is NULL.
+ */
+bool sx_console_copy(SxConsole *c, RtScreen *screen);
+
+/**
+ * @brief The screen as UTF-8 text: each row with its trailing blanks cut and an LF after it,
+ *        national letters and line drawing as their Unicode characters (rt_cell_unicode).
+ *        A cell from a font with no table is '?'.
+ * @param c       The console.
+ * @param out     Receives the text, ended by a NUL; SX_CONSOLE_TEXT_MAX bytes is enough.
+ * @param cap     Room in out.
+ * @param cur_col Receives the cursor column; NULL: not wanted.
+ * @param cur_row Receives the cursor row; NULL: not wanted.
+ * @return The change count of the copy, as sx_console_read_grid; 0 when an argument is
+ *         NULL or cap is below SX_CONSOLE_TEXT_MAX (nothing written then).
+ */
+uint64_t sx_console_read_text(SxConsole *c, char *out, size_t cap, int *cur_col, int *cur_row);
+
+#define SX_CONSOLE_TEXT_MAX ((SX_CONSOLE_ROWS * ((SX_CONSOLE_COLS * 4) + 1)) + 1)
 
 /**
  * @brief Copy the grid and the cursor for drawing.

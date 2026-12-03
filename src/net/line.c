@@ -254,7 +254,10 @@ static SxLine *new_line_of(const SxLineStart *start)
     l->lock = SDL_CreateMutex();
     l->taken = SDL_CreateCondition();
     l->text = SDL_malloc(SX_LINE_BUFFER);
-    l->con = sx_console_create();
+    /* The client is the terminal and answers itself: the console keeps the screen for the
+     * MCP tools only, as the type the client said (6 VT100, else a TDV 2200), silent. */
+    l->con = sx_console_create_as((l->terminal_type == 6) ? RT_MODEL_VT100 : RT_MODEL_TDV2200,
+                                  false);
     if (l->lock == NULL || l->taken == NULL || l->text == NULL || l->con == NULL)
     {
         free_line(l);

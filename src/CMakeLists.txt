@@ -68,11 +68,18 @@ if(SX_SSH AND NOT PLATFORM_WASM)
     include(${CMAKE_CURRENT_SOURCE_DIR}/cmake/ssh.cmake)
 endif()
 
-# The text grid of a console window. It uses only SDL's mutex and condition, never video, so
-# the unit tests run without a display.
+# The TDV 2200 and VT100 terminals and their keyboards: the C library of RetroTermWeb (only its
+# c/ folder; its tests, rt_dump and the SDL examples are built only when c/ is the project).
+# 80 columns: the consoles have no 132-column mode (owner, 2026-12-03).
+set(RT_MAX_COLS 80 CACHE STRING "" FORCE)
+set(RT_DUMP OFF CACHE BOOL "" FORCE)
+add_subdirectory(external/RetroTermWeb/c EXCLUDE_FROM_ALL)
+
+# The screen of a console window: an RtTerm. It uses only SDL's mutex and condition, never
+# video, so the unit tests run without a display.
 add_library(sxconsole STATIC app/console.c)
 target_include_directories(sxconsole PUBLIC app)
-target_link_libraries(sxconsole PUBLIC SDL3::SDL3-static PRIVATE house_warnings)
+target_link_libraries(sxconsole PUBLIC SDL3::SDL3-static retroterm PRIVATE house_warnings)
 
 # The command names: made at build time from ndmonlib's measured list (metadata/sintran_commands.txt).
 set(SX_COMMANDS_C ${CMAKE_CURRENT_BINARY_DIR}/commands_table.c)
