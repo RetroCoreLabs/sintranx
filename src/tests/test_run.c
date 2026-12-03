@@ -1177,6 +1177,92 @@ static void test_shell_file_commands(void)
     remove_tree(dir);
 }
 
+/* The root's USERS.JSON as text, into buf; "" when it cannot be read. */
+static const char *users_text(const char *dir, char *buf, size_t n)
+{
+    char path[600];
+    (void)snprintf(path, sizeof path, "%s/USERS.JSON", dir);
+    buf[0] = '\0';
+    FILE *f = fopen(path, "r");
+    if (f == NULL)
+    {
+        return buf;
+    }
+    const size_t got = fread(buf, 1, n - 1, f);
+    buf[got] = '\0';
+    (void)fclose(f);
+    return buf;
+}
+
+/* The user commands typed at the shell by SYSTEM are carried out by ndmonlib (measured on lane 2,
+ * ndmonlib mon_command_line.c): CREATE-USER adds the user to USERS.JSON with the lowest free slot
+ * (1 here: SYSTEM has 0, GUEST 9), its created date and its folder, and prints nothing; LIST-USERS
+ * prints USER <slot> : PACK-ONE:<name>; GIVE-USER-SPACE stops by name when USERS.JSON has no
+ * "ndfs.directory_pages_unreserved" (the directory's free pages are not known); DELETE-USER of a
+ * user with no pages takes the entry and the empty folder away. */
+static void test_shell_user_commands(void)
+{
+    char dir[] = "/tmp/sxuscXXXXXX";
+    CHECK(mkdtemp(dir) != NULL);
+    CHECK(write_users(dir) == 0);
+    SxKernel *k = sx_kernel_start();
+    CHECK(k != NULL);
+    CHECK(sx_core_start(k, dir) == 0);
+    char why[512] = "";
+    SxRunner *r = sx_runner_create(k, dir, why, sizeof why);
+    CHECK(r != NULL);
+    SxConsole *c = sx_console_create();
+    SxSession *s = sx_session_create(r, c, "SYSTEM", 0);
+    CHECK(s != NULL);
+    ShellArgs a = {c, r, s};
+    SDL_Thread *t = SDL_CreateThread(shell_thread, "shell", &a);
+    CHECK(t != NULL);
+
+    char folder[600];
+    (void)snprintf(folder, sizeof folder, "%s/SXNEW", dir);
+    char text[SX_CONSOLE_ROWS * (SX_CONSOLE_COLS + 1) + 1];
+    char users[4096];
+    struct stat st;
+    shell_line(c, s, "CREATE-USER SXNEW");
+    users_text(dir, users, sizeof users);
+    CHECK(strstr(users, "\"SXNEW\"") != NULL);
+    CHECK(strstr(users, "\"ndfs.user_date_created\"") != NULL);
+    CHECK(stat(folder, &st) == 0 && S_ISDIR(st.st_mode));
+    shell_line(c, s, "CREATE-USER SXNEW");
+    CHECK(strstr(screen_text(c, text, sizeof text), "USER ALREADY EXISTS") != NULL);
+
+    shell_line(c, s, "LIST-USERS SXNEW,TERMINAL");
+    screen_text(c, text, sizeof text);
+    CHECK(strstr(text, "USER 1 : PACK-ONE:SXNEW") != NULL);
+
+    shell_line(c, s, "GIVE-USER-SPACE SXNEW,10");
+    screen_text(c, text, sizeof text);
+    /* The line is longer than the 80 columns; the console keeps the first 79 and writes the rest
+     * over the last column, so only the start of the key name is on the screen. */
+    CHECK(strstr(text, "GIVE-USER-SPACE: not done: GIVE-USER-SPACE: USERS.JSON has no ndfs.dir") !=
+          NULL);
+    CHECK(strstr(users_text(dir, users, sizeof users), "ndfs.pages_reserved\":10") == NULL);
+
+    shell_line(c, s, "DELETE-USER SXNEW");
+    users_text(dir, users, sizeof users);
+    CHECK(strstr(users, "\"SXNEW\"") == NULL);
+    CHECK(strstr(users, "\"GUEST\"") != NULL);
+    CHECK(stat(folder, &st) != 0);
+    shell_line(c, s, "LIST-USERS SXNEW,TERMINAL");
+    screen_text(c, text, sizeof text);
+    const char *at = strrchr(text, '@');
+    CHECK(at != NULL && strstr(at, "PACK-ONE:SXNEW") == NULL);
+
+    sx_console_close(c);
+    SDL_WaitThread(t, NULL);
+    sx_session_destroy(r, s);
+    sx_console_destroy(c);
+    sx_runner_destroy(r);
+    CHECK(sx_core_stop(k) == 0);
+    sx_kernel_stop(k);
+    remove_tree(dir);
+}
+
 /* Two terminals at the same time, one of each user: each lists its own user's files. */
 static void test_session_users(void)
 {
@@ -2039,6 +2125,7 @@ const TestCase run_tests[] = {
     {"nd500_limit", test_nd500_limit},
     {"run_texts", test_run_texts},
     {"shell_file_commands", test_shell_file_commands},
+    {"shell_user_commands", test_shell_user_commands},
     {"run_nd500_program", test_run_nd500_program},
     {"run_nd100_program", test_run_nd100_program},
     {"session_users", test_session_users},

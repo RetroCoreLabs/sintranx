@@ -32,6 +32,9 @@ BUILD_DIR_SANITIZE := build-san
 # list (USERS.JSON, ndmonlib docs/users-json.md) naming SYSTEM and GUEST, so the commands ndmonlib
 # carries out work at once. ROOT=<folder> runs on another root, e.g. a copy of a real SINTRAN
 # file tree. Never the repository itself: ndmonlib makes its SCRATCH folder in the root.
+# The list has no "ndfs.directory_pages_unreserved" (the directory's free pages, ndmonlib
+# mon_config.h): a fresh host folder has no measured or computed count, so GIVE-USER-SPACE, and
+# DELETE-USER of a user with pages, stop by name until one is written into USERS.JSON.
 ROOT ?= $(BUILD_DIR)/root
 
 # This machine's own settings, not in git (src/local.mk): ND_ARCHIVE (the folder of SINTRAN disk
