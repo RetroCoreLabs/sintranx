@@ -1803,7 +1803,63 @@ static void test_shell_session_commands(void)
     remove_tree(dir);
 }
 
+/* TIME-USED after an ND-100 program: ndmonlib's CPU time needs the machine's rate
+ * (mon_cpu_rate_set), which the nd100x run library sets itself at each monitor call
+ * (nd100x_ndmon.c glue_call); sintranx sets none. The ND-500 line is left out for a user who has
+ * not run an ND-500 program (mon_command.c mon_command_time_used). */
+static void test_time_used_after_nd100(void)
+{
+    char dir[] = "/tmp/sxtimXXXXXX";
+    CHECK(mkdtemp(dir) != NULL);
+    char path[600];
+    (void)snprintf(path, sizeof path, "%s/SYSTEM", dir);
+    CHECK(mkdir(path, 0755) == 0);
+    (void)snprintf(path, sizeof path, "%s/SYSTEM/OK.BPUN", dir);
+    CHECK(write_bpun(path, PROGRAM, (uint16_t)SDL_arraysize(PROGRAM)) == 0);
+    CHECK(write_users(dir) == 0);
+    SxKernel *k = sx_kernel_start();
+    CHECK(sx_core_start(k, dir) == 0);
+    char why[512] = "";
+    SxRunner *r = sx_runner_create(k, dir, why, sizeof why);
+    Procs procs;
+    procs_up(&procs, r);
+    SxConsole *c = sx_console_create();
+    SxSession *s = sx_session_create(r, c, "SYSTEM", 0);
+    CHECK(s != NULL);
+    ShellArgs a = {c, r, s};
+    SDL_Thread *t = SDL_CreateThread(shell_thread, "shell", &a);
+    CHECK(t != NULL);
+    char text[SX_CONSOLE_ROWS * (SX_CONSOLE_COLS + 1) + 1];
+
+    shell_line(c, s, "OK:BPUN");
+    SxLineResult res;
+    sx_session_result(s, &res);
+    CHECK(res.ran_program && res.program_ok);
+    shell_line(c, s, "TIME-USED");
+    screen_text(c, text, sizeof text);
+    /* A program of a few instructions: 0 seconds (the rows are 80 wide, padded with spaces). */
+    const bool line100 = strstr(text, " ND-100 CPU TIME USED IS    0 SECS ") != NULL;
+    CHECK(line100);
+    CHECK(strstr(text, " TIME LOGGED ON IS") != NULL);
+    CHECK(strstr(text, "ND-500") == NULL && strstr(text, "not done") == NULL);
+    if (!line100)
+    {
+        printf("%s\n", text);
+    }
+
+    sx_console_close(c);
+    SDL_WaitThread(t, NULL);
+    sx_session_destroy(r, s);
+    sx_console_destroy(c);
+    sx_runner_destroy(r);
+    procs_check_and_free(&procs, 1);
+    CHECK(sx_core_stop(k) == 0);
+    sx_kernel_stop(k);
+    remove_tree(dir);
+}
+
 const TestCase run_tests[] = {
+    {"time_used_after_nd100", test_time_used_after_nd100},
     {"shell_session_commands", test_shell_session_commands},
     {"terminal_numbers", test_terminal_numbers},
     {"nd100_reads_keyboard", test_nd100_reads_keyboard},
