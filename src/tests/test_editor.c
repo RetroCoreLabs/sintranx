@@ -194,15 +194,35 @@ static void type(Desk *d, uint32_t window, const char *text)
     }
 }
 
+/* The buttons of each dialog, as the editor and the notice make them. */
+static const char *const OK[] = {"OK"};
+static const char *const UNSAVED[] = {"Save", "Do not save", "Cancel"};
+static const char *const SAVE[] = {"Save", "Cancel"};
+static const char *const OPEN[] = {"Open", "Cancel"};
+static const char *const FIND[] = {"Find next", "Close"};
+
 /* Click a dialog's button. The service puts elements a moment after the window. */
-static void button(Desk *d, const SxWinNew *n, int index)
+static void button(Desk *d, const SxWinNew *n, const char *const texts[], size_t count,
+                   size_t index)
+{
+    const SxRect r = sx_dlg_button_rect(n->w, n->h, texts, count, index);
+    const size_t before = sx_win_count(d->w);
+    const Uint64 end = SDL_GetTicks() + 5000;
+    while (sx_win_count(d->w) >= before && SDL_GetTicks() < end)
+    {
+        sx_win_click(d->w, n->handle, r.x + 4, r.y + 4, 1, 0);
+        SDL_Delay(20);
+    }
+}
+
+/* A key for a dialog, sent until the dialog is gone. */
+static void key_until_gone(Desk *d, const SxWinNew *n, uint16_t character)
 {
     const size_t before = sx_win_count(d->w);
     const Uint64 end = SDL_GetTicks() + 5000;
     while (sx_win_count(d->w) >= before && SDL_GetTicks() < end)
     {
-        sx_win_click(d->w, n->handle, SX_DLG_BUTTON_X + (index * SX_DLG_BUTTON_STEP) + 8,
-                     n->h - SX_DLG_BUTTON_FROM_BOTTOM + 8, 1, 0);
+        sx_win_key(d->w, n->handle, 0, character, 0);
         SDL_Delay(20);
     }
 }
@@ -313,8 +333,8 @@ static void test_clipboard(void)
     CHECK(row_gives(&d, &win, 3, "ONE4\r\n5\r\nTWO\r\n"));
     (void)snprintf(board, sizeof board, "\xE2\x82\xAC");
     sx_win_key(d.w, win.handle, 0, 'V' - '@', SX_WIN_MOD_CTRL);
-    box = next_window(&d, "Not pasted");
-    button(&d, &box, 0);
+    box = next_window(&d, "Text editor: Not pasted");
+    button(&d, &box, OK, 1, 0);
     CHECK(host_is(&d, "GUEST/A.SYMB", "ONE4\r\n5\r\nTWO\r\n"));
     stop(&d, e);
     desk_down(&d);
@@ -330,21 +350,26 @@ static void test_unsaved(void)
     title_is(&d, &win, "Text editor - (GUEST)A:SYMB");
     type(&d, win.handle, "X");
     sx_win_close_box(d.w, win.handle);
-    SxWinNew ask = next_window(&d, "Text editor");
-    button(&d, &ask, 2);
+    SxWinNew ask = next_window(&d, "Text editor: Unsaved text");
+    CHECK(ask.flags == SX_WIN_FLAG_QUESTION);
+    button(&d, &ask, UNSAVED, 3, 2);
     CHECK(sx_program_running(sx_runner_subsystems(d.r), e));
     CHECK(host_is(&d, "GUEST/A.SYMB", "ONE\r\nTWO\r\n"));
     sx_win_focus(d.w, win.handle);
     sx_win_key(d.w, win.handle, 0, CTRL_N, SX_WIN_MOD_CTRL);
-    ask = next_window(&d, "Text editor");
-    button(&d, &ask, 0);
+    ask = next_window(&d, "Text editor: Unsaved text");
+    key_until_gone(&d, &ask, 015); /* Enter: Save */
     title_becomes(&d, &win, "Text editor");
     CHECK(host_is(&d, "GUEST/A.SYMB", "XONE\r\nTWO\r\n"));
     sx_win_focus(d.w, win.handle);
     type(&d, win.handle, "LOST");
     sx_win_close_box(d.w, win.handle);
-    ask = next_window(&d, "Text editor");
-    button(&d, &ask, 1);
+    ask = next_window(&d, "Text editor: Unsaved text");
+    key_until_gone(&d, &ask, 033); /* Esc: Cancel, the text stays */
+    CHECK(sx_program_running(sx_runner_subsystems(d.r), e));
+    sx_win_close_box(d.w, win.handle);
+    ask = next_window(&d, "Text editor: Unsaved text");
+    button(&d, &ask, UNSAVED, 3, 1);
     WAIT_FOR(!sx_program_running(sx_runner_subsystems(d.r), e));
     CHECK(!sx_program_running(sx_runner_subsystems(d.r), e));
     stop(&d, e);
@@ -362,30 +387,30 @@ static void test_dialogs(void)
     WAIT_FOR(sx_win_count(d.w) >= 17);
     type(&d, win.handle, "C\r");
     sx_win_key(d.w, win.handle, 0, CTRL_S, SX_WIN_MOD_CTRL);
-    SxWinNew dlg = next_window(&d, "Save as");
+    SxWinNew dlg = next_window(&d, "Text editor: Save as");
     WAIT_FOR(sx_win_count(d.w) >= 23);
     SDL_Delay(100); /* the keyboard is put in the name field after the elements are made */
     type(&d, dlg.handle, "NEW");
-    button(&d, &dlg, 0);
+    button(&d, &dlg, SAVE, 2, 0);
     title_is(&d, &win, "Text editor - (GUEST)NEW:SYMB");
     CHECK(host_is(&d, "GUEST/NEW.SYMB", "C\r\n"));
     sx_win_focus(d.w, win.handle);
     sx_win_key(d.w, win.handle, 0, CTRL_O, SX_WIN_MOD_CTRL);
-    dlg = next_window(&d, "Open");
+    dlg = next_window(&d, "Text editor: Open");
     WAIT_FOR(sx_win_count(d.w) >= 23);
     SDL_Delay(100);
     sx_win_click(d.w, dlg.handle, SX_DLG_FILES_X + 8, SX_DLG_LISTS_Y + 10, 1, 0);
     SDL_Delay(100);
-    button(&d, &dlg, 0);
+    button(&d, &dlg, OPEN, 2, 0);
     title_is(&d, &win, "Text editor - (GUEST)A:SYMB");
     /* Find, in the opened text: "two" is found and typed over. */
     sx_win_focus(d.w, win.handle);
     sx_win_key(d.w, win.handle, 0, CTRL_F, SX_WIN_MOD_CTRL);
-    dlg = next_window(&d, "Find");
+    dlg = next_window(&d, "Text editor: Find");
     SDL_Delay(100);
     type(&d, dlg.handle, "two\r");
     SDL_Delay(100);
-    button(&d, &dlg, 1);
+    button(&d, &dlg, FIND, 2, 1);
     SDL_Delay(100);
     sx_win_focus(d.w, win.handle);
     type(&d, win.handle, "2");
@@ -408,8 +433,8 @@ static void test_two_editors(void)
     title_is(&d, &wa, "Text editor - (GUEST)A:SYMB");
     const uint32_t b = start(&d, "A:SYMB");
     SxWinNew wb = next_window(&d, "Text editor");
-    SxWinNew box = next_window(&d, "Not opened");
-    button(&d, &box, 0);
+    SxWinNew box = next_window(&d, "Text editor: Not opened");
+    button(&d, &box, OK, 1, 0);
     stop(&d, b);
     type(&d, wa.handle, "A");
     sx_win_key(d.w, wa.handle, 0, CTRL_S, SX_WIN_MOD_CTRL);
@@ -421,8 +446,8 @@ static void test_two_editors(void)
     type(&d, wb.handle, "B");
     const uint32_t c = start(&d, "NONE:SYMB");
     (void)next_window(&d, "Text editor");
-    box = next_window(&d, "Not opened");
-    button(&d, &box, 0);
+    box = next_window(&d, "Text editor: Not opened");
+    button(&d, &box, OK, 1, 0);
     /* Stopped with a dialog open and text unsaved. */
     sx_win_close_box(d.w, wb.handle);
     (void)next_window(&d, "Text editor");
@@ -446,8 +471,9 @@ static void test_notice(void)
     const SxProgramWhere where = {.user = "GUEST"};
     const uint32_t n = sx_program_start(ss, &where, "Notice", text, why, sizeof why);
     CHECK(n != 0);
-    const SxWinNew box = next_window(&d, "sintranx");
-    button(&d, &box, 0);
+    const SxWinNew box = next_window(&d, "SINTRAN: Notice");
+    CHECK(box.flags == SX_WIN_FLAG_SYSTEM);
+    button(&d, &box, OK, 1, 0);
     WAIT_FOR(!sx_program_running(ss, n));
     CHECK(!sx_program_running(ss, n));
     sx_programs_reap(ss, false);
@@ -455,7 +481,32 @@ static void test_notice(void)
     desk_down(&d);
 }
 
+/* Buttons as wide as their texts, from the bottom right with even gaps: a long text does not run
+ * under the next one, and the last (Cancel) is at the far right. */
+static void test_buttons(void)
+{
+    static const char *const LOGOUT[] = {"Log out anyway", "Cancel"};
+    const char *const *const rows[] = {UNSAVED, LOGOUT, OK};
+    const size_t counts[] = {3, 2, 1};
+    for (size_t k = 0; k < 3; k++)
+    {
+        SxRect r[3];
+        for (size_t i = 0; i < counts[k]; i++)
+        {
+            r[i] = sx_dlg_button_rect(SX_DLG_ASK_W, SX_DLG_ASK_H, rows[k], counts[k], i);
+            CHECK(r[i].w > (int)strlen(rows[k][i]) * sx_ui_char_w(sx_ui_default_theme()));
+            CHECK(r[i].y == SX_DLG_ASK_H - SX_DLG_BUTTON_FROM_BOTTOM && r[i].x >= 0);
+            CHECK(i == 0 || r[i].x - (r[i - 1].x + r[i - 1].w) == SX_DLG_BUTTON_GAP);
+        }
+        const SxRect last = r[counts[k] - 1];
+        CHECK(last.x + last.w == SX_DLG_ASK_W - SX_DLG_BUTTON_X);
+    }
+    const SxRect none = sx_dlg_button_rect(SX_DLG_ASK_W, SX_DLG_ASK_H, OK, 1, 1);
+    CHECK(none.w == 0);
+}
+
 const TestCase editor_tests[] = {
+    {"editor_buttons", test_buttons},
     {"editor_open_save", test_open_save},
     {"editor_clipboard", test_clipboard},
     {"editor_unsaved", test_unsaved},

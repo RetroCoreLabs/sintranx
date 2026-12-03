@@ -116,10 +116,15 @@ yet, so there is nothing to keep (inference: a program is started in a terminal 
 
 Order:
 
-1. Ask. Every program window with a close box gets CLOSE, so a program can ask about unsaved text.
-   If a program still has windows, the desktop shows a list of those with two buttons, "Log out
-   anyway" and "Cancel" (decided; no time limit: unsaved text is worth more than a fast log-out).
-   Cancel: nothing is stopped; programs that ended themselves stay ended. ND terminals are not
+1. Ask. Every program window with a close box gets CLOSE, so a program can ask about unsaved text
+   in its own question box (OPEN-WINDOW flag 20 octal). Save or Do not save there: the program ends
+   and the log-out goes on by itself. Cancel there: the program says REFUSE-CLOSE (MON 175B function
+   105) and the log-out stops. Only when a program has not ended and shows no box of its own for
+   SX_LOGOUT_ANSWER_MS (5 seconds, owner 2026-12-03) does the desktop show its list, "SINTRAN: Log
+   out", with "Log out anyway" and "Cancel" - never beside a program's box. While the log-out waits
+   the desktop is locked and greyed: only the boxes it waits on and their programs' windows react;
+   Esc elsewhere ends the log-out. Cancel: nothing is stopped; programs that ended themselves stay
+   ended. ND terminals are not
    asked, as SINTRAN programs cannot be asked; the list names the programs running in them.
 2. State ending: nothing new starts in the session; the log-in screen shows at once.
 3. Abort every terminal session (`sx_session_abort`), stop every native program (`sx_proc_stop`).

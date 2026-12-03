@@ -36,17 +36,26 @@ static void window_run(void *program, SxProgram *p)
     c->w = sx_procs_win(p->procs);
     c->number = p->number;
     c->mem = sx_proc_memory(p->procs, p->number, &c->memory);
-    (void)sx_calls_open(c, 200, 100, 0, p->args);
+    const uint32_t main = sx_calls_open(c, 200, 100, 0, p->args);
+    const bool says_no = strcmp(p->args, "stay") == 0 || strcmp(p->args, "cancel") == 0;
+    if (strcmp(p->args, "box") == 0)
+    {
+        (void)sx_calls_open(c, 100, 50, SX_WIN_FLAG_QUESTION, "box: a question");
+    }
     SxCallsEvent e;
     while (sx_calls_wait(c, &e))
     {
-        if (e.kind == SX_WIN_EV_CLOSE && strcmp(p->args, "stay") != 0)
+        if (e.kind == SX_WIN_EV_CLOSE && !says_no)
         {
             return;
         }
         if (e.kind == SX_WIN_EV_CLOSE)
         {
             (void)SDL_AddAtomicInt(&s_refused, 1);
+        }
+        if (e.kind == SX_WIN_EV_CLOSE && strcmp(p->args, "cancel") == 0)
+        {
+            sx_calls_refuse_close(c, main); /* as Cancel in its own question */
         }
     }
 }
@@ -73,6 +82,17 @@ static void show_new(Desk *d)
         CHECK(sx_proc_info(d->t, n.owner, &p) == 0);
         const int id = sx_wm_open(&d->wm, n.title, SX_CONTENT_PROGRAM, (void *)(uintptr_t)n.handle,
                                   n.w, n.h, 1.0f, p.session);
+        int owner = 0;
+        for (size_t i = 0; i < d->wm.count && owner == 0; i++)
+        {
+            const SxWindow *win = &d->wm.windows[i];
+            const bool same = sx_win_owner(d->w, (uint32_t)(uintptr_t)win->content) == n.owner;
+            owner = (same && win->id != id && !win->question) ? win->id : 0;
+        }
+        if ((n.flags & (SX_WIN_FLAG_QUESTION | SX_WIN_FLAG_SYSTEM)) != 0)
+        {
+            CHECK(sx_wm_set_box(&d->wm, id, owner, (n.flags & SX_WIN_FLAG_SYSTEM) != 0) == 0);
+        }
         sx_win_set_shown(d->w, n.handle, id);
     }
     for (int id = sx_win_next_gone(d->w); id >= 0; id = sx_win_next_gone(d->w))
@@ -303,7 +323,91 @@ static void test_shutdown_system(void)
     desk_down(&d);
 }
 
+/* The system's question waits SX_LOGOUT_ANSWER_MS, counted again from the last moment a program's
+ * own question box was open. */
+static void test_logout_due(void)
+{
+    const uint64_t asked = 1000;
+    uint64_t due = asked + SX_LOGOUT_ANSWER_MS;
+    CHECK(sx_logout_due(due, asked + 10, false) == due);
+    due = sx_logout_due(due, asked + 3000, true); /* a box opened */
+    CHECK(due == asked + 3000 + SX_LOGOUT_ANSWER_MS);
+    CHECK(sx_logout_due(due, asked + 3500, false) == due);
+    CHECK(SX_LOGOUT_ANSWER_MS == 5000u);
+}
+
+/* Cancel in a program's own question (REFUSE-CLOSE) is seen once; a program that only stays
+ * open has not answered. */
+static void test_logout_cancel(void)
+{
+    static Desk d;
+    desk_up(&d);
+    SDL_SetAtomicInt(&s_refused, 0);
+    (void)run(&d, 0, "Window", "stay");
+    WAIT_FOR(d.wm.count == 1);
+    SxLogoutAsked asked = {.count = 0};
+    sx_logout_ask(&d.wm, d.w, d.session[0], &asked);
+    WAIT_FOR(SDL_GetAtomicInt(&s_refused) == 1);
+    CHECK(!sx_logout_refused(d.w, &asked));
+    (void)run(&d, 0, "Window", "cancel");
+    WAIT_FOR(d.wm.count == 2);
+    sx_logout_ask(&d.wm, d.w, d.session[0], &asked);
+    WAIT_FOR(SDL_GetAtomicInt(&s_refused) == 2);
+    bool seen = false;
+    for (int tries = 0; tries < 2000 && !seen; tries++)
+    {
+        SDL_Delay(1);
+        seen = sx_logout_refused(d.w, &asked);
+    }
+    CHECK(seen && !sx_logout_refused(d.w, &asked));
+    desk_down(&d);
+}
+
+/* A program's question box: it opens over its window and moves with it; the log-out sees it;
+ * the locked desktop lets only it, its program's window and the system's question react. */
+static void test_logout_lock(void)
+{
+    static Desk d;
+    desk_up(&d);
+    const uint32_t other = run(&d, 0, "Window", "other");
+    const uint32_t asking = run(&d, 0, "Window", "box");
+    WAIT_FOR(d.wm.count == 3);
+    CHECK(sx_logout_box_open(&d.wm, d.session[0]) && !sx_logout_box_open(&d.wm, d.session[1]));
+    SxWindow *box = NULL;
+    SxWindow *mine = NULL;
+    SxWindow *rest = NULL;
+    for (size_t i = 0; i < d.wm.count; i++)
+    {
+        SxWindow *win = &d.wm.windows[i];
+        const uint32_t owner = sx_win_owner(d.w, (uint32_t)(uintptr_t)win->content);
+        box = win->question ? win : box;
+        mine = (owner == asking && !win->question) ? win : mine;
+        rest = (owner == other) ? win : rest;
+    }
+    CHECK(box != NULL && mine != NULL && rest != NULL && box->box_of == mine->id);
+    CHECK(box->frame.x + (box->frame.w / 2) == mine->frame.x + (mine->frame.w / 2));
+    const int box_id = box->id;
+    const int mine_id = mine->id;
+    const int rest_id = rest->id;
+    const int bx = box->frame.x;
+    CHECK(sx_wm_move_resize(&d.wm, mine_id, mine->frame.x + 40, mine->frame.y, mine->base_w,
+                            mine->base_h) == 0);
+    CHECK(sx_wm_find(&d.wm, box_id)->frame.x == bx + 40);
+    sx_wm_set_locked(&d.wm, true);
+    sx_logout_unlock(&d.wm, d.w, d.session[0], other); /* other plays the system's question */
+    CHECK(sx_wm_find(&d.wm, box_id)->unlocked && sx_wm_find(&d.wm, mine_id)->unlocked);
+    CHECK(sx_wm_find(&d.wm, rest_id)->unlocked);
+    sx_logout_unlock(&d.wm, d.w, d.session[0], 0);
+    CHECK(!sx_wm_find(&d.wm, rest_id)->unlocked);
+    sx_wm_set_locked(&d.wm, false);
+    CHECK(!sx_wm_find(&d.wm, box_id)->unlocked);
+    desk_down(&d);
+}
+
 const TestCase logout_tests[] = {
+    {"logout_due", test_logout_due},
+    {"logout_cancel", test_logout_cancel},
+    {"logout_lock", test_logout_lock},
     {"logout_programs", test_logout_programs},
     {"logout_question", test_logout_question},
     {"shutdown_left", test_shutdown_left},

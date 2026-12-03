@@ -286,7 +286,7 @@ static bool may_lose(SxEditor *e)
         char text[SX_NATIVE_SPEC_MAX + 40];
         (void)snprintf(text, sizeof text, "The text of %s is not saved.",
                        (e->file.number != 0) ? e->file.spec : "the new file");
-        answer = sx_dlg_ask(&e->c, "Text editor", text, BUTTONS);
+        answer = sx_dlg_ask(&e->c, "Unsaved text", text, BUTTONS);
     }
     dialog_end(e, answer);
     return answer == 1 || (answer == 0 && save(e));
@@ -601,6 +601,10 @@ static void run(SxEditor *e)
         else if (ev.window == e->window)
         {
             end = work(e, item_of(e, &ev));
+            if (!end && ev.kind == SX_WIN_EV_CLOSE)
+            {
+                sx_calls_refuse_close(&e->c, e->window); /* its question was cancelled */
+            }
         }
     }
     sx_calls_close(&e->c, e->window);
@@ -658,6 +662,7 @@ static void editor_run(void *program, SxProgram *p)
     e->c.w = sx_procs_win(p->procs);
     e->c.number = p->number;
     e->c.mem = sx_proc_memory(p->procs, p->number, &e->c.memory);
+    e->c.who = "Text editor";
     run(e);
 }
 

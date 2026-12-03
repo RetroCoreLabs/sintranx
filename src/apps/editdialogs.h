@@ -19,14 +19,37 @@
 #include "nativetext.h"
 #include "wincalls.h"
 
-/* Every dialog: buttons in a row at the bottom, the first at X, the next STEP further. */
-#define SX_DLG_BUTTON_X           12
-#define SX_DLG_BUTTON_STEP        200
+/* Every dialog: buttons in a row at the bottom, each as wide as its text, the last one X from
+ * the right edge and GAP between them (sx_dlg_button_rect). Cancel is always the last one. */
+#define SX_DLG_BUTTON_X           12 /* also the left edge of the texts */
+#define SX_DLG_BUTTON_GAP         12
 #define SX_DLG_BUTTON_FROM_BOTTOM 40 /* from the bottom edge to a button's top */
 
-/* The question and message box. */
-#define SX_DLG_ASK_W 620
-#define SX_DLG_ASK_H 180
+/* The question and message box: an icon at the left, the text beside it. */
+#define SX_DLG_ASK_W  620
+#define SX_DLG_ASK_H  180
+#define SX_DLG_ICON   48 /* the icon's square, pixels */
+#define SX_DLG_TEXT_X (SX_DLG_BUTTON_X + SX_DLG_ICON + SX_DLG_BUTTON_X)
+
+/**
+ * @brief Where a dialog's button is: as wide as its text (an element's natural width), the row
+ *        placed from the bottom right corner with even gaps.
+ * @param window_w The window's content width, pixels.
+ * @param window_h Its content height.
+ * @param texts The buttons' texts, from left to right; at least count of them.
+ * @param count How many buttons.
+ * @param index Which one.
+ * @return Its rectangle; all zero when index is not below count.
+ */
+SxRect sx_dlg_button_rect(int window_w, int window_h, const char *const texts[], size_t count,
+                          size_t index);
+
+/**
+ * @brief A question box's title: "who: title" when the program has a name (SxCalls.who).
+ * @param out Gets it.
+ * @param size Room in out.
+ */
+void sx_dlg_title(const SxCalls *c, const char *title, char *out, size_t size);
 
 /* Open and Save as. */
 #define SX_DLG_FILE_W  700
@@ -46,8 +69,11 @@
 #define SX_DLG_STOPPED (-2) /* the program is being stopped */
 
 /**
- * @brief A text and one to three buttons.
- * @param buttons Their texts, NULL for none.
+ * @brief A question box (SX_WIN_FLAG_QUESTION, or the caller's SxCalls.box_flags): an icon, a
+ *        text and one to three buttons. Enter chooses the first button, Esc and the close box
+ *        are Cancel. One button: a warning mark; more: a question mark.
+ * @param title After the program's name in the title (sx_dlg_title).
+ * @param buttons Their texts, NULL for none; a Cancel button is the last one.
  * @return The button's place, or SX_DLG_CANCEL or SX_DLG_STOPPED.
  */
 int sx_dlg_ask(SxCalls *c, const char *title, const char *text, const char *const buttons[3]);

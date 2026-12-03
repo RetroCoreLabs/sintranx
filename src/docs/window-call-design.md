@@ -83,7 +83,7 @@ shorter one (missing fields are taken as 0).
 | Block | Area | First functions |
 |---|---|---|
 | 0-77 | general | 0 QUERY, 1 HELLO |
-| 100-177 | windows | 100 OPEN-WINDOW, 101 CLOSE-WINDOW, 102 SET-TITLE, 103 MOVE-RESIZE, 104 SHOW-HIDE |
+| 100-177 | windows | 100 OPEN-WINDOW, 101 CLOSE-WINDOW, 102 SET-TITLE, 103 MOVE-RESIZE, 104 SHOW-HIDE, 105 REFUSE-CLOSE |
 | 200-277 | elements | 200 CREATE-ELEMENT, 201 DESTROY-ELEMENT, 202 SET-PROPERTY, 203 GET-PROPERTY, 204 SET-TEXT, 205 GET-TEXT, 206 REPLACE-TEXT, 207 READ-TEXT, 210 INSERT-ROW, 211 REMOVE-ROWS, 212 EDIT-TEXT |
 | 300-377 | events and timers | 300 WAIT-EVENT, 301 GET-EVENT-DATA, 302 SET-TIMER, 303 CANCEL-TIMER, 304 FLUSH-EVENTS |
 | 400-477 | drawing core | 400 OPEN-DRAWING (an element kind: not a function, section 19), 401 SUBMIT-BATCH, 402 CLEAR, 403 QUERY-DRAWING |
@@ -142,7 +142,10 @@ with `TOO-OLD` when sintranx is older. A program that skips HELLO still works.
 
 **100 OPEN-WINDOW** in: width (16), height (16), flags (16: bit 0 resizable, bit 1 no close
 box, bit 2 maximise button, bit 3 minimise button - both asked
-for by the owner for the editor, 2026-12-02; maximise also needs resizable), title text (address 32 at offset 24, length 16 at 28). Out: window handle (32 at 32).
+for by the owner for the editor, 2026-12-02; maximise also needs resizable; bit 4 the program's
+question box: it opens centred over the program's other window and moves with it; bit 5 a system
+question: the middle of the screen, a title band of its own - bits 4 and 5 not together; owner,
+2026-12-03), title text (address 32 at offset 24, length 16 at 28). Out: window handle (32 at 32).
 
 **Text** is always an address and a length in bytes, checked against the program's own memory,
 copied in, never kept as an address. **Character set: 8-bit ISO 8859-1** (owner, 2026-12-02),
@@ -336,6 +339,7 @@ addresses are 32 bits, the rest 16 unless said):
 | 1 HELLO | 16 version needed, 18 - | 20 |
 | 100 OPEN-WINDOW | 16 width, 18 height, 20 flags, 22 -, 24 title address, 28 title length, 30 -, 32 handle (out) | 36 |
 | 101 CLOSE-WINDOW | 16 window | 20 |
+| 105 REFUSE-CLOSE | 16 window: the program keeps a window it was asked to close (a CLOSE event), as after Cancel in its own question; a log-out waiting on it stops | 20 |
 | 102 SET-TITLE | 16 window, 20 title address, 24 title length, 26 - | 28 |
 | 103 MOVE-RESIZE | 16 window, 20 x, 22 y (the window's corner on the desktop, signed), 24 width, 26 height of the content | 28 |
 | 104 SHOW-HIDE | 16 window, 20 shown (1 or 0), 22 - | 24 |

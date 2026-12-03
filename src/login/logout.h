@@ -24,6 +24,10 @@
 
 #define SX_LOGOUT_ASKED_MAX 64
 
+/* A program asked to close that has not ended, and shows no question box of its own, is named
+ * in the system's question after this long (owner, 2026-12-03: about 5 seconds). */
+#define SX_LOGOUT_ANSWER_MS 5000u
+
 /* The programs that have been asked. */
 typedef struct
 {
@@ -52,6 +56,34 @@ void sx_logout_ask(const SxWm *wm, SxWinService *w, uint32_t session, SxLogoutAs
  */
 size_t sx_logout_left(SxSubsystems *ss, SxProcTable *t, uint32_t session, uint32_t except,
                       char *names, size_t size);
+
+/**
+ * @brief When the system's question may come: SX_LOGOUT_ANSWER_MS after the last moment a
+ *        program's own question box was open; never while one is.
+ * @param due The time found last; at first the moment the programs were asked plus
+ *            SX_LOGOUT_ANSWER_MS.
+ * @param now SDL_GetTicks.
+ * @param box_open Whether one of the session's programs shows a question box now.
+ * @return The new time; the question comes when now reaches it and no box is open.
+ */
+uint64_t sx_logout_due(uint64_t due, uint64_t now, bool box_open);
+
+/** @brief Whether a program of the session shows a question box of its own (sx_wm_set_box). */
+bool sx_logout_box_open(const SxWm *wm, uint32_t session);
+
+/**
+ * @brief Whether a program asked to close said no (REFUSE-CLOSE: Cancel in its own question).
+ *        Each answer is taken once.
+ */
+bool sx_logout_refused(SxWinService *w, const SxLogoutAsked *asked);
+
+/**
+ * @brief While a log-out waits the desktop is locked; these windows react: the question boxes
+ *        of the session's programs and those programs' other windows, and the windows of the
+ *        system's question.
+ * @param system The system question's program; 0 none.
+ */
+void sx_logout_unlock(SxWm *wm, SxWinService *w, uint32_t session, uint32_t system);
 
 /** @brief Ask every program of the session to end (sx_program_stop). Twice is harmless. */
 void sx_logout_stop(SxSubsystems *ss, SxProcTable *t, uint32_t session);

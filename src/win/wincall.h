@@ -75,6 +75,7 @@ typedef enum
     SX_WIN_SET_TITLE = 0102,
     SX_WIN_MOVE_RESIZE = 0103,
     SX_WIN_SHOW_HIDE = 0104,
+    SX_WIN_REFUSE_CLOSE = 0105,
     SX_WIN_CREATE_ELEMENT = 0200,
     SX_WIN_DESTROY_ELEMENT = 0201,
     SX_WIN_SET_PROPERTY = 0202,
@@ -152,6 +153,9 @@ enum
 
     SX_WB_CLOSE_HANDLE = 16, /* 32 bits */
     SX_WB_CLOSE_SIZE = 20,
+
+    SX_WB_REFUSE_HANDLE = 16, /* 32 bits: the window that was asked to close */
+    SX_WB_REFUSE_SIZE = 20,
 
     SX_WB_TITLE_WINDOW = 16, /* 32 bits */
     SX_WB_TITLE_TEXT = 20,   /* 32 bits, an address */
@@ -417,6 +421,8 @@ typedef enum
 #define SX_WIN_FLAG_NO_CLOSE 0x0002u
 #define SX_WIN_FLAG_MAXIMISE 0x0004u /* needs RESIZABLE */
 #define SX_WIN_FLAG_MINIMISE 0x0008u
+#define SX_WIN_FLAG_QUESTION 0x0010u /* the program's question box: over its other window */
+#define SX_WIN_FLAG_SYSTEM   0x0020u /* a system question: screen middle, title band of its own */
 
 /* QUERY feature bits. */
 #define SX_WIN_FEATURE_WINDOWS  0x0001u
@@ -672,6 +678,14 @@ uint32_t sx_win_owner(SxWinService *w, uint32_t window);
 
 /** @brief The close box of a program window was clicked: a CLOSE event for its program. */
 void sx_win_close_box(SxWinService *w, uint32_t window);
+
+/**
+ * @brief Whether a program said no to a CLOSE (REFUSE-CLOSE) since this was last asked; the
+ *        answer is taken, so a second call answers false.
+ * @param owner The program's number.
+ * @return true once after each REFUSE-CLOSE.
+ */
+bool sx_win_take_refused(SxWinService *w, uint32_t owner);
 
 /**
  * @brief Draw a program window's elements in its content rectangle. Much drawing at once is

@@ -65,6 +65,13 @@ void sx_calls_close(SxCalls *c, uint32_t window)
     (void)call(c); /* refused only when the program is being stopped: closed then anyway */
 }
 
+void sx_calls_refuse_close(SxCalls *c, uint32_t window)
+{
+    start(c, SX_WIN_REFUSE_CLOSE, SX_WB_REFUSE_SIZE);
+    put32(c, SX_WB_REFUSE_HANDLE, window);
+    (void)call(c); /* refused only when the window is gone or the program is being stopped */
+}
+
 void sx_calls_title(SxCalls *c, uint32_t window, const char *title)
 {
     start(c, SX_WIN_SET_TITLE, SX_WB_TITLE_SIZE);

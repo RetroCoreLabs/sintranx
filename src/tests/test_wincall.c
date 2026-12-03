@@ -223,7 +223,7 @@ static void test_query_hello(void)
 /* The header's checks, each with its own error (design sections 4, 5 and 11). */
 static void test_header(void)
 {
-    static const uint16_t UNBUILT[] = {2, 0105, 0177, 0213, 0301, 0305, 0400, 0500, 01400, 0xFFFF};
+    static const uint16_t UNBUILT[] = {2, 0106, 0177, 0213, 0301, 0305, 0400, 0500, 01400, 0xFFFF};
     SxWinService *w = sx_win_create();
     Prog p;
     prog_init(&p, w, 1);
@@ -395,8 +395,10 @@ static void test_arguments(void)
     CHECK(run(&p) == SX_WIN_BAD_ARGUMENT && detail(&p) == SX_WB_OPEN_W);
     fill_open(&p, 400, 2001, 0, "tall");
     CHECK(run(&p) == SX_WIN_BAD_ARGUMENT && detail(&p) == SX_WB_OPEN_H);
-    fill_open(&p, 400, 200, 0x0010, "unknown flag");
+    fill_open(&p, 400, 200, 0x0040, "unknown flag");
     CHECK(run(&p) == SX_WIN_RESERVED_NOT_ZERO && detail(&p) == SX_WB_OPEN_FLAGS);
+    fill_open(&p, 400, 200, SX_WIN_FLAG_QUESTION | SX_WIN_FLAG_SYSTEM, "both");
+    CHECK(run(&p) == SX_WIN_BAD_ARGUMENT && detail(&p) == SX_WB_OPEN_FLAGS);
     fill_open(&p, 400, 200, 0, "r");
     sx_win_put16(at(&p, SX_WB_OPEN_RESERVED2), 1);
     CHECK(run(&p) == SX_WIN_RESERVED_NOT_ZERO && detail(&p) == SX_WB_OPEN_RESERVED2);
@@ -407,6 +409,15 @@ static void test_arguments(void)
     CHECK(run(&p) == SX_WIN_BAD_ARGUMENT && detail(&p) == SX_WB_OPEN_TITLE);
     CHECK(sx_win_count(w) == 0); /* nothing refused left a window */
     const uint32_t win = open_win(&p, "E");
+    /* REFUSE-CLOSE: a window of its own only; seen once by the desktop. */
+    start(&p, SX_WIN_REFUSE_CLOSE, SX_WB_REFUSE_SIZE);
+    sx_win_put32(at(&p, SX_WB_REFUSE_HANDLE), win + 1);
+    CHECK(run(&p) == SX_WIN_NO_SUCH_HANDLE && detail(&p) == SX_WB_REFUSE_HANDLE);
+    CHECK(!sx_win_take_refused(w, 1));
+    start(&p, SX_WIN_REFUSE_CLOSE, SX_WB_REFUSE_SIZE);
+    sx_win_put32(at(&p, SX_WB_REFUSE_HANDLE), win);
+    CHECK(run(&p) == SX_WIN_OK);
+    CHECK(sx_win_take_refused(w, 1) && !sx_win_take_refused(w, 1));
     CHECK(element(&p, 11, win, 0, 0, "x") == SX_WIN_BAD_ARGUMENT);
     CHECK(detail(&p) == SX_WB_CREATE_KIND);
     CHECK(element(&p, SX_WIN_LABEL, win, 400, 0, "x") == SX_WIN_BAD_ARGUMENT);

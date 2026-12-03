@@ -36,7 +36,8 @@ _Static_assert(OBJECTS <= 0x10000, "slots must fit the handle");
 #define MASK_KNOWN (((1u << (SX_WIN_EV_LAST + 1u)) - 1u) & ~1u)
 
 #define FLAGS_KNOWN                                                                            \
-    (SX_WIN_FLAG_RESIZABLE | SX_WIN_FLAG_NO_CLOSE | SX_WIN_FLAG_MAXIMISE | SX_WIN_FLAG_MINIMISE)
+    (SX_WIN_FLAG_RESIZABLE | SX_WIN_FLAG_NO_CLOSE | SX_WIN_FLAG_MAXIMISE | SX_WIN_FLAG_MINIMISE |       \
+     SX_WIN_FLAG_QUESTION | SX_WIN_FLAG_SYSTEM)
 
 /* A window's changes the desktop has still to carry out. */
 #define CHANGE_TITLE 0x01u
@@ -137,6 +138,7 @@ typedef struct
         uint16_t edit;
     } edits[SX_WIN_EDITS_EACH]; /* EDIT-TEXT's, edits[0] the oldest */
     size_t edit_count;
+    bool refused; /* REFUSE-CLOSE since sx_win_take_refused */
 } Owner;
 
 struct SxWinService
@@ -677,7 +679,9 @@ static int open_window(SxWinService *w, uint32_t owner, Call *c)
     {
         return refuse(c, SX_WB_OPEN_FLAGS, SX_WIN_RESERVED_NOT_ZERO);
     }
-    if ((flags & (SX_WIN_FLAG_MAXIMISE | SX_WIN_FLAG_RESIZABLE)) == SX_WIN_FLAG_MAXIMISE)
+    if ((flags & (SX_WIN_FLAG_MAXIMISE | SX_WIN_FLAG_RESIZABLE)) == SX_WIN_FLAG_MAXIMISE ||
+        (flags & (SX_WIN_FLAG_QUESTION | SX_WIN_FLAG_SYSTEM)) ==
+            (SX_WIN_FLAG_QUESTION | SX_WIN_FLAG_SYSTEM))
     {
         return refuse(c, SX_WB_OPEN_FLAGS, SX_WIN_BAD_ARGUMENT);
     }
@@ -727,6 +731,24 @@ static int close_window(SxWinService *w, uint32_t owner, Call *c)
         return refuse(c, SX_WB_CLOSE_HANDLE, SX_WIN_WRONG_KIND);
     }
     free_window(w, handle & SLOT_MASK);
+    return SX_WIN_OK;
+}
+
+/* REFUSE-CLOSE: the program keeps a window it was asked to close (its own question was
+ * cancelled). A log-out waiting on it stops (src/docs/plan-sessions.md section 3). */
+static int refuse_close(SxWinService *w, Owner *own, uint32_t owner, Call *c)
+{
+    const uint32_t handle = sx_win_get32(&c->b[SX_WB_REFUSE_HANDLE]);
+    const Obj *o = find(w, owner, handle);
+    if (o == NULL)
+    {
+        return refuse(c, SX_WB_REFUSE_HANDLE, SX_WIN_NO_SUCH_HANDLE);
+    }
+    if (o->kind != OBJ_WINDOW)
+    {
+        return refuse(c, SX_WB_REFUSE_HANDLE, SX_WIN_WRONG_KIND);
+    }
+    own->refused = true;
     return SX_WIN_OK;
 }
 
@@ -1667,6 +1689,8 @@ static int run_call(SxWinService *w, uint32_t owner, Call *c)
         return open_window(w, owner, c);
     case SX_WIN_CLOSE_WINDOW:
         return close_window(w, owner, c);
+    case SX_WIN_REFUSE_CLOSE:
+        return refuse_close(w, o, owner, c);
     case SX_WIN_SET_TITLE:
         return set_title(w, owner, c);
     case SX_WIN_MOVE_RESIZE:
@@ -1726,6 +1750,7 @@ static const Layout LAYOUTS[] = {
     {SX_WIN_HELLO, SX_WB_HELLO_SIZE, 0},
     {SX_WIN_OPEN_WINDOW, SX_WB_OPEN_SIZE, SX_WB_OPEN_TITLE},
     {SX_WIN_CLOSE_WINDOW, SX_WB_CLOSE_SIZE, 0},
+    {SX_WIN_REFUSE_CLOSE, SX_WB_REFUSE_SIZE, 0},
     {SX_WIN_SET_TITLE, SX_WB_TITLE_SIZE, SX_WB_TITLE_TEXT},
     {SX_WIN_MOVE_RESIZE, SX_WB_MOVE_SIZE, 0},
     {SX_WIN_SHOW_HIDE, SX_WB_SHOW_SIZE, 0},
@@ -2998,6 +3023,23 @@ void sx_win_close_box(SxWinService *w, uint32_t window)
         push_event(w, win->owner, &ev);
     }
     SDL_UnlockMutex(w->lock);
+}
+
+bool sx_win_take_refused(SxWinService *w, uint32_t owner)
+{
+    if (w == NULL)
+    {
+        return false;
+    }
+    SDL_LockMutex(w->lock);
+    Owner *o = owner_of(w, owner);
+    const bool refused = (o != NULL) && o->refused;
+    if (o != NULL)
+    {
+        o->refused = false;
+    }
+    SDL_UnlockMutex(w->lock);
+    return refused;
 }
 
 static SxColour colour_of(uint32_t v)

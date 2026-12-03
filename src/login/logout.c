@@ -42,11 +42,71 @@ void sx_logout_ask(const SxWm *wm, SxWinService *w, uint32_t session, SxLogoutAs
         {
             continue;
         }
+        (void)sx_win_take_refused(w, owner); /* a no from before this log-out does not count */
         sx_win_close_box(w, (uint32_t)(uintptr_t)win->content);
         if (!was_asked(asked, asked->count, owner))
         {
             asked->numbers[asked->count++] = owner;
         }
+    }
+}
+
+uint64_t sx_logout_due(uint64_t due, uint64_t now, bool box_open)
+{
+    const uint64_t later = now + SX_LOGOUT_ANSWER_MS;
+    return (box_open && later > due) ? later : due;
+}
+
+bool sx_logout_box_open(const SxWm *wm, uint32_t session)
+{
+    for (size_t i = 0; i < wm->count; i++)
+    {
+        const SxWindow *win = &wm->windows[i];
+        if (win->kind == SX_CONTENT_PROGRAM && win->session == session && win->question)
+        {
+            return true;
+        }
+    }
+    return false;
+}
+
+bool sx_logout_refused(SxWinService *w, const SxLogoutAsked *asked)
+{
+    bool refused = false;
+    for (size_t i = 0; i < asked->count; i++)
+    {
+        refused = sx_win_take_refused(w, asked->numbers[i]) || refused;
+    }
+    return refused;
+}
+
+/* Whether a program shows a question box. */
+static bool asks(const SxWm *wm, SxWinService *w, uint32_t owner)
+{
+    for (size_t i = 0; i < wm->count; i++)
+    {
+        const SxWindow *win = &wm->windows[i];
+        if (win->kind == SX_CONTENT_PROGRAM && win->question &&
+            sx_win_owner(w, (uint32_t)(uintptr_t)win->content) == owner)
+        {
+            return true;
+        }
+    }
+    return false;
+}
+
+void sx_logout_unlock(SxWm *wm, SxWinService *w, uint32_t session, uint32_t system)
+{
+    for (size_t i = 0; i < wm->count; i++)
+    {
+        SxWindow *win = &wm->windows[i];
+        if (win->kind != SX_CONTENT_PROGRAM)
+        {
+            continue;
+        }
+        const uint32_t owner = sx_win_owner(w, (uint32_t)(uintptr_t)win->content);
+        const bool mine = (win->session == session) && owner != 0 && asks(wm, w, owner);
+        win->unlocked = mine || (system != 0 && owner == system);
     }
 }
 

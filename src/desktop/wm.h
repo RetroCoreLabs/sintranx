@@ -101,6 +101,10 @@ typedef struct
     bool hidden; /* not on the desktop, no taskbar button (sx_wm_set_hidden) */
     bool no_focus;     /* never has the keyboard, also in front (sx_wm_set_no_focus) */
     bool keyboard_box; /* the title bar has the keyboard box (sx_wm_set_keyboard_box) */
+    int box_of;       /* a question box: the window it belongs to and moves with; 0 none */
+    bool question;    /* a program's question box (sx_wm_set_box) */
+    bool system_box;  /* a system question: a title band of its own, the screen's middle */
+    bool unlocked;    /* reacts while the desktop is locked (sx_wm_set_locked) */
     SxContentKind kind;
     uint32_t session; /* the session it belongs to; shown only while the desktop shows that one */
     void *content; /* owned by the caller, not by the window manager */
@@ -147,6 +151,7 @@ typedef struct
     size_t menu_count;
     bool menu_open;
     uint32_t session; /* the session shown (sx_wm_show_session) */
+    bool locked; /* only windows set unlocked react; no start menu, no taskbar */
 } SxWm;
 
 /**
@@ -314,6 +319,34 @@ int sx_wm_set_no_focus(SxWm *wm, int id, bool no_focus);
  * @return 0, or -1 when there is no such window.
  */
 int sx_wm_set_keyboard_box(SxWm *wm, int id, bool on);
+
+/**
+ * @brief Make a window a question box: centred over the window it belongs to, and moved with
+ *        it from then on; or a system question, in the middle of the work area.
+ * @param wm     The window manager.
+ * @param id     The box.
+ * @param box_of The window it belongs to; 0 none.
+ * @param system True for a system question (log-out, shutdown, lock, password).
+ * @return 0, or -1 when there is no such window.
+ */
+int sx_wm_set_box(SxWm *wm, int id, int box_of, bool system);
+
+/**
+ * @brief Lock or free the desktop. Locked, the start menu and the taskbar do not react, and of
+ *        the windows only those set unlocked do; freeing it clears every window's unlocked mark.
+ * @param wm     The window manager.
+ * @param locked True to lock.
+ */
+void sx_wm_set_locked(SxWm *wm, bool locked);
+
+/**
+ * @brief Whether a window reacts while the desktop is locked.
+ * @return 0, or -1 when there is no such window.
+ */
+int sx_wm_set_unlocked(SxWm *wm, int id, bool unlocked);
+
+/** @brief Whether a window reacts to the mouse and the keyboard now. */
+bool sx_wm_reacts(const SxWm *wm, const SxWindow *win);
 
 /**
  * @brief Change a window's title.

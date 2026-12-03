@@ -563,7 +563,12 @@ static void draw_window(SDL_Renderer *r, const SxWindow *win, bool front)
     fill(r, win->frame, 90, 90, 90); /* border */
     SxRect title = {win->frame.x + SX_WM_BORDER, win->frame.y + SX_WM_BORDER,
                     win->frame.w - (2 * SX_WM_BORDER), SX_WM_TITLE_H};
-    if (front)
+    if (win->system_box)
+    {
+        /* the system's own questions: a title band no program window has */
+        fill(r, title, front ? 160 : 110, front ? 90 : 70, front ? 20 : 40);
+    }
+    else if (front)
     {
         fill(r, title, 30, 70, 150);
     }
@@ -681,12 +686,30 @@ static void draw(SDL_Renderer *r, SxWm *wm, bool blink)
     const SxWindow *front = sx_wm_focused(wm);
     for (size_t i = 0; i < wm->count; i++)
     {
-        if (sx_wm_is_shown(wm, &wm->windows[i]))
+        const SxWindow *win = &wm->windows[i];
+        if (sx_wm_is_shown(wm, win) && !(wm->locked && win->unlocked))
         {
-            draw_window(r, &wm->windows[i], &wm->windows[i] == front);
+            draw_window(r, win, win == front);
         }
     }
     draw_taskbar(r, wm);
+    if (wm->locked)
+    {
+        /* a log-out waits: grey over everything but the windows it waits on */
+        const SDL_FRect all = {0.0f, 0.0f, (float)wm->desk_w, (float)wm->desk_h};
+        SDL_SetRenderDrawBlendMode(r, SDL_BLENDMODE_BLEND);
+        SDL_SetRenderDrawColor(r, 128, 128, 128, 160);
+        SDL_RenderFillRect(r, &all);
+        SDL_SetRenderDrawBlendMode(r, SDL_BLENDMODE_NONE);
+        for (size_t i = 0; i < wm->count; i++)
+        {
+            const SxWindow *win = &wm->windows[i];
+            if (sx_wm_is_shown(wm, win) && win->unlocked)
+            {
+                draw_window(r, win, win == front);
+            }
+        }
+    }
     SDL_RenderPresent(r);
 }
 
@@ -1194,7 +1217,6 @@ static void password_press(SxWm *wm, int button)
 
 /* ---- log out (plan-sessions.md section 3) ---- */
 
-#define LOGOUT_ASK_MS  300   /* programs that close at once give no question */
 #define LOGOUT_SLOW_MS 10000 /* what has not ended by then is named */
 #define LOGOUT_NAMES   512
 
@@ -1278,7 +1300,7 @@ static void logout_begin(SxWm *wm)
         return;
     }
     s_logout.session = s_login;
-    s_logout.ask_at = SDL_GetTicks() + LOGOUT_ASK_MS;
+    s_logout.ask_at = SDL_GetTicks() + SX_LOGOUT_ANSWER_MS;
     SDL_zero(s_logout.asked);
     sx_logout_ask(wm, s_win, s_login, &s_logout.asked);
 }
@@ -1303,15 +1325,18 @@ static void logout_tick(SxWm *wm)
     const size_t left = sx_logout_left(s_subsystems, s_procs, s_login, s_logout.box, names,
                                        sizeof names);
     const int answer = SDL_GetAtomicInt(&s_logout.answer);
+    const Uint64 now = SDL_GetTicks();
+    const bool box_open = sx_logout_box_open(wm, s_login); /* a program's own question */
+    s_logout.ask_at = sx_logout_due(s_logout.ask_at, now, box_open);
     if (left == 0 || answer == SX_QUESTION_YES)
     {
         logout_go(wm);
     }
-    else if (answer == SX_QUESTION_CANCEL)
+    else if (answer == SX_QUESTION_CANCEL || sx_logout_refused(s_win, &s_logout.asked))
     {
-        logout_forget();
+        logout_forget(); /* Cancel in the system's question or in a program's own */
     }
-    else if (s_logout.box == 0 && SDL_GetTicks() >= s_logout.ask_at)
+    else if (s_logout.box == 0 && !box_open && now >= s_logout.ask_at)
     {
         char text[LOGOUT_NAMES + 64];
         char why[256] = "";
@@ -1325,6 +1350,26 @@ static void logout_tick(SxWm *wm)
             logout_forget();
         }
     }
+}
+
+/* Once a frame: while a log-out waits the desktop is locked; only the questions it waits on and
+ * their programs' windows react. */
+static void logout_lock(SxWm *wm)
+{
+    const bool waiting = s_logout.session != 0 && s_logout.session == s_login;
+    if (!waiting)
+    {
+        if (wm->locked)
+        {
+            sx_wm_set_locked(wm, false);
+        }
+        return;
+    }
+    if (!wm->locked)
+    {
+        sx_wm_set_locked(wm, true);
+    }
+    sx_logout_unlock(wm, s_win, s_login, s_logout.box);
 }
 
 /* Once a frame: sessions that are ending. Their programs are told again (one may have been
@@ -1396,6 +1441,7 @@ static int desktop_logout(SxWm *wm, const char *answer, char *why, size_t whyn)
 /* ---- shutdown (plan-sessions.md section 4) ---- */
 
 #define SHUTDOWN_LIMIT_MS 10000 /* the sessions; after them the programs of no session */
+#define SHUTDOWN_ASK_MS   300   /* programs that close at once give no question */
 #define SSH_FAREWELL      "\r\nsintranx is shutting down.\r\n"
 
 /* Give up a shutdown that is asking. */
@@ -1513,7 +1559,7 @@ static void shutdown_begin(SxWm *wm)
     s_shutdown.phase = SHUTDOWN_ASKING;
     s_shutdown.session = s_login;
     s_shutdown.box = 0;
-    s_shutdown.ask_at = SDL_GetTicks() + LOGOUT_ASK_MS;
+    s_shutdown.ask_at = SDL_GetTicks() + SHUTDOWN_ASK_MS;
     SDL_zero(s_shutdown.asked);
     SDL_SetAtomicInt(&s_shutdown.answer, SX_QUESTION_OPEN);
     sx_shutdown_ask(wm, s_win, s_logins, &s_shutdown.asked);
@@ -2666,6 +2712,22 @@ static void mouse_down(SxWm *wm, int x, int y, int clicks, int *next_number)
     }
 }
 
+/* The desktop id of a program's first window that is not a question box, other than except;
+ * 0 none. */
+static int program_window(const SxWm *wm, uint32_t owner, int except)
+{
+    for (size_t i = 0; i < wm->count; i++)
+    {
+        const SxWindow *win = &wm->windows[i];
+        if (win->kind == SX_CONTENT_PROGRAM && win->id != except && !win->question &&
+            !win->system_box && sx_win_owner(s_win, (uint32_t)(uintptr_t)win->content) == owner)
+        {
+            return win->id;
+        }
+    }
+    return 0;
+}
+
 /* Program windows (MON 175B): show the ones opened since the last frame, close the ones closed
  * or released. Runs on the UI thread once a frame. */
 static void win_sync(SxWm *wm)
@@ -2686,6 +2748,11 @@ static void win_sync(SxWm *wm)
             {
                 (void)sx_wm_set_resizable(wm, id, SX_WIN_MIN_SIZE, SX_WIN_MIN_SIZE,
                                           SX_WIN_MAX_SIZE, SX_WIN_MAX_SIZE);
+            }
+            if ((n.flags & (SX_WIN_FLAG_QUESTION | SX_WIN_FLAG_SYSTEM)) != 0)
+            {
+                (void)sx_wm_set_box(wm, id, program_window(wm, n.owner, id),
+                                    (n.flags & SX_WIN_FLAG_SYSTEM) != 0);
             }
         }
         sx_win_set_shown(s_win, n.handle, id); /* id < 0: no room; the program's window stays unseen */
@@ -2732,6 +2799,26 @@ static void clipboard_up(void)
     sx_win_clipboard_has(s_win, SDL_HasClipboardText());
 }
 
+/* While a log-out waits: keys and typed text reach only a window that reacts (a question the
+ * log-out waits on, or its program's window); Esc elsewhere ends the log-out. True: the event is
+ * taken here. */
+static bool locked_event(const SDL_Event *ev, SxWm *wm)
+{
+    if (ev->type != SDL_EVENT_KEY_DOWN && ev->type != SDL_EVENT_TEXT_INPUT)
+    {
+        return false;
+    }
+    if (sx_wm_reacts(wm, sx_wm_focused(wm)))
+    {
+        return false;
+    }
+    if (ev->type == SDL_EVENT_KEY_DOWN && ev->key.key == SDLK_ESCAPE)
+    {
+        logout_forget();
+    }
+    return true;
+}
+
 /* One SDL event. */
 static void handle_event(const SDL_Event *ev, SxWm *wm, int *next_number)
 {
@@ -2750,6 +2837,10 @@ static void handle_event(const SDL_Event *ev, SxWm *wm, int *next_number)
         break;
     default:
         break;
+    }
+    if (wm->locked && locked_event(ev, wm))
+    {
+        return;
     }
     switch (ev->type)
     {
@@ -3034,6 +3125,7 @@ int main(int argc, char *argv[])
         win_sync(&wm);
         check_tick(&wm, &next_number);
         logout_tick(&wm);
+        logout_lock(&wm);
         logout_reap();
         shutdown_tick(&wm);
         if (s_quit || s_signal != 0 || s_shutdown.phase == SHUTDOWN_DONE)

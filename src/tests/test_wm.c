@@ -635,7 +635,42 @@ static void test_wm_keyboard_box(void)
     CHECK(sx_wm_set_keyboard_box(&g_wm, 999, true) == -1);
 }
 
+/* Locked: the taskbar, the start menu and windows not set unlocked do not react; a system box
+ * opens in the middle of the work area. */
+static void test_wm_locked(void)
+{
+    sx_wm_init(&g_wm, 1600, 1000);
+    const char *items[] = {"Terminal"};
+    sx_wm_set_menu(&g_wm, items, 1, NULL);
+    const int back = sx_wm_open(&g_wm, "back", SX_CONTENT_PROGRAM, NULL, 400, 300, 1.0f, 0);
+    const int sys = sx_wm_open(&g_wm, "SINTRAN: Log out", SX_CONTENT_PROGRAM, NULL, 200, 100,
+                               1.0f, 0);
+    CHECK(sx_wm_set_box(&g_wm, sys, 0, true) == 0);
+    const SxWindow *s = sx_wm_find(&g_wm, sys);
+    CHECK(s->system_box && !s->question && s->box_of == 0);
+    CHECK(s->frame.x + (s->frame.w / 2) == 800);
+    CHECK(s->frame.y + (s->frame.h / 2) == (1000 - SX_WM_TASKBAR_H) / 2);
+    const SxRect start = sx_wm_new_button_rect(&g_wm);
+    (void)sx_wm_mouse_down(&g_wm, start.x + 2, start.y + 2, 1);
+    CHECK(g_wm.menu_open);
+    sx_wm_set_locked(&g_wm, true);
+    CHECK(!g_wm.menu_open);
+    CHECK(sx_wm_hit(&g_wm, start.x + 2, start.y + 2).kind == SX_HIT_DESKTOP);
+    const SxWindow *b = sx_wm_find(&g_wm, back);
+    const SxRect bc = sx_wm_content_rect(b);
+    CHECK(sx_wm_hit(&g_wm, bc.x + 2, bc.y + 2).kind == SX_HIT_DESKTOP);
+    CHECK(sx_wm_set_unlocked(&g_wm, sys, true) == 0);
+    const SxRect sc = sx_wm_content_rect(sx_wm_find(&g_wm, sys));
+    const SxHit h = sx_wm_hit(&g_wm, sc.x + 2, sc.y + 2);
+    CHECK(h.kind == SX_HIT_CONTENT && h.window_id == sys);
+    CHECK(!sx_wm_reacts(&g_wm, sx_wm_find(&g_wm, back)));
+    sx_wm_set_locked(&g_wm, false);
+    CHECK(sx_wm_reacts(&g_wm, sx_wm_find(&g_wm, back)));
+    CHECK(sx_wm_hit(&g_wm, start.x + 2, start.y + 2).kind == SX_HIT_START);
+}
+
 const TestCase wm_tests[] = {
+    {"wm_locked", test_wm_locked},
     {"wm_no_focus", test_wm_no_focus},
     {"wm_keyboard_box", test_wm_keyboard_box},
     {"wm_boxes", test_wm_boxes},

@@ -32,6 +32,8 @@ typedef struct
     uint32_t number;        /* the process record's */
     uint8_t *memory;        /* SX_CALLS_MEMORY bytes, the record's */
     const SxWinMemory *mem; /* access to it, the record's */
+    const char *who;        /* the program's name, first in its question boxes' titles; NULL none */
+    uint16_t box_flags;     /* added to its question boxes' flags: SX_WIN_FLAG_SYSTEM or 0 */
 } SxCalls;
 
 /** An event. */
@@ -51,6 +53,9 @@ uint32_t sx_calls_open(SxCalls *c, int w, int h, uint16_t flags, const char *tit
 
 /** @brief CLOSE-WINDOW; what is in it goes too. */
 void sx_calls_close(SxCalls *c, uint32_t window);
+
+/** @brief REFUSE-CLOSE: the program keeps the window it was asked to close (CLOSE event). */
+void sx_calls_refuse_close(SxCalls *c, uint32_t window);
 
 /** @brief SET-TITLE. */
 void sx_calls_title(SxCalls *c, uint32_t window, const char *title);

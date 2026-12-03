@@ -29,7 +29,9 @@ static void notice_run(void *program, SxProgram *p)
     c->w = sx_procs_win(p->procs);
     c->number = p->number;
     c->mem = sx_proc_memory(p->procs, p->number, &c->memory);
-    (void)sx_dlg_ask(c, "sintranx", p->args, BUTTONS); /* every answer closes it */
+    c->who = "SINTRAN";
+    c->box_flags = SX_WIN_FLAG_SYSTEM;
+    (void)sx_dlg_ask(c, "Notice", p->args, BUTTONS); /* every answer closes it */
 }
 
 const SxNativeProgram *sx_notice_program(void)
@@ -70,6 +72,8 @@ static void question_ask(Question *q, SxProgram *p, const char *title, const cha
     c->w = sx_procs_win(p->procs);
     c->number = p->number;
     c->mem = sx_proc_memory(p->procs, p->number, &c->memory);
+    c->who = "SINTRAN";
+    c->box_flags = SX_WIN_FLAG_SYSTEM;
     const int answer = sx_dlg_ask(c, title, p->args, buttons);
     if (answer != SX_DLG_STOPPED)
     {
@@ -84,7 +88,7 @@ static void logout_run(void *program, SxProgram *p)
 
 static void shutdown_run(void *program, SxProgram *p)
 {
-    question_ask(program, p, "Shutdown", "Shut down");
+    question_ask(program, p, "Shut down", "Shut down");
 }
 
 const SxNativeProgram *sx_logout_question_program(void)

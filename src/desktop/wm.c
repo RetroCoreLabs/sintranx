@@ -256,7 +256,32 @@ int sx_wm_close(SxWm *wm, int id)
     return 0;
 }
 
+/* Raise one window; its question boxes stay in front of it. */
+static int raise_one(SxWm *wm, int id);
+
 int sx_wm_raise(SxWm *wm, int id)
+{
+    if (raise_one(wm, id) != 0)
+    {
+        return -1;
+    }
+    int boxes[SX_WM_MAX_WINDOWS];
+    size_t n = 0;
+    for (size_t i = 0; i < wm->count; i++)
+    {
+        if (wm->windows[i].box_of == id)
+        {
+            boxes[n++] = wm->windows[i].id;
+        }
+    }
+    for (size_t i = 0; i < n; i++)
+    {
+        (void)raise_one(wm, boxes[i]); /* there: it was found above */
+    }
+    return 0;
+}
+
+static int raise_one(SxWm *wm, int id)
 {
     if (wm == NULL)
     {
@@ -384,6 +409,79 @@ int sx_wm_set_resizable(SxWm *wm, int id, int min_w, int min_h, int max_w, int m
     return 0;
 }
 
+/* Move a window's question boxes by as much as the window moved. */
+static void move_boxes(SxWm *wm, const SxWindow *win, int dx, int dy)
+{
+    for (size_t i = 0; i < wm->count && (dx != 0 || dy != 0); i++)
+    {
+        SxWindow *box = &wm->windows[i];
+        if (box->box_of == win->id && box != win)
+        {
+            place_frame(wm, box, box->frame.x + dx, box->frame.y + dy);
+        }
+    }
+}
+
+/* Move a window, and its boxes with it. */
+static void move_window(SxWm *wm, SxWindow *win, int x, int y)
+{
+    const int old_x = win->frame.x;
+    const int old_y = win->frame.y;
+    place_frame(wm, win, x, y);
+    move_boxes(wm, win, win->frame.x - old_x, win->frame.y - old_y);
+}
+
+int sx_wm_set_box(SxWm *wm, int id, int box_of, bool system)
+{
+    SxWindow *win = sx_wm_find(wm, id);
+    if (win == NULL)
+    {
+        return -1;
+    }
+    const SxWindow *owner = (box_of != id) ? sx_wm_find(wm, box_of) : NULL;
+    SxRect over = work_area(wm);
+    if (!system && owner != NULL)
+    {
+        over = owner->frame;
+    }
+    win->box_of = (owner != NULL && !system) ? box_of : 0;
+    win->system_box = system;
+    win->question = !system;
+    place_frame(wm, win, over.x + ((over.w - win->frame.w) / 2),
+                over.y + ((over.h - win->frame.h) / 2));
+    return 0;
+}
+
+void sx_wm_set_locked(SxWm *wm, bool locked)
+{
+    if (wm == NULL)
+    {
+        return;
+    }
+    wm->locked = locked;
+    wm->menu_open = false;
+    for (size_t i = 0; i < wm->count && !locked; i++)
+    {
+        wm->windows[i].unlocked = false;
+    }
+}
+
+int sx_wm_set_unlocked(SxWm *wm, int id, bool unlocked)
+{
+    SxWindow *win = sx_wm_find(wm, id);
+    if (win == NULL)
+    {
+        return -1;
+    }
+    win->unlocked = unlocked;
+    return 0;
+}
+
+bool sx_wm_reacts(const SxWm *wm, const SxWindow *win)
+{
+    return wm != NULL && win != NULL && (!wm->locked || win->unlocked);
+}
+
 int sx_wm_move_resize(SxWm *wm, int id, int x, int y, int w, int h)
 {
     SxWindow *win = sx_wm_find(wm, id);
@@ -394,7 +492,7 @@ int sx_wm_move_resize(SxWm *wm, int id, int x, int y, int w, int h)
     win->base_w = win->resizable ? limited(w, win->min_w, win->max_w) : w;
     win->base_h = win->resizable ? limited(h, win->min_h, win->max_h) : h;
     frame_size_for(win, win->scale);
-    place_frame(wm, win, x, y);
+    move_window(wm, win, x, y);
     return 0;
 }
 
@@ -708,6 +806,10 @@ SxHit sx_wm_hit(const SxWm *wm, int x, int y)
     {
         return hit;
     }
+    if (wm->locked && rect_has(sx_wm_taskbar_rect(wm), x, y))
+    {
+        return hit; /* locked: the taskbar does not react */
+    }
     SxRect menu = sx_wm_menu_rect(wm);
     if (wm->menu_open && rect_has(menu, x, y))
     {
@@ -733,6 +835,10 @@ SxHit sx_wm_hit(const SxWm *wm, int x, int y)
         if (!sx_wm_is_shown(wm, win) || !rect_has(win->frame, x, y))
         {
             continue;
+        }
+        if (!sx_wm_reacts(wm, win))
+        {
+            return hit; /* locked: the window does not react, nor what is behind it */
         }
         hit.window_id = win->id;
         for (size_t b = 0; b < sizeof BOXES / sizeof BOXES[0]; b++)
@@ -825,7 +931,7 @@ bool sx_wm_mouse_move(SxWm *wm, int x, int y)
     }
     if (!wm->resize_w && !wm->resize_h)
     {
-        place_frame(wm, win, x - wm->drag_dx, y - wm->drag_dy);
+        move_window(wm, win, x - wm->drag_dx, y - wm->drag_dy);
         return true;
     }
     if (win->maximized) /* maximised during the drag: the drag is over */
