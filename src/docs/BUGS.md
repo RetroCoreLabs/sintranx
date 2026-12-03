@@ -303,3 +303,14 @@ ND-500: nd500x reads `cpu-instructions-per-second` from its config and has no de
 ND-5000 timing model; sintranx sets no ND-500 rate either, so TIME-USED and 114B stop by name for a user who
 ran an ND-500 program, which is correct until a number is known. sintranx has no settings file for such
 values. Question for the owner: where the ND-500 number comes from (a measured ND-5000, or a setting).
+
+## S29 - A line longer than 80 columns is cut on the console (filed, not to be changed now)
+
+Seen by the owner, 2026-12-03: the stop text of GIVE-USER-SPACE shows overwritten in column 80 instead of going
+on in the next line. The text comes from ndmonlib `src/support/mon_command_line.c` (run_give_user_space:
+`GIVE-USER-SPACE: USERS.JSON has no ` and `MON_CONFIG_UNRESERVED_KEY`, which is
+`ndfs.directory_pages_unreserved`, mon_config.h); sintranx's shell puts `GIVE-USER-SPACE: not done: ` in
+front (`shell/shell.c`, the `%s: not done: %s` line), so the whole line is about 91 characters. Every text
+over 80 columns does the same. Not looked into: whether the console (`app/console.c`) is to wrap at column 80 as a TDV 2200 or a
+VT100 with wrap on does, or the shell is to break the line; what SINTRAN III itself prints there is not
+measured. Owner, 2026-12-03: file it, do not change it.
