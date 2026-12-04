@@ -1,0 +1,32 @@
+name: SINTRAN parity
+
+# The @ prompt compared byte for byte with real SINTRAN III (ctest label lane2: bak_first,
+# bak_second, ... against the lane-2 recordings in src/tests/bak-corpus/*.expected). These tests
+# stay red while a known difference is open (each one a named entry in src/docs/BUGS.md), so
+# they run here, once a day and by hand, not on every push (owner, 2026-12-04). The build job
+# leaves them out with -LE lane2; nothing is tolerated or skipped here.
+
+on:
+  schedule:
+    - cron: "17 5 * * *"
+  workflow_dispatch:
+
+jobs:
+  parity:
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+      - name: Packages SDL3 needs
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ninja-build libx11-dev libxext-dev libxrandr-dev \
+            libxcursor-dev libxi-dev libxkbcommon-dev libwayland-dev libegl1-mesa-dev \
+            libgl1-mesa-dev libdecor-0-dev
+      - name: Configure
+        run: cmake -S src -B build -G Ninja -DCMAKE_BUILD_TYPE=Debug
+      - name: Build
+        run: cmake --build build -j4
+      - name: Compare with the lane-2 recordings
+        run: ctest --test-dir build --output-on-failure -L lane2 </dev/null

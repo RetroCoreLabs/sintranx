@@ -328,7 +328,7 @@ if(Python3_Interpreter_FOUND)
                  ${CMAKE_CURRENT_SOURCE_DIR}/tools/bak_compare.py test $<TARGET_FILE:sintranx>
                  ${CMAKE_CURRENT_SOURCE_DIR}/tests/bak-corpus/${corpus}.corpus
                  ${CMAKE_CURRENT_SOURCE_DIR}/tests/bak-corpus/${corpus}.expected)
-        set_tests_properties(bak_${corpus} PROPERTIES LABELS run TIMEOUT 300 RUN_SERIAL TRUE
+        set_tests_properties(bak_${corpus} PROPERTIES LABELS lane2 TIMEOUT 300 RUN_SERIAL TRUE
                              SKIP_RETURN_CODE 77 ENVIRONMENT PYTHONDONTWRITEBYTECODE=1)
     endforeach()
     if(TARGET sx_libssh)

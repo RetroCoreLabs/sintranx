@@ -96,7 +96,9 @@ SDL's dummy video driver, no display needed, ending by itself after 2 seconds) a
 (the unit tests and that run under valgrind; any memory error, or memory definitely or
 indirectly lost, fails), and `real` (SINTRAN III's own command processor code run on nd100x;
 it needs Norsk Data files that are not in the repository, and without them ctest reports it as
-not run, never as passed). Run one label with `ctest --test-dir build -L memcheck </dev/null`.
+not run, never as passed), and `lane2` (the @ prompt compared byte for byte with real SINTRAN III's
+recorded answers; red while a difference listed in `src/docs/BUGS.md` is open, so CI runs it in
+its own daily workflow, `SINTRAN parity`, not on every push). Run one label with `ctest --test-dir build -L memcheck </dev/null`.
 The host is chosen in `src/cmake/platform.cmake`; only Linux is built so far.
 
 ## Console windows: keys and mouse

@@ -26,7 +26,7 @@ jobs:
       # video driver, and both again under valgrind memcheck (label memcheck): any memory
       # error, or memory definitely or indirectly lost, fails the run.
       - name: Unit tests, real run, valgrind
-        run: ctest --test-dir build --output-on-failure </dev/null
+        run: ctest --test-dir build --output-on-failure -LE lane2 </dev/null
       - name: Docs checker
         run: python3 src/tools/check-docs.py .
       # sintranx is one host process for every user (src/docs/os-design.md): the address and
@@ -37,4 +37,4 @@ jobs:
       - name: Build with sanitizers
         run: cmake --build build-san -j4
       - name: Unit tests and real run with sanitizers
-        run: ctest --test-dir build-san --output-on-failure </dev/null
+        run: ctest --test-dir build-san --output-on-failure -LE lane2 </dev/null
