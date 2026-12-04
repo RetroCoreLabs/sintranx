@@ -643,7 +643,7 @@ ClearInBuffer of the number 143B gave it (44B) and getting 2B, whose text it rea
 ndmonlib's ND-100 13B took only T 1; nd-lang probe MONTW had measured the own number as the skip return.
 ndmonlib bd6b731 follows MONTW. The `&&` lines were not seen in the runs with the log, at terminal 1 or 36.
 
-## S50 - NOTIS-DS needs the segment DS1D (open, 2026-12-04; first step done)
+## S50 - NOTIS-DS needs the segment DS1D (open, 2026-12-04; steps 1-3 done)
 
 After S45 NOTIS-DS-NO-D04 asks 322B for the segment `DS1D`, gets P+1 and A 177777B (as lane 2 answers
 for a name no segment has) and prints `NO SUCH SEGMENT NAME`. The owner said "yes, plan and build";
@@ -651,8 +651,11 @@ the plan is `plan-reentrant-segments.md`. On lane 2 the installer's own commands
 (`LOAD-REENTRANT-SEGMENT (SYSTEM)DS-SEG1-D04 DS1D`, `... DS-SEG2-D04 DS2D`, `DUMP-PROGRAM-REENTRANT
 NOTIS-DS (SYSTEM)NOTIS-DS-NO-D04 DSD`) made segments 132B, 133B, 134B, and 322B then found them (nd-lang
 `docs/measurements/reentrant-segments-2026-12-04.md`). ndmonlib bbe8270 has those three commands and
-LIST-REENTRANT, and 322B finds the names (ndmonlib BUGS M63, M64). Open: a segment's pages are not
-loaded anywhere (plan step 3), so NOTIS-DS cannot yet run the code of DS1D.
+LIST-REENTRANT, and 322B finds the names (ndmonlib BUGS M63, M64). Step 3 (ndmonlib df1ce74 and
+2356ef6, nd100x 3f743b4 and 1e3ed64): the commands keep each segment's pages as the segment file
+holds them, and 323B points the program's area pages at them, read-only, and gives the pages back from
+the swap copy, as measured on lane 2 (probe MONSO2). NOTIS-DS-NO-D04 now gets through its three 323B
+calls and stops at MON 200B XMSGFunction (P=153431B). Open: that call, and plan steps 4 and 5.
 
 ## S51 - test_mcp_app.py "after cancel" can read the end of the program instead of WHO-IS-ON (fixed, 2026-12-04)
 

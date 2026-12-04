@@ -1,7 +1,8 @@
 # Plan: named reentrant segments (BUGS S50)
 
-Next: read in SPLRE (RP-P2-SEGADM.NPL, 071066B) whether 323B maps the segment's pages into the program's
-page table or copies them, and which page-table bits it sets; then build step 3 on that.
+Next: NOTIS-DS-NO-D04 now gets through its three 323B calls and stops at MON 200B XMSGFunction
+(call 21, P=153431B, all registers 0; before it 262B, 143B twice, 312B, 321B, 30B). XMSG work is a
+decision of its own. On this plan: step 4 (the number rule) and step 5 (DELETE-REENTRANT, the RT LOADER).
 
 The owner said "yes, plan and build". The install counts as correct only when DS1D comes from the
 same commands the real installer types. Nothing is placed by hand.
@@ -21,38 +22,18 @@ same commands the real installer types. Nothing is placed by hand.
 | The names are on the disc: `ndtool --segments` shows DS1D/DS2D/DSD after the run, and 322B found them after a new boot | same, sections 2 and 3 |
 | 322B on the ND-100: a name a segment has gives the skip return with the number in A, D T X as loaded; matched exactly (`ds1d`, `S3CP ` not found); a name no segment has gives P+1, A 177777B | same, section 3; `moncall-322b-2026-12-04.md` |
 | NOTIS-DS-NO-D04 loads A=3 D=23447 X=2 and calls 322B for DS1D, then prints `NO SUCH SEGMENT NAME` on P+1 | sintranx BUGS S45, S50; `measurements-programs-ped-led-s3config.md` |
+| A segment the commands made: LOGAD 000100B (page table 1, page 0), FLAG 000121B, SGSTA 160000B, for DS1D, DS2D and DSD alike (and BACKUP-SYSTEM-I 130B) | lane 2, `ndtool --segments -v`; nd-lang `docs/measurements/reentrant-segments-2026-12-04.md` section 4 |
+| A segment's pages: Bank 1 from page 0; a two-bank :PROG's Bank 2 from page 100B (Bank 2's virtual 0 there; DSD page 100B all 0) | same, section 4 (`ndtool --export-segment`) |
+| The words after a bank's end up to its page end: the bank goes through a 140000B-word (48-page) buffer, each piece from buffer word 0, whole pages written; the rest of the page is what the buffer held. DS1D's 1011 = its words 140000B earlier; DS2D's 330 = DS1D's words at the same addresses; DSD Bank 1's 319 = 140000B earlier; DSD Bank 2's 78 = Bank 1's at (virtual - 2000B). The buffer's place in the RT LOADER is not carved; what it holds before the first load after a start is not known | same, section 4 |
+| 323B copies no page. SPLRE takes the background pages inside the areas off the background segment (2REMP) and stores the segment in RSEGM | NDInsight `SINTRAN/NPL-SOURCE/NPL/RP-P2-SEGADM.NPL` SPLRE 071066B (071376B, 071512B) |
+| The call's page p is logical page p+100B: LOGPA = page table << 6 \| page, PIT entry at 174000B + 2*LOGPA. So area 2 at page 100B is page table 2 page 0, where a two-bank segment has its Bank 2 | SPLRE 071276B, 071337B; `IP-P2-SEGADM.NPL` STPAGE 035505B |
+| The page-table bits: STRSEG enters the reentrant segment with REPT (140507B, ND-110): protect word AND 073777B (write permit and page used cleared) + the physical page. The protect word of a segment page is its SGSTA. For these segments: 060000B, read and run, no write | `IP-P2-SEGADM.NPL` STRSEG 035352B, 036466B; REPT in the RASK listing REPK2 10644-10704, as nd100x `cpu_instr.c` nd110_enter_page_table has it |
+| Only the area pages show the segment: DS1D over pages 60B-67B, word 140000B read DS1D's word (144151B); page 54B (a DS1D page outside the area) kept the program's word; the program's code page stayed | lane 2, nd-lang probe MONSO2; measurement section 5 |
+| Back to SegmentNo 0: the area pages come back from the program's swap copy, written by the 323B with SegmentNo 0 and RSEGM 0 (WSEGX); words written after that copy are gone (222 became 111) | same; SPLRE 071134B |
+| NOTIS-DS-NO-D04 calls 323B (0, 0, 100B, 101B, 55B, flag 1) first, then (132B, 0, 70B, 100B, 0) after 322B DS1D, then 0 again after working in DS1D | sintranx MON-LOG of the run, calls 2, 6, 13 |
 
 ## Steps
 
-1. DONE in ndmonlib bbe8270 (tests first; BUGS M63, M64): MonSystem keeps the named segments and the
-   reentrant table, in `SEGMENTS.JSON` in the SINTRAN root, so they are there after a restart as on the
-   real disc. LOAD-REENTRANT-SEGMENT, DUMP-PROGRAM-REENTRANT and LIST-REENTRANT as SYSTEM work as
-   measured. 322B finds the names. Every form not measured stops by name.
-2. Run the commands in sintranx as SYSTEM, then NOTIS-DS-NO-D04: it should get past 322B (DS1D 132B).
-   Then see which call stops it next.
-3. A segment's pages. The commands only record the name and the file. A program that uses the number
-   (212B ReentrantSegment, 341B SegmentFunction, 337B ChangeSegment, 132B/133B) needs the segment's
-   code in the ND-100 address space. Measure first: the page layout the RT LOADER gives a `:PROG`
-   (ndtool `--export-segment DS1D` on the lane-2 pack of section 2 gives the real pages to compare with),
-   then load it in nd100x the same way.
-   Measured 2026-12-04 (lane 2, the three installer commands as SYSTEM on a fresh ND5000.IMG, then
-   `ndtool --export-segment`; sintranx run with the monitor-call log):
-   - DS1D 132B: 56 pages at logical base 0; its first 56333 words are the `:PROG` Bank 1 words
-     (file offset 512 on) with no difference. The 1011 words after the file's last word, up to the
-     page end, are NOT the file's next words (1004 of them not 0): what they are is not known.
-   - DS2D 133B: 42 pages, the same (42678 file words equal, 330 words after them not the file).
-   - DSD 134B (the DUMP-PROGRAM-REENTRANT one, a 2-bank `:PROG`): pages 0-77B hold Bank 1 (65217
-     words equal; 319 after them differ), then pages 100B on hold Bank 2 as virtual 0 on: page 100B
-     is all 0 and Bank 2 virtual 2000B..133661B is equal word for word. So one segment holds both
-     banks, Bank 2 from segment page 100B.
-   - NOTIS-DS-NO-D04 in sintranx, after 322B found DS1D (A=132B): 323B with the list at A=3, words
-     20B-24B = 132B, 0, 70B, 100B, 0: DS1D over pages 0-67B (its own 56 pages), area 2 at page 100B
-     with 0 pages. The instruction after the MON (000304B) is the same in DSD and DS1D (words
-     270B-317B equal; only 371 of the 28672 words in pages 0-67B are), so the program goes on in
-     DS1D's code. It stops there today: "323B SegmentOverlay: reentrant segment 132; the shells
-     load no reentrant segment (BUGS.md M45)", P=000303.
-   Not known, so not built: whether SINTRAN maps the segment's own pages (shared, which page-table
-   bits) or copies them; which segment page area 2 starts at; what the words past the file end are.
 4. The number rule (M64): why 32B-34B were passed over. Read the RT LOADER's choice in the S3RTL carve,
    or measure on a pack with another free list.
 5. `@DELETE-REENTRANT`, and the RT LOADER commands the installer uses: CLEAR-SEGMENT,
