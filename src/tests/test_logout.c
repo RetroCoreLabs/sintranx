@@ -289,6 +289,9 @@ static void test_shutdown_left(void)
     WAIT_FOR(SDL_GetAtomicInt(&s_refused) == 1);
     WAIT_FOR(SDL_GetAtomicInt(&d.answer) == SX_QUESTION_CANCEL);
     CHECK(asked.count == 2 && SDL_GetAtomicInt(&s_refused) == 1);
+    /* The question is a program of the shown session and counts (except 0) until it has ended;
+     * answered, it ends on its own thread. The shutdown itself passes it as except (main.c). */
+    WAIT_FOR(!sx_program_running(d.ss, box));
     /* Sessions that are ending are not asked about. */
     CHECK(sx_login_set_ending(d.logins, d.session[0]) == 0);
     CHECK(sx_login_set_ending(d.logins, d.session[1]) == 0);

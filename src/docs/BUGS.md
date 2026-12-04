@@ -727,3 +727,19 @@ shutting down.`, but one ssh client then exited with code 255 (the connection dr
 orderly close) instead of 0. So the race is in how the shutdown closes an ssh channel, not in the
 login. Not yet found: whether the server closes the socket before it sends the channel's exit status
 and close.
+
+## S53 - unit_logout shutdown_left failed once with sanitizers - FIXED 2026-12-04
+
+CI run 47438763674 (commit 21bd9e4), step "Unit tests and real run with sanitizers":
+`test_logout.c:295: CHECK failed: sx_shutdown_left(...) == 0` in `test_shutdown_left`. The same test
+passed in the plain build of that run and in the run before.
+
+**Cause:** the test's last check counts the programs of the shown session with no exception
+(`except` 0), and the shutdown question it opened is one of them. After the Cancel answer the question
+program ends on its own thread; the test checked right after the answer, before that end, and on the
+slower sanitizer build it was still running. The program does not have this race: the shutdown passes
+its question as `except` (`src/app/main.c`, `shutdown_asking`).
+
+**Fix:** the test waits for the question program's end (`sx_program_running`) before its last checks.
+The failure did not show locally before the fix (it needs the slower timing); after it, the logout
+suite passed 20 of 20 in the plain build and 20 of 20 in the sanitizer build.
