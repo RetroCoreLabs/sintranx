@@ -568,7 +568,42 @@ static void test_console_paste(void)
     sx_console_destroy(c);
 }
 
+/* Every byte written is kept, as written (parity bit and control codes too), in the order
+ * written, so a reader can take the bytes since a count it saw before
+ * (sx_console_output_since). The oldest go when more than SX_CONSOLE_OUTPUT_KEEP are kept. */
+static void test_console_output_log(void)
+{
+    SxConsole *c = sx_console_create();
+    char out[64];
+    uint64_t total = 99;
+    CHECK(sx_console_output_since(c, 0, out, sizeof out, &total) == 0 && total == 0);
+    const char first[] = {'A', '\r', '\n', (char)0xC0, 033, '[', 'K'};
+    CHECK(sx_console_write(c, first, sizeof first) == 0);
+    CHECK(sx_console_output_since(c, 0, out, sizeof out, &total) == sizeof first);
+    CHECK(total == sizeof first && memcmp(out, first, sizeof first) == 0);
+    write_str(c, "@");
+    CHECK(sx_console_output_since(c, total, out, sizeof out, &total) == 1 && out[0] == '@');
+    CHECK(total == sizeof first + 1);
+    /* Only cap bytes are given, the first ones after from. */
+    CHECK(sx_console_output_since(c, 0, out, 2, &total) == 2 && out[0] == 'A' && out[1] == '\r');
+    /* A count from the future gives nothing. */
+    CHECK(sx_console_output_since(c, total + 5, out, sizeof out, &total) == 0);
+    sx_console_destroy(c);
+
+    /* More than the log keeps: a count that is gone starts at the oldest byte kept. */
+    c = sx_console_create();
+    static char big[SX_CONSOLE_OUTPUT_KEEP + 10];
+    memset(big, 'x', sizeof big);
+    big[10] = 'y';
+    CHECK(sx_console_write(c, big, sizeof big) == 0);
+    CHECK(sx_console_output_since(c, 0, out, 1, &total) == 1 && out[0] == 'y');
+    CHECK(total == sizeof big);
+    CHECK(sx_console_output_since(NULL, 0, out, 1, &total) == 0);
+    sx_console_destroy(c);
+}
+
 const TestCase console_tests[] = {
+    {"console_output_log", test_console_output_log},
     {"console_read_grid_keeps_changed", test_console_read_grid_keeps_changed},
     {"console_wait_change", test_console_wait_change},
     {"console_cr_lf", test_console_cr_lf},

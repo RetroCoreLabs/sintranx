@@ -12,3 +12,6 @@
 *.DOM binary
 *.png binary
 *.gif binary
+
+# Lane-2 console bytes and files of the command-line comparison: compared byte for byte.
+src/tests/bak-corpus/*.expected/** binary

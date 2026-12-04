@@ -45,6 +45,8 @@ struct SxConsole
     bool dragging;       /* between sx_console_select_start and sx_console_select_clear */
     void (*output)(void *ctx, const char *text, size_t len); /* sx_console_set_output */
     void *output_ctx;
+    char *log;          /* sx_console_output_since: the last SX_CONSOLE_OUTPUT_KEEP bytes written */
+    uint64_t log_total; /* every byte written; log[i % KEEP] holds byte number i */
 };
 
 /* Put bytes into the key ring, all or none. Called with the lock held. */
@@ -89,7 +91,9 @@ SxConsole *sx_console_create_as(RtModel model, bool answers)
     callbacks.ctx = c;
     callbacks.send = answers ? term_send : NULL; /* NULL: the terminal is silent */
     c->term = rt_term_create(model, NULL, &callbacks);
-    if (c->lock == NULL || c->key_ready == NULL || c->grid_changed == NULL || c->term == NULL)
+    c->log = malloc(SX_CONSOLE_OUTPUT_KEEP);
+    if (c->lock == NULL || c->key_ready == NULL || c->grid_changed == NULL || c->term == NULL ||
+        c->log == NULL)
     {
         sx_console_destroy(c);
         return NULL;
@@ -120,6 +124,7 @@ void sx_console_destroy(SxConsole *c)
         return;
     }
     rt_term_destroy(c->term);
+    free(c->log);
     if (c->key_ready != NULL)
     {
         SDL_DestroyCondition(c->key_ready);
@@ -135,6 +140,35 @@ void sx_console_destroy(SxConsole *c)
     free(c);
 }
 
+size_t sx_console_output_since(SxConsole *c, uint64_t from, char *out, size_t cap,
+                               uint64_t *total)
+{
+    if (c == NULL || out == NULL)
+    {
+        return 0;
+    }
+    SDL_LockMutex(c->lock);
+    const uint64_t oldest =
+        (c->log_total > SX_CONSOLE_OUTPUT_KEEP) ? (c->log_total - SX_CONSOLE_OUTPUT_KEEP) : 0;
+    if (from < oldest)
+    {
+        from = oldest;
+    }
+    size_t n = 0;
+    while (from < c->log_total && n < cap)
+    {
+        out[n] = c->log[from % SX_CONSOLE_OUTPUT_KEEP];
+        n++;
+        from++;
+    }
+    if (total != NULL)
+    {
+        *total = c->log_total;
+    }
+    SDL_UnlockMutex(c->lock);
+    return n;
+}
+
 int sx_console_write(SxConsole *c, const char *text, size_t len)
 {
     if (c == NULL || (text == NULL && len > 0))
@@ -145,6 +179,11 @@ int sx_console_write(SxConsole *c, const char *text, size_t len)
     if (c->output != NULL && len > 0)
     {
         c->output(c->output_ctx, text, len);
+    }
+    for (size_t i = 0; i < len; i++)
+    {
+        c->log[c->log_total % SX_CONSOLE_OUTPUT_KEEP] = text[i];
+        c->log_total++;
     }
     uint8_t chunk[256];
     size_t done = 0;

@@ -306,6 +306,23 @@ if(Python3_Interpreter_FOUND)
                                   $<TARGET_FILE:sintranx> ${CMAKE_CURRENT_SOURCE_DIR}/tools)
     set_tests_properties(mcp_app PROPERTIES LABELS run TIMEOUT 120 RUN_SERIAL TRUE
                                              ENVIRONMENT PYTHONDONTWRITEBYTECODE=1)
+    # The command-line comparison with lane 2 (tools/bak_compare.py, tests/bak-corpus): the tool's
+    # own parts, then each corpus typed at a headless sintranx and compared byte for byte with the
+    # console bytes and files lane 2 gave. No allowed differences: every difference fails the
+    # entry, and each is a named entry in docs/BUGS.md. A corpus with no lane-2 expected folder
+    # exits 77, reported as not run.
+    add_test(NAME bak_compare_tool COMMAND ${Python3_EXECUTABLE}
+                                           ${CMAKE_CURRENT_SOURCE_DIR}/tests/test_bak_compare.py
+                                           ${CMAKE_CURRENT_SOURCE_DIR}/tools)
+    set_tests_properties(bak_compare_tool PROPERTIES TIMEOUT 30 ENVIRONMENT PYTHONDONTWRITEBYTECODE=1)
+    foreach(corpus first second)
+        add_test(NAME bak_${corpus} COMMAND ${Python3_EXECUTABLE}
+                 ${CMAKE_CURRENT_SOURCE_DIR}/tools/bak_compare.py test $<TARGET_FILE:sintranx>
+                 ${CMAKE_CURRENT_SOURCE_DIR}/tests/bak-corpus/${corpus}.corpus
+                 ${CMAKE_CURRENT_SOURCE_DIR}/tests/bak-corpus/${corpus}.expected)
+        set_tests_properties(bak_${corpus} PROPERTIES LABELS run TIMEOUT 300 RUN_SERIAL TRUE
+                             SKIP_RETURN_CODE 77 ENVIRONMENT PYTHONDONTWRITEBYTECODE=1)
+    endforeach()
     if(TARGET sx_libssh)
         add_test(NAME ssh_app COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/test_ssh_app.py
                                       $<TARGET_FILE:sintranx> ${CMAKE_CURRENT_SOURCE_DIR}/tests/data/TRAP2.DOM)

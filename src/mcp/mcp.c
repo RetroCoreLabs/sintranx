@@ -210,6 +210,12 @@ static const ToolInfo TOOLS[] = {
      "The lines of a terminal's screen (25 on a TDV 2200, 24 on a VT100) and the cursor.",
      "{\"type\":\"object\",\"properties\":{\"terminal\":{\"type\":\"integer\"}},"
      "\"required\":[\"terminal\"]}"},
+    {"terminal_output",
+     "The bytes written to a terminal since a byte count, exactly as written (screen control "
+     "and parity bit included): the new count, a line end, then the bytes in hex. from: the "
+     "count an earlier call returned, 0 for all still kept (the last 65536).",
+     "{\"type\":\"object\",\"properties\":{\"terminal\":{\"type\":\"integer\"},"
+     "\"from\":{\"type\":\"integer\"}},\"required\":[\"terminal\"]}"},
     {"terminal_send",
      "Type into a terminal: the text as keys (use \\r for RETURN), then the named keys "
      "(UP, DOWN, LEFT, RIGHT, HOME, END, DELETE, RETURN, ESCAPE, BACKSPACE, TAB, or any key "
@@ -360,6 +366,28 @@ static cJSON *tool_readscreen(SxConsole *con)
     (void)screen_text(con, text, &col, &row);
     const size_t n = strlen(text);
     (void)snprintf(text + n, sizeof text - n, "cursor row %d column %d\n", row, col);
+    return text_result(text, false);
+}
+
+/* The bytes written to the terminal since the count "from": the new count, LF, the bytes in
+ * hex (two capital digits a byte), so every byte comes back exactly as written. */
+static cJSON *tool_output(SxConsole *con, const cJSON *args)
+{
+    const cJSON *f = cJSON_GetObjectItemCaseSensitive(args, "from");
+    const uint64_t from = (cJSON_IsNumber(f) && f->valuedouble > 0) ? (uint64_t)f->valuedouble : 0;
+    static char bytes[SX_CONSOLE_OUTPUT_KEEP];
+    static char text[(2 * SX_CONSOLE_OUTPUT_KEEP) + 32];
+    uint64_t total = 0;
+    const size_t n = sx_console_output_since(con, from, bytes, sizeof bytes, &total);
+    int at = snprintf(text, sizeof text, "%llu\n", (unsigned long long)total);
+    static const char HEX[] = "0123456789ABCDEF";
+    for (size_t i = 0; i < n; i++)
+    {
+        text[at] = HEX[((unsigned char)bytes[i]) >> 4];
+        text[at + 1] = HEX[((unsigned char)bytes[i]) & 0x0Fu];
+        at += 2;
+    }
+    text[at] = '\0';
     return text_result(text, false);
 }
 
@@ -703,7 +731,7 @@ static cJSON *call_tool(SxMcp *m, const cJSON *params)
         }
     }
     else if (strcmp(n, "terminal_readscreen") == 0 || strcmp(n, "terminal_send") == 0 ||
-             strcmp(n, "terminal_waitfor") == 0)
+             strcmp(n, "terminal_waitfor") == 0 || strcmp(n, "terminal_output") == 0)
     {
         const cJSON *tn = cJSON_GetObjectItemCaseSensitive(args, "terminal");
         const int number = cJSON_IsNumber(tn) ? tn->valueint : 0;
@@ -717,6 +745,10 @@ static cJSON *call_tool(SxMcp *m, const cJSON *params)
             if (n[9] == 'r')
             {
                 res = tool_readscreen(con);
+            }
+            else if (n[9] == 'o')
+            {
+                res = tool_output(con, args);
             }
             else if (n[9] == 's')
             {

@@ -195,6 +195,20 @@ static void test_mcp_terminal_tools(void)
                out, sizeof out) == 200);
     CHECK(strstr(out, "not found") != NULL && strstr(out, "\"isError\":true") != NULL);
 
+    /* The bytes written since a count, in hex after the new count: HELLO as the echo wrote it. */
+    memset(out, 0, sizeof out);
+    CHECK(post(fd, "/mcp",
+               "{\"jsonrpc\":\"2.0\",\"id\":40,\"method\":\"tools/call\",\"params\":{\"name\":"
+               "\"terminal_output\",\"arguments\":{\"terminal\":3,\"from\":0}}}",
+               out, sizeof out) == 200);
+    CHECK(strstr(out, "\"text\":\"5\\n48454C4C4F\"") != NULL);
+    memset(out, 0, sizeof out);
+    CHECK(post(fd, "/mcp",
+               "{\"jsonrpc\":\"2.0\",\"id\":41,\"method\":\"tools/call\",\"params\":{\"name\":"
+               "\"terminal_output\",\"arguments\":{\"terminal\":3,\"from\":3}}}",
+               out, sizeof out) == 200);
+    CHECK(strstr(out, "\"text\":\"5\\n4C4F\"") != NULL);
+
     memset(out, 0, sizeof out);
     CHECK(post(fd, "/mcp",
                "{\"jsonrpc\":\"2.0\",\"id\":5,\"method\":\"tools/call\",\"params\":{\"name\":"

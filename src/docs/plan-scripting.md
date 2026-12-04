@@ -53,6 +53,7 @@ state; calls run one at a time; UI changes go through the UI thread.
 | `terminal_waitfor` | wait until text or a pattern is on the screen; timeout; returns the screen |
 | `terminal_waitidle` | wait until the screen has not changed for N ms (counted, not slept); not built |
 | `terminal_readscreen` | the 25 lines and the cursor |
+| `terminal_output` | the bytes written to a terminal since a byte count, exactly as written, in hex (built; `tools/bak_compare.py` uses it) |
 | `run` | type a command, wait for the prompt, return the output and how the program ended |
 | `program_abort` | stop the program in a terminal |
 | `tasks_list` | the task manager's list |

@@ -1,0 +1,57 @@
+# second.corpus - the second command-line corpus (format: first.corpus, tools/bak_compare.py).
+# In first.corpus LIST-FILES with no parameters asked FILE NAME: and OUTPUT FILE:, and the next
+# lines were taken as its answers. Here every command gets its parameters on the line, or its
+# answers as the lines after it on purpose (the comment above each group says which). The questions are the ones lane 2
+# printed (first.expected) and ndmonlib records (src/support/mon_command_line.c).
+USER LANE2
+FILE LANE2/A:SYMB HELLO\r\n
+FILE LANE2/B:SYMB BYE\r\n
+# Abbreviations of LIST-FILES, all with both parameters.
+LINE LIST-FILES A,TERMINAL
+LINE LI-FI A,TERMINAL
+LINE LIST-F A,TERMINAL
+LINE L-F A,TERMINAL
+LINE LIST A,TERMINAL
+# Lower case, a leading blank, blanks as the separator.
+LINE list-files a,terminal
+LINE  LIST-FILES A,TERMINAL
+LINE LIST-FILES A TERMINAL
+# A part too many, and * in the command name.
+LINE LI-FI-X A,TERMINAL
+LINE L*ST-FILES A,TERMINAL
+LINE LI*-FI A,TERMINAL
+LINE LI-FI B,TERMINAL
+# Missing parameters answered: LIST-FILES asks FILE NAME: then OUTPUT FILE:.
+LINE LIST-FILES
+LINE A
+LINE TERMINAL
+LINE LI-FI A
+LINE TERMINAL
+# Unknown words and ambiguous names.
+LINE XYZZY
+LINE xyzzy
+LINE X-Y-Z
+LINE LI
+LINE CO-F
+LINE COP
+# A bare RETURN at @.
+LINE
+# Files made, copied, renamed, deleted.
+LINE CR-FI NEW1:SYMB,0
+LINE CR-FI NEW1:SYMB,0
+LINE CREATE-FILE
+LINE NEW2:SYMB
+LINE 0
+LINE COPY-FILE NEW1:SYMB,A:SYMB
+LINE COPY-FILE
+LINE NEW2:SYMB
+LINE B:SYMB
+LINE DEL-FI NOSUCH
+LINE DELETE-FILE
+LINE NOSUCH
+LINE RENAME-FILE B:SYMB,C:SYMB
+# Protected commands as a normal user.
+LINE RT XYZ
+LINE CREATE-USER NEWU
+# All files at the end.
+LINE LIST-FILES ,TERMINAL

@@ -73,6 +73,13 @@ class Sintranx:
     def screen(self, terminal):
         return self.call("terminal_readscreen", terminal=terminal)
 
+    def output(self, terminal, start=0):
+        """The bytes written to the terminal since the byte count start, exactly as written:
+        (new count, bytes). Pass the new count as start next time."""
+        head, _, hexed = self.call("terminal_output", terminal=terminal, **{"from": start}) \
+            .partition("\n")
+        return int(head), bytes.fromhex(hexed)
+
     def tasks(self):
         return self.call("tasks_list")
 

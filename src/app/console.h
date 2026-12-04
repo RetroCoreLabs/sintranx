@@ -112,6 +112,26 @@ int sx_console_write(SxConsole *c, const char *text, size_t len);
 void sx_console_set_output(SxConsole *c, void (*fn)(void *ctx, const char *text, size_t len),
                            void *ctx);
 
+/* Bytes of output the console keeps for sx_console_output_since; older bytes are dropped. */
+#define SX_CONSOLE_OUTPUT_KEEP 65536u
+
+/**
+ * @brief The bytes written to the console since an earlier count, exactly as written: parity
+ *        bit, control codes and screen control included, in the order written. For a script
+ *        or test that compares what a program wrote byte for byte (tools/bak_compare.py), as
+ *        the grid only shows what is left on the screen.
+ * @param c     The console.
+ * @param from  The byte count to start at (0: from the first byte, or the oldest still kept
+ *              when more than SX_CONSOLE_OUTPUT_KEEP were written).
+ * @param out   Receives at most cap bytes, the first ones after from.
+ * @param cap   Room in out.
+ * @param total Receives the count of every byte written so far (pass it as from next time);
+ *              may be NULL.
+ * @return How many bytes were put in out; 0 when c or out is NULL, or nothing is newer.
+ */
+size_t sx_console_output_since(SxConsole *c, uint64_t from, char *out, size_t cap,
+                               uint64_t *total);
+
 /**
  * @brief A key typed in the window: add it to the keys waiting to be read.
  * @param c   The console.

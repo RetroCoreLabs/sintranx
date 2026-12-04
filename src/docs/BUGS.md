@@ -359,3 +359,47 @@ Fixed so a test can never reach the make-run root, whatever the cause was:
 - `root_hash_before` records every path, mode and file hash under the make-run root before any other
   test, and `root_hash_after` checks them after all others (a ctest fixture, so any filtered run gets
   both): a run that changes one byte there fails (`tests/root-hash.sh`).
+
+## S32 - The @ prompt writes the whole line again after every key; SINTRAN echoes each key once
+
+Found by the command-line comparison with lane 2 (ctest `bak_first`, `bak_second`;
+`tools/bak_compare.py`, `tests/bak-corpus/`). Typing `LI` and RETURN at the @ prompt, lane 2's
+console got `LI` and the line end; sintranx's console got CR `@L` CR `@LI` CR `@LI` and the line
+end: the line editor (`shell/line_editor.c`) writes CR, the prompt and the line so far after each
+key. With CR taken out, as lane 2's capture does, every line typed at @ differs: in `bak_second` 32
+of its 40 lines (every line typed at @), in `bak_first` all lines typed at @. Answers to a question
+(FILE NAME: and others) are echoed once and are equal. Settled by: the port of SINTRAN's line
+reading (S3IMED, PLAN "SINTRAN command parsing at 100%"), which echoes what it reads.
+
+## S33 - A line starting with a blank runs the command; SINTRAN takes it as an empty line
+
+`bak_second` line 7, ` LIST-FILES A,TERMINAL` (one blank first): lane 2 printed only the line end, an
+empty line and `@`, and listed nothing; sintranx listed A:SYMB. Settled by: the port of the command
+reader (S3CP), which reads the command word at the first character.
+
+## S34 - `*` in a command name is refused; SINTRAN matches it
+
+`bak_second` lines 10 and 11, `L*ST-FILES A,TERMINAL` and `LI*-FI A,TERMINAL`: lane 2 ran LIST-FILES
+(`FILE 0 : (PACK-ONE:LANE2)A:SYMB;1`); sintranx printed `program name: not done: the character '*' in a
+file name (not measured)`. Same in `bak_first` line 11 (`L*ST-FILES`, where lane 2 asked FILE NAME:),
+and because sintranx asked nothing there, `bak_first` lines 12 and 13 were answers on lane 2 and commands
+on sintranx. Settled by: the port of COMAB, the name lookup, with its handling of `*`.
+
+## S35 - An unknown word in lower case is quoted in lower case; SINTRAN quotes it in capitals
+
+`bak_second` line 19, `xyzzy`: lane 2 printed `"XYZZY"` and `NO SUCH FILE NAME`; sintranx printed
+`"xyzzy"`. Settled by: the port of the command reader, which turns the word into capitals before the
+lookup and the message.
+
+## S36 - A bare RETURN at @ gives one line end too few
+
+`bak_second` line 24 (an empty line): lane 2 printed two line ends and `@`; sintranx printed one line
+end and `@` (with CR taken out). Settled by: the port of the command reader's empty-line path.
+
+## S37 - RT as a normal user says "not in sintranx yet"; SINTRAN says PROTECTED COMMAND
+
+`bak_second` line 38 and `bak_first` line 20, `RT XYZ` as user LANE2: lane 2 printed an empty line,
+`PROTECTED COMMAND`, an empty line and `@`; sintranx printed `RT: not in sintranx yet`. The class check
+(SINCO's error 342B, analysis-bak-100.md section 1.3) comes before the command is carried out.
+Settled by: the port of the dispatcher with the command table's class word, so a command sintranx
+cannot carry out is still refused by class as on SINTRAN.
