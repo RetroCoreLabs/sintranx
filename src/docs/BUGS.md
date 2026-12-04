@@ -549,7 +549,7 @@ an MCP tool on the same live state. The user guide's tour (`src/tools/docs_tour.
 
 The tools that exist since this entry: `screenshot`, `menu_open`, `window_list`.
 
-## S43 - The terminal scratch file is not open as file 100B in a program (open, 2026-12-04)
+## S43 - The terminal scratch file is not open as file 100B in a program - FIXED 2026-12-04
 
 Seen running PED-ENG-J, LED-NEW and LED-FORTRAN-A01 (`measurements-programs-ped-led-s3config.md`).
 At core start ndmonlib opens `(SCRATCH)SCRATCH01:DATA` as file 64 (100B), `mode=2, scratch`. At each
@@ -562,7 +562,15 @@ measured (ND-100 and ND-500). Not traced: which session holds the first open, an
 in sintranx (which session opens it) or in ndmonlib (the scratch file's share rule). Settled by: a
 test that runs a program and finds file 100B open as the scratch file, then PED and LED again.
 
-## S44 - MON 214B GetUserName has no ND-100 entry; the stop text gives the wrong reason (open, 2026-12-04)
+**Fixed** in ndmonlib 04f0061 (pinned here): `mon_init` opens the console session's scratch file
+(SCRATCH01, 100B); sintranx takes the console off the session list at core start (`mon_session_remove`),
+but the console kept SCRATCH01 open, so the first terminal's open of it was refused as open by another
+session (-2109). A session taken off the list now closes the terminal scratch file it holds (kept, no
+log-out). ndmonlib test_sessions no_console (failed first). Run again: PED's 76B on 100B and LED's 412B
+on 100B succeed; PED, LED-NEW and LED-FORTRAN reach their prompts
+(`measurements-programs-ped-led-s3config.md`, second run).
+
+## S44 - MON 214B GetUserName has no ND-100 entry; the stop text gives the wrong reason - FIXED 2026-12-04
 
 S3-CONFIG-E01 and S3-CONFIGURATION stop at P=000246: `[STOP] MON 214B: no ND-100 calling form (no
 calling.nd100 block in its YAML)`. The YAML (ndmonlib 5c60814 `metadata/calls/214B_GetUserName.yaml`)
@@ -570,11 +578,22 @@ has a `calling.nd100` block; the handler has no `mon_work_214B`, and ndmonlib's 
 entry only for a handler with one. Needs (ndmonlib, nd-lang): the work part and its ND-100 entry,
 measured on lane 2; and a stop text that says which of the two is missing.
 
-## S45 - MON 322B GetSegmentNo is not built (open, 2026-12-04)
+**Fixed** in ndmonlib a4abd3b (local, not on GitHub yet: it changes a YAML file and waits for the NDInsight
+push; pinned here only for the second run, the committed pin is 573613d): `mon_work_214B_GetUserName`
+for both CPUs, the ND-100 entry generated from the manual's register form (not measured on lane 2 for the
+ND-100, ndmonlib BUGS M62); the stop text for a call with a block and no work part now says so. Run again:
+both S3-CONFIGs get `(0,0) SYSTEM'` and go on to S48.
+
+## S45 - MON 322B GetSegmentNo is not built - FIXED 2026-12-04
 
 NOTIS-DS-NO-D04 stops at its first call, P=000376: `[STOP] MON 322B: no ND-100 calling form`. The YAML
 has no `calling:` block and the handler is an empty stub that sets -1. Needs (ndmonlib, nd-lang): the
 call's ND-100 form from the manual, measured on lane 2, then the handler.
+
+**Fixed** in ndmonlib 0b9c44a (local, waits for the NDInsight push like S44): measured on lane 2 with
+nd-lang probe MONSG - P+1, A 177777B for every name tried; ndmonlib keeps no named segments, so every
+name gets that answer (ndmonlib BUGS M63). Run again: NOTIS-DS asks for the segment `DS1D` and prints
+`NO SUCH SEGMENT NAME` (S50).
 
 ## S46 - Stop and dump texts end their lines with LF alone (open, 2026-12-04)
 
@@ -586,7 +605,7 @@ a TDV 2200 LF moves down only, in sintranx and in the C# RetroTerm (`TDV2115Comp
 Settled by: CR LF at the end of each line where the text reaches the console, with a test on the
 screen after a stop.
 
-## S47 - `set_k_flag callback is NULL!` logged as an error on every ND-100 call (open, 2026-12-04)
+## S47 - `set_k_flag callback is NULL!` logged as an error on every ND-100 call - FIXED 2026-12-04
 
 With `--mon-log`, every successful monitor call of an ND-100 program logs `[MON:ERROR]
 mon_set_success: set_k_flag callback is NULL!` (39 times in PED's short run). ndmonlib
@@ -594,3 +613,33 @@ mon_set_success: set_k_flag callback is NULL!` (39 times in PED's short run). nd
 nd100x glue none. Not known: whether an ND-100 program needs anything there (on the ND-100 the call's
 answer is the skip return). Needs (nd-lang): either the nd100x glue's answer or no error line for an
 ND-100 call.
+
+**Fixed** in ndmonlib 573613d (pinned here, and in nd100x d438bec and nd500x cddc00f): the ND-100 has no
+K flag, so `mon_set_success` logs nothing for an ND-100 call (`ctx->caller_nd100`); the nd100x glue
+needs nothing. ndmonlib test_calling (failed first). Run again: no such line in any ND-100 run.
+
+## S48 - S3-CONFIG stops at MON 336B TerminalFunction: no ND-100 form (open, 2026-12-04)
+
+After S44, S3-CONFIG-E01 and S3-CONFIGURATION get past 214B and 262B and stop at P=000653:
+`[STOP] MON 336B: no ND-100 calling form (no calling.nd100 block in its YAML)`, registers A=004440
+D=000001 T=000113 X=000003 B=004613 L=013153 (both programs alike). Needs (nd-lang): the ND-100 form
+of 336B from the manual and lane 2, then the work part (ndmonlib's ND-500 336B stops every function it
+does not carry out by name, nd-lang moncall-237b-214b-2026-12-01.md section 4).
+
+## S49 - PED: "MAIN - Bad file number" before its banner, and HELP lines joined by && (open, 2026-12-04)
+
+After S43 PED-ENG-J prints `MAIN - Bad file number`, then its banner and `PED:`; HELP prints the help
+lines with `&&` where each line should end, so the lines run together and past column 80 (picture
+`images/programs-2026-12-04/ped-eng-j-2.png`); EXIT goes back to @. The help file's text (PED-ENG-J:HELP,
+block 44) holds plain CR LF, and no call in the log returned an error before the message: 76B on 100B
+and 101B, 50B of UE-ERRORS-ENG-A:ERR, 143B, 16B (type 103), 1B on device 0, 71B/72B pairs, 312B on 162B,
+3B, 4B, then 117B blocks 0, 15 and 9 of the error file (the text of the message). Not known: which
+answer PED takes as a bad file number, and what PED does with CR and LF from the help file. Settled by:
+PED on lane 2 (it is not on ND5000.IMG; it would have to be put there) and a comparison of the calls.
+
+## S50 - NOTIS-DS needs the segment DS1D: ndmonlib keeps no named segments (open, 2026-12-04)
+
+After S45 NOTIS-DS-NO-D04 asks 322B for the segment `DS1D`, gets P+1 and A 177777B (as lane 2 answers
+for a name no segment has) and prints `NO SUCH SEGMENT NAME`. On a real system such a segment is made by
+the NOTIS installation (RT LOADER or DUMP-PROGRAM-REENTRANT). Needs (owner's decision): whether
+sintranx should keep named reentrant segments; until then NOTIS-DS cannot start (ndmonlib BUGS M63).

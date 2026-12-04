@@ -69,6 +69,39 @@ is the name buffer and X=0 asks for directory 0, user 0). The picture shows the 
 
 Stops at P=000376 on MON 322B (A=000003, D=023447, X=000002, B=060670).
 
+## Second run, after the ndmonlib fixes (2026-12-04, evening)
+
+What changed: ndmonlib 04f0061 (S43, the terminal scratch file), 573613d (S47, no K-flag error line),
+a4abd3b (S44, 214B on the ND-100) and 0b9c44a (S45, 322B on the ND-100, measured on lane 2 with nd-lang
+probe MONSG). sintranx built from this tree with ndmonlib checked out at 0b9c44a (the commit pins
+573613d, the newest one on GitHub; a4abd3b and 0b9c44a change YAML files and wait for the NDInsight
+push), nd100x d438bec. Same way of running as above: a headless sintranx on a root of its own made by
+`fill-run-root.sh` (which now also takes PED's UE-ERRORS-ENG-A:ERR), logged in as SYSTEM, the MCP `run`
+tool at TERM 2, `--mon-log 3` and `4`, pictures with the MCP `screenshot` tool.
+
+| Program | How far now | What stops it next |
+|---|---|---|
+| PED-ENG-J | the 76B on file 100B succeeds; prints `MAIN - Bad file number`, the banner and `PED:`; HELP lists commands; EXIT back to @ | the message before the banner and HELP lines joined by `&&` (S49) |
+| LED-NEW | 412B FSCNT connects file 100B as segment 2; the screen is drawn (`LED:`, the date line, the `Main` bar); EXIT prints `<Exit LED Editor>` and goes back to @ | nothing seen yet; LED:INIT is missing in the root (open gives -46, LED goes on) |
+| LED-FORTRAN-A01 | the same: `LED:`, ` Home Command Window  May 26, 1987.`, the `Main` bar; EXIT back to @ | nothing seen yet; LEDINIT-A:INIT missing (LED goes on) |
+| S3-CONFIG-E01 | 214B gives `(0,0) SYSTEM'`, 262B the system info; stops at P=000653 | MON 336B TerminalFunction: no ND-100 form (S48) |
+| S3-CONFIGURATION | the same as S3-CONFIG-E01, same P | MON 336B (S48) |
+| NOTIS-DS-NO-D04 | 322B asks for the segment `DS1D`: P+1, A 177777B; prints `NO SUCH SEGMENT NAME` and ends | ndmonlib keeps no named segments (S50) |
+
+Before the fixes the ND-100 runs logged `set_k_flag callback is NULL!` once per call; none now (S47).
+144B MAGTP, 71B DESCF, 72B EESCF and 313B IBRISZ still log "implementation incomplete" in the LED runs;
+they did not stop LED.
+
+![PED-ENG-J after HELP](images/programs-2026-12-04/ped-eng-j-2.png)
+
+![LED-NEW](images/programs-2026-12-04/led-new-2.png)
+
+![LED-FORTRAN-A01](images/programs-2026-12-04/led-fortran-a01-2.png)
+
+![S3-CONFIG-E01](images/programs-2026-12-04/s3-config-e01-2.png)
+
+![NOTIS-DS-NO-D04](images/programs-2026-12-04/notis-ds-no-d04-2.png)
+
 ## Terminal (TDV 2200) faults seen, against the C# RetroTerm
 
 - **Lines of the stop text start at the column where the line before ended (S46).** Not a fault of
@@ -82,7 +115,7 @@ Stops at P=000376 on MON 322B (A=000003, D=023447, X=000002, B=060670).
 - No other terminal difference was seen: the programs stopped before drawing a full screen. PED and
   S3-CONFIG never reached their screen code.
 
-## What ndmonlib needs, call by call (not done here)
+## What ndmonlib needed, call by call (first run; items 1, 2, 3 and 5 fixed, see the second run)
 
 1. **The terminal scratch file as file 100B in every program (S43).** Blocks PED, LED-NEW and
    LED-FORTRAN. The open at program start is refused because the file is already open (the open at
