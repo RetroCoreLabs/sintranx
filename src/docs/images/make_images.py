@@ -119,10 +119,10 @@ def box(s, x, y, w, h, key, title, body, files=None, tsize=20, bsize=14.5, dash=
 # Picture 1: the whole system, top to bottom
 # ---------------------------------------------------------------------------------------------
 def system():
-    s = Svg(1200, 1230)
+    s = Svg(1360, 1230)
     s.card("sintranx — the whole system, top to bottom",
            "One host program that is a SINTRAN III: windows on top, one SINTRAN core in the middle, "
-           "real ND programs on emulated CPUs, files on the host disk.")
+           "ND programs on emulated CPUs, files on the host disk. MCP reaches all of it.")
 
     # Desktop row
     y = 130
@@ -153,18 +153,16 @@ def system():
 
     # Side doors
     dx, dw = 870, 290
-    box(s, dx, y, dw, 170, "door", "MCP server",
-        ["Inside the app, on", "127.0.0.1:5800. Scripts,", "tests and AI clients open",
-         "terminals and type; they see", "the same screens as the desk."],
+    box(s, dx, y, dw, 170, "disk", "Users, services, settings",
+        ["The log-ins, the task list,", "the service manager (SYSTEM", "starts and stops services;", "ssh is one), keyboard and", "ssh settings."],
         None, tsize=19, bsize=14, gap=19)
-    s.text(dx + dw - 16, y + 31, "src/mcp", 12.5, C["door"][1], 400, "end", mono=True)
+    s.text(dx + dw - 16, y + 31, "", 12.5)
     box(s, dx, y2, dw, 112, "door", "ssh server",
         ["Off unless switched on.", "ssh USER@host -p 2222 gives", "one SINTRAN terminal."],
         None, tsize=19, bsize=14, gap=19)
     s.text(dx + dw - 16, y2 + 31, "src/net", 12.5, C["door"][1], 400, "end", mono=True)
-    s.arrow([(dx - 2, y + 100), (842, y + 100)], C["door"][1])
     s.arrow([(dx - 2, y2 + 60), (842, y2 + 60)], C["door"][1])
-    s.text(dx, y - 10, "SIDE DOORS", 13, SUB, 800)
+    s.text(dx, y - 10, "SYSTEM PARTS AND SSH", 13, SUB, 800)
 
     # Program kinds
     y3 = 520
@@ -220,6 +218,36 @@ def system():
         s.text(xx + 10, y6 + 64, it, 12.5, dark, 700, mono=True)
         xx += w + 12
     s.arrow([(600, y5 + 122), (600, y6 - 4)], C["mon"][1])
+
+    # MCP: one door into every layer
+    bx, bw = 1190, 130
+    fill, stroke, dark = C["door"]
+    s.rect(bx, y, bw, y6 + 86 - y, fill, stroke, r=16, sw=2.4)
+    s.text(bx + bw / 2, y + 34, "MCP", 26, dark, 800, "middle")
+    s.lines(bx + bw / 2, y + 58, ["server inside", "the app,", "127.0.0.1:5800"], 12.5, INK, gap=17, anchor="middle")
+    s.text(bx + bw / 2, y + 128, "src/mcp", 12, stroke, 400, "middle", mono=True)
+    reach = [(y + 150, "users, services,", "settings", 1162),
+             (y2 + 60, "terminals", "and shells", 842),
+             (y3 + 98, "programs", "of every kind", 1162),
+             (y4 + 56, "the kernel's", "state", 1162),
+             (y5 + 60, "users, files,", "records", 1162),
+             (y6 + 43, "files", "", 1162)]
+    for yy, a, b2, tx in reach:
+        if tx == 842:
+            continue
+        s.arrow([(bx - 2, yy), (tx + 2, yy)], stroke, sw=2)
+        s.text(bx + bw / 2, yy - 2, a, 13, dark, 700, "middle")
+        if b2:
+            s.text(bx + bw / 2, yy + 15, b2, 13, dark, 700, "middle")
+    # desktop row: MCP passes behind the side column to the windows
+    s.arrow([(bx - 2, y2 - 20), (855, y2 - 20), (855, y + 100), (844, y + 100)], stroke, sw=2)
+    s.text(bx + bw / 2, y + 156 - 70 + 0, "", 1)
+    s.text(bx + bw / 2, y2 - 30, "desktop and", 13, dark, 700, "middle")
+    s.text(bx + bw / 2, y2 - 13, "windows", 13, dark, 700, "middle")
+    s.arrow([(bx - 2, y2 + 60 + 0), (dx + dw + 2, y2 + 60)], stroke, sw=2)
+    s.text(bx + bw / 2, y2 + 58, "terminals,", 13, dark, 700, "middle")
+    s.text(bx + bw / 2, y2 + 75, "shells", 13, dark, 700, "middle")
+    s.lines(bx + bw / 2, y6 + 0 - 60, ["every function", "the UI has, plus", "the debugger", "(planned)"], 12.5, SUB, gap=16, anchor="middle", italic=True)
     s.save("sintranx-system")
 
 
@@ -370,7 +398,7 @@ def planned():
     s.text(40, y, "TODAY", 13, SUB, 800)
     s.rect(40, y + 12, 1120, 66, "#f8fafc", "#cbd5e1", r=14, sw=1.5)
     for i, (k, t) in enumerate([("nd100", "ND-100 programs"), ("nd500", "ND-500 programs"),
-                                ("snx", ".snx programs"), ("kern", "kernel thread + ndmonlib")]):
+                                ("snx", ".snx programs"), ("kern", "sintranx app + kernel")]):
         fill, stroke, dark = C[k]
         bx = 58 + i * 274
         s.rect(bx, y + 24, 256, 42, fill, stroke if k != "kern" else None, r=10, sw=1.6)
@@ -410,7 +438,7 @@ def planned():
     dx = 720
     s.rect(dx, vy, 440, 520, "#ffffff", C["plan"][1], r=16, sw=2, dash="8 6")
     s.text(dx + 20, vy + 34, "One debugger", 21, INK, 800)
-    tag(dx + 422, vy + 30)
+    tag(dx + 300, vy + 30)
     s.lines(dx + 20, vy + 62, ["One debug core in sintranx. Each running", "program is a thread in one DAP session;",
                                "stopping one leaves the rest running."], 14.5, INK, gap=20)
     fy = vy + 140
@@ -419,13 +447,15 @@ def planned():
     s.text(dx + 115, fy + 47, "VS Code, debug GUIs", 13, INK, 400, "middle")
     s.rect(dx + 230, fy, 190, 62, C["door"][0], C["door"][1], r=10, sw=1.8)
     s.text(dx + 325, fy + 26, "MCP server", 16, C["door"][2], 800, "middle")
-    s.text(dx + 325, fy + 47, "exists; debug tools planned", 12.5, INK, 400, "middle")
+    s.text(dx + 325, fy + 47, "part of sintranx, built", 12.5, INK, 400, "middle")
+    s.arrow([(dx + 400, fy - 2), (dx + 400, 216)], C["door"][1], both=True)
+    s.pill(dx + 390, 240, "drives the whole app: terminals, desktop, programs", 12.5, C["door"][1], "end")
     cy2 = fy + 110
     s.rect(dx + 20, cy2, 400, 70, C["kern"][0], None, r=12)
     s.text(dx + 220, cy2 + 30, "Debug core", 17, "#fbbf24", 800, "middle")
     s.text(dx + 220, cy2 + 53, "DAP first; MCP calls the same functions", 13, "#e2e8f0", 400, "middle")
     s.arrow([(dx + 115, fy + 64), (dx + 115, cy2 - 4)], C["desk"][1], dash="5 4")
-    s.arrow([(dx + 325, fy + 64), (dx + 325, cy2 - 4)], C["door"][1], dash="5 4")
+    s.arrow([(dx + 325, fy + 64), (dx + 325, cy2 - 4)], C["door"][1], dash="5 4", label="+ debug tools", lx=dx + 325, ly=fy + 88, lsize=12)
     ty = cy2 + 120
     tg = [("nd100", "ND-100"), ("nd500", "ND-500"), (".snx" and "snx", ".snx"), ("mon", "kernel")]
     for i, (k, t) in enumerate(tg):
