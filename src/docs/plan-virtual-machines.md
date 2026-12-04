@@ -202,6 +202,22 @@ Analysis: `analysis-ndix-in-sintranx.md` (NDIX boots to its login prompt on plai
 - Still to ask when the phase starts: network choices and default, disk changes kept or thrown
   away, console terminal type (analysis section 8, Q3-Q5).
 
+## Serial port server for VM terminals (owner, 2026-12-04; design decided later)
+
+Every VM (NDIX and SINTRAN VMs alike) can connect its serial ports (console and terminal lines)
+to one common serial port server in sintranx. A user connects to that server, picks a machine
+and one of its terminals, and is put through to that line.
+
+Ways in the owner named, each to be designed:
+- from a sintranx terminal window or the @ prompt, possibly through special sintranx shell
+  commands (names and form not decided; they must not clash with SINTRAN's own commands);
+- from outside over ssh, probably on its own port, apart from the sintranx shell's ssh port.
+
+Questions for when this phase starts: who may connect to which machine's lines (users,
+SYSTEM, per-VM rights); one user per line or watching/sharing; what happens to a line nobody
+is connected to (kept, buffered, hung up); the command names and the ssh port; whether the
+same server also offers the lines to MCP so an AI can test a VM's terminals.
+
 ## Requests for the emulators (to the nd-lang session, when this phase starts)
 
 - E1: the CPU number as an INI key and a command-line option, per machine, not only an
