@@ -314,3 +314,15 @@ front (`shell/shell.c`, the `%s: not done: %s` line), so the whole line is about
 over 80 columns does the same. Not looked into: whether the console (`app/console.c`) is to wrap at column 80 as a TDV 2200 or a
 VT100 with wrap on does, or the shell is to break the line; what SINTRAN III itself prints there is not
 measured. Owner, 2026-12-03: file it, do not change it.
+
+## S30 - memcheck_unit_logout failed once in a full parallel ctest run (open, cause not found)
+
+Seen once, 2026-12-04: in a full `ctest -j8` run memcheck_unit_logout (the logout suite under valgrind)
+failed; run alone it passed. Which check failed was not kept. Tried to repeat it on 9169aa3: 3 runs of
+memcheck_unit_logout alone (2.6 to 2.8 s each) and 3 runs of `ctest -j8 -L "memcheck|unit"` (51 tests,
+memcheck_unit_logout 3.0 to 3.6 s, load average about 4 to 5): every run passed. One full `ctest -j8`
+(56 of 56) passed too. Not found: the cause. Not proven, only a place to look: the suite's waits
+(`WAIT_FOR` in `tests/test_logout.c`) give up after 4000 tries of 1 ms plus the work between them, and
+test_logout_cancel waits 2000 ms for the refused box; a much busier host could pass those limits, as
+S24 and S25 were. Next time it fails: keep the test's output (`ctest --output-on-failure`), which names
+the file and line of the check.
