@@ -385,7 +385,8 @@ size_t sx_console_selection_text(SxConsole *c, char *out, size_t cap);
 /**
  * @brief Pasted text into the terminal's input, as typed keys go (terminal_text in main.c):
  *        each character as rt_keys_text gives it for the console's language and model (the
- *        Norwegian AE OE AA as [ \ ]), line ends as they are. A byte with bit 7 is not sent
+ *        Norwegian AE OE AA as [ \ ]), every line end (LF, CR LF, CR) as one CR, the byte
+ *        RETURN sends (the @ prompt ignores LF). A byte with bit 7 is not sent
  *        (a 7-bit line). Text that does not fit in the key ring is left out from there.
  * @param c      The console.
  * @param utf8   The text.

@@ -103,7 +103,8 @@ The host is chosen in `src/cmake/platform.cmake`; only Linux is built so far.
   user's keyboard language, and the PC keys that send it.
 - **Copy and paste.** Drag with the left mouse button to mark text (shown inverted); it goes to
   the clipboard when the button comes up, and Ctrl+Shift+C copies it again. The middle mouse
-  button or Ctrl+Shift+V pastes, as if the text were typed. Ctrl+C and Ctrl+V alone still send
+  button or Ctrl+Shift+V pastes, as if the text were typed: each line end goes in as RETURN, so
+  pasted lines run one after another at the @ prompt. Ctrl+C and Ctrl+V alone still send
   their control bytes to the program.
 
 ## Current limitations

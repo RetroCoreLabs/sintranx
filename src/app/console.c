@@ -939,7 +939,19 @@ size_t sx_console_paste(SxConsole *c, const char *utf8, size_t length)
         {
             continue; /* a 7-bit line: as terminal_text, a byte with bit 7 is not sent */
         }
-        if (sx_console_put_key(c, bytes[i]) != 0)
+        uint8_t b = bytes[i];
+        if (b == '\n' && i > 0 && bytes[i - 1] == '\r')
+        {
+            continue; /* CR LF: the CR already went in as the line end */
+        }
+        if (b == '\n')
+        {
+            /* A line end goes in as CR, the byte RETURN sends: the @ prompt ignores LF
+             * (measured 2026-12-04, two pasted lines glued into one word). The library and
+             * the C# RetroTerm paste LF unchanged; this differs on purpose (owner, 2026-12-04). */
+            b = '\r';
+        }
+        if (sx_console_put_key(c, b) != 0)
         {
             break; /* the key ring is full: the rest is left out */
         }

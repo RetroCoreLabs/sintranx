@@ -547,15 +547,17 @@ static void test_console_selection(void)
 }
 
 /* Paste goes in as typed keys (rt_keys_text): at the prompt each byte, the Norwegian AE OE AA
- * as their 7-bit codes [ \ ]; a line end as it is; while a program runs, the same bytes. */
+ * as their 7-bit codes [ \ ]; every line end (LF, CR LF or CR) as one CR, the byte RETURN
+ * sends, because the @ prompt ignores LF (measured 2026-12-04: two lines pasted with LF glued
+ * into one word); while a program runs, the same bytes. */
 static void test_console_paste(void)
 {
     SxConsole *c = sx_console_create();
     uint16_t keys[32];
-    static const char TEXT[] = "A\xc3\x86\xc3\x98\xc3\x85" "b\n";
-    CHECK(sx_console_paste(c, TEXT, strlen(TEXT)) == 6);
-    static const uint16_t WANT[6] = {'A', '[', '\\', ']', 'b', '\n'};
-    CHECK(sx_console_peek_keys(c, keys, 32) == 6 && memcmp(keys, WANT, sizeof WANT) == 0);
+    static const char TEXT[] = "A\xc3\x86\xc3\x98\xc3\x85" "b\nc\r\nd\re";
+    CHECK(sx_console_paste(c, TEXT, strlen(TEXT)) == 11);
+    static const uint16_t WANT[11] = {'A', '[', '\\', ']', 'b', '\r', 'c', '\r', 'd', '\r', 'e'};
+    CHECK(sx_console_peek_keys(c, keys, 32) == 11 && memcmp(keys, WANT, sizeof WANT) == 0);
     while (sx_console_poll_key(c) >= 0)
     {
     }
