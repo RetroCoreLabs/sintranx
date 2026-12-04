@@ -244,6 +244,28 @@ static void test_mcp_port_taken(void)
     sx_mcp_stop(m);
 }
 
+/* On 0.0.0.0 (all addresses, the boot image's --mcp-address) the server answers on
+ * 127.0.0.1 too; an address that is not dotted IPv4 is refused by name. */
+static void test_mcp_start_at(void)
+{
+    char why[256] = "";
+    SxMcp *m = sx_mcp_start_at("0.0.0.0", 0, NULL, why, sizeof why);
+    CHECK(m != NULL);
+    const int fd = connect_to(sx_mcp_port(m));
+    CHECK(fd >= 0);
+    static char out[65536];
+    memset(out, 0, sizeof out);
+    CHECK(post(fd, "/mcp", "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/list\"}", out,
+               sizeof out) == 200);
+    CHECK(strstr(out, "\"tasks_list\"") != NULL);
+    (void)close(fd);
+    sx_mcp_stop(m);
+    CHECK(sx_mcp_start_at("all", 0, NULL, why, sizeof why) == NULL);
+    CHECK(strcmp(why, "'all' is not an IPv4 address") == 0);
+    CHECK(sx_mcp_start_at(NULL, 0, NULL, why, sizeof why) == NULL);
+    CHECK(strcmp(why, "'' is not an IPv4 address") == 0);
+}
+
 typedef struct
 {
     int opened;
@@ -346,5 +368,6 @@ const TestCase mcp_tests[] = {
     {"mcp_protocol", test_mcp_protocol},
     {"mcp_terminal_tools", test_mcp_terminal_tools},
     {"mcp_port_taken", test_mcp_port_taken},
+    {"mcp_start_at", test_mcp_start_at},
     {NULL, NULL},
 };

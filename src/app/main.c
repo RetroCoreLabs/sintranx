@@ -3259,6 +3259,8 @@ static void print_help(void)
                 "  --password TEXT       the password for --user\n"
                 "  --open ROW            run a start menu row at start\n"
                 "  --mcp-port N          the MCP server on port N (0: any free one)\n"
+                "  --mcp-address A       the MCP server on IPv4 address A (else 127.0.0.1;\n"
+                "                        0.0.0.0 only in a closed virtual machine: no log-in)\n"
                 "  --exit-after MS       end by itself after MS milliseconds\n",
                 stdout);
     (void)fputs(sx_services_options_help(), stdout);
@@ -3344,6 +3346,9 @@ int main(int argc, char *argv[])
     const char *open_row = NULL; /* --open: a start menu row run at start */
     const char *login_password = NULL;
     uint16_t mcp_port = SX_MCP_PORT; /* --mcp-port N: another port; 0: any free one (tests) */
+    /* --mcp-address A: listen on A instead of 127.0.0.1 (the boot image's virtual machine,
+     * reached through its host's port forward; the server has no password). */
+    const char *mcp_address = "127.0.0.1";
     Uint64 exit_after_ms = 0; /* --exit-after MS: end by itself (the ctest run checks) */
     for (int i = 1; i + 1 < argc; i++)
     {
@@ -3366,6 +3371,10 @@ int main(int argc, char *argv[])
         else if (SDL_strcmp(argv[i], "--mcp-port") == 0)
         {
             mcp_port = (uint16_t)SDL_strtoul(argv[i + 1], NULL, 10);
+        }
+        else if (SDL_strcmp(argv[i], "--mcp-address") == 0)
+        {
+            mcp_address = argv[i + 1];
         }
         else if (SDL_strcmp(argv[i], "--exit-after") == 0)
         {
@@ -3414,7 +3423,7 @@ int main(int argc, char *argv[])
     s_check_lock = SDL_CreateMutex();
     s_ui_event = SDL_RegisterEvents(1);
     s_mcp = (s_ui_lock != NULL && s_ui_done != NULL && s_ui_event != 0)
-                ? sx_mcp_start(mcp_port, s_tasks, mcp_why, sizeof mcp_why)
+                ? sx_mcp_start_at(mcp_address, mcp_port, s_tasks, mcp_why, sizeof mcp_why)
                 : NULL;
     const SxMcpHost host = {.open_terminal = host_open_terminal,
                             .close_terminal = host_close_terminal,
@@ -3430,8 +3439,8 @@ int main(int argc, char *argv[])
     {
         SDL_Log("MCP server not started: %s", mcp_why);
     }
-    char mcp_where[64];
-    (void)snprintf(mcp_where, sizeof mcp_where, "127.0.0.1:%u, MCP over HTTP /mcp",
+    char mcp_where[96];
+    (void)snprintf(mcp_where, sizeof mcp_where, "%.40s:%u, MCP over HTTP /mcp", mcp_address,
                    (unsigned)sx_mcp_port(s_mcp));
     const int mcp_task =
         (s_mcp != NULL) ? sx_tasks_add(s_tasks, SX_TASK_SYSTEM, "MCP server", "", mcp_where, 0) : -1;

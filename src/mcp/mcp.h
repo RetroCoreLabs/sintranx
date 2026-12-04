@@ -71,6 +71,22 @@ void sx_mcp_set_host(SxMcp *m, const SxMcpHost *host);
 SxMcp *sx_mcp_start(uint16_t port, SxTasks *tasks, char *why, size_t whyn);
 
 /**
+ * @brief Start the server on a given IPv4 address (sx_mcp_start is this with "127.0.0.1").
+ *        Another address than 127.0.0.1 lets other machines reach the server, which has no
+ *        password: meant for a closed virtual machine whose host forwards one port to it
+ *        (--mcp-address 0.0.0.0 in the boot image), never for a desktop on a network.
+ * @param address The address in dotted form ("127.0.0.1", "0.0.0.0"); anything else is
+ *                refused by name in why.
+ * @param port    As for sx_mcp_start.
+ * @param tasks   As for sx_mcp_start.
+ * @param why     Receives the reason when the server does not start.
+ * @param whyn    Size of why.
+ * @return The server, or NULL.
+ */
+SxMcp *sx_mcp_start_at(const char *address, uint16_t port, SxTasks *tasks, char *why,
+                       size_t whyn);
+
+/**
  * @brief The port the server listens on (the one asked for, or the one the system chose when
  *        0 was asked for - the tests do that).
  * @param m The server.

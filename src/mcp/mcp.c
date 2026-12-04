@@ -1037,11 +1037,24 @@ static int SDLCALL accept_thread(void *arg)
 
 SxMcp *sx_mcp_start(uint16_t port, SxTasks *tasks, char *why, size_t whyn)
 {
+    return sx_mcp_start_at("127.0.0.1", port, tasks, why, whyn);
+}
+
+SxMcp *sx_mcp_start_at(const char *address, uint16_t port, SxTasks *tasks, char *why,
+                       size_t whyn)
+{
     if (why == NULL || whyn == 0)
     {
         return NULL;
     }
     why[0] = '\0';
+    struct in_addr ip;
+    if (address == NULL || inet_pton(AF_INET, address, &ip) != 1)
+    {
+        (void)snprintf(why, whyn, "'%s' is not an IPv4 address",
+                       (address != NULL) ? address : "");
+        return NULL;
+    }
     SxMcp *m = calloc(1, sizeof *m);
     if (m == NULL)
     {
@@ -1058,14 +1071,14 @@ SxMcp *sx_mcp_start(uint16_t port, SxTasks *tasks, char *why, size_t whyn)
     memset(&a, 0, sizeof a);
     a.sin_family = AF_INET;
     a.sin_port = htons(port);
-    a.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+    a.sin_addr = ip;
     const int one = 1;
     if (m->lock == NULL || m->call_lock == NULL || m->released == NULL ||
         m->thread_ended == NULL || m->listen_fd < 0 ||
         setsockopt(m->listen_fd, SOL_SOCKET, SO_REUSEADDR, &one, sizeof one) != 0 ||
         bind(m->listen_fd, (struct sockaddr *)&a, sizeof a) != 0 || listen(m->listen_fd, 8) != 0)
     {
-        (void)snprintf(why, whyn, "127.0.0.1:%u: %s", (unsigned)port, strerror(errno));
+        (void)snprintf(why, whyn, "%s:%u: %s", address, (unsigned)port, strerror(errno));
         if (m->listen_fd >= 0)
         {
             (void)close(m->listen_fd);
