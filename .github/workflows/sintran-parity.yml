@@ -21,7 +21,7 @@ jobs:
       - name: Packages SDL3 needs
         run: |
           sudo apt-get update
-          sudo apt-get install -y ninja-build libx11-dev libxext-dev libxrandr-dev \
+          sudo apt-get install -y ninja-build libx11-dev libxext-dev libxrandr-dev libxss-dev \
             libxcursor-dev libxi-dev libxkbcommon-dev libwayland-dev libegl1-mesa-dev \
             libgl1-mesa-dev libdecor-0-dev
       - name: Configure
