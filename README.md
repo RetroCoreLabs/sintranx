@@ -31,7 +31,7 @@ Planned for the first phase; see [Status](#status) for what works today.
 
 Version 0.1.0 (the CMake project version; no tagged release yet).
 
-- A desktop under WSLg: 80 x 25 terminal windows inside one main window, which can be moved, overlap, be minimised to the taskbar, maximised (the font grows, a double click on the title bar sets the default size) and closed, and a taskbar at the bottom with a Start button (its menu opens a console or the task manager) and one button per window. The task manager lists what runs: the terminals, the kernel thread that all MON calls are queued to, and the SINTRAN core (ndmonlib) with its root folder. Each terminal runs its own sintranx shell on its own thread: an `@` prompt, a modern command line (history with arrow up and down, backspace, Delete, arrow left and right, Home and End, TAB completion of command names), and command names found with SINTRAN III's abbreviation rule. No SINTRAN command does its work yet; each answers with its full name. A name that is no command runs the program of that name from the root folder: a :PROG or :BPUN file runs on the ND-100 (nd100x), with its MON calls answered by the SINTRAN core on the kernel thread and its terminal in the window; one ND-100 program at a time. :DOM files run on the ND-500 (nd500x) the same way. 46 unit tests in 7 suites (one runs a real :BPUN, from the program call and typed at the shell), a 2-second real run of the program, and both again under valgrind: all passing, and the unit tests and the real run also pass under the address and undefined-behaviour sanitizers (2026-12-01). What is not yet measured against real SINTRAN III is listed in [src/docs/BUGS.md](src/docs/BUGS.md).
+- A desktop under WSLg: 80 x 25 terminal windows inside one main window, which can be moved, overlap, be minimised to the taskbar, maximised (the font grows, a double click on the title bar sets the default size) and closed, and a taskbar at the bottom with a Start button (its menu opens a console or the task manager) and one button per window. The task manager lists what runs: the terminals, the kernel thread that all MON calls are queued to, and the SINTRAN core (ndmonlib) with its root folder. Each terminal runs its own sintranx shell on its own thread: an `@` prompt, a modern command line (history with arrow up and down, backspace, Delete, arrow left and right, Home and End, TAB completion of command names), and command names found with SINTRAN III's abbreviation rule. Five SINTRAN commands are carried out by the SINTRAN core (ndmonlib): CREATE-FILE, DELETE-FILE, TERMINAL-MODE, LIST-FILES and COPY-FILE; every other command name answers that it is not in sintranx yet. A name that is no command runs the program of that name from the user's folder, then `SYSTEM`: a :PROG or :BPUN file runs on the ND-100 (nd100x), with its MON calls answered by the SINTRAN core on the kernel thread and its terminal in the window; up to 16 ND-100 programs at once. :DOM files run on the ND-500 (nd500x) the same way, also up to 16. The debug build's ctest run on 2026-12-04 had 73 entries: 29 unit suites, 30 valgrind entries (each unit suite and a 20-second real run), and 14 others (real runs of the program with no window, the MCP and ssh tests, the command-line comparison with SINTRAN III, the make-run root guard). 70 passed; `real_s3cp_comab` did not run (it needs Norsk Data files that are not in the repository); `bak_first` and `bak_second` failed on two open defects, BUGS S35 and S37. The sanitizer build was not run in that check. What is not yet measured against real SINTRAN III is listed in [src/docs/BUGS.md](src/docs/BUGS.md).
 - **Log in over ssh:** `--ssh` starts an ssh server inside the program, on 127.0.0.1:2222 unless told otherwise: [src/docs/ssh-server.md](src/docs/ssh-server.md).
 - **Log in, lock, log out:** the desktop starts at a log-in page. Passwords are in the root's `USERS.JSON` (ndmonlib's `docs/users-json.md`); a user without one logs in with the password field empty, and "Change password" in the start menu sets one. Lock keeps the programs running and lets another user log in beside them; Logout asks the programs to close, then ends them. Shutdown ends all of sintranx in order; it is for the users of the group ADMIN: SYSTEM alone, unless the file `(SYSTEM)GROUPS:SXGR` names others (`ADMIN=SYSTEM,NAME`). `--user NAME --password TEXT` logs in without the page.
 - **Scriptable from outside:** an MCP server inside the program, on 127.0.0.1:5800 (MCP over HTTP at `/mcp`), lets scripts and tests list the terminals, type into them, wait for text on the screen and read it. `src/tools/sintranx_mcp.py` is a small Python client for it.
@@ -43,12 +43,14 @@ Version 0.1.0 (the CMake project version; no tagged release yet).
 | P1 | Linux or WSL with a C compiler (gcc) | building | `gcc --version` |
 | P2 | CMake 3.16 or newer, and Ninja or make | building | `cmake --version` |
 | P3 | X11 or Wayland development headers (the list SDL3 needs on Linux) | the window | SDL3's configure step names what is missing |
-| P4 | valgrind | the memory checks (`src/build.sh valgrind`) | `valgrind --version` |
+| P4 | python3 | the tests that drive the real program, and the docs checker (CMake stops without it) | `python3 --version` |
+| P5 | valgrind | the memory checks (`make valgrind`, `src/build.sh valgrind`) | `valgrind --version` |
 
 SDL3 itself is a git submodule and is built with the program; it does not have to be installed.
 
 The WebAssembly engine for .snx programs, snxwasm, is a git submodule too (`src/external/snxwasm`).
-Its repository is github.com/RetroCoreLabs/snxwasm (private for now, like sintranx).
+Its repository is github.com/RetroCoreLabs/snxwasm (public). libssh and Mbed TLS, for the ssh
+server, are submodules too and are built with the program.
 
 ## Quick start
 
@@ -92,7 +94,9 @@ build/sintranx_unit_tests editor                   # tests whose name contains "
 The ctest entries have labels: `unit` (one entry per suite), `run` (the program started with
 SDL's dummy video driver, no display needed, ending by itself after 2 seconds) and `memcheck`
 (the unit tests and that run under valgrind; any memory error, or memory definitely or
-indirectly lost, fails). Run one label with `ctest --test-dir build -L memcheck </dev/null`.
+indirectly lost, fails), and `real` (SINTRAN III's own command processor code run on nd100x;
+it needs Norsk Data files that are not in the repository, and without them ctest reports it as
+not run, never as passed). Run one label with `ctest --test-dir build -L memcheck </dev/null`.
 The host is chosen in `src/cmake/platform.cmake`; only Linux is built so far.
 
 ## Console windows: keys and mouse
@@ -112,7 +116,7 @@ The host is chosen in `src/cmake/platform.cmake`; only Linux is built so far.
 
 ## Current limitations
 
-- **No SINTRAN commands yet** - see Status.
+- **Five SINTRAN commands so far** (CREATE-FILE, DELETE-FILE, TERMINAL-MODE, LIST-FILES, COPY-FILE) - see Status.
 - **Linux and WSL only so far.** Windows, macOS and a browser (WASM) build are planned; none has been tried.
 - **Plain text console.** The Tandberg TDV 2200 terminal, its function keys and a drawn keyboard come later.
 
