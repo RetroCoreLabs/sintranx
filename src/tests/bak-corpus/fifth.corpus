@@ -2,13 +2,16 @@
 # tools/bak_compare.py). The same lines as user RT (the RT user of the pack, slot 5) in third..sixth.corpus,
 # measured in docs/measurements-command-class-and-case.md.
 # As SYSTEM and RT, a command that passed the class check and asks OUTPUT FILE: takes the NEXT
-# line as its answer (lane 2): the line after LIST-RT-PROGRAMS, LIST-INITIAL-COMMANDS or LIST-SERVERS
-# is a file name there, not a command, and gives NO SUCH FILE NAME.
+# line as its answer (lane 2). Each such question is answered here on purpose with TERMINAL, on a
+# line of its own right after the command, so every other line is a command (as fourth.corpus).
+# For RT only LIST-RT-PROGRAMS passes the class check and asks; LIST-INITIAL-COMMANDS and
+# LIST-SERVERS are class 2 and get PROTECTED COMMAND before any question.
 USER RT
 # Class-1 commands (RT commands in 3COMT word 3, NDInsight cmdtable-L07.generated.md), all only
 # read or name a program that does not exist.
 LINE RT XYZ
 LINE LIST-RT-PROGRAMS
+LINE TERMINAL
 LINE LIST-RT-ACCOUNT
 # Class-2 commands that only read. STOP-SYSTEM, COLD-START, RESTART-SYSTEM and the other class-2
 # commands that change the running system are left out on purpose: as a user allowed to give them

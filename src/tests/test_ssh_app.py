@@ -100,11 +100,11 @@ def desktop(root, env, *options):
 
 
 def records(root, env):
-    """The service record (SYSTEM)SSH:SRVC: made from SSH:SXCF ON=YES at the first boot, then the
+    """The service record SINTRANX/services/SSH.SRVC: made from SSH:SXCF ON=YES at the first boot, then the
     one place for the start mode; changed by service_set_mode and service_depends, which refuse
     an unknown name and a ring; MANUAL is kept over a restart, and SSH:SXCF ON=YES no longer
     starts it."""
-    path = os.path.join(root, "SYSTEM", "SSH.SRVC")
+    path = os.path.join(root, "SINTRANX", "services", "SSH.SRVC")
     with open(path, encoding="ascii", newline="") as f:
         text = f.read()
     client.check(text == "NAME=SSH\r\nPROGRAM=SINTRANX:SSH\r\nSTART=BOOT\r\nAFTER=\r\n", text)

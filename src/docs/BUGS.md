@@ -514,19 +514,21 @@ pass. What still differs, each a separate cause:
    it, and `fourth.expected` was recorded again on lane 2 (13 lines). What is left in fourth is item 2
    (the commands not carried out, now with their real lane-2 output: the RT program list, the initial
    commands, the server list, ERROR DEVICE: 1, the RT-ACCOUNT file error), item 1 (WHO-IS-ON, line 10)
-   and item 4. `fifth.corpus` (user RT) has the same unanswered-question fault (the line after
-   LIST-RT-PROGRAMS) and was not changed.
-4. **fourth: extra file `SSH.SRVC`** in SYSTEM's folder after the run. Cause found: sintranx itself
-   makes `(SYSTEM)SSH:SRVC` at every boot on a root that has none (`net/ssh_begin.c`
-   `service_record`, called through `sx_ssh_service_add` in `app/main.c`), so the harness's fresh
-   root has it before the first line is typed. Lane 2's pack has no such file. Not fixed: no sintranx
-   option or harness step exists that starts the app without making it; an equal start state needs
-   either a way to start sintranx without writing its service records, or the record kept outside
-   SYSTEM's user folder. That is a choice for the owner.
+   and item 4. `fifth.corpus` (user RT) had the same fault (the line after LIST-RT-PROGRAMS, the
+   only command there that passes RT's class check and asks); FIXED 2026-12-04 the same way, a
+   `LINE TERMINAL` after it, and `fifth.expected` recorded again on lane 2 (11 lines).
+4. **fourth: extra file `SSH.SRVC`** in SYSTEM's folder - FIXED 2026-12-04: sintranx made
+   `(SYSTEM)SSH:SRVC` at every boot. The owner chose to keep sintranx's own records outside the user
+   folders: they are now `SINTRANX/services/NAME.SRVC` in the root, beside `USERS.JSON`
+   (`services/service_file.c`), and an old `(SYSTEM)SSH:SRVC` is moved there once at start (unit test
+   svcadmin record_move).
 5. **seventh lines 10, 18 - FILE numbers**: lane 2 gave MIXED:SYMB 2, QANS:SYMB 3, and MIXED kept 2
    after QANS was deleted; sintranx gives QANS 2, MIXED 3 and keeps 3. Measured on lane 2
    (measurements-command-class-and-case.md section 4): a new file gets the lowest free FILE number of
    the user, a delete frees its number and renumbers nothing, LIST-FILES lists in number order. (The
+   earlier note here that lane 2 renumbers was wrong.) FIXED 2026-12-04 in ndmonlib 5c60814: a new
+   file gets its number at its create, the lowest free one of the user; a delete renumbers nothing
+   (ndmonlib test_command_files: the whole lane-2 numbering run, and seventh's files).
 
 ## S42 - MCP cannot reach every screen of the desktop (open, 2026-12-04)
 
@@ -546,5 +548,3 @@ an MCP tool on the same live state. The user guide's tour (`src/tools/docs_tour.
 - MCP tool needed: `menu_show` - the start menu drawn open.
 
 The tools that exist since this entry: `screenshot`, `menu_open`, `window_list`.
-   earlier note here that lane 2 renumbers was wrong.) The fix belongs in ndmonlib: keep the number
-   with the file's entry, lowest free number at create. ndmonlib was not changed.

@@ -273,8 +273,8 @@ static const ToolInfo TOOLS[] = {
      "its last start was refused.",
      "{\"type\":\"object\",\"properties\":{}}"},
     {"service_set_mode",
-     "Set when a service starts and save it in its record (SYSTEM)NAME:SRVC: automatic (at boot), "
-     "manual or disabled. The desktop's user must be SYSTEM.",
+     "Set when a service starts and save it in its record SINTRANX/services/NAME.SRVC: "
+     "automatic (at boot), manual or disabled. The desktop's user must be SYSTEM.",
      "{\"type\":\"object\",\"properties\":{\"name\":{\"type\":\"string\"},"
      "\"mode\":{\"type\":\"string\",\"enum\":[\"automatic\",\"manual\",\"disabled\"]}},"
      "\"required\":[\"name\",\"mode\"]}"},

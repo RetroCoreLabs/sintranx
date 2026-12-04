@@ -1,5 +1,5 @@
 /*
- * service_file.h - the service record as a SINTRAN file: (SYSTEM)NAME:SRVC.
+ * service_file.h - the service record file: <root>/SINTRANX/services/NAME.SRVC.
  *
  * SPDX-License-Identifier: GPL-2.0-only
  * Copyright (C) 2026 RetroCore Labs
@@ -22,13 +22,17 @@
  * sintranx (the ssh server is SINTRANX:SSH); other programs as services wait for the RT program
  * work of the plan (its V3).
  *
- * Who may write it: as (SYSTEM)SSH:SXCF, the file counts only when no user but SYSTEM may write,
- * append to or delete it (session/system_file.h); else it is refused by name. A record this file
- * writes is made with own RWACD and nothing for friends and public (ndmonlib
- * mon_file_create_private).
+ * Where (owner, 2026-12-04): in the host folder SINTRANX/services/ in the SINTRAN root, beside
+ * USERS.JSON - not in a SINTRAN user's folder. No SINTRAN program sees, lists or changes a
+ * record, so the old "only SYSTEM may write it" check on the SINTRAN file rights has nothing to
+ * look at any more; who may change a record is decided by the host file's own permissions and
+ * by the Services tool's admin check. Records an older sintranx kept as SINTRAN files
+ * (SYSTEM)NAME:SRVC are moved here once, by sx_service_files_open (the text copied unless a
+ * record of that name is already here, then the SINTRAN file deleted through ndmonlib so its
+ * side file and its pages in USERS.JSON go too).
  *
- * Threads: the text functions on any thread. The file functions make a kernel job each, in a
- * session of their own logged in as SYSTEM.
+ * Threads: any thread. Open makes a session logged in as SYSTEM and moves old records on the
+ * kernel thread; load and save are host file work on the caller's thread.
  */
 #ifndef SX_SERVICE_FILE_H
 #define SX_SERVICE_FILE_H
@@ -62,13 +66,13 @@ int sx_service_record_text(const char *text, size_t n, SxServiceRecord *out, cha
  */
 int sx_service_record_format(const SxServiceRecord *r, char *text, size_t n);
 
-/* Opaque: a SYSTEM session for the record files. */
+/* Opaque: the record folder (and a SYSTEM session for moving old records). */
 typedef struct SxServiceFiles SxServiceFiles;
 
 /**
- * @brief A session logged in as SYSTEM, for reading and writing record files.
+ * @brief The record folder, made when missing; old (SYSTEM)NAME:SRVC files moved into it.
  * @param r The runner; must outlive it.
- * @return The files, or NULL (no runner, out of memory, no session).
+ * @return The files, or NULL (no runner, out of memory, the folder cannot be made, no session).
  */
 SxServiceFiles *sx_service_files_open(SxRunner *r);
 
@@ -79,21 +83,21 @@ SxServiceFiles *sx_service_files_open(SxRunner *r);
 void sx_service_files_close(SxServiceFiles *f);
 
 /**
- * @brief Read (SYSTEM)NAME:SRVC.
+ * @brief Read SINTRANX/services/NAME.SRVC.
  * @param f The files.
  * @param name The service.
  * @param out Gets the fields (sx_service_record_text); unchanged unless 1.
  * @param why Gets the reason when refused.
  * @param whyn Room in why.
- * @return 1 read; 0 there is no such file; -1 refused: others may write it, it cannot be read,
- *         a bad line, or its NAME is not the file's name.
+ * @return 1 read; 0 there is no such file; -1 refused: it cannot be read, it is too long, a bad
+ *         line, or its NAME is not the file's name.
  */
 int sx_service_files_load(SxServiceFiles *f, const char *name, SxServiceRecord *out, char *why,
                           size_t whyn);
 
 /**
- * @brief Write (SYSTEM)NAME:SRVC: made again, with own RWACD and nothing for friends and public.
- *        The old file is deleted first; when the new one cannot be made after that, why says so.
+ * @brief Write SINTRANX/services/NAME.SRVC: the whole text to NAME.SRVC.new, then renamed over
+ *        the old file, so a failed write leaves the old record as it was.
  * @param f The files.
  * @param r The record.
  * @param why Gets the reason when not written.

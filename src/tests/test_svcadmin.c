@@ -143,7 +143,17 @@ static void world_down(World *w)
     (void)nftw(w->dir, remove_entry, 8, FTW_DEPTH | FTW_PHYS);
 }
 
-/* Save makes the file with no rights for others; load reads it back; refusals by name. */
+/* Is there a file at name under the world's root? */
+static int there(const World *w, const char *name)
+{
+    char path[512];
+    struct stat st;
+    (void)snprintf(path, sizeof path, "%s/%s", w->dir, name);
+    return stat(path, &st) == 0;
+}
+
+/* The records live in SINTRANX/services/ beside USERS.JSON, never in a user's folder: save
+ * writes NAME.SRVC there and nothing in SYSTEM's folder; load reads it back; refusals by name. */
 static void test_record_files(void)
 {
     World w;
@@ -157,32 +167,63 @@ static void test_record_files(void)
     CHECK(sx_service_files_load(f, "SSH", &got, why, sizeof why) == 0); /* none yet */
     CHECK(sx_service_files_save(f, &r, why, sizeof why) == 0);
     char text[512];
-    get(&w, "SYSTEM/SSH.SRVC", text, sizeof text);
+    get(&w, "SINTRANX/services/SSH.SRVC", text, sizeof text);
     CHECK(strcmp(text, "NAME=SSH\r\nPROGRAM=SINTRANX:SSH\r\nSTART=BOOT\r\nAFTER=\r\n") == 0);
-    get(&w, "SYSTEM/SSH.SRVC.xat", text, sizeof text);
-    CHECK(strstr(text, "31") != NULL); /* own RWACD, nothing for friends and public */
+    CHECK(!there(&w, "SYSTEM/SSH.SRVC"));
+    CHECK(!there(&w, "SYSTEM/SSH.SRVC.xat"));
     CHECK(sx_service_files_load(f, "SSH", &got, why, sizeof why) == 1);
     CHECK(got.start == SX_SERVICE_BOOT && strcmp(got.program, "SINTRANX:SSH") == 0);
-    /* Saved again over the old one: the new text, still only SYSTEM's. */
+    /* Saved again over the old one: the new text. */
     r.start = SX_SERVICE_DISABLED;
     (void)snprintf(r.after[0], sizeof r.after[0], "NET");
     r.after_count = 1;
     CHECK(sx_service_files_save(f, &r, why, sizeof why) == 0);
     CHECK(sx_service_files_load(f, "SSH", &got, why, sizeof why) == 1);
     CHECK(got.start == SX_SERVICE_DISABLED && got.after_count == 1);
-    /* Others may write it: refused, as SSH:SXCF is. */
-    put(&w, "SYSTEM/SSH.SRVC.xat", "{\"rights\": 3103}\n"); /* public RW: GUEST may write */
-    CHECK(sx_service_files_load(f, "SSH", &got, why, sizeof why) == -1);
-    CHECK(strstr(why, "may change it") != NULL);
     /* Its NAME is another than the file's. */
-    put(&w, "SYSTEM/NET.SRVC", "NAME=SSH\nPROGRAM=SINTRANX:SSH\n");
-    put(&w, "SYSTEM/NET.SRVC.xat", "{\"rights\": 31}\n");
+    put(&w, "SINTRANX/services/NET.SRVC", "NAME=SSH\nPROGRAM=SINTRANX:SSH\n");
     CHECK(sx_service_files_load(f, "NET", &got, why, sizeof why) == -1);
     CHECK(strstr(why, "NET") != NULL);
     /* The store adapter writes the same way. */
     SxServiceRecord n = {.name = "NET", .what = "net", .program = "SINTRANX:NET"};
     CHECK(sx_service_files_store(f, &n, why, sizeof why) == 0);
     CHECK(sx_service_files_load(f, "NET", &got, why, sizeof why) == 1);
+    sx_service_files_close(f);
+    world_down(&w);
+}
+
+/* A record an older sintranx left in SYSTEM's folder ((SYSTEM)SSH:SRVC) is moved once, at
+ * open: its text into SINTRANX/services/, the SINTRAN file deleted (side file too). A record
+ * already in the new place is kept; the old one is still deleted. */
+static void test_record_move(void)
+{
+    World w;
+    world_up(&w);
+    put(&w, "SYSTEM/SSH.SRVC", "NAME=SSH\r\nPROGRAM=SINTRANX:SSH\r\nSTART=BOOT\r\nAFTER=\r\n");
+    put(&w, "SYSTEM/SSH.SRVC.xat", "{\"rights\": 31}\n");
+    SxServiceFiles *f = sx_service_files_open(w.r);
+    CHECK(f != NULL);
+    CHECK(!there(&w, "SYSTEM/SSH.SRVC"));
+    CHECK(!there(&w, "SYSTEM/SSH.SRVC.xat"));
+    char text[512];
+    get(&w, "SINTRANX/services/SSH.SRVC", text, sizeof text);
+    CHECK(strcmp(text, "NAME=SSH\r\nPROGRAM=SINTRANX:SSH\r\nSTART=BOOT\r\nAFTER=\r\n") == 0);
+    char why[512] = "";
+    SxServiceRecord got = {.what = "ssh server"};
+    CHECK(sx_service_files_load(f, "SSH", &got, why, sizeof why) == 1);
+    CHECK(got.start == SX_SERVICE_BOOT);
+    sx_service_files_close(f);
+    /* Both there: the new one wins, the old one goes. */
+    put(&w, "SYSTEM/SSH.SRVC", "NAME=SSH\r\nPROGRAM=SINTRANX:SSH\r\nSTART=DISABLED\r\n");
+    put(&w, "SYSTEM/SSH.SRVC.xat", "{\"rights\": 31}\n");
+    f = sx_service_files_open(w.r);
+    CHECK(f != NULL);
+    CHECK(!there(&w, "SYSTEM/SSH.SRVC"));
+    get(&w, "SINTRANX/services/SSH.SRVC", text, sizeof text);
+    CHECK(strstr(text, "START=BOOT") != NULL);
+    /* A file in SYSTEM's folder made later is not a record: not read. */
+    put(&w, "SYSTEM/NET.SRVC", "NAME=NET\nPROGRAM=SINTRANX:NET\n");
+    CHECK(sx_service_files_load(f, "NET", &got, why, sizeof why) == 0);
     sx_service_files_close(f);
     world_down(&w);
 }
@@ -311,6 +352,7 @@ static void test_tool_actions(void)
 const TestCase svcadmin_tests[] = {
     {"record_text", test_record_text},
     {"record_files", test_record_files},
+    {"record_move", test_record_move},
     {"tool_actions", test_tool_actions},
     {"tool_system_band", test_tool_system_band},
     {NULL, NULL},

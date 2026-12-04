@@ -1,5 +1,5 @@
 /*
- * service_file.c - the service record as a SINTRAN file (service_file.h).
+ * service_file.c - the service record file in <root>/SINTRANX/services (service_file.h).
  *
  * SPDX-License-Identifier: GPL-2.0-only
  * Copyright (C) 2026 RetroCore Labs
@@ -10,18 +10,20 @@
  */
 #include "service_file.h"
 
+#include <dirent.h>
+#include <errno.h>
 #include <stdbool.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <strings.h>
+#include <sys/stat.h>
 
 #include <SDL3/SDL.h>
 
 #include "console.h"
 #include "mon_file_table.h"
-#include "system_file.h"
 
 #define LINE 128
 
@@ -210,16 +212,160 @@ int sx_service_record_format(const SxServiceRecord *r, char *text, size_t n)
 
 /* ---- the files ---- */
 
+/*
+ * Where the records are: <root>/SINTRANX/services/NAME.SRVC, a host folder beside USERS.JSON
+ * (owner, 2026-12-04). It is not a SINTRAN user's folder, so no SINTRAN program sees or
+ * changes the records and no LIST-FILES shows them. They used to be SINTRAN files
+ * (SYSTEM)NAME:SRVC; open moves any such file here once (move_call).
+ */
+#define SERVICES_DIR "SINTRANX/services"
+#define OLD_FOLDER   "SYSTEM" /* where an older sintranx kept them */
+
 struct SxServiceFiles
 {
     SxRunner *runner;
     SxConsole *con; /* the session's console: never shown */
     SxSession *session;
+    char dir[1024]; /* <root>/SINTRANX/services */
 };
+
+/* "<dir>/NAME.SRVC" into out. 0, or -1 when it does not fit. */
+static int record_path(const SxServiceFiles *f, const char *name, char *out, size_t n)
+{
+    const int w = snprintf(out, n, "%s/%s.%s", f->dir, name, SX_SERVICE_FILE_TYPE);
+    return (w < 0 || (size_t)w >= n) ? -1 : 0;
+}
+
+/* mkdir -p for <root>/SINTRANX/services. 0, or -1. */
+static int make_dir(const char *root, char *dir, size_t n)
+{
+    char top[1024];
+    const int a = snprintf(top, sizeof top, "%s/SINTRANX", root);
+    const int b = snprintf(dir, n, "%s/%s", root, SERVICES_DIR);
+    if (a < 0 || (size_t)a >= sizeof top || b < 0 || (size_t)b >= n)
+    {
+        return -1;
+    }
+    if ((mkdir(top, 0755) != 0 && errno != EEXIST) || (mkdir(dir, 0755) != 0 && errno != EEXIST))
+    {
+        return -1;
+    }
+    return 0;
+}
+
+/* The whole host file into buf (at most max bytes). Its length, -1 when missing, -2 when it
+ * cannot be read or is too long. */
+static long read_host(const char *path, char *buf, size_t max)
+{
+    FILE *fp = fopen(path, "rb");
+    if (fp == NULL)
+    {
+        return (errno == ENOENT) ? -1 : -2;
+    }
+    const size_t got = fread(buf, 1, max, fp);
+    const int more = fgetc(fp);
+    const int bad = ferror(fp);
+    (void)fclose(fp);
+    return (bad != 0 || more != EOF) ? -2 : (long)got;
+}
+
+/* Write the whole file: to NAME.SRVC.new, then renamed over NAME.SRVC. 0, or -1. */
+static int write_host(const char *path, const char *text, size_t n)
+{
+    char tmp[1100];
+    const int w = snprintf(tmp, sizeof tmp, "%s.new", path);
+    if (w < 0 || (size_t)w >= sizeof tmp)
+    {
+        return -1;
+    }
+    FILE *fp = fopen(tmp, "wb");
+    if (fp == NULL)
+    {
+        return -1;
+    }
+    const size_t put = fwrite(text, 1, n, fp);
+    const int closed = fclose(fp);
+    if (put != n || closed != 0 || rename(tmp, path) != 0)
+    {
+        (void)remove(tmp);
+        return -1;
+    }
+    return 0;
+}
+
+typedef struct
+{
+    SxServiceFiles *f;
+} MoveJob;
+
+/* On the kernel thread, as SYSTEM: every (SYSTEM)NAME:SRVC an older sintranx made is moved
+ * into the services folder (its text copied unless a record of that name is there already),
+ * then deleted as a SINTRAN file, so its side file and its pages in USERS.JSON go the SINTRAN
+ * way. A file that cannot be moved is left and said in the log. */
+static int move_call(void *arg)
+{
+    const MoveJob *j = arg;
+    char folder[1100];
+    (void)snprintf(folder, sizeof folder, "%s/%s", sx_runner_root(j->f->runner), OLD_FOLDER);
+    DIR *d = opendir(folder);
+    if (d == NULL)
+    {
+        return 0;
+    }
+    const struct dirent *e;
+    while ((e = readdir(d)) != NULL)
+    {
+        const char *dot = strchr(e->d_name, '.');
+        const size_t len = (dot != NULL) ? (size_t)(dot - e->d_name) : 0;
+        if (dot == NULL || len == 0 || len > SX_SERVICE_NAME_MAX ||
+            strcasecmp(dot + 1, SX_SERVICE_FILE_TYPE) != 0)
+        {
+            continue; /* not NAME.SRVC (NAME.SRVC.xat has more after the type) */
+        }
+        char name[SX_SERVICE_NAME_MAX + 1];
+        for (size_t i = 0; i < len; i++)
+        {
+            name[i] = (char)SDL_toupper(e->d_name[i]);
+        }
+        name[len] = '\0';
+        char from[1400];
+        char to[1100];
+        char text[SX_SERVICE_FILE_MAX];
+        (void)snprintf(from, sizeof from, "%s/%s", folder, e->d_name);
+        if (record_path(j->f, name, to, sizeof to) != 0)
+        {
+            continue;
+        }
+        const long had = read_host(to, text, sizeof text);
+        const long n = (had == -1) ? read_host(from, text, sizeof text) : 0;
+        if (had == -1 && (n < 0 || write_host(to, text, (size_t)n) != 0))
+        {
+            SDL_Log("services: (%s)%s:%s not moved to %s", OLD_FOLDER, name, SX_SERVICE_FILE_TYPE,
+                    SERVICES_DIR);
+            continue;
+        }
+        char spec[48];
+        char why[256] = "";
+        (void)snprintf(spec, sizeof spec, "(%s)%s:%s", OLD_FOLDER, name, SX_SERVICE_FILE_TYPE);
+        const int del = mon_file_delete(spec, why, sizeof why);
+        if (del != 0)
+        {
+            SDL_Log("services: %s copied to %s but not deleted (%d) %s", spec, SERVICES_DIR, del,
+                    why);
+        }
+        else
+        {
+            SDL_Log("services: %s moved to %s/%s.%s", spec, SERVICES_DIR, name,
+                    SX_SERVICE_FILE_TYPE);
+        }
+    }
+    (void)closedir(d);
+    return 0;
+}
 
 SxServiceFiles *sx_service_files_open(SxRunner *r)
 {
-    if (r == NULL)
+    if (r == NULL || sx_runner_root(r) == NULL)
     {
         return NULL;
     }
@@ -229,6 +375,12 @@ SxServiceFiles *sx_service_files_open(SxRunner *r)
         return NULL;
     }
     f->runner = r;
+    if (make_dir(sx_runner_root(r), f->dir, sizeof f->dir) != 0)
+    {
+        SDL_Log("services: %s cannot be made under %s", SERVICES_DIR, sx_runner_root(r));
+        sx_service_files_close(f);
+        return NULL;
+    }
     f->con = sx_console_create();
     f->session = (f->con != NULL) ? sx_session_create_plain(r, f->con, SX_SERVICES_ADMIN, 0) : NULL;
     if (f->session == NULL)
@@ -236,6 +388,9 @@ SxServiceFiles *sx_service_files_open(SxRunner *r)
         sx_service_files_close(f);
         return NULL;
     }
+    MoveJob mj = {f};
+    int rc = 0;
+    (void)sx_session_kernel_call(r, f->session, move_call, &mj, &rc);
     return f;
 }
 
@@ -257,116 +412,53 @@ void sx_service_files_close(SxServiceFiles *f)
     SDL_free(f);
 }
 
-typedef struct
-{
-    const char *name;
-    SxServiceRecord *out;
-    const SxServiceRecord *in;
-    char *why;
-    size_t whyn;
-} Job;
-
-static int load_call(void *arg)
-{
-    const Job *j = arg;
-    char spec[32];
-    (void)snprintf(spec, sizeof spec, "(SYSTEM)%s", j->name);
-    uint8_t *text = NULL;
-    size_t n = 0;
-    const int got = sx_system_file_load(spec, SX_SERVICE_FILE_TYPE, SX_SERVICE_FILE_MAX, &text, &n,
-                                        j->why, j->whyn);
-    if (got <= 0)
-    {
-        return got;
-    }
-    SxServiceRecord r = *j->out;
-    char why[256] = "";
-    int rc = sx_service_record_text((const char *)text, n, &r, why, sizeof why);
-    free(text);
-    if (rc == 0 && strcmp(r.name, j->name) != 0)
-    {
-        (void)snprintf(why, sizeof why, "its NAME is %s", r.name);
-        rc = -1;
-    }
-    if (rc != 0)
-    {
-        (void)snprintf(j->why, j->whyn, "%s:%s: %s", spec, SX_SERVICE_FILE_TYPE, why);
-        return -1;
-    }
-    *j->out = r;
-    return 1;
-}
-
 int sx_service_files_load(SxServiceFiles *f, const char *name, SxServiceRecord *out, char *why,
                           size_t whyn)
 {
-    int rc = -1;
     if (f == NULL || name == NULL || out == NULL || why == NULL || whyn == 0 ||
         strlen(name) > SX_SERVICE_NAME_MAX)
     {
         return -1;
     }
     why[0] = '\0';
-    Job j = {name, out, NULL, why, whyn};
-    if (sx_session_kernel_call(f->runner, f->session, load_call, &j, &rc) != 0)
+    char path[1100];
+    char text[SX_SERVICE_FILE_MAX];
+    if (record_path(f, name, path, sizeof path) != 0)
     {
-        (void)snprintf(why, whyn, "the kernel thread is stopping");
+        (void)snprintf(why, whyn, "%s/%s.%s: the path is too long", SERVICES_DIR, name,
+                       SX_SERVICE_FILE_TYPE);
         return -1;
     }
-    return rc;
-}
-
-/* On the kernel thread, as SYSTEM: the old file deleted, a new private one made and written. */
-static int save_call(void *arg)
-{
-    const Job *j = arg;
-    const SxServiceRecord *r = j->in;
-    char text[SX_SERVICE_FILE_MAX];
-    const int n = sx_service_record_format(r, text, sizeof text);
-    char path[1024];
-    char spec[40];
-    (void)snprintf(spec, sizeof spec, "(SYSTEM)%s:%s", r->name, SX_SERVICE_FILE_TYPE);
+    const long n = read_host(path, text, sizeof text);
+    if (n == -1)
+    {
+        return 0;
+    }
+    SxServiceRecord r = *out;
+    char because[256] = "";
+    int rc = (n < 0) ? -1 : sx_service_record_text(text, (size_t)n, &r, because, sizeof because);
     if (n < 0)
     {
-        (void)snprintf(j->why, j->whyn, "%s: the record is too long", spec);
+        (void)snprintf(because, sizeof because, "it cannot be read or is longer than %d bytes",
+                       SX_SERVICE_FILE_MAX);
+    }
+    else if (rc == 0 && strcmp(r.name, name) != 0)
+    {
+        (void)snprintf(because, sizeof because, "its NAME is %s", r.name);
+        rc = -1;
+    }
+    if (rc != 0)
+    {
+        (void)snprintf(why, whyn, "%s/%s.%s: %s", SERVICES_DIR, name, SX_SERVICE_FILE_TYPE,
+                       because);
         return -1;
     }
-    int made = mon_file_create_private(SX_SERVICES_ADMIN, r->name, SX_SERVICE_FILE_TYPE, path,
-                                       sizeof path, j->why, j->whyn);
-    if (made == MON_FILE_CREATE_EXISTS)
-    {
-        char why[256] = "";
-        const int del = mon_file_delete(spec, why, sizeof why);
-        if (del != 0)
-        {
-            (void)snprintf(j->why, j->whyn, "%s: the old record could not be deleted (%d) %s",
-                           spec, del, why);
-            return -1;
-        }
-        made = mon_file_create_private(SX_SERVICES_ADMIN, r->name, SX_SERVICE_FILE_TYPE, path,
-                                       sizeof path, j->why, j->whyn);
-    }
-    if (made != 0)
-    {
-        if (made == MON_FILE_CREATE_EXISTS)
-        {
-            (void)snprintf(j->why, j->whyn, "%s: it is there again after it was deleted", spec);
-        }
-        return -1;
-    }
-    char why[256] = "";
-    if (mon_file_host_append(path, 0, (const uint8_t *)text, (size_t)n, why, sizeof why) != 0 ||
-        mon_file_host_written(path) != 0)
-    {
-        (void)snprintf(j->why, j->whyn, "%s: not written: %s", spec, why);
-        return -1;
-    }
-    return 0;
+    *out = r;
+    return 1;
 }
 
 int sx_service_files_save(SxServiceFiles *f, const SxServiceRecord *r, char *why, size_t whyn)
 {
-    int rc = -1;
     if (f == NULL || r == NULL || why == NULL || whyn == 0)
     {
         return -1;
@@ -376,13 +468,22 @@ int sx_service_files_save(SxServiceFiles *f, const SxServiceRecord *r, char *why
         return -1;
     }
     why[0] = '\0';
-    Job j = {r->name, NULL, r, why, whyn};
-    if (sx_session_kernel_call(f->runner, f->session, save_call, &j, &rc) != 0)
+    char text[SX_SERVICE_FILE_MAX];
+    char path[1100];
+    const int n = sx_service_record_format(r, text, sizeof text);
+    if (n < 0 || record_path(f, r->name, path, sizeof path) != 0)
     {
-        (void)snprintf(why, whyn, "the kernel thread is stopping");
+        (void)snprintf(why, whyn, "%s/%s.%s: the record is too long", SERVICES_DIR, r->name,
+                       SX_SERVICE_FILE_TYPE);
         return -1;
     }
-    return rc;
+    if (write_host(path, text, (size_t)n) != 0)
+    {
+        (void)snprintf(why, whyn, "%s/%s.%s: not written: %s", SERVICES_DIR, r->name,
+                       SX_SERVICE_FILE_TYPE, strerror(errno));
+        return -1;
+    }
+    return 0;
 }
 
 int sx_service_files_store(void *ctx, const SxServiceRecord *r, char *why, size_t whyn)

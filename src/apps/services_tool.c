@@ -324,7 +324,7 @@ static bool make_window(Tool *t)
     t->set = sx_calls_create(&t->c, SX_WIN_BUTTON, t->window,
                              (SxRect){FIELD_X + FIELD_W + BUTTON_GAP, ROW2_Y, BUTTON_W, 0}, "Set");
     t->note = sx_calls_create(&t->c, SX_WIN_LABEL, t->window, (SxRect){LIST_X, NOTE_Y, 0, 0},
-                              "Choose a service. Changes are saved in (SYSTEM)NAME:SRVC.");
+                              "Choose a service. Changes are saved in SINTRANX/services/NAME.SRVC.");
     bool ok = t->window != 0 && t->list != 0 && label != 0 && t->field != 0 && t->set != 0 &&
               t->note != 0;
     for (size_t i = 0; i < BUTTON_COUNT; i++)

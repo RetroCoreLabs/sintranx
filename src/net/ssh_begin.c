@@ -133,7 +133,8 @@ static size_t service_users(void *ctx, char *names, size_t size)
     return count;
 }
 
-/* The ssh server's record: (SYSTEM)SSH:SRVC; made once from SSH:SXCF ON= when there is none. */
+/* The ssh server's record: SINTRANX/services/SSH.SRVC in the root; made once from SSH:SXCF ON=
+ * when there is none. */
 static void service_record(SxServiceFiles *files, const SxSshHost *host, SxServiceRecord *r)
 {
     char why[512] = "";
@@ -142,8 +143,8 @@ static void service_record(SxServiceFiles *files, const SxSshHost *host, SxServi
                                     : 0;
     if (got == 1 && strcmp(r->program, SX_SSH_PROGRAM) != 0)
     {
-        SDL_Log("ssh: (SYSTEM)SSH:SRVC: PROGRAM is %s, not %s; not started at boot", r->program,
-                SX_SSH_PROGRAM);
+        SDL_Log("ssh: SINTRANX/services/SSH.SRVC: PROGRAM is %s, not %s; not started at boot",
+                r->program, SX_SSH_PROGRAM);
     }
     if (got == 1)
     {
@@ -166,11 +167,11 @@ static void service_record(SxServiceFiles *files, const SxSshHost *host, SxServi
     r->start = setting.on ? SX_SERVICE_BOOT : SX_SERVICE_MANUAL;
     if (files != NULL && sx_service_files_save(files, r, why, sizeof why) != 0)
     {
-        SDL_Log("ssh: (SYSTEM)SSH:SRVC not made: %s", why);
+        SDL_Log("ssh: SINTRANX/services/SSH.SRVC not made: %s", why);
     }
     else if (files != NULL)
     {
-        SDL_Log("ssh: (SYSTEM)SSH:SRVC made from SSH:SXCF: START=%s",
+        SDL_Log("ssh: SINTRANX/services/SSH.SRVC made from SSH:SXCF: START=%s",
                 setting.on ? "BOOT" : "MANUAL");
     }
 }

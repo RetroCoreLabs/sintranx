@@ -35,8 +35,8 @@ ADDRESS=127.0.0.1
 The file is refused as a whole, with the reason in the log, for a line it cannot have, and when a
 user other than SYSTEM may write, append to or delete it.
 
-Whether it starts at boot is kept in its service record `(SYSTEM)SSH:SRVC` (src/services/service_file.h),
-not in `ON=`. At the first start without that file it is made from `ON=`: `START=BOOT` for `ON=YES`,
+Whether it starts at boot is kept in its service record `SINTRANX/services/SSH.SRVC` in the SINTRAN
+root, beside `USERS.JSON` (src/services/service_file.h), not in `ON=`. At the first start without that file it is made from `ON=`: `START=BOOT` for `ON=YES`,
 else `START=MANUAL`; from then on `ON=` is not read for the boot, and the Services tool or the MCP tool
 service_set_mode changes `START=` (Automatic, Manual, Disabled). `PORT=` and `ADDRESS=` are still read
 at every start. `--ssh` (or `--start-service=SSH`) and the other options start it at that boot without

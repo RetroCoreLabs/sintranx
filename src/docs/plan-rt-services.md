@@ -84,9 +84,11 @@ program ends). Files are closed at the end (Q3, section 10). Native services hav
 
 ## 2. The service record
 
-One SINTRAN text file for each service, `(SYSTEM)name:SRVC` (the type name is chosen), one
-`KEY=VALUE` line a field. One file each, so a bad write or a bad line hurts one service only. Made, read and
-written through ndmonlib's file calls on the kernel thread, as any SINTRAN file. An unknown key, a missing key or a
+One text file for each service, `SINTRANX/services/NAME.SRVC` in the SINTRAN root, beside `USERS.JSON`
+(owner, 2026-12-04: sintranx's own records are not kept in a SINTRAN user's folder, so no SINTRAN program
+lists or changes them; until then they were SINTRAN files `(SYSTEM)NAME:SRVC`, and sintranx moves any such
+file there once at start). One `KEY=VALUE` line a field. One file each, so a bad write or a bad line hurts one
+service only. Written whole to `NAME.SRVC.new` and renamed over the old file. An unknown key, a missing key or a
 bad value is refused with the file, the line and the reason; the other services go on.
 
 | Key | Values | Default |
@@ -157,7 +159,7 @@ table are possible; an unknown one is an error in a unit test.
 ### Boot order
 
 1. Kernel thread, SINTRAN core, machines: as `main()` does now.
-2. The manager reads every `(SYSTEM)*:SRVC`, checks it, and works out the order.
+2. The manager reads every `SINTRANX/services/*.SRVC`, checks it, and works out the order.
    - AFTER names a service that is not there, or is DISABLED: refused by name.
    - A ring of AFTERs: every service in it is refused, with the ring written out.
 3. BOOT services start in order, those with no order between them by name. The next waits for "running" of

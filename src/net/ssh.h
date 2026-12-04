@@ -100,10 +100,10 @@ SxSsh *sx_ssh_begin(int argc, char *const argv[], const SxSshHost *host);
 
 /**
  * @brief Add the ssh server to the services (src/docs/PLAN.md, "The ssh server as the first
- *        service"). Its record is (SYSTEM)SSH:SRVC (service_file.h), the one place that says
- *        whether it starts at boot. When there is no such file it is made once, from
- *        (SYSTEM)SSH:SXCF: START=BOOT for ON=YES, else MANUAL; after that ON= is not read for the
- *        boot (PORT and ADDRESS still are, at every start). A refused SSH:SRVC is left as it is
+ *        service"). Its record is SINTRANX/services/SSH.SRVC in the root (service_file.h), the
+ *        one place that says whether it starts at boot. When there is no such file it is made
+ *        once, from (SYSTEM)SSH:SXCF: START=BOOT for ON=YES, else MANUAL; after that ON= is not read for the
+ *        boot (PORT and ADDRESS still are, at every start). A refused SSH.SRVC is left as it is
  *        and the server does not start at boot (the log says why). --ssh (the shorthand for
  *        --start-service=SSH), --ssh-port or --ssh-address start it at this boot without
  *        changing the record: main does that with every --start-service (sx_services_options,
