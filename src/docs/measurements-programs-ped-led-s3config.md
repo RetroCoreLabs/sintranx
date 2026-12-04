@@ -164,3 +164,59 @@ at P=000303, A=000003 D=023447 T=000050 X=000006. That is step 3 of `plan-reentr
 segment's pages.
 
 ![NOTIS-DS-NO-D04](images/programs-2026-12-04/notis-ds-no-d04-3.png)
+
+## PED-ENG-J and "MAIN - Bad file number": the monitor-call log (2026-12-04)
+
+sintranx b78316b with ndmonlib 9286183 (the monitor-call log, `mon_call_log.h`), a headless sintranx
+on a root of its own (fill-run-root.sh), logged in as SYSTEM, started with `--mon-log`: every run wrote
+`<root>/MON-LOG/PED-ENG-J-<date>-<time>-T<terminal>-<n>.LOG`, each call with its registers in and out,
+every word it read or wrote, and its return. The MCP `run` tool started PED; the logs were read with the
+MCP `mon_log` tool.
+
+**At terminal 1 PED prints no message; at terminal 36 (the second window) it does.** The second run of
+this file was at TERM 2, which is terminal 36 in SINTRAN III; that is why the message showed there.
+
+PED's calls at terminal 36, in order (octal; 71B/72B pairs and 22B screen output left out):
+
+| # | Call | In | Answer |
+|---|---|---|---|
+| 1 | 76B SetBlockSize | T 100B (the terminal scratch file), A 2000B | skip |
+| 2 | 50B OpenFile | `UE-ERRORS-ENG-A`, type `ERR`, access 3 | skip, A 101B: the error-text file is file 101B |
+| 3 | 76B SetBlockSize | T 101B, A 200B | skip |
+| 4 | 143B ExecutionInfo | | A 0, D 44B, T 44B: the terminal's own number (1 at terminal 1) |
+| 5 | 16B GetTerminalType | T 44B | skip, A 147B (103 decimal, the window's type) |
+| 6 | 1B InByte | T 0 (the command line) | skip, A 215B (the CR that ends the line) |
+| 112 | 117B ReadFromFile | file 100B, block 0, 2000B words to 032000B | P+1, 22B NO SUCH PAGE (an empty scratch file) |
+| 115 | 120B WriteToFile | file 100B, block 0 | P+1, A 0 |
+| 220 ... 337 | 117B / 120B | file 100B, blocks 0 to 2 | the same: read 22B, then written |
+| 435 | 312B CheckMonCall | A 162B | skip |
+| 436 | 143B ExecutionInfo | | D 44B, T 44B |
+| 437 | **13B ClearInBuffer** | **T 44B, the number 143B gave** | **P+1, A 2B: Bad file number** |
+| 438, 439 | 3B SetEcho, 4B SetBreak | T 44B | P+1, A unchanged |
+| 440 ... 442 | 117B ReadFromFile | file 101B, blocks 0, 17B and 11B, 200B words | the text of error 2B |
+| 443 ... | 2B, 22B | | `MAIN - Bad file number` on the screen |
+
+Files: 100B is the terminal scratch file (`(SCRATCH)SCRATCH36:DATA`), open before PED starts (S43);
+101B is UE-ERRORS-ENG-A:ERR, opened by PED itself; at terminal 1 PED later opens DDBTABLES as 102B
+(the terminal tables). Nothing was "bad" about a file: the 2B came from 13B on the terminal's own
+number. ndmonlib's ND-100 13B took only T 1 and gave 2B for every other number, an inference written
+in its YAML. nd-lang probe MONTW had measured 13B at terminal 39 on lane 2: the own number (47B) skips,
+another terminal gives 5B, 0, 2, 11B, 100B and 777B give 2B (nd-lang
+`docs/measurements/terminal-numbers-2026-12-02.md` section 7). At terminal 1 the own number is 1, so
+the fault never showed there.
+
+Fixed in ndmonlib bd6b731 (13B YAML in NDInsight 5d2b2422): an ND-100 13B of 1 or of the own terminal
+number goes on, another terminal 5B, any other number 2B. Run again at terminal 36: 13B of 44B gives
+the skip return, PED draws its editor screen with no message, HELP (the key H) shows the help menu with
+its boxes, and E ends PED back at @.
+
+**The HELP lines joined with `&&`** (S49, second half) were not seen in these runs, at terminal 1 or
+36: PED writes the help text with 2B CR and 2B LF at each line end and the TDV box characters as
+`ESC N` and a letter, and the window draws them as boxes on lines of their own. Which change between
+the second run and this one made the difference was not looked into.
+
+PED reads its commands one key at a time (310B In8AndFlag gave one byte with T 100001B): `H` alone
+shows the help, so typing `HELP` gives the help and then `E`, which is PED's EXIT. That is PED, not a
+fault.
+
+![PED-ENG-J at terminal 36 after the fix, HELP](images/programs-2026-12-04/ped-eng-j-3.png)

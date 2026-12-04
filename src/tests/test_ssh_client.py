@@ -14,6 +14,7 @@ import os
 import pty
 import re
 import select
+import shutil
 import signal
 import socket
 import struct
@@ -348,6 +349,11 @@ def main():
     global PORT, DIR
     PORT = int(sys.argv[1])
     DIR = sys.argv[2]
+    # Every test runs the OpenSSH client; without it each one would end in a Python traceback.
+    if shutil.which("ssh") is None:
+        print("FAILED: the ssh program (OpenSSH client) is not on PATH; install it (apt install "
+              "openssh-client) to run this test", flush=True)
+        return 1
     for t in (test_refusals, test_session, test_characters, test_size, test_only_a_shell, test_two, test_slow_reader,
               test_many_connections, test_client_ends_first, test_no_terminal):
         start = time.monotonic()

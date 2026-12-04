@@ -626,7 +626,7 @@ D=000001 T=000113 X=000003 B=004613 L=013153 (both programs alike). Needs (nd-la
 of 336B from the manual and lane 2, then the work part (ndmonlib's ND-500 336B stops every function it
 does not carry out by name, nd-lang moncall-237b-214b-2026-12-01.md section 4).
 
-## S49 - PED: "MAIN - Bad file number" before its banner, and HELP lines joined by && (open, 2026-12-04)
+## S49 - PED: "MAIN - Bad file number" before its banner, and HELP lines joined by && (fixed, 2026-12-04)
 
 After S43 PED-ENG-J prints `MAIN - Bad file number`, then its banner and `PED:`; HELP prints the help
 lines with `&&` where each line should end, so the lines run together and past column 80 (picture
@@ -636,6 +636,12 @@ and 101B, 50B of UE-ERRORS-ENG-A:ERR, 143B, 16B (type 103), 1B on device 0, 71B/
 3B, 4B, then 117B blocks 0, 15 and 9 of the error file (the text of the message). Not known: which
 answer PED takes as a bad file number, and what PED does with CR and LF from the help file. Settled by:
 PED on lane 2 (it is not on ND5000.IMG; it would have to be put there) and a comparison of the calls.
+
+Fixed (measurements-programs-ped-led-s3config.md, last section): the message showed only at a terminal
+other than 1 (the run was at TERM 2, SINTRAN terminal 36). The monitor-call log showed PED asking 13B
+ClearInBuffer of the number 143B gave it (44B) and getting 2B, whose text it read from the error file.
+ndmonlib's ND-100 13B took only T 1; nd-lang probe MONTW had measured the own number as the skip return.
+ndmonlib bd6b731 follows MONTW. The `&&` lines were not seen in the runs with the log, at terminal 1 or 36.
 
 ## S50 - NOTIS-DS needs the segment DS1D (open, 2026-12-04; first step done)
 
@@ -664,3 +670,10 @@ waits, on the console's change signal, until `in_line` is false before it types;
 prompt after the line is done, which wakes the wait. Test: `test_nd100_reads_keyboard` checks
 `in_line` while the program waits for its key and after its end (did not build before the change).
 
+
+## S52 - ssh_app failed once in a run of the five ssh tests (open, 2026-12-04)
+
+`ctest -R ssh` on the local build failed `ssh_app` once (17.96 s); the same test passed alone right
+after, and the five ssh tests passed in later runs. The failing run was made without
+`--output-on-failure`, so its message was not kept; the cause is not known. The next time it fails,
+keep the output (`ctest -R ssh_app --output-on-failure`) and read what the test was waiting for.
