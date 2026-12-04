@@ -22,6 +22,8 @@
 #include <sys/stat.h>
 #include <unistd.h>
 
+#include <SDL3/SDL.h>
+
 #include "console.h"
 #include "core.h"
 #include "kernel.h"
@@ -166,8 +168,8 @@ static void test_snx_trap(void)
     CHECK(strstr(msg, "trapped") != NULL);
 }
 
-/* The door's three stops by name: an unknown call, an address outside memory, a call ndmonlib
- * knows but has not built (161B InString). */
+/* The door's stops by name: an unknown call, an address outside memory, a call ndmonlib knows
+ * but has not built (161B InString), a call record whose header size is below 16. */
 static void test_snx_door_stops(void)
 {
     static const struct
@@ -176,7 +178,8 @@ static void test_snx_door_stops(void)
         const char *text;
     } CASES[] = {{"UNKNOWN.snx", "MON 777B: not a monitor call SINTRAN III has (door answer -1)"},
                  {"OUTSIDE.snx", "outside the program's memory (door answer -2)"},
-                 {"NOTBUILT.snx", "MON 161B (INSTR): known, but not built in ndmonlib (door answer -3)"}};
+                 {"NOTBUILT.snx", "MON 161B (INSTR): known, but not built in ndmonlib (door answer -3)"},
+                 {"SHORTHDR.snx", "header size 8, below 16 (door answer -2)"}};
     for (size_t i = 0; i < sizeof CASES / sizeof CASES[0]; i++)
     {
         char screen[4096];
@@ -289,7 +292,105 @@ static void test_snx_by_name(void)
     down(&x);
 }
 
+/* A call record with header size 24: the newer words are skipped, the CALL block is at
+ * record + 24. */
+static void test_snx_long_header(void)
+{
+    char screen[4096];
+    char msg[1024];
+    const int rc = run_one("LONGHDR.snx", screen, sizeof screen, msg, sizeof msg);
+    if (rc != 0 || strcmp(screen, "H") != 0)
+    {
+        printf("rc %d msg [%s] screen [%s]\n", rc, msg, screen);
+    }
+    CHECK(rc == 0);
+    CHECK(strcmp(screen, "H") == 0);
+}
+
+/* After a call the record holds K in the flags word and the final W1: an error answer sets bit 0
+ * and W1 = the error code (K); a good call clears the flags word (k). */
+static void test_snx_k_and_w1(void)
+{
+    char screen[4096];
+    char msg[1024];
+    const int rc = run_one("KFLAG.snx", screen, sizeof screen, msg, sizeof msg);
+    if (rc != 0 || strcmp(screen, "Kk") != 0)
+    {
+        printf("rc %d msg [%s] screen [%s]\n", rc, msg, screen);
+    }
+    CHECK(rc == 0);
+    CHECK(strcmp(screen, "Kk") == 0);
+}
+
+/* Typed keys for a program that runs on another thread. */
+typedef struct
+{
+    Snx *x;
+    const char *path;
+    int rc;
+    char msg[1024];
+    SDL_AtomicInt done;
+} ReadRun;
+
+static int read_run(void *arg)
+{
+    ReadRun *rr = arg;
+    rr->rc = sx_run_program(rr->x->r, rr->x->s, rr->path, "", rr->msg, sizeof rr->msg);
+    SDL_SetAtomicInt(&rr->done, 1);
+    return 0;
+}
+
+/* BUGS S38, S40: 1B INBT on device 0 gives its byte in W1 through the call record. The first
+ * read is the CR of the empty command line; then the program waits for a typed line (ndmonlib
+ * mon_feed_typed_line) and echoes it between < and >. */
+static void test_snx_read_device0(void)
+{
+    Snx x;
+    up(&x);
+    ReadRun rr;
+    memset(&rr, 0, sizeof rr);
+    rr.x = &x;
+    rr.path = data("READ0.snx");
+    SDL_Thread *th = SDL_CreateThread(read_run, "read0", &rr);
+    CHECK(th != NULL);
+    /* Wait until the program waits for a key, then type the line. */
+    for (int i = 0; i < 500 && sx_console_key_waits(x.c) == 0; i++)
+    {
+        SDL_Delay(10);
+    }
+    CHECK(sx_console_key_waits(x.c) != 0);
+    CHECK(sx_console_put_key(x.c, 'A') == 0);
+    CHECK(sx_console_put_key(x.c, 'B') == 0);
+    CHECK(sx_console_put_key(x.c, 015) == 0);
+    for (int i = 0; i < 1000 && SDL_GetAtomicInt(&rr.done) == 0; i++)
+    {
+        SDL_Delay(10);
+    }
+    char screen[4096];
+    screen_text(x.c, screen, sizeof screen);
+    if (SDL_GetAtomicInt(&rr.done) == 0)
+    {
+        /* Still waiting: the stop flag of a test run is ESCAPE on the terminal. */
+        printf("READ0 did not end; screen [%s]\n", screen);
+        CHECK(SDL_GetAtomicInt(&rr.done) != 0);
+        (void)sx_console_put_key(x.c, 033);
+    }
+    SDL_WaitThread(th, NULL);
+    if (rr.rc != 0 || strstr(screen, "AB>") == NULL || screen[0] != '<' || strchr(screen, '!') != NULL)
+    {
+        printf("rc %d msg [%s] screen [%s]\n", rr.rc, rr.msg, screen);
+    }
+    CHECK(rr.rc == 0);
+    CHECK(screen[0] == '<');
+    CHECK(strchr(screen, '!') == NULL);
+    CHECK(strstr(screen, "AB>") != NULL);
+    down(&x);
+}
+
 const TestCase snx_tests[] = {
+    {"snx_long_header", test_snx_long_header},
+    {"snx_k_and_w1", test_snx_k_and_w1},
+    {"snx_read_device0", test_snx_read_device0},
     {"snx_hello", test_snx_hello},
     {"snx_start_returns", test_snx_start_returns},
     {"snx_trap", test_snx_trap},

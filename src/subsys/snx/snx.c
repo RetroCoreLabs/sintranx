@@ -39,13 +39,20 @@
 #include "snxw/snxw_module.h"
 #include "snxw/snxw_snx.h"
 
-/* What the door's host function noted for the program's thread. */
+/* What the door's host function noted for the program's thread (base, record), and what the
+ * kernel thread read from the call record (snx-format.md B.3: 32-bit big-endian words, 0 header
+ * size, 1 call number, 2 W1, 3 flags; the ND-500 CALL block at record + header size). */
 typedef struct
 {
     uint32_t number;
     uint32_t base;
-    uint32_t block;
+    uint32_t record; /* program address of the call record */
+    uint32_t block;  /* program address of the CALL block: record + header size */
 } SnxDoorCall;
+
+/* The call record's header size this sintranx knows (snx-format.md B.3); larger means newer
+ * fields follow, which are skipped. */
+#define SNX_RECORD_HEADER 16u
 
 /* How one call through the door went (kernel thread -> program thread). */
 typedef enum
@@ -78,6 +85,8 @@ typedef struct
     MonTypedLine line;  /* a device-0 read: the typed line so far (mon_feed_typed_line) */
     int got;            /* what the wait before the feed step gave */
     int32_t result;     /* SNX_CALL_DONE: the door's answer */
+    uint32_t w1;        /* the call's W1: from the record before, written back after */
+    int k;              /* the call's K flag, written back as bit 0 of the flags word */
     SnxCallEnd end;
     char text[512];     /* SNX_CALL_STOP: why */
 } SnxRun;
@@ -153,37 +162,31 @@ static void snx_write_byte(void *cpu, uint32_t addr, uint8_t val)
     }
 }
 
-/* K and W1 are not registers here: the door's answer carries them (ctx.error_flag and
- * ctx.error_code after the dispatch). A call that sets W1 to a value of its own (an I1 result)
- * has no place to put it through this door; such a call is stopped by name. */
+/* K and W1 live in the call record (snx-format.md B.3): W1 is read from word 2 before the call
+ * and the final W1 is written there after it; K goes to bit 0 of word 3. In between they are
+ * kept in the run. */
 static void snx_set_k_flag(void *cpu, int value)
 {
-    (void)cpu;
-    (void)value;
+    SnxRun *r = cpu;
+    r->k = (value != 0) ? 1 : 0;
 }
 
 static void snx_set_error_code(void *cpu, int32_t code)
 {
-    (void)cpu;
-    (void)code;
+    SnxRun *r = cpu;
+    r->w1 = (uint32_t)code;
 }
 
 static void snx_set_i1(void *cpu, uint32_t value)
 {
     SnxRun *r = cpu;
-    (void)value;
-    if (r->end == SNX_CALL_DONE && r->text[0] == '\0')
-    {
-        (void)snprintf(r->text, sizeof r->text,
-                       "MON %oB returns a value in W1, and the .snx door has no place for it",
-                       (unsigned)r->door.number);
-    }
+    r->w1 = value;
 }
 
 static uint32_t snx_get_i1(void *cpu)
 {
-    (void)cpu;
-    return 0;
+    const SnxRun *r = cpu;
+    return r->w1;
 }
 
 /* ---- Steps on the kernel thread -------------------------------------------------------- */
@@ -268,7 +271,7 @@ static void stop_text(SnxRun *r, const char *fmt, ...)
 static int step_call(void *arg)
 {
     SnxRun *r = arg;
-    const SnxDoorCall *d = &r->door;
+    SnxDoorCall *d = &r->door;
     r->end = SNX_CALL_DONE;
     r->text[0] = '\0';
     r->result = 0;
@@ -276,15 +279,34 @@ static int step_call(void *arg)
     r->base = d->base;
     r->mem = snxw_instance_memory(r->inst, &r->mem_size);
 
+    if ((uint64_t)d->base > r->mem_size)
+    {
+        stop_text(r, "the door: base %u lies outside the program's memory (door answer -2)",
+                  (unsigned)d->base);
+        return 0;
+    }
+    /* The call record: header size, call number, W1 before the call. */
+    const uint32_t header = snx_read_word(r, d->record);
+    d->number = snx_read_word(r, d->record + 4u);
+    r->w1 = snx_read_word(r, d->record + 8u);
+    r->k = 0;
+    if (r->outside)
+    {
+        stop_text(r, "the door: the call record at %u lies outside the program's memory "
+                     "(door answer -2)", (unsigned)d->record);
+        return 0;
+    }
+    if (header < SNX_RECORD_HEADER)
+    {
+        stop_text(r, "the door: the call record at %u has header size %u, below %u "
+                     "(door answer -2)", (unsigned)d->record, (unsigned)header,
+                  (unsigned)SNX_RECORD_HEADER);
+        return 0;
+    }
+    d->block = d->record + header;
     if (d->number >= MON_ND500_CALLS || mon_get_entry(d->number) == NULL)
     {
         stop_text(r, "MON %oB: not a monitor call SINTRAN III has (door answer -1)", (unsigned)d->number);
-        return 0;
-    }
-    if ((uint64_t)d->base > r->mem_size)
-    {
-        stop_text(r, "MON %oB: base %u lies outside the program's memory (door answer -2)",
-                  (unsigned)d->number, (unsigned)d->base);
         return 0;
     }
 
@@ -378,20 +400,27 @@ static int step_call(void *arg)
                        "MON %oB (%s): known, but not built in ndmonlib (door answer -3)",
                        (unsigned)d->number, (name != NULL) ? name : "?");
     }
-    else if (r->text[0] != '\0')
+    else if (ctx.error_flag && ctx.error_code <= 0)
     {
-        r->end = SNX_CALL_STOP; /* snx_set_i1 wrote why */
+        stop_text(r, "MON %oB: K set with error code %d, which the door cannot carry",
+                  (unsigned)d->number, (int)ctx.error_code);
     }
-    else if (ctx.error_flag)
+    else
     {
-        if (ctx.error_code <= 0)
-        {
-            stop_text(r, "MON %oB: K set with error code %d, which the door cannot carry",
-                      (unsigned)d->number, (int)ctx.error_code);
-        }
-        else
+        /* Done: the final W1 and the flags go back into the record (B.3). With K the answer and
+         * W1 are the error code. */
+        if (ctx.error_flag)
         {
             r->result = ctx.error_code;
+            r->w1 = (uint32_t)ctx.error_code;
+            r->k = 1;
+        }
+        snx_write_word(r, d->record + 8u, r->w1);
+        snx_write_word(r, d->record + 12u, (r->k != 0) ? 1u : 0u);
+        if (r->outside)
+        {
+            stop_text(r, "MON %oB: the call record at %u lies outside the program's memory "
+                         "(door answer -2)", (unsigned)d->number, (unsigned)d->record);
         }
     }
     r->mem = NULL;
@@ -405,13 +434,14 @@ static int door_mon_call(void *user, SnxwInstance *inst, const uint64_t *args, u
     SnxRun *r = user;
     (void)inst;
     (void)results;
-    r->door.number = (uint32_t)args[0];
-    r->door.base = (uint32_t)args[1];
-    r->door.block = (uint32_t)args[2];
+    r->door.base = (uint32_t)args[0];
+    r->door.record = (uint32_t)args[1];
+    r->door.number = 0;
+    r->door.block = 0;
     return SNXW_HOST_PARK;
 }
 
-static const uint8_t DOOR_PARAMS[3] = {SNXW_I32, SNXW_I32, SNXW_I32};
+static const uint8_t DOOR_PARAMS[2] = {SNXW_I32, SNXW_I32};
 static const uint8_t DOOR_RESULTS[1] = {SNXW_I32};
 
 /* ---- The run, on the program's thread ------------------------------------------------- */
@@ -473,14 +503,14 @@ static int load(SnxRun *r, char *msg, size_t msgn)
     {
         (void)snprintf(msg, msgn,
                        "%s: not a .snx program: it must import only snx.mon_call "
-                       "(i32, i32, i32) -> i32 and export _start () -> () and \"memory\"",
+                       "(i32, i32) -> i32 and export _start () -> () and \"memory\"",
                        r->program->path);
         return -1;
     }
     r->door_fn = (SnxwHostFunc){.module = "snx",
                                .field = "mon_call",
                                .params = DOOR_PARAMS,
-                               .param_count = 3,
+                               .param_count = 2,
                                .results = DOOR_RESULTS,
                                .result_count = 1,
                                .fn = door_mon_call,
@@ -654,6 +684,7 @@ static int step_leave(void *arg)
     SnxRun *r = arg;
     r->door.number = 0;
     r->door.base = 0;
+    r->door.record = 0;
     r->door.block = 0;
     /* MON 0B takes no operands; a block of count 0 at address 0 needs 4 bytes of memory. */
     MonContext ctx;

@@ -454,21 +454,14 @@ Open (2026-12-04), two things missing:
 A hand-made class list in sintranx is not allowed (no second command processor), so nothing changed
 here. Reported to nd-lang.
 
-## S38 - A .snx program that reads a line from device 0 is stopped - door fixed 2026-12-04, not reachable (S40)
+## S38 - A .snx program that reads a line from device 0 is stopped - FIXED 2026-12-04
 
-The line feed is now ndmonlib's `mon_feed_typed_line` (ndmonlib c27b19e; nd500x d44ca2f calls the same
-function), and the door's device-0 wait uses it (src/subsys/snx/snx.c `wait_input`, `step_feed`). It
-cannot be run end to end yet: the only call that waits on device 0 is 1B INBT, and INBT gives its
-byte in W1, which the door stops by name (S40) - already at the first read, the CR of the command
-line, before any wait. No test checks the feed through the door until S40 is settled.
-
-A .snx program (src/subsys/snx) whose read of device 0 (the command buffer) finds it empty is
-stopped with "a read of device 0 that waits for a typed line is not built for .snx programs yet".
-For a :DOM, nd500x's run library refills the command buffer with one typed line (nd500_run.c
-`feed_command_line`, echo and ESCAPE included) and the read is made again. That step is a static
-function of nd500x, not an ndmonlib call; copying it into sintranx would be a second copy of the
-logic. Fix: the line feed moves into ndmonlib (one function both run libraries and the .snx
-subsystem call), then the .snx subsystem uses it. Reads of other devices wait and work.
+The door's device-0 wait feeds the typed line with ndmonlib `mon_feed_typed_line` (as nd500x does
+for a :DOM), and 1B INBT now answers through the call record (S40). One more fault was found on the
+way: sintranx's terminal gives typed bytes with the even-parity bit (`ConsoleIO.even_parity`), so
+RETURN came as 215B and `mon_feed_typed_line` never saw the end of the line; it now reads, keeps and
+echoes the line without bit 7 (ndmonlib 119af23). Test `snx_read_device0` (module `READ0`): the CR
+of the empty command line, then a typed `AB` RETURN, echoed by the program.
 
 ## S39 - .snx: no instruction count for TIME-USED, memory limit not a setting
 
@@ -477,12 +470,10 @@ TIME-USED shows nothing for a .snx program; the engine's budget counts are there
 memory limit is the fixed 64 MiB default (`SX_SNX_MEMORY_DEFAULT`); the owner's decision makes it
 a setting SYSTEM can change, which is not built.
 
-## S40 - .snx: a call that answers in W1 is stopped, so 1B INBT cannot be used
+## S40 - .snx: a call that answers in W1 is stopped, so 1B INBT cannot be used - FIXED 2026-12-04
 
-The door's answer carries K and the error code only (snx-format, `snx.mon_call`); a call that sets W1
-(`set_i1`) is stopped with "MON nB returns a value in W1, and the .snx door has no place for it".
-1B INBT gives its byte in W1 (ndmonlib `mon_calling_gen.h`, `ReturnValue`), so a .snx program cannot
-read a byte with INBT from any device, and the device-0 line feed of S38 is never reached. Measured
-2026-12-04 with a hand-made module: INBT from device 0 with an empty command line stopped at the first
-read. Settled by: an owner decision on how the door returns a W1 value; then a test module that reads
-device 0 twice (the CR, then a typed line) checks S38 end to end.
+The door takes a call record (owner decision 2026-12-04, snxwasm `src/docs/snx-format.md` B.3):
+`snx.mon_call (i32 base, i32 record) -> i32`; the record holds header size, call number, W1 (given
+to ndmonlib as `get_i1` before the call, the final W1 written back after it) and the flags word
+(bit 0 = K), then the unchanged ND-500 CALL block. Tests `snx_k_and_w1`, `snx_long_header`,
+`snx_door_stops` (header size below 16) and `snx_read_device0`.
