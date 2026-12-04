@@ -89,23 +89,15 @@ static int service_start(void *ctx, char *where, size_t wheren, char *why, size_
     (void)ctx;
     SxSshOptions opt = s_service.given;
     SxServiceRecord r;
-    if (!s_service.from_line && sx_services_record(s_service.services, SX_SSH_SERVICE, &r) == 0)
+    /* The record's port and address, also for plain --ssh; --ssh-port / --ssh-address take
+     * their place for this run (owner, 2026-12-04; sx_ssh_options_merge). */
+    const bool have = (sx_services_record(s_service.services, SX_SSH_SERVICE, &r) == 0);
+    if (sx_ssh_options_merge(&s_service.given, have ? sx_service_param(&r, "port") : NULL,
+                             have ? sx_service_param(&r, "address") : NULL, &opt, why,
+                             whyn) != 0)
     {
-        /* The record's parameters (checked when set: whole port 1 to 65535, an address). */
-        const char *port = sx_service_param(&r, "port");
-        const char *address = sx_service_param(&r, "address");
-        char *end = NULL;
-        const unsigned long p = (port != NULL) ? strtoul(port, &end, 10) : SX_SSH_PORT;
-        if (port != NULL && (end == port || *end != '\0' || p == 0 || p > 65535))
-        {
-            (void)snprintf(why, whyn, "the port parameter \"%s\" is not a port (1 to 65535)",
-                           port);
-            SDL_Log("ssh: not started: %s", why);
-            return -1;
-        }
-        opt.port = (unsigned)p;
-        (void)snprintf(opt.address, sizeof opt.address, "%s",
-                       (address != NULL) ? address : SX_SSH_ADDRESS);
+        SDL_Log("ssh: not started: %s", why);
+        return -1;
     }
     s_service.ssh = sx_ssh_start(&opt, &s_service.host, why, whyn);
     if (s_service.ssh == NULL)

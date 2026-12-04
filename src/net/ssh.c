@@ -135,6 +135,8 @@ int sx_ssh_options(int argc, char *const argv[], SxSshOptions *out, char *why, s
     }
     why[0] = '\0';
     out->on = false;
+    out->port_set = false;
+    out->address_set = false;
     out->port = SX_SSH_PORT;
     (void)snprintf(out->address, sizeof out->address, "%s", SX_SSH_ADDRESS);
     for (int i = 1; i < argc; i++)
@@ -164,8 +166,36 @@ int sx_ssh_options(int argc, char *const argv[], SxSshOptions *out, char *why, s
         {
             (void)snprintf(out->address, sizeof out->address, "%s", value);
         }
+        out->port_set = out->port_set || port;
+        out->address_set = out->address_set || address;
         out->on = true;
         i++;
+    }
+    return 0;
+}
+
+int sx_ssh_options_merge(const SxSshOptions *given, const char *port, const char *address,
+                         SxSshOptions *out, char *why, size_t whyn)
+{
+    if (given == NULL || out == NULL || why == NULL || whyn == 0)
+    {
+        return -1;
+    }
+    *out = *given;
+    if (!given->port_set)
+    {
+        out->port = SX_SSH_PORT;
+        if (port != NULL && port_number(port, &out->port) != 0)
+        {
+            (void)snprintf(why, whyn, "the port parameter \"%s\" is not a port (1 to 65535)",
+                           port);
+            return -1;
+        }
+    }
+    if (!given->address_set)
+    {
+        const char *a = (address != NULL && address[0] != '\0') ? address : SX_SSH_ADDRESS;
+        (void)snprintf(out->address, sizeof out->address, "%s", a);
     }
     return 0;
 }

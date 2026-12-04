@@ -198,6 +198,33 @@ static void test_options(void)
     CHECK(OPTS(&o, "--ssh-address") == -1);
 }
 
+/* Owner, 2026-12-04: plain --ssh uses the port and address saved in the service record;
+ * --ssh-port and --ssh-address take their place for that run only. */
+static void test_options_record(void)
+{
+    SxSshOptions o;
+    SxSshOptions m;
+    char why[128];
+    CHECK(OPTS(&o, "--ssh") == 0 && !o.port_set && !o.address_set);
+    CHECK(sx_ssh_options_merge(&o, "2222", "0.0.0.0", &m, why, sizeof why) == 0 &&
+          m.port == 2222 && strcmp(m.address, "0.0.0.0") == 0);
+    CHECK(sx_ssh_options_merge(&o, NULL, NULL, &m, why, sizeof why) == 0 && m.port == 22 &&
+          strcmp(m.address, "127.0.0.1") == 0);
+    CHECK(OPTS(&o, "--ssh", "--ssh-port", "2022") == 0 && o.port_set && !o.address_set);
+    CHECK(sx_ssh_options_merge(&o, "2222", "0.0.0.0", &m, why, sizeof why) == 0 &&
+          m.port == 2022 && strcmp(m.address, "0.0.0.0") == 0);
+    CHECK(OPTS(&o, "--ssh-address", "10.0.0.1") == 0 && !o.port_set && o.address_set);
+    CHECK(sx_ssh_options_merge(&o, "2222", "0.0.0.0", &m, why, sizeof why) == 0 &&
+          m.port == 2222 && strcmp(m.address, "10.0.0.1") == 0);
+    /* A bad saved port is refused, named; never replaced by the default. */
+    CHECK(OPTS(&o, "--ssh") == 0);
+    CHECK(sx_ssh_options_merge(&o, "22x", NULL, &m, why, sizeof why) == -1 &&
+          strstr(why, "22x") != NULL);
+    /* ... but an override on the line does not need it. */
+    CHECK(OPTS(&o, "--ssh-port", "2022") == 0);
+    CHECK(sx_ssh_options_merge(&o, "22x", NULL, &m, why, sizeof why) == 0 && m.port == 2022);
+}
+
 /* ---- the host key ---- */
 
 static int remove_entry(const char *path, const struct stat *st, int type, struct FTW *f)
@@ -472,7 +499,7 @@ static void test_port_problem(void)
 static int setting(const char *text, SxSshOptions *o)
 {
     char why[256] = "";
-    *o = (SxSshOptions){false, SX_SSH_PORT, SX_SSH_ADDRESS};
+    *o = (SxSshOptions){.on = false, .port = SX_SSH_PORT, .address = SX_SSH_ADDRESS};
     const int rc = sx_ssh_setting_text(text, strlen(text), o, why, sizeof why);
     CHECK((rc == 0) == (why[0] == '\0'));
     return rc;
@@ -501,7 +528,7 @@ static void test_setting_file(void)
     sys_up(&y);
     char sub[600];
     char why[256];
-    SxSshOptions o = {false, SX_SSH_PORT, SX_SSH_ADDRESS};
+    SxSshOptions o = {.on = false, .port = SX_SSH_PORT, .address = SX_SSH_ADDRESS};
     CHECK(sx_ssh_setting(y.k, &o, why, sizeof why) == 0 && !o.on); /* there is none */
     (void)snprintf(sub, sizeof sub, "%s/SYSTEM", y.dir);
     CHECK(write_text(sub, "SSH.SXCF", "ON=YES\nPORT=2022\n") == 0);
@@ -645,7 +672,7 @@ static void test_server(void)
     CHECK(mkdtemp(dir) != NULL);
     char why[256] = "";
     const SxSshHost host = {y.r, y.tasks, y.logins, test_check, NULL, dir};
-    SxSshOptions o = {true, 0, "127.0.0.1"};
+    SxSshOptions o = {.on = true, .port = 0, .address = "127.0.0.1"};
     SxSsh *s = sx_ssh_start(&o, &host, why, sizeof why);
     CHECK(s != NULL);
     CHECK(sx_ssh_port(s) != 0);
@@ -674,7 +701,7 @@ static void test_no_check(void)
     CHECK(mkdtemp(dir) != NULL);
     char why[256] = "";
     const SxSshHost host = {y.r, y.tasks, y.logins, NULL, NULL, dir};
-    const SxSshOptions o = {true, 0, "127.0.0.1"};
+    const SxSshOptions o = {.on = true, .port = 0, .address = "127.0.0.1"};
     SxSsh *s = sx_ssh_start(&o, &host, why, sizeof why);
     CHECK(s != NULL);
     char cmd[1024];
@@ -697,6 +724,7 @@ const TestCase ssh_tests[] = {
     {"ssh_xterm_keys", test_xterm_keys},
     {"ssh_terminal_types", test_terminal_types},
     {"ssh_options", test_options},
+    {"ssh_options_record", test_options_record},
     {"ssh_host_key", test_host_key},
     {"ssh_port_problem", test_port_problem},
     {"ssh_setting_text", test_setting_text},

@@ -722,7 +722,8 @@ const char *sx_services_options_help(void)
            "                        run; its record is not changed. May be given more than once.\n"
            "                        Refused by name: an unknown service, one whose record says\n"
            "                        DISABLED, one that needs a DISABLED service.\n"
-           "  --ssh                 the same as --start-service=SSH (the ssh server)\n"
+           "  --ssh                 the same as --start-service=SSH (the ssh server, on the port\n"
+           "                        and address saved in SINTRANX/services/SSH.json)\n"
            "  --ssh-port N          the ssh server on port N; starts it as --ssh does\n"
            "  --ssh-address A       the ssh server on address A; starts it as --ssh does\n";
 }

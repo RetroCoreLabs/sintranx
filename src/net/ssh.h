@@ -50,6 +50,8 @@ typedef struct
     bool on;
     unsigned port;    /* 0: any free one (tests) */
     char address[64]; /* the host's address to listen on; 0.0.0.0 is all of them */
+    bool port_set;    /* --ssh-port was given: it takes the place of the record's port */
+    bool address_set; /* --ssh-address was given: it takes the place of the record's address */
 } SxSshOptions;
 
 /**
@@ -63,6 +65,21 @@ typedef struct
  * @return 0; -1 a value is missing or wrong.
  */
 int sx_ssh_options(int argc, char *const argv[], SxSshOptions *out, char *why, size_t whyn);
+
+/**
+ * @brief The port and address one start of the server uses: those saved in the ssh service's
+ *        record (SINTRANX/services/SSH.json), each replaced by --ssh-port / --ssh-address when
+ *        that was given on the command line (owner, 2026-12-04). The record is not changed.
+ * @param given From sx_ssh_options.
+ * @param port The record's port parameter; NULL when the record has none (SX_SSH_PORT).
+ * @param address The record's address parameter; NULL when it has none (SX_SSH_ADDRESS).
+ * @param out Gets given with port and address filled in.
+ * @param why Gets the reason when refused.
+ * @param whyn Room in why.
+ * @return 0; -1 the record's port is not a port and the command line gave none.
+ */
+int sx_ssh_options_merge(const SxSshOptions *given, const char *port, const char *address,
+                         SxSshOptions *out, char *why, size_t whyn);
 
 /* What a user and a text are. */
 typedef enum
@@ -122,9 +139,9 @@ SxSsh *sx_ssh_begin(int argc, char *const argv[], const SxSshHost *host);
  *        and the server does not start at boot (the log says why). --ssh (the shorthand for
  *        --start-service=SSH), --ssh-port or --ssh-address start it at this boot without
  *        changing the record: main does that with every --start-service (sx_services_options,
- *        sx_services_boot_once), not this function; a DISABLED record still refuses. A start by
- *        hand takes the
- *        command line's place when one was given, else the record's port and address. A port
+ *        sx_services_boot_once), not this function; a DISABLED record still refuses. Every start
+ *        (plain --ssh, the Services window) uses the record's port and address; --ssh-port and
+ *        --ssh-address each replace one for this run (sx_ssh_options_merge). A port
  *        that cannot be opened refuses the start with the reason in plain words
  *        (sx_ssh_port_problem); the service then shows as failed with it. No other port is
  *        tried. A stop tells each connected

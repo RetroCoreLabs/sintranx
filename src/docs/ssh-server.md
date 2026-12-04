@@ -54,16 +54,19 @@ when sintranx starts and written again as `SSH.json`; the old file is then delet
 ## Start it and reach it
 
 ```
-build/sintranx --root <root> --ssh                          port 22, this machine only
+build/sintranx --root <root> --ssh                          the port and address saved in SSH.json
 build/sintranx --root <root> --ssh --ssh-port 2222          another port, for this run
-build/sintranx --root <root> --ssh --ssh-address 0.0.0.0    reachable from the network
+build/sintranx --root <root> --ssh --ssh-address 0.0.0.0    reachable from the network, for this run
 ssh SYSTEM@localhost -p 2222
 ```
 
 `--ssh` is a shorthand for `--start-service=SSH` (see "Starting services from the command line" in
-`plan-rt-services.md`); `--ssh-port` and `--ssh-address` switch it on too and take the place of the
-record's port and address for this run, without changing the record. With any of these options
-the record's parameters are not used for that run: `--ssh` alone listens on port 22 at 127.0.0.1. The log says where it listens
+`plan-rt-services.md`). Plain `--ssh` listens on the port and address saved in the record
+(`parameters.port`, `parameters.address`; 22 and 127.0.0.1 when the record has none), the same as a
+start from the Services window (owner, 2026-12-04). `--ssh-port` and `--ssh-address` switch it on
+too, and each takes the place of the record's value for this run only, without changing the record:
+`--ssh --ssh-port 2222` uses port 2222 and the record's address. A saved port that is not a port
+fails the start with the reason, unless `--ssh-port` was given. The log says where it listens
 and the host key's fingerprint; the client shows the same fingerprint at the first connection. A
 record that says `disabled` refuses even then: the log says
 `--start-service=SSH: refused: service SSH is disabled` and the server does not start.
