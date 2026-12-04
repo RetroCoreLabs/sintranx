@@ -43,7 +43,7 @@
 #include "services.h"
 
 #define SX_SERVICE_FILE_TYPE "SRVC"
-#define SX_SERVICE_FILE_MAX  1024 /* a longer file is refused */
+#define SX_SERVICE_FILE_MAX  4096 /* a longer file is refused */
 
 /**
  * @brief Read the text of a record file. what is not in the file and is left as it was.
@@ -65,6 +65,33 @@ int sx_service_record_text(const char *text, size_t n, SxServiceRecord *out, cha
  * @return Its length, or -1 when it does not fit or r is NULL.
  */
 int sx_service_record_format(const SxServiceRecord *r, char *text, size_t n);
+
+/**
+ * @brief Read a record in its JSON form (the file NAME.json):
+ *
+ *   { "name": "SSH", "program": "SINTRANX:SSH", "start": "manual", "after": [],
+ *     "parameters": { "port": "22", "address": "127.0.0.1" }, "comment": "" }
+ *
+ *        name and program are needed; start is boot, manual or disabled (manual when missing);
+ *        after a list of service names; parameters an object of strings or whole numbers (a
+ *        number is kept as its digits); comment a string. An unknown key, a wrong type or a bad
+ *        value refuses the whole file. what is not in the file and is left as it was.
+ * @param text The bytes.
+ * @param n How many.
+ * @param out Gets the fields; unchanged when refused.
+ * @param why Gets the reason when refused.
+ * @param whyn Room in why.
+ * @return 0, or -1.
+ */
+int sx_service_record_json(const char *text, size_t n, SxServiceRecord *out, char *why,
+                           size_t whyn);
+
+/**
+ * @brief A record as the text of NAME.json, indented with two spaces, ended with a line end.
+ * @param r The record.
+ * @return The text (free it with free), or NULL when out of memory.
+ */
+char *sx_service_record_json_text(const SxServiceRecord *r);
 
 /* Opaque: the record folder (and a SYSTEM session for moving old records). */
 typedef struct SxServiceFiles SxServiceFiles;

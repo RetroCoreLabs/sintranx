@@ -100,20 +100,23 @@ def desktop(root, env, *options):
 
 
 def records(root, env):
-    """The service record SINTRANX/services/SSH.SRVC: made from SSH:SXCF ON=YES at the first boot, then the
+    """The service record SINTRANX/services/SSH.json: made from SSH:SXCF ON=YES at the first boot, then the
     one place for the start mode; changed by service_set_mode and service_depends, which refuse
     an unknown name and a ring; MANUAL is kept over a restart, and SSH:SXCF ON=YES no longer
     starts it."""
-    path = os.path.join(root, "SINTRANX", "services", "SSH.SRVC")
-    with open(path, encoding="ascii", newline="") as f:
-        text = f.read()
-    client.check(text == "NAME=SSH\r\nPROGRAM=SINTRANX:SSH\r\nSTART=BOOT\r\nAFTER=\r\n", text)
+    path = os.path.join(root, "SINTRANX", "services", "SSH.json")
+    with open(path, encoding="ascii") as f:
+        record = json.load(f)
+    client.check(record["name"] == "SSH" and record["program"] == "SINTRANX:SSH" and
+                 record["start"] == "boot" and record["after"] == [] and
+                 record["parameters"]["address"] == "127.0.0.1" and
+                 int(record["parameters"]["port"]) > 0, str(record))
     app, sx, log = desktop(root, env, "--user", "SYSTEM")
     try:
         said = sx.call("service_set_mode", name="SSH", mode="manual")
         client.check(said == "service SSH: saved", "set_mode: " + said)
         with open(path, encoding="ascii", newline="") as f:
-            client.check("START=MANUAL\r\n" in f.read(), "saved in the file")
+            client.check(json.load(f)["start"] == "manual", "saved in the file")
         for after, word in (("NOPE", "NOPE"), ("SSH", "itself")):
             try:
                 said = sx.call("service_depends", name="SSH", after=after)
@@ -122,6 +125,23 @@ def records(root, env):
             client.check(word in said, "depends refused: " + said)
         listed = sx.call("service_list")
         client.check(listed.startswith("SSH running manual "), listed)
+        # Settings and a comment over MCP, saved in the JSON record; service_show reads it back.
+        with open(path, encoding="ascii") as f:
+            port = json.load(f)["parameters"]["port"]
+        said = sx.call("service_set_settings", name="SSH", settings="port=%s address=127.0.0.1" % port)
+        client.check(said == "service SSH: saved", "set_settings: " + said)
+        said = sx.call("service_set_comment", name="SSH", comment="lab only")
+        client.check(said == "service SSH: saved", "set_comment: " + said)
+        try:
+            said = sx.call("service_set_settings", name="SSH", settings="port")
+        except SintranxError as e:
+            said = str(e)
+        client.check("name=value" in said, "bad settings refused: " + said)
+        shown = json.loads(sx.call("service_show", name="SSH"))
+        client.check(shown["comment"] == "lab only" and shown["parameters"]["port"] == port,
+                     "service_show: " + str(shown))
+        with open(path, encoding="ascii") as f:
+            client.check(json.load(f)["comment"] == "lab only", "comment in the file")
         sx.quit()
         app.wait(30)
     finally:

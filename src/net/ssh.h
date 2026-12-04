@@ -27,8 +27,20 @@
 #include "session.h"
 #include "tasks.h"
 
-#define SX_SSH_PORT    2222
+#define SX_SSH_PORT    22 /* the standard ssh port (owner, 2026-12-04); needs rights on Linux */
 #define SX_SSH_ADDRESS "127.0.0.1"
+
+/**
+ * @brief Can port on address be opened? A test bind of a plain socket, closed at once; used to say
+ *        in plain words why the server could not listen. Never tries another port.
+ * @param port The port.
+ * @param address The host's address.
+ * @param why Gets the reason, in plain words, when it cannot: another program already uses the
+ *            port; a port below 1024 needs extra rights; the address is not one of this machine.
+ * @param whyn Room in why.
+ * @return 0 it can (why untouched), -1 it cannot.
+ */
+int sx_ssh_port_problem(unsigned port, const char *address, char *why, size_t whyn);
 
 /* Opaque: only ssh.c sees the fields. */
 typedef struct SxSsh SxSsh;
@@ -100,17 +112,22 @@ SxSsh *sx_ssh_begin(int argc, char *const argv[], const SxSshHost *host);
 
 /**
  * @brief Add the ssh server to the services (src/docs/PLAN.md, "The ssh server as the first
- *        service"). Its record is SINTRANX/services/SSH.SRVC in the root (service_file.h), the
- *        one place that says whether it starts at boot. When there is no such file it is made
- *        once, from (SYSTEM)SSH:SXCF: START=BOOT for ON=YES, else MANUAL; after that ON= is not read for the
- *        boot (PORT and ADDRESS still are, at every start). A refused SSH.SRVC is left as it is
+ *        service"). Its record is SINTRANX/services/SSH.json in the root (service_file.h), the
+ *        one place for its settings: start (boot, manual, disabled) and the parameters "port"
+ *        (SX_SSH_PORT, 22, when missing) and "address" (SX_SSH_ADDRESS). When there is no such
+ *        file it is made once: start BOOT only for ON=YES in (SYSTEM)SSH:SXCF, else MANUAL (off
+ *        on a fresh root); port and address from SSH:SXCF's PORT and ADDRESS when given, else 22
+ *        and 127.0.0.1. After that SSH:SXCF is not read. Every start reads the record again, so
+ *        a changed port is used at the next start. A refused SSH.json is left as it is
  *        and the server does not start at boot (the log says why). --ssh (the shorthand for
  *        --start-service=SSH), --ssh-port or --ssh-address start it at this boot without
  *        changing the record: main does that with every --start-service (sx_services_options,
  *        sx_services_boot_once), not this function; a DISABLED record still refuses. A start by
  *        hand takes the
- *        command line's place when one was given, else reads the setting again (ON is not looked
- *        at: SYSTEM asked), else SX_SSH_ADDRESS and SX_SSH_PORT. A stop tells each connected
+ *        command line's place when one was given, else the record's port and address. A port
+ *        that cannot be opened refuses the start with the reason in plain words
+ *        (sx_ssh_port_problem); the service then shows as failed with it. No other port is
+ *        tried. A stop tells each connected
  *        user its text, ends the program and logs the user out (sx_ssh_shut_down).
  * @param services The manager.
  * @param files The record files; NULL: none are read or made (the record is MANUAL).

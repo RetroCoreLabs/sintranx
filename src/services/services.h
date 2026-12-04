@@ -51,6 +51,19 @@ typedef enum
 #define SX_SERVICE_PROGRAM_MAX 40 /* "SINTRANX:SSH", "(SYSTEM)X:PROG" */
 #define SX_SERVICE_AFTER_MAX   8  /* services one service may depend on */
 
+/* Settings (owner, 2026-12-04): named parameters a service reads when it starts (the ssh server's
+ * port and address), and a free comment for the people who run it. */
+#define SX_SERVICE_PARAMS_MAX      8
+#define SX_SERVICE_PARAM_NAME_MAX  15  /* a to z, 0 to 9, - and _; kept in small letters */
+#define SX_SERVICE_PARAM_VALUE_MAX 63  /* printable text, no line end */
+#define SX_SERVICE_COMMENT_MAX     200 /* printable text, no line end */
+
+typedef struct
+{
+    char name[SX_SERVICE_PARAM_NAME_MAX + 1];
+    char value[SX_SERVICE_PARAM_VALUE_MAX + 1];
+} SxServiceParam;
+
 /* The service record: what is kept about a service when nothing of it runs. The file form of
  * it is service_file.h. */
 typedef struct
@@ -62,6 +75,9 @@ typedef struct
     /* AFTER: the services that must be running before this one starts (plan section 2). */
     char after[SX_SERVICE_AFTER_MAX][SX_SERVICE_NAME_MAX + 1];
     size_t after_count;
+    SxServiceParam params[SX_SERVICE_PARAMS_MAX]; /* in the order set */
+    size_t param_count;
+    char comment[SX_SERVICE_COMMENT_MAX + 1]; /* "" none */
 } SxServiceRecord;
 
 /* Where a changed record is kept (service_file.h in the program, a fake in the tests). save
@@ -100,6 +116,28 @@ typedef struct SxServices SxServices;
  *         name, is the service itself or is there twice, more than SX_SERVICE_AFTER_MAX of them.
  */
 int sx_service_record_check(const SxServiceRecord *r, char *why, size_t whyn);
+
+/**
+ * @brief A parameter's value.
+ * @param r The record.
+ * @param name Its name, in any case.
+ * @return The value, or NULL when the record has no such parameter.
+ */
+const char *sx_service_param(const SxServiceRecord *r, const char *name);
+
+/**
+ * @brief Set a parameter in a record (not saved): the name is kept in small letters; an empty
+ *        value takes the parameter away.
+ * @param r The record.
+ * @param name 1 to SX_SERVICE_PARAM_NAME_MAX of a to z, 0 to 9, - and _ (capitals are taken as
+ *             small letters).
+ * @param value Printable text of at most SX_SERVICE_PARAM_VALUE_MAX characters; "" takes it away.
+ * @param why Gets the reason when refused.
+ * @param whyn Room in why.
+ * @return 0, or -1: a bad name or value, SX_SERVICE_PARAMS_MAX parameters already.
+ */
+int sx_service_param_set(SxServiceRecord *r, const char *name, const char *value, char *why,
+                         size_t whyn);
 
 /**
  * @brief An empty manager.
@@ -310,6 +348,44 @@ int sx_services_set_start(SxServices *s, const char *name, const char *user, SxS
  */
 int sx_services_set_after(SxServices *s, const char *name, const char *user, const char *after,
                           char *why, size_t whyn);
+
+/**
+ * @brief Set one of a service's parameters, as a user, and save the record. A running service
+ *        uses the new value at its next start.
+ * @param s The manager.
+ * @param name The service.
+ * @param user Who asks; only SX_SERVICES_ADMIN may.
+ * @param key The parameter (sx_service_param_set).
+ * @param value Its value; "" takes it away.
+ * @param why Gets the reason when refused.
+ * @param whyn Room in why.
+ * @return 0, or -1: not allowed, no such service, a bad name or value, no store, the save failed
+ *         (the record is then as it was).
+ */
+int sx_services_set_param(SxServices *s, const char *name, const char *user, const char *key,
+                          const char *value, char *why, size_t whyn);
+
+/**
+ * @brief Set a service's comment, as a user, and save the record.
+ * @param s The manager.
+ * @param name The service.
+ * @param user Who asks; only SX_SERVICES_ADMIN may.
+ * @param comment Printable text of at most SX_SERVICE_COMMENT_MAX characters; "" none.
+ * @param why Gets the reason when refused.
+ * @param whyn Room in why.
+ * @return 0, or -1 as sx_services_set_param.
+ */
+int sx_services_set_comment(SxServices *s, const char *name, const char *user, const char *comment,
+                            char *why, size_t whyn);
+
+/**
+ * @brief A service's record, by name.
+ * @param s The manager.
+ * @param name The service.
+ * @param out Gets the record.
+ * @return 0, or -1 when there is no such service.
+ */
+int sx_services_record(SxServices *s, const char *name, SxServiceRecord *out);
 
 /**
  * @brief A start word as the list and the record file write it: "boot", "manual", "disabled".

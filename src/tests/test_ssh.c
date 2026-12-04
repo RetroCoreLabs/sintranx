@@ -10,7 +10,10 @@
  * See the LICENSE file in the repository root.
  */
 #define _XOPEN_SOURCE 700 /* nftw */
+#include <arpa/inet.h>
 #include <ftw.h>
+#include <netinet/in.h>
+#include <sys/socket.h>
 #include <stdbool.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -184,7 +187,7 @@ static void test_options(void)
 {
     SxSshOptions o;
     CHECK(OPTS(&o, "--root", "x") == 0 && !o.on);
-    CHECK(OPTS(&o, "--ssh") == 0 && o.on && o.port == 2222 && strcmp(o.address, "127.0.0.1") == 0);
+    CHECK(OPTS(&o, "--ssh") == 0 && o.on && o.port == 22 && strcmp(o.address, "127.0.0.1") == 0);
     CHECK(OPTS(&o, "--ssh-port", "2022") == 0 && o.on && o.port == 2022);
     CHECK(OPTS(&o, "--ssh", "--ssh-address", "0.0.0.0") == 0 && o.on &&
           strcmp(o.address, "0.0.0.0") == 0);
@@ -441,6 +444,31 @@ static bool take_until(SxLine *l, SDL_Semaphore *woken, char ch)
     }
 }
 
+/* A port that cannot be opened is said in plain words, never another port tried: here one that
+ * another socket holds (the "needs extra rights" case depends on the machine's settings for
+ * ports below 1024 and is not tested here). */
+static void test_port_problem(void)
+{
+    const int fd = socket(AF_INET, SOCK_STREAM, 0);
+    CHECK(fd >= 0);
+    struct sockaddr_in sa = {.sin_family = AF_INET, .sin_port = 0};
+    sa.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+    CHECK(bind(fd, (struct sockaddr *)&sa, sizeof sa) == 0 && listen(fd, 1) == 0);
+    socklen_t n = sizeof sa;
+    CHECK(getsockname(fd, (struct sockaddr *)&sa, &n) == 0);
+    const unsigned port = ntohs(sa.sin_port);
+    char why[256] = "";
+    CHECK(sx_ssh_port_problem(port, "127.0.0.1", why, sizeof why) == -1);
+    char want[64];
+    (void)snprintf(want, sizeof want, "another program already uses port %u", port);
+    CHECK(strstr(why, want) != NULL);
+    (void)close(fd);
+    why[0] = '\0';
+    CHECK(sx_ssh_port_problem(port, "127.0.0.1", why, sizeof why) == 0 && why[0] == '\0');
+    CHECK(sx_ssh_port_problem(port, "no.such.address", why, sizeof why) == -1);
+    CHECK(strstr(why, "no.such.address") != NULL);
+}
+
 static int setting(const char *text, SxSshOptions *o)
 {
     char why[256] = "";
@@ -453,7 +481,7 @@ static int setting(const char *text, SxSshOptions *o)
 static void test_setting_text(void)
 {
     SxSshOptions o;
-    CHECK(setting("", &o) == 0 && !o.on && o.port == 2222);
+    CHECK(setting("", &o) == 0 && !o.on && o.port == 22);
     CHECK(setting("ON=YES\r\n", &o) == 0 && o.on && strcmp(o.address, "127.0.0.1") == 0);
     CHECK(setting("on=yes\nport=2022\n\nADDRESS=0.0.0.0", &o) == 0 && o.on && o.port == 2022 &&
           strcmp(o.address, "0.0.0.0") == 0);
@@ -462,7 +490,7 @@ static void test_setting_text(void)
                                       "ADDRESS=",    "ON=MAY", "ON=YES ", "\x01"};
     for (size_t i = 0; i < sizeof BAD / sizeof BAD[0]; i++)
     {
-        CHECK(setting(BAD[i], &o) == -1 && !o.on && o.port == 2222);
+        CHECK(setting(BAD[i], &o) == -1 && !o.on && o.port == 22);
     }
 }
 
@@ -670,6 +698,7 @@ const TestCase ssh_tests[] = {
     {"ssh_terminal_types", test_terminal_types},
     {"ssh_options", test_options},
     {"ssh_host_key", test_host_key},
+    {"ssh_port_problem", test_port_problem},
     {"ssh_setting_text", test_setting_text},
     {"ssh_setting_file", test_setting_file},
     {"ssh_line_flood", test_line_flood},

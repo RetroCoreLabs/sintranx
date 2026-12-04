@@ -273,7 +273,7 @@ static const ToolInfo TOOLS[] = {
      "its last start was refused.",
      "{\"type\":\"object\",\"properties\":{}}"},
     {"service_set_mode",
-     "Set when a service starts and save it in its record SINTRANX/services/NAME.SRVC: "
+     "Set when a service starts and save it in its record SINTRANX/services/NAME.json: "
      "automatic (at boot), manual or disabled. The desktop's user must be SYSTEM.",
      "{\"type\":\"object\",\"properties\":{\"name\":{\"type\":\"string\"},"
      "\"mode\":{\"type\":\"string\",\"enum\":[\"automatic\",\"manual\",\"disabled\"]}},"
@@ -284,6 +284,23 @@ static const ToolInfo TOOLS[] = {
      "The desktop's user must be SYSTEM.",
      "{\"type\":\"object\",\"properties\":{\"name\":{\"type\":\"string\"},"
      "\"after\":{\"type\":\"string\"}},\"required\":[\"name\",\"after\"]}"},
+    {"service_show",
+     "A service's record as the JSON of SINTRANX/services/NAME.json (name, program, start, "
+     "after, parameters, comment), then a line with FAILED: why when its last start failed. "
+     "The desktop's user must be SYSTEM.",
+     "{\"type\":\"object\",\"properties\":{\"name\":{\"type\":\"string\"}},"
+     "\"required\":[\"name\"]}"},
+    {"service_set_settings",
+     "Set a service's parameters, name=value with spaces between (the ssh server: "
+     "port=2222 address=127.0.0.1); name= takes one away. Saved in its record; a running "
+     "service uses them at its next start. The desktop's user must be SYSTEM.",
+     "{\"type\":\"object\",\"properties\":{\"name\":{\"type\":\"string\"},"
+     "\"settings\":{\"type\":\"string\"}},\"required\":[\"name\",\"settings\"]}"},
+    {"service_set_comment",
+     "Set a service's comment (free text, empty for none), saved in its record. The desktop's "
+     "user must be SYSTEM.",
+     "{\"type\":\"object\",\"properties\":{\"name\":{\"type\":\"string\"},"
+     "\"comment\":{\"type\":\"string\"}},\"required\":[\"name\",\"comment\"]}"},
     {"service_start",
      "Start a stopped service (SSH), and first the services it depends on. The desktop's user "
      "must be SYSTEM.",
@@ -703,9 +720,12 @@ static cJSON *tool_session(SxMcp *m, const char *n, const cJSON *args)
     else if (strncmp(n, "service_", 8) == 0)
     {
         /* The value goes where a stop's answer goes: mode for set_mode, after for depends. */
-        const char *value = (strcmp(n, "service_set_mode") == 0) ? string_arg(args, "mode")
-                            : (strcmp(n, "service_depends") == 0) ? string_arg(args, "after")
-                                                                    : string_arg(args, "answer");
+        const char *key = (strcmp(n, "service_set_mode") == 0)       ? "mode"
+                          : (strcmp(n, "service_depends") == 0)      ? "after"
+                          : (strcmp(n, "service_set_settings") == 0) ? "settings"
+                          : (strcmp(n, "service_set_comment") == 0)  ? "comment"
+                                                                     : "answer";
+        const char *value = string_arg(args, key);
         rc = (host.service != NULL) ? host.service(host.ctx, n + 8, string_arg(args, "name"),
                                                    value, text, sizeof text)
                                     : -1;
@@ -772,7 +792,8 @@ static bool is_session_tool(const char *n)
            strcmp(n, "logout") == 0 || strcmp(n, "shutdown") == 0 ||
            strcmp(n, "service_list") == 0 || strcmp(n, "service_start") == 0 ||
            strcmp(n, "service_stop") == 0 || strcmp(n, "service_set_mode") == 0 ||
-           strcmp(n, "service_depends") == 0;
+           strcmp(n, "service_depends") == 0 || strcmp(n, "service_show") == 0 ||
+           strcmp(n, "service_set_settings") == 0 || strcmp(n, "service_set_comment") == 0;
 }
 
 static cJSON *call_tool(SxMcp *m, const cJSON *params)

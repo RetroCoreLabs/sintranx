@@ -115,6 +115,8 @@ static int after_check(const SxServiceRecord *r, char *why, size_t whyn)
     return 0;
 }
 
+static int settings_check(const SxServiceRecord *r, char *why, size_t whyn);
+
 int sx_service_record_check(const SxServiceRecord *r, char *why, size_t whyn)
 {
     if (r == NULL || why == NULL || whyn == 0)
@@ -144,7 +146,136 @@ int sx_service_record_check(const SxServiceRecord *r, char *why, size_t whyn)
         (void)snprintf(why, whyn, "service %s: an unknown start", r->name);
         return -1;
     }
-    return after_check(r, why, whyn);
+    return (after_check(r, why, whyn) != 0) ? -1 : settings_check(r, why, whyn);
+}
+
+/* Printable text (space to ~), at most max characters. */
+static bool text_ok(const char *t, size_t max)
+{
+    size_t n = 0;
+    for (; t[n] != '\0'; n++)
+    {
+        if (n >= max || t[n] < ' ' || t[n] > '~')
+        {
+            return false;
+        }
+    }
+    return true;
+}
+
+/* A parameter name in small letters into out; false when it is not 1 to MAX of a-z 0-9 - _. */
+static bool param_name(const char *name, char out[SX_SERVICE_PARAM_NAME_MAX + 1])
+{
+    size_t n = 0;
+    for (; name != NULL && name[n] != '\0'; n++)
+    {
+        const char c = (char)SDL_tolower(name[n]);
+        if (n >= SX_SERVICE_PARAM_NAME_MAX ||
+            !((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '-' || c == '_'))
+        {
+            return false;
+        }
+        out[n] = c;
+    }
+    out[n] = '\0';
+    return n > 0;
+}
+
+const char *sx_service_param(const SxServiceRecord *r, const char *name)
+{
+    char key[SX_SERVICE_PARAM_NAME_MAX + 1];
+    if (r == NULL || !param_name(name, key))
+    {
+        return NULL;
+    }
+    for (size_t i = 0; i < r->param_count && i < SX_SERVICE_PARAMS_MAX; i++)
+    {
+        if (strcmp(r->params[i].name, key) == 0)
+        {
+            return r->params[i].value;
+        }
+    }
+    return NULL;
+}
+
+int sx_service_param_set(SxServiceRecord *r, const char *name, const char *value, char *why,
+                         size_t whyn)
+{
+    char key[SX_SERVICE_PARAM_NAME_MAX + 1];
+    if (r == NULL || why == NULL || whyn == 0)
+    {
+        return -1;
+    }
+    if (!param_name(name, key))
+    {
+        (void)snprintf(why, whyn, "a parameter's name has 1 to %d of a to z, 0 to 9, - and _",
+                       SX_SERVICE_PARAM_NAME_MAX);
+        return -1;
+    }
+    if (value == NULL || !text_ok(value, SX_SERVICE_PARAM_VALUE_MAX))
+    {
+        (void)snprintf(why, whyn, "parameter %s: a value is at most %d printable characters", key,
+                       SX_SERVICE_PARAM_VALUE_MAX);
+        return -1;
+    }
+    size_t at = 0;
+    while (at < r->param_count && strcmp(r->params[at].name, key) != 0)
+    {
+        at++;
+    }
+    if (value[0] == '\0')
+    {
+        for (size_t i = at; i + 1 < r->param_count; i++)
+        {
+            r->params[i] = r->params[i + 1];
+        }
+        r->param_count -= (at < r->param_count) ? 1u : 0u;
+        return 0;
+    }
+    if (at == r->param_count && r->param_count >= SX_SERVICE_PARAMS_MAX)
+    {
+        (void)snprintf(why, whyn, "a service has at most %d parameters", SX_SERVICE_PARAMS_MAX);
+        return -1;
+    }
+    (void)snprintf(r->params[at].name, sizeof r->params[at].name, "%s", key);
+    (void)snprintf(r->params[at].value, sizeof r->params[at].value, "%s", value);
+    r->param_count += (at == r->param_count) ? 1u : 0u;
+    return 0;
+}
+
+/* The parameters and comment of a record: names good and none twice, values and comment text. */
+static int settings_check(const SxServiceRecord *r, char *why, size_t whyn)
+{
+    if (r->param_count > SX_SERVICE_PARAMS_MAX)
+    {
+        (void)snprintf(why, whyn, "service %s: more than %d parameters", r->name,
+                       SX_SERVICE_PARAMS_MAX);
+        return -1;
+    }
+    for (size_t i = 0; i < r->param_count; i++)
+    {
+        char key[SX_SERVICE_PARAM_NAME_MAX + 1];
+        bool ok = param_name(r->params[i].name, key) && strcmp(key, r->params[i].name) == 0 &&
+                  r->params[i].value[0] != '\0' &&
+                  text_ok(r->params[i].value, SX_SERVICE_PARAM_VALUE_MAX);
+        for (size_t j = 0; ok && j < i; j++)
+        {
+            ok = strcmp(r->params[j].name, r->params[i].name) != 0;
+        }
+        if (!ok)
+        {
+            (void)snprintf(why, whyn, "service %s: parameter %s is bad or there twice", r->name,
+                           r->params[i].name);
+            return -1;
+        }
+    }
+    if (!text_ok(r->comment, SX_SERVICE_COMMENT_MAX))
+    {
+        (void)snprintf(why, whyn, "service %s: a comment is at most %d printable characters",
+                       r->name, SX_SERVICE_COMMENT_MAX);
+        return -1;
+    }
+    return 0;
 }
 
 SxServices *sx_services_create(SxTasks *tasks)
@@ -924,6 +1055,69 @@ int sx_services_set_start(SxServices *s, const char *name, const char *user, SxS
     {
         return -1;
     }
+    return save_change(s, &r, why, whyn);
+}
+
+int sx_services_record(SxServices *s, const char *name, SxServiceRecord *out)
+{
+    if (s == NULL || out == NULL || name == NULL)
+    {
+        return -1;
+    }
+    SDL_LockMutex(s->lock);
+    const Service *v = find(s, name);
+    if (v != NULL)
+    {
+        *out = v->record;
+    }
+    SDL_UnlockMutex(s->lock);
+    return (v != NULL) ? 0 : -1;
+}
+
+/* The record of a service a user may change, copied out; -1 and why when not. */
+static int changeable(SxServices *s, const char *name, const char *user, SxServiceRecord *r,
+                      char *why, size_t whyn)
+{
+    if (s == NULL || why == NULL || whyn == 0 || !may(user, name, why, whyn))
+    {
+        return -1;
+    }
+    if (sx_services_record(s, name, r) != 0)
+    {
+        (void)snprintf(why, whyn, "no service %s", (name != NULL) ? name : "");
+        return -1;
+    }
+    return 0;
+}
+
+int sx_services_set_param(SxServices *s, const char *name, const char *user, const char *key,
+                          const char *value, char *why, size_t whyn)
+{
+    SxServiceRecord r;
+    if (changeable(s, name, user, &r, why, whyn) != 0 ||
+        sx_service_param_set(&r, key, value, why, whyn) != 0 ||
+        sx_service_record_check(&r, why, whyn) != 0)
+    {
+        return -1;
+    }
+    return save_change(s, &r, why, whyn);
+}
+
+int sx_services_set_comment(SxServices *s, const char *name, const char *user, const char *comment,
+                            char *why, size_t whyn)
+{
+    SxServiceRecord r;
+    if (changeable(s, name, user, &r, why, whyn) != 0)
+    {
+        return -1;
+    }
+    if (comment == NULL || !text_ok(comment, SX_SERVICE_COMMENT_MAX))
+    {
+        (void)snprintf(why, whyn, "service %s: a comment is at most %d printable characters",
+                       r.name, SX_SERVICE_COMMENT_MAX);
+        return -1;
+    }
+    (void)snprintf(r.comment, sizeof r.comment, "%s", comment);
     return save_change(s, &r, why, whyn);
 }
 

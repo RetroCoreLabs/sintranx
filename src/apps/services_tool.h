@@ -44,7 +44,9 @@ typedef enum
     SX_SVC_AUTOMATIC, /* START=BOOT */
     SX_SVC_MANUAL,    /* START=MANUAL */
     SX_SVC_DISABLED,  /* START=DISABLED */
-    SX_SVC_DEPENDS    /* AFTER = the value */
+    SX_SVC_DEPENDS,   /* AFTER = the value */
+    SX_SVC_SETTINGS,  /* parameters: "name=value" pairs with spaces between; "name=" takes one away */
+    SX_SVC_COMMENT    /* the comment = the value */
 } SxSvcAction;
 
 /** What the tool works on; given to sx_native_add as the program's host. */
@@ -83,6 +85,25 @@ int sx_svc_act(const SxSvcHost *h, const char *user, SxSvcAction a, const char *
  * @return How many rows.
  */
 size_t sx_svc_rows(SxServices *s, char rows[][SX_SVC_ROW_MAX], size_t max);
+
+/**
+ * @brief A record's parameters as the Settings field shows them: "port=22 address=127.0.0.1";
+ *        "" none.
+ * @param r The record.
+ * @param out Gets the text.
+ * @param n Room in out.
+ */
+void sx_svc_settings_text(const SxServiceRecord *r, char *out, size_t n);
+
+/**
+ * @brief What the window's note says about a service: "FAILED: why" when its last start failed,
+ *        then its settings and its comment.
+ * @param s The manager.
+ * @param name The service.
+ * @param out Gets the text; "" no such service.
+ * @param n Room in out.
+ */
+void sx_svc_detail(SxServices *s, const char *name, char *out, size_t n);
 
 /**
  * @brief The tool as a row of the native subsystem, started by its name "Services"; the host

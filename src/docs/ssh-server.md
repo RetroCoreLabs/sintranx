@@ -1,48 +1,78 @@
 # The ssh server
 
-sintranx can be reached with any ssh client: `ssh USER@host -p 2222` gives a SINTRAN terminal of its
+sintranx can be reached with any ssh client: `ssh USER@host -p <port>` gives a SINTRAN terminal of its
 own in the running sintranx. The server is part of sintranx (`src/net`) and its first service
-(`src/services`): started at boot when asked for, else off; SYSTEM stops and starts it while sintranx
-runs (the start menu's "Services" tool, SYSTEM only, or the MCP tools service_list, service_stop,
-service_start, service_set_mode and service_depends). A stop with users connected first shows SYSTEM who they are (Stop / Cancel); then each
-gets the line "The ssh server is stopping.", his program is ended and his line ends as at LOGOUT. A
-start by hand reads the setting below again (ON is not looked at), unless the command line gave the
-server's place.
+(`src/services`). It is OFF on a fresh root; SYSTEM switches it on, changes its port and address and
+stops and starts it while sintranx runs (the start menu's "Services" tool, SYSTEM only, or the MCP
+tools service_list, service_show, service_set_settings, service_set_comment, service_stop,
+service_start, service_set_mode and service_depends). A stop with users connected first shows SYSTEM
+who they are (Stop / Cancel); then each gets the line "The ssh server is stopping.", his program is
+ended and his line ends as at LOGOUT.
+
+## Its settings: the service record
+
+Everything about the server is kept in one JSON file, `SINTRANX/services/SSH.json` in the SINTRAN
+root, beside `USERS.JSON` (src/services/service_file.h). It is not in a SINTRAN user's folder, so no
+SINTRAN program sees it. A fresh root gets:
+
+```
+{
+  "name": "SSH",
+  "program": "SINTRANX:SSH",
+  "start": "manual",
+  "after": [],
+  "parameters": {
+    "port": "22",
+    "address": "127.0.0.1"
+  },
+  "comment": ""
+}
+```
+
+- `start`: `boot` (starts when sintranx starts), `manual` (only by hand; the default, so the server
+  is off on a fresh root) or `disabled` (never, also not from the command line).
+- `parameters.port`: the port it listens on, 1 to 65535. The default is 22, the standard ssh port.
+  On Linux a port below 1024 needs extra rights (root, or the program given CAP_NET_BIND_SERVICE);
+  without them choose a port of 1024 or above, such as 2222.
+- `parameters.address`: the host address it listens on; 127.0.0.1 (the default) is this machine
+  only, 0.0.0.0 every network the machine is on.
+- `comment`: free text for the people who run the machine.
+
+Change them in the Services window (Settings: `port=2222 address=127.0.0.1`, then Set; `name=`
+takes a parameter away; Comment: a line of text, then Set) or with the MCP tools
+`service_set_settings` and `service_set_comment`. A running server keeps its port until it is
+restarted; every start reads the record again. Only SYSTEM may change them.
+
+When the port cannot be opened the start fails, nothing else is tried, and the Services window shows
+the service as `failed`, with the reason in plain words in its note and in the log, for example
+`FAILED: another program already uses port 22 on 127.0.0.1` or `FAILED: port 22 on 127.0.0.1 needs
+extra rights: ...`.
+
+Older roots: an old `SINTRANX/services/SSH.SRVC` or `(SYSTEM)SSH:SRVC` (KEY=VALUE lines) is read once
+when sintranx starts and written again as `SSH.json`; the old file is then deleted.
 
 ## Start it and reach it
 
 ```
-build/sintranx --root <root> --ssh                          port 2222, this machine only
-build/sintranx --root <root> --ssh --ssh-port 2022          another port
+build/sintranx --root <root> --ssh                          port 22, this machine only
+build/sintranx --root <root> --ssh --ssh-port 2222          another port, for this run
 build/sintranx --root <root> --ssh --ssh-address 0.0.0.0    reachable from the network
 ssh SYSTEM@localhost -p 2222
 ```
 
 `--ssh` is a shorthand for `--start-service=SSH` (see "Starting services from the command line" in
-`plan-rt-services.md`); `--ssh-port` and `--ssh-address` switch it on too. The log says where it listens and the host key's
-fingerprint; the client shows the same fingerprint at the first connection. When the port is taken
-the log says so and there is no ssh server: no other port is tried.
+`plan-rt-services.md`); `--ssh-port` and `--ssh-address` switch it on too and take the place of the
+record's port and address for this run, without changing the record. With any of these options
+the record's parameters are not used for that run: `--ssh` alone listens on port 22 at 127.0.0.1. The log says where it listens
+and the host key's fingerprint; the client shows the same fingerprint at the first connection. A
+record that says `disabled` refuses even then: the log says
+`--start-service=SSH: refused: service SSH is disabled` and the server does not start.
 
-Or as a setting, read once at the start when no ssh option is given: the SINTRAN file
-`(SYSTEM)SSH:SXCF`, on the host `SYSTEM/SSH.SXCF` in the root:
-
-```
-ON=YES
-PORT=2222
-ADDRESS=127.0.0.1
-```
-
+The old setting file `(SYSTEM)SSH:SXCF` (on the host `SYSTEM/SSH.SXCF`; lines `ON=YES`, `PORT=`,
+`ADDRESS=`) is read only once, when there is no `SSH.json` yet: `ON=YES` makes the new record
+`start: boot`, and its `PORT` and `ADDRESS` become the record's parameters. After that it is not read.
 The file is refused as a whole, with the reason in the log, for a line it cannot have, and when a
 user other than SYSTEM may write, append to or delete it.
-
-Whether it starts at boot is kept in its service record `SINTRANX/services/SSH.SRVC` in the SINTRAN
-root, beside `USERS.JSON` (src/services/service_file.h), not in `ON=`. At the first start without that file it is made from `ON=`: `START=BOOT` for `ON=YES`,
-else `START=MANUAL`; from then on `ON=` is not read for the boot, and the Services tool or the MCP tool
-service_set_mode changes `START=` (Automatic, Manual, Disabled). `PORT=` and `ADDRESS=` are still read
-at every start. `--ssh` (or `--start-service=SSH`) and the other options start it at that boot without
-changing the record. A record that says `DISABLED` refuses even then: the log says
-`--start-service=SSH: refused: service SSH is disabled` and the server does not start. MANUAL and BOOT
-records can be started this way.
 
 On WSL a client on Windows reaches it at localhost too (a connection was tried). Another machine on the
 network reaches it only when Windows hands the port on. Not tried here: `netsh interface portproxy

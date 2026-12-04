@@ -2244,6 +2244,33 @@ static int service_from_mcp(const UiRequest *r)
         return sx_svc_act(&s_svc_host, login_user_name(), SX_SVC_DEPENDS, r->name, r->answer,
                           false, r->out, r->outn);
     }
+    if (SDL_strcmp(r->user, "set_settings") == 0 || SDL_strcmp(r->user, "set_comment") == 0)
+    {
+        const SxSvcAction a = (r->user[4] == 's') ? SX_SVC_SETTINGS : SX_SVC_COMMENT;
+        return sx_svc_act(&s_svc_host, login_user_name(), a, r->name, r->answer, false, r->out,
+                          r->outn);
+    }
+    if (SDL_strcmp(r->user, "show") == 0)
+    {
+        /* The record as its file has it, then FAILED and why (sx_svc_detail's first part). */
+        SxServiceRecord rec;
+        if (SDL_strcasecmp(login_user_name(), SX_SERVICES_ADMIN) != 0 ||
+            sx_services_record(s_services, r->name, &rec) != 0)
+        {
+            (void)snprintf(r->out, r->outn, "no service %s, or the desktop's user is not %s",
+                           r->name, SX_SERVICES_ADMIN);
+            return -1;
+        }
+        char *json = sx_service_record_json_text(&rec);
+        char detail[512];
+        sx_svc_detail(s_services, r->name, detail, sizeof detail);
+        (void)snprintf(r->out, r->outn, "%s%s%s", (json != NULL) ? json : "",
+                       (SDL_strncmp(detail, "FAILED: ", 8) == 0) ? detail : "",
+                       (SDL_strncmp(detail, "FAILED: ", 8) == 0) ? "\n" : "");
+        const int rc = (json != NULL) ? 0 : -1;
+        free(json);
+        return rc;
+    }
     return service_stop_want(r->name, r->answer, r->out, r->outn);
 }
 

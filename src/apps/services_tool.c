@@ -105,6 +105,95 @@ static int stop_or_restart(const SxSvcHost *h, const char *user, SxSvcAction a, 
     return (a == SX_SVC_STOP) ? 0 : sx_services_start(h->services, name, user, why, whyn);
 }
 
+/* Room for the Settings text of a record: every parameter as name=value and a space. */
+#define SETTINGS_TEXT_MAX \
+    (SX_SERVICE_PARAMS_MAX * (SX_SERVICE_PARAM_NAME_MAX + SX_SERVICE_PARAM_VALUE_MAX + 2))
+
+/* "port=22 address=x": each pair set in turn; the first refusal stops (those before it are
+ * saved). */
+static int set_settings(const SxSvcHost *h, const char *user, const char *name, const char *value,
+                        char *why, size_t whyn)
+{
+    const char *p = (value != NULL) ? value : "";
+    int done = 0;
+    while (*p != '\0')
+    {
+        while (*p == ' ')
+        {
+            p++;
+        }
+        const char *end = p;
+        while (*end != ' ' && *end != '\0')
+        {
+            end++;
+        }
+        if (end == p)
+        {
+            break;
+        }
+        char pair[SX_SERVICE_PARAM_NAME_MAX + SX_SERVICE_PARAM_VALUE_MAX + 2];
+        const size_t len = (size_t)(end - p);
+        const char *eq = memchr(p, '=', len);
+        if (eq == NULL || eq == p || len >= sizeof pair)
+        {
+            (void)snprintf(why, whyn, "settings are name=value with spaces between, such as "
+                                      "port=2222 address=127.0.0.1");
+            return -1;
+        }
+        memcpy(pair, p, len);
+        pair[len] = '\0';
+        pair[eq - p] = '\0';
+        if (sx_services_set_param(h->services, name, user, pair, pair + (eq - p) + 1, why, whyn) !=
+            0)
+        {
+            return -1;
+        }
+        done++;
+        p = end;
+    }
+    if (done == 0)
+    {
+        (void)snprintf(why, whyn, "settings are name=value with spaces between, such as "
+                                  "port=2222 address=127.0.0.1");
+        return -1;
+    }
+    return 0;
+}
+
+void sx_svc_settings_text(const SxServiceRecord *r, char *out, size_t n)
+{
+    size_t used = 0;
+    out[0] = '\0';
+    for (size_t i = 0; r != NULL && i < r->param_count && used < n; i++)
+    {
+        const int w = snprintf(out + used, n - used, "%s%s=%s", (i > 0) ? " " : "",
+                               r->params[i].name, r->params[i].value);
+        used = (w > 0) ? used + (size_t)w : used;
+    }
+}
+
+void sx_svc_detail(SxServices *s, const char *name, char *out, size_t n)
+{
+    SxServiceRecord r;
+    out[0] = '\0';
+    if (sx_services_record(s, name, &r) != 0)
+    {
+        return;
+    }
+    char problem[256] = "";
+    char settings[SETTINGS_TEXT_MAX];
+    SxServiceState st = SX_SERVICE_STOPPED;
+    (void)sx_services_state(s, name, &st);
+    (void)sx_services_problem(s, name, problem, sizeof problem);
+    sx_svc_settings_text(&r, settings, sizeof settings);
+    (void)snprintf(out, n, "%s%s%sSettings: %s. Comment: %s.",
+                   (problem[0] != '\0' && st == SX_SERVICE_STOPPED) ? "FAILED: " : "",
+                   (st == SX_SERVICE_STOPPED) ? problem : "",
+                   (problem[0] != '\0' && st == SX_SERVICE_STOPPED) ? ". " : "",
+                   (settings[0] != '\0') ? settings : "none",
+                   (r.comment[0] != '\0') ? r.comment : "none");
+}
+
 int sx_svc_act(const SxSvcHost *h, const char *user, SxSvcAction a, const char *name,
                const char *value, bool asked, char *why, size_t whyn)
 {
@@ -128,6 +217,11 @@ int sx_svc_act(const SxSvcHost *h, const char *user, SxSvcAction a, const char *
     case SX_SVC_DEPENDS:
         return sx_services_set_after(h->services, name, user, (value != NULL) ? value : "", why,
                                      whyn);
+    case SX_SVC_SETTINGS:
+        return set_settings(h, user, name, value, why, whyn);
+    case SX_SVC_COMMENT:
+        return sx_services_set_comment(h->services, name, user, (value != NULL) ? value : "",
+                                       why, whyn);
     default:
         (void)snprintf(why, whyn, "an unknown action");
         return -1;
@@ -174,7 +268,7 @@ size_t sx_svc_rows(SxServices *s, char rows[][SX_SVC_ROW_MAX], size_t max)
         char deps[SX_SERVICE_AFTER_MAX * (SX_SERVICE_NAME_MAX + 1) + 2];
         depends_text(&r, deps, sizeof deps);
         (void)snprintf(rows[n], SX_SVC_ROW_MAX, "%-8s %-9s %-10s %s",
-                       r.name, (problem[0] != '\0' && st == SX_SERVICE_STOPPED) ? "refused"
+                       r.name, (problem[0] != '\0' && st == SX_SERVICE_STOPPED) ? "failed"
                                                                                 : STATES[st],
                        mode_word(r.start), deps);
         n++;
@@ -221,6 +315,10 @@ typedef struct
     uint32_t button[BUTTON_COUNT];
     uint32_t field;
     uint32_t set;
+    uint32_t settings;     /* the Settings field: name=value pairs */
+    uint32_t settings_set; /* its Set button */
+    uint32_t comment;      /* the Comment field */
+    uint32_t comment_set;  /* its Set button */
     uint32_t note;
     char rows[ROWS_MAX][SX_SVC_ROW_MAX];
     size_t row_count;
@@ -272,16 +370,20 @@ static void choose(Tool *t, uint32_t row)
     char deps[SX_SERVICE_AFTER_MAX * (SX_SERVICE_NAME_MAX + 1) + 2];
     depends_text(&r, deps, sizeof deps);
     sx_calls_set_text(&t->c, t->field, (strcmp(deps, "-") == 0) ? "" : deps);
-    char problem[256] = "";
-    (void)sx_services_problem(t->host.services, r.name, problem, sizeof problem);
-    sx_calls_set_text(&t->c, t->note, problem);
+    char settings[SETTINGS_TEXT_MAX];
+    sx_svc_settings_text(&r, settings, sizeof settings);
+    sx_calls_set_text(&t->c, t->settings, settings);
+    sx_calls_set_text(&t->c, t->comment, r.comment);
+    char detail[640];
+    sx_svc_detail(t->host.services, r.name, detail, sizeof detail);
+    sx_calls_set_text(&t->c, t->note, detail);
 }
 
 /* A button's action on the chosen service; a stop that ends more asks first. */
 static void act(Tool *t, SxSvcAction a)
 {
     char name[SX_SERVICE_NAME_MAX + 1];
-    char value[128] = "";
+    char value[SX_SERVICE_COMMENT_MAX + 8] = "";
     char why[640] = "";
     chosen_name(t, name, sizeof name);
     if (name[0] == '\0')
@@ -289,9 +391,12 @@ static void act(Tool *t, SxSvcAction a)
         sx_calls_set_text(&t->c, t->note, "Choose a service in the list first.");
         return;
     }
-    if (a == SX_SVC_DEPENDS)
+    if (a == SX_SVC_DEPENDS || a == SX_SVC_SETTINGS || a == SX_SVC_COMMENT)
     {
-        sx_calls_get_text(&t->c, t->field, value, sizeof value);
+        const uint32_t from = (a == SX_SVC_DEPENDS)    ? t->field
+                              : (a == SX_SVC_SETTINGS) ? t->settings
+                                                       : t->comment;
+        sx_calls_get_text(&t->c, from, value, sizeof value);
     }
     int rc = sx_svc_act(&t->host, t->user, a, name, value, false, why, sizeof why);
     if (rc == SX_SVC_ASK)
@@ -325,7 +430,9 @@ static bool make_window(Tool *t)
     const int run_y = list_y + list_h + gap + 4;
     const int mode_y = run_y + SX_CALLS_LINE;
     const int deps_y = mode_y + SX_CALLS_LINE;
-    const int note_y = deps_y + SX_CALLS_LINE + 4;
+    const int settings_y = deps_y + SX_CALLS_LINE;
+    const int comment_y = settings_y + SX_CALLS_LINE;
+    const int note_y = comment_y + SX_CALLS_LINE + 4;
     const int win_h = note_y + (NOTE_ROWS * rh) + m;
     const int controls_x = m + sx_calls_label_w("Start mode:") + (2 * gap);
     t->window = sx_calls_open(&t->c, win_w, win_h, SX_WIN_FLAG_MINIMISE, "Services");
@@ -336,13 +443,14 @@ static bool make_window(Tool *t)
                                           (SxRect){m + 7, head_y, 0, 0}, heading);
     t->list = sx_calls_create(&t->c, SX_WIN_LIST, t->window,
                               (SxRect){m, list_y, list_w, list_h}, "");
-    static const char *const ROW_LABELS[3] = {"Run:", "Start mode:", "Depends on:"};
-    const int row_y[3] = {run_y, mode_y, deps_y};
+    static const char *const ROW_LABELS[5] = {"Run:", "Start mode:", "Depends on:", "Settings:",
+                                              "Comment:"};
+    const int row_y[5] = {run_y, mode_y, deps_y, settings_y, comment_y};
     bool ok = t->window != 0 && head != 0 && t->list != 0;
-    for (int i = 0; i < 3; i++)
+    for (int i = 0; i < 5; i++)
     {
         ok = ok && sx_calls_create(&t->c, SX_WIN_LABEL, t->window,
-                                   (SxRect){m, row_y[i] + ((i == 2) ? 4 : 0), 0, 0},
+                                   (SxRect){m, row_y[i] + ((i >= 2) ? 4 : 0), 0, 0},
                                    ROW_LABELS[i]) != 0;
     }
     int x = controls_x;
@@ -361,8 +469,19 @@ static bool make_window(Tool *t)
                              (SxRect){controls_x + field_w + gap, deps_y, 0, 0}, "Set");
     t->note = sx_calls_create(&t->c, SX_WIN_LABEL, t->window,
                               (SxRect){m, note_y, win_w - (2 * m), NOTE_ROWS * rh},
-                              "Choose a service. Changes are saved in SINTRANX/services/NAME.SRVC.");
-    ok = ok && t->field != 0 && t->set != 0 && t->note != 0;
+                              "Choose a service. Changes are saved in SINTRANX/services/NAME.json.");
+    /* Settings and Comment: a field as wide as the room left after its Set button. */
+    const int wide_w = win_w - m - controls_x - gap - sx_calls_button_w("Set");
+    t->settings = sx_calls_create(&t->c, SX_WIN_TEXT_FIELD, t->window,
+                                  (SxRect){controls_x, settings_y, wide_w, 0}, "");
+    t->settings_set = sx_calls_create(&t->c, SX_WIN_BUTTON, t->window,
+                                      (SxRect){controls_x + wide_w + gap, settings_y, 0, 0}, "Set");
+    t->comment = sx_calls_create(&t->c, SX_WIN_TEXT_FIELD, t->window,
+                                 (SxRect){controls_x, comment_y, wide_w, 0}, "");
+    t->comment_set = sx_calls_create(&t->c, SX_WIN_BUTTON, t->window,
+                                     (SxRect){controls_x + wide_w + gap, comment_y, 0, 0}, "Set");
+    ok = ok && t->field != 0 && t->set != 0 && t->note != 0 && t->settings != 0 &&
+         t->settings_set != 0 && t->comment != 0 && t->comment_set != 0;
     for (size_t i = 0; i < BUTTON_COUNT; i++)
     {
         ok = ok && t->button[i] != 0;
@@ -401,6 +520,16 @@ static void tool_loop(Tool *t)
                  (ev.kind == SX_WIN_EV_ENTER && ev.element == t->field))
         {
             act(t, SX_SVC_DEPENDS);
+        }
+        else if ((ev.kind == SX_WIN_EV_CLICK && ev.element == t->settings_set) ||
+                 (ev.kind == SX_WIN_EV_ENTER && ev.element == t->settings))
+        {
+            act(t, SX_SVC_SETTINGS);
+        }
+        else if ((ev.kind == SX_WIN_EV_CLICK && ev.element == t->comment_set) ||
+                 (ev.kind == SX_WIN_EV_ENTER && ev.element == t->comment))
+        {
+            act(t, SX_SVC_COMMENT);
         }
         for (size_t i = 0; ev.kind == SX_WIN_EV_CLICK && i < BUTTON_COUNT; i++)
         {

@@ -167,12 +167,27 @@ static void test_record_files(void)
     CHECK(sx_service_files_load(f, "SSH", &got, why, sizeof why) == 0); /* none yet */
     CHECK(sx_service_files_save(f, &r, why, sizeof why) == 0);
     char text[512];
-    get(&w, "SINTRANX/services/SSH.SRVC", text, sizeof text);
-    CHECK(strcmp(text, "NAME=SSH\r\nPROGRAM=SINTRANX:SSH\r\nSTART=BOOT\r\nAFTER=\r\n") == 0);
+    get(&w, "SINTRANX/services/SSH.json", text, sizeof text);
+    CHECK(strstr(text, "\"name\": \"SSH\"") != NULL);
+    CHECK(strstr(text, "\"program\": \"SINTRANX:SSH\"") != NULL);
+    CHECK(strstr(text, "\"start\": \"boot\"") != NULL);
+    CHECK(!there(&w, "SINTRANX/services/SSH.SRVC"));
     CHECK(!there(&w, "SYSTEM/SSH.SRVC"));
     CHECK(!there(&w, "SYSTEM/SSH.SRVC.xat"));
     CHECK(sx_service_files_load(f, "SSH", &got, why, sizeof why) == 1);
     CHECK(got.start == SX_SERVICE_BOOT && strcmp(got.program, "SINTRANX:SSH") == 0);
+    /* Parameters and a comment are kept. */
+    char pwhy[128];
+    CHECK(sx_service_param_set(&r, "port", "2222", pwhy, sizeof pwhy) == 0);
+    CHECK(sx_service_param_set(&r, "address", "0.0.0.0", pwhy, sizeof pwhy) == 0);
+    (void)snprintf(r.comment, sizeof r.comment, "open to the lab \"net\"");
+    CHECK(sx_service_files_save(f, &r, why, sizeof why) == 0);
+    get(&w, "SINTRANX/services/SSH.json", text, sizeof text);
+    CHECK(strstr(text, "\"port\": \"2222\"") != NULL);
+    SxServiceRecord p = {.what = "ssh server"};
+    CHECK(sx_service_files_load(f, "SSH", &p, why, sizeof why) == 1);
+    CHECK(p.param_count == 2 && strcmp(sx_service_param(&p, "address"), "0.0.0.0") == 0);
+    CHECK(strcmp(p.comment, "open to the lab \"net\"") == 0);
     /* Saved again over the old one: the new text. */
     r.start = SX_SERVICE_DISABLED;
     (void)snprintf(r.after[0], sizeof r.after[0], "NET");
@@ -181,9 +196,19 @@ static void test_record_files(void)
     CHECK(sx_service_files_load(f, "SSH", &got, why, sizeof why) == 1);
     CHECK(got.start == SX_SERVICE_DISABLED && got.after_count == 1);
     /* Its NAME is another than the file's. */
-    put(&w, "SINTRANX/services/NET.SRVC", "NAME=SSH\nPROGRAM=SINTRANX:SSH\n");
+    put(&w, "SINTRANX/services/NET.json", "{\"name\": \"SSH\", \"program\": \"SINTRANX:SSH\"}");
     CHECK(sx_service_files_load(f, "NET", &got, why, sizeof why) == -1);
     CHECK(strstr(why, "NET") != NULL);
+    /* Not JSON, an unknown key, a bad start: refused by name. */
+    put(&w, "SINTRANX/services/NET.json", "NAME=NET");
+    CHECK(sx_service_files_load(f, "NET", &got, why, sizeof why) == -1);
+    put(&w, "SINTRANX/services/NET.json",
+        "{\"name\": \"NET\", \"program\": \"SINTRANX:NET\", \"colour\": \"red\"}");
+    CHECK(sx_service_files_load(f, "NET", &got, why, sizeof why) == -1);
+    CHECK(strstr(why, "colour") != NULL);
+    put(&w, "SINTRANX/services/NET.json",
+        "{\"name\": \"NET\", \"program\": \"SINTRANX:NET\", \"start\": \"sometimes\"}");
+    CHECK(sx_service_files_load(f, "NET", &got, why, sizeof why) == -1);
     /* The store adapter writes the same way. */
     SxServiceRecord n = {.name = "NET", .what = "net", .program = "SINTRANX:NET"};
     CHECK(sx_service_files_store(f, &n, why, sizeof why) == 0);
@@ -206,8 +231,9 @@ static void test_record_move(void)
     CHECK(!there(&w, "SYSTEM/SSH.SRVC"));
     CHECK(!there(&w, "SYSTEM/SSH.SRVC.xat"));
     char text[512];
-    get(&w, "SINTRANX/services/SSH.SRVC", text, sizeof text);
-    CHECK(strcmp(text, "NAME=SSH\r\nPROGRAM=SINTRANX:SSH\r\nSTART=BOOT\r\nAFTER=\r\n") == 0);
+    get(&w, "SINTRANX/services/SSH.json", text, sizeof text);
+    CHECK(strstr(text, "\"start\": \"boot\"") != NULL);
+    CHECK(!there(&w, "SINTRANX/services/SSH.SRVC"));
     char why[512] = "";
     SxServiceRecord got = {.what = "ssh server"};
     CHECK(sx_service_files_load(f, "SSH", &got, why, sizeof why) == 1);
@@ -219,11 +245,23 @@ static void test_record_move(void)
     f = sx_service_files_open(w.r);
     CHECK(f != NULL);
     CHECK(!there(&w, "SYSTEM/SSH.SRVC"));
-    get(&w, "SINTRANX/services/SSH.SRVC", text, sizeof text);
-    CHECK(strstr(text, "START=BOOT") != NULL);
+    get(&w, "SINTRANX/services/SSH.json", text, sizeof text);
+    CHECK(strstr(text, "\"start\": \"boot\"") != NULL);
+    sx_service_files_close(f);
+    /* An old KEY=VALUE file in the services folder (sintranx f21f53f wrote them there) is read
+     * once and written again as JSON; the old file goes. A bad one is left as it is. */
+    put(&w, "SINTRANX/services/NET.SRVC", "NAME=NET\r\nPROGRAM=SINTRANX:NET\r\nSTART=MANUAL\r\n");
+    put(&w, "SINTRANX/services/BAD.SRVC", "NAME=BAD\r\nCOLOUR=RED\r\n");
+    f = sx_service_files_open(w.r);
+    CHECK(f != NULL);
+    CHECK(!there(&w, "SINTRANX/services/NET.SRVC"));
+    CHECK(there(&w, "SINTRANX/services/NET.json"));
+    CHECK(there(&w, "SINTRANX/services/BAD.SRVC") && !there(&w, "SINTRANX/services/BAD.json"));
+    CHECK(sx_service_files_load(f, "NET", &got, why, sizeof why) == 1);
+    CHECK(got.start == SX_SERVICE_MANUAL && strcmp(got.program, "SINTRANX:NET") == 0);
     /* A file in SYSTEM's folder made later is not a record: not read. */
-    put(&w, "SYSTEM/NET.SRVC", "NAME=NET\nPROGRAM=SINTRANX:NET\n");
-    CHECK(sx_service_files_load(f, "NET", &got, why, sizeof why) == 0);
+    put(&w, "SYSTEM/LATE.SRVC", "NAME=LATE\nPROGRAM=SINTRANX:LATE\n");
+    CHECK(sx_service_files_load(f, "LATE", &got, why, sizeof why) == 0);
     sx_service_files_close(f);
     world_down(&w);
 }
@@ -292,6 +330,52 @@ static void test_tool_system_band(void)
     CHECK(sx_services_tool_program()->system);
 }
 
+static int svc_fail(void *ctx, char *where, size_t wheren, char *why, size_t whyn)
+{
+    (void)ctx;
+    (void)where;
+    (void)wheren;
+    (void)snprintf(why, whyn, "another program already uses port 22 on 127.0.0.1");
+    return -1;
+}
+
+/* Settings in the tool: "name=value" pairs set (an empty value takes one away), a comment, the
+ * text the window shows; a service whose start failed shows "failed" and the reason. */
+static void test_tool_settings(void)
+{
+    SxServices *s = sx_services_create(NULL);
+    char why[512];
+    SxServiceRecord r = {.name = "SSH", .what = "ssh server", .start = SX_SERVICE_MANUAL};
+    const SxServiceOps ops = {svc_fail, svc_stop, NULL, NULL};
+    CHECK(sx_services_add(s, &r, &ops, why, sizeof why) == 0);
+    const SxServiceStore store = {save_ok, NULL};
+    sx_services_set_store(s, &store);
+    const SxSvcHost h = {.services = s, .stop = NULL, .ctx = NULL};
+    CHECK(sx_svc_act(&h, "SYSTEM", SX_SVC_SETTINGS, "SSH", "port=2222 address=0.0.0.0", false,
+                     why, sizeof why) == 0);
+    CHECK(sx_services_record(s, "SSH", &r) == 0 && r.param_count == 2);
+    char text[256];
+    sx_svc_settings_text(&r, text, sizeof text);
+    CHECK(strcmp(text, "port=2222 address=0.0.0.0") == 0);
+    CHECK(sx_svc_act(&h, "SYSTEM", SX_SVC_SETTINGS, "SSH", "address=", false, why,
+                     sizeof why) == 0);
+    CHECK(sx_services_record(s, "SSH", &r) == 0 && r.param_count == 1);
+    CHECK(sx_svc_act(&h, "SYSTEM", SX_SVC_SETTINGS, "SSH", "port", false, why, sizeof why) == -1);
+    CHECK(strstr(why, "name=value") != NULL);
+    CHECK(sx_svc_act(&h, "GUEST", SX_SVC_SETTINGS, "SSH", "port=1", false, why, sizeof why) == -1);
+    CHECK(sx_svc_act(&h, "SYSTEM", SX_SVC_COMMENT, "SSH", "lab only", false, why, sizeof why) ==
+          0);
+    CHECK(sx_services_record(s, "SSH", &r) == 0 && strcmp(r.comment, "lab only") == 0);
+    /* The start fails: the row says failed, the detail FAILED and why, in plain words. */
+    CHECK(sx_svc_act(&h, "SYSTEM", SX_SVC_START, "SSH", "", false, why, sizeof why) == -1);
+    char rows[2][SX_SVC_ROW_MAX];
+    CHECK(sx_svc_rows(s, rows, 2) == 1 && strstr(rows[0], "failed") != NULL);
+    sx_svc_detail(s, "SSH", text, sizeof text);
+    CHECK(strstr(text, "FAILED: another program already uses port 22") != NULL);
+    CHECK(strstr(text, "port=2222") != NULL && strstr(text, "lab only") != NULL);
+    sx_services_destroy(s);
+}
+
 static void test_tool_actions(void)
 {
     SxServices *s = sx_services_create(NULL);
@@ -353,6 +437,7 @@ const TestCase svcadmin_tests[] = {
     {"record_text", test_record_text},
     {"record_files", test_record_files},
     {"record_move", test_record_move},
+    {"tool_settings", test_tool_settings},
     {"tool_actions", test_tool_actions},
     {"tool_system_band", test_tool_system_band},
     {NULL, NULL},

@@ -22,6 +22,7 @@
 
 #include <SDL3/SDL.h>
 
+#include "cJSON.h"
 #include "console.h"
 #include "mon_file_table.h"
 
@@ -210,6 +211,225 @@ int sx_service_record_format(const SxServiceRecord *r, char *text, size_t n)
     return (w < 0 || (size_t)w >= n) ? -1 : w;
 }
 
+/* ---- the JSON form ---- */
+
+/* A string member into out (max room); -1 when it is there and not a string or too long. */
+static int json_text(const cJSON *o, const char *key, char *out, size_t room, char *why,
+                     size_t whyn)
+{
+    const cJSON *v = cJSON_GetObjectItemCaseSensitive(o, key);
+    if (v == NULL)
+    {
+        return 0;
+    }
+    if (!cJSON_IsString(v) || strlen(v->valuestring) >= room)
+    {
+        (void)snprintf(why, whyn, "\"%s\" is not a string of at most %zu characters", key,
+                       room - 1);
+        return -1;
+    }
+    (void)snprintf(out, room, "%s", v->valuestring);
+    return 1;
+}
+
+int sx_service_record_json(const char *text, size_t n, SxServiceRecord *out, char *why,
+                           size_t whyn)
+{
+    static const char *const KEYS[] = {"name", "program", "start", "after", "parameters",
+                                       "comment"};
+    if (text == NULL || out == NULL || why == NULL || whyn == 0 || n > SX_SERVICE_FILE_MAX)
+    {
+        return -1;
+    }
+    cJSON *root = cJSON_ParseWithLength(text, n);
+    if (root == NULL || !cJSON_IsObject(root))
+    {
+        (void)snprintf(why, whyn, "not a JSON object");
+        cJSON_Delete(root);
+        return -1;
+    }
+    SxServiceRecord r = {.start = SX_SERVICE_MANUAL};
+    (void)snprintf(r.what, sizeof r.what, "%s", out->what);
+    int rc = 0;
+    const cJSON *item;
+    cJSON_ArrayForEach(item, root)
+    {
+        bool known = false;
+        for (size_t i = 0; i < sizeof KEYS / sizeof KEYS[0]; i++)
+        {
+            known = known || strcmp(item->string, KEYS[i]) == 0;
+        }
+        if (!known)
+        {
+            (void)snprintf(why, whyn, "an unknown key \"%s\"", item->string);
+            rc = -1;
+            break;
+        }
+    }
+    char start[16] = "manual";
+    if (rc == 0 && (json_text(root, "name", r.name, sizeof r.name, why, whyn) != 1 ||
+                    json_text(root, "program", r.program, sizeof r.program, why, whyn) != 1))
+    {
+        if (why[0] == '\0')
+        {
+            (void)snprintf(why, whyn, "\"name\" and \"program\" are needed");
+        }
+        rc = -1;
+    }
+    if (rc == 0 && (json_text(root, "start", start, sizeof start, why, whyn) < 0 ||
+                    json_text(root, "comment", r.comment, sizeof r.comment, why, whyn) < 0))
+    {
+        rc = -1;
+    }
+    if (rc == 0)
+    {
+        r.start = (strcmp(start, "boot") == 0)       ? SX_SERVICE_BOOT
+                  : (strcmp(start, "disabled") == 0) ? SX_SERVICE_DISABLED
+                                                     : SX_SERVICE_MANUAL;
+        if (strcmp(start, "boot") != 0 && strcmp(start, "manual") != 0 &&
+            strcmp(start, "disabled") != 0)
+        {
+            (void)snprintf(why, whyn, "\"start\" is \"%s\", not boot, manual or disabled", start);
+            rc = -1;
+        }
+    }
+    const cJSON *after = cJSON_GetObjectItemCaseSensitive(root, "after");
+    if (rc == 0 && after != NULL)
+    {
+        const cJSON *a;
+        rc = cJSON_IsArray(after) ? 0 : -1;
+        cJSON_ArrayForEach(a, after)
+        {
+            if (rc != 0 || !cJSON_IsString(a) || strlen(a->valuestring) > SX_SERVICE_NAME_MAX ||
+                r.after_count >= SX_SERVICE_AFTER_MAX)
+            {
+                rc = -1;
+                break;
+            }
+            (void)snprintf(r.after[r.after_count++], sizeof r.after[0], "%s", a->valuestring);
+        }
+        if (rc != 0)
+        {
+            (void)snprintf(why, whyn, "\"after\" is not a list of service names");
+        }
+    }
+    const cJSON *params = cJSON_GetObjectItemCaseSensitive(root, "parameters");
+    if (rc == 0 && params != NULL)
+    {
+        const cJSON *p;
+        rc = cJSON_IsObject(params) ? 0 : -1;
+        if (rc != 0)
+        {
+            (void)snprintf(why, whyn, "\"parameters\" is not an object");
+        }
+        cJSON_ArrayForEach(p, params)
+        {
+            char num[24];
+            const char *v = cJSON_IsString(p) ? p->valuestring : NULL;
+            if (rc == 0 && cJSON_IsNumber(p) && p->valuedouble >= 0 &&
+                p->valuedouble == (double)(long)p->valuedouble)
+            {
+                (void)snprintf(num, sizeof num, "%ld", (long)p->valuedouble);
+                v = num;
+            }
+            if (rc == 0 && (v == NULL || v[0] == '\0'))
+            {
+                (void)snprintf(why, whyn, "parameter \"%s\" is not a string or whole number",
+                               p->string);
+                rc = -1;
+            }
+            if (rc == 0 && sx_service_param_set(&r, p->string, v, why, whyn) != 0)
+            {
+                rc = -1;
+            }
+        }
+    }
+    cJSON_Delete(root);
+    if (rc == 0 && r.what[0] == '\0')
+    {
+        (void)snprintf(r.what, sizeof r.what, "%s", r.name);
+    }
+    if (rc == 0 && sx_service_record_check(&r, why, whyn) != 0)
+    {
+        rc = -1;
+    }
+    if (rc != 0)
+    {
+        return -1;
+    }
+    (void)snprintf(r.what, sizeof r.what, "%s", out->what);
+    *out = r;
+    return 0;
+}
+
+char *sx_service_record_json_text(const SxServiceRecord *r)
+{
+    if (r == NULL)
+    {
+        return NULL;
+    }
+    cJSON *o = cJSON_CreateObject();
+    cJSON *after = cJSON_CreateArray();
+    cJSON *params = cJSON_CreateObject();
+    bool ok = o != NULL && after != NULL && params != NULL;
+    for (size_t i = 0; ok && i < r->after_count && i < SX_SERVICE_AFTER_MAX; i++)
+    {
+        ok = cJSON_AddItemToArray(after, cJSON_CreateString(r->after[i]));
+    }
+    for (size_t i = 0; ok && i < r->param_count && i < SX_SERVICE_PARAMS_MAX; i++)
+    {
+        ok = cJSON_AddStringToObject(params, r->params[i].name, r->params[i].value) != NULL;
+    }
+    ok = ok && cJSON_AddStringToObject(o, "name", r->name) != NULL &&
+         cJSON_AddStringToObject(o, "program", r->program) != NULL &&
+         cJSON_AddStringToObject(o, "start", sx_service_start_word(r->start)) != NULL &&
+         cJSON_AddItemToObject(o, "after", after);
+    after = ok ? NULL : after;
+    ok = ok && cJSON_AddItemToObject(o, "parameters", params);
+    params = ok ? NULL : params;
+    ok = ok && cJSON_AddStringToObject(o, "comment", r->comment) != NULL;
+    char *text = ok ? cJSON_Print(o) : NULL;
+    cJSON_Delete(after);
+    cJSON_Delete(params);
+    cJSON_Delete(o);
+    if (text == NULL)
+    {
+        return NULL;
+    }
+    /* cJSON indents with tabs and writes "key":\tvalue; the file is for people too: two spaces
+     * and "key": value. */
+    size_t len = strlen(text);
+    char *nice = malloc(len * 2 + 2);
+    if (nice == NULL)
+    {
+        cJSON_free(text);
+        return NULL;
+    }
+    size_t k = 0;
+    for (size_t i = 0; i < len; i++)
+    {
+        const bool lead = (i == 0 || text[i - 1] == '\n' || (k > 0 && nice[k - 1] == ' ' &&
+                                                               (i > 0 && text[i - 1] == '\t')));
+        if (text[i] == '\t' && i > 0 && text[i - 1] == ':')
+        {
+            nice[k++] = ' ';
+        }
+        else if (text[i] == '\t' && lead)
+        {
+            nice[k++] = ' ';
+            nice[k++] = ' ';
+        }
+        else
+        {
+            nice[k++] = text[i];
+        }
+    }
+    nice[k++] = '\n';
+    nice[k] = '\0';
+    cJSON_free(text);
+    return nice;
+}
+
 /* ---- the files ---- */
 
 /*
@@ -219,6 +439,8 @@ int sx_service_record_format(const SxServiceRecord *r, char *text, size_t n)
  * (SYSTEM)NAME:SRVC; open moves any such file here once (move_call).
  */
 #define SERVICES_DIR "SINTRANX/services"
+#define RECORD_TYPE  "json"            /* NAME.json, a JSON object (sx_service_record_json) */
+#define OLD_TYPE     SX_SERVICE_FILE_TYPE /* NAME.SRVC, the KEY=VALUE form read once */
 #define OLD_FOLDER   "SYSTEM" /* where an older sintranx kept them */
 
 struct SxServiceFiles
@@ -229,11 +451,18 @@ struct SxServiceFiles
     char dir[1024]; /* <root>/SINTRANX/services */
 };
 
-/* "<dir>/NAME.SRVC" into out. 0, or -1 when it does not fit. */
+/* "<dir>/NAME.<type>" into out. 0, or -1 when it does not fit. */
+static int typed_path(const SxServiceFiles *f, const char *name, const char *type, char *out,
+                      size_t n)
+{
+    const int w = snprintf(out, n, "%s/%s.%s", f->dir, name, type);
+    return (w < 0 || (size_t)w >= n) ? -1 : 0;
+}
+
+/* "<dir>/NAME.json" into out. */
 static int record_path(const SxServiceFiles *f, const char *name, char *out, size_t n)
 {
-    const int w = snprintf(out, n, "%s/%s.%s", f->dir, name, SX_SERVICE_FILE_TYPE);
-    return (w < 0 || (size_t)w >= n) ? -1 : 0;
+    return typed_path(f, name, RECORD_TYPE, out, n);
 }
 
 /* mkdir -p for <root>/SINTRANX/services. 0, or -1. */
@@ -332,11 +561,16 @@ static int move_call(void *arg)
         char to[1100];
         char text[SX_SERVICE_FILE_MAX];
         (void)snprintf(from, sizeof from, "%s/%s", folder, e->d_name);
-        if (record_path(j->f, name, to, sizeof to) != 0)
+        char json[1100];
+        if (typed_path(j->f, name, OLD_TYPE, to, sizeof to) != 0 ||
+            record_path(j->f, name, json, sizeof json) != 0)
         {
             continue;
         }
-        const long had = read_host(to, text, sizeof text);
+        /* Already there in either form: that one wins. Else the old text goes in NAME.SRVC and
+         * convert_old_records makes it JSON. */
+        long had = read_host(json, text, sizeof text);
+        had = (had == -1) ? read_host(to, text, sizeof text) : had;
         const long n = (had == -1) ? read_host(from, text, sizeof text) : 0;
         if (had == -1 && (n < 0 || write_host(to, text, (size_t)n) != 0))
         {
@@ -361,6 +595,61 @@ static int move_call(void *arg)
     }
     (void)closedir(d);
     return 0;
+}
+
+/* Every NAME.SRVC in the services folder (the KEY=VALUE form, also those move_call just put
+ * there) is read once and written again as NAME.json; then the old file is deleted. A record
+ * already in NAME.json wins and the old file just goes. A file that cannot be read is left as
+ * it is and said in the log. */
+static void convert_old_records(SxServiceFiles *f)
+{
+    DIR *d = opendir(f->dir);
+    if (d == NULL)
+    {
+        return;
+    }
+    const struct dirent *e;
+    while ((e = readdir(d)) != NULL)
+    {
+        const char *dot = strchr(e->d_name, '.');
+        const size_t len = (dot != NULL) ? (size_t)(dot - e->d_name) : 0;
+        if (dot == NULL || len == 0 || len > SX_SERVICE_NAME_MAX || strcmp(dot + 1, OLD_TYPE) != 0)
+        {
+            continue;
+        }
+        char name[SX_SERVICE_NAME_MAX + 1];
+        memcpy(name, e->d_name, len);
+        name[len] = '\0';
+        char from[1100];
+        char to[1100];
+        char text[SX_SERVICE_FILE_MAX];
+        if (typed_path(f, name, OLD_TYPE, from, sizeof from) != 0 ||
+            record_path(f, name, to, sizeof to) != 0)
+        {
+            continue;
+        }
+        if (read_host(to, text, sizeof text) == -1)
+        {
+            const long n = read_host(from, text, sizeof text);
+            SxServiceRecord rec = {.what = "x"};
+            char why[256] = "";
+            char *json = NULL;
+            if (n < 0 || sx_service_record_text(text, (size_t)n, &rec, why, sizeof why) != 0 ||
+                (json = sx_service_record_json_text(&rec)) == NULL ||
+                write_host(to, json, strlen(json)) != 0)
+            {
+                SDL_Log("services: %s/%s not made JSON, left as it is: %s", SERVICES_DIR,
+                        e->d_name, why);
+                free(json);
+                continue;
+            }
+            free(json);
+        }
+        (void)remove(from);
+        SDL_Log("services: %s/%s.%s read and written as %s.%s", SERVICES_DIR, name, OLD_TYPE, name,
+                RECORD_TYPE);
+    }
+    (void)closedir(d);
 }
 
 SxServiceFiles *sx_service_files_open(SxRunner *r)
@@ -391,6 +680,7 @@ SxServiceFiles *sx_service_files_open(SxRunner *r)
     MoveJob mj = {f};
     int rc = 0;
     (void)sx_session_kernel_call(r, f->session, move_call, &mj, &rc);
+    convert_old_records(f);
     return f;
 }
 
@@ -426,7 +716,7 @@ int sx_service_files_load(SxServiceFiles *f, const char *name, SxServiceRecord *
     if (record_path(f, name, path, sizeof path) != 0)
     {
         (void)snprintf(why, whyn, "%s/%s.%s: the path is too long", SERVICES_DIR, name,
-                       SX_SERVICE_FILE_TYPE);
+                       RECORD_TYPE);
         return -1;
     }
     const long n = read_host(path, text, sizeof text);
@@ -436,7 +726,7 @@ int sx_service_files_load(SxServiceFiles *f, const char *name, SxServiceRecord *
     }
     SxServiceRecord r = *out;
     char because[256] = "";
-    int rc = (n < 0) ? -1 : sx_service_record_text(text, (size_t)n, &r, because, sizeof because);
+    int rc = (n < 0) ? -1 : sx_service_record_json(text, (size_t)n, &r, because, sizeof because);
     if (n < 0)
     {
         (void)snprintf(because, sizeof because, "it cannot be read or is longer than %d bytes",
@@ -449,8 +739,7 @@ int sx_service_files_load(SxServiceFiles *f, const char *name, SxServiceRecord *
     }
     if (rc != 0)
     {
-        (void)snprintf(why, whyn, "%s/%s.%s: %s", SERVICES_DIR, name, SX_SERVICE_FILE_TYPE,
-                       because);
+        (void)snprintf(why, whyn, "%s/%s.%s: %s", SERVICES_DIR, name, RECORD_TYPE, because);
         return -1;
     }
     *out = r;
@@ -468,19 +757,22 @@ int sx_service_files_save(SxServiceFiles *f, const SxServiceRecord *r, char *why
         return -1;
     }
     why[0] = '\0';
-    char text[SX_SERVICE_FILE_MAX];
     char path[1100];
-    const int n = sx_service_record_format(r, text, sizeof text);
-    if (n < 0 || record_path(f, r->name, path, sizeof path) != 0)
+    char *text = sx_service_record_json_text(r);
+    if (text == NULL || strlen(text) > SX_SERVICE_FILE_MAX ||
+        record_path(f, r->name, path, sizeof path) != 0)
     {
-        (void)snprintf(why, whyn, "%s/%s.%s: the record is too long", SERVICES_DIR, r->name,
-                       SX_SERVICE_FILE_TYPE);
+        (void)snprintf(why, whyn, "%s/%s.%s: the record is too long or out of memory",
+                       SERVICES_DIR, r->name, RECORD_TYPE);
+        free(text);
         return -1;
     }
-    if (write_host(path, text, (size_t)n) != 0)
+    const int bad = write_host(path, text, strlen(text));
+    free(text);
+    if (bad != 0)
     {
-        (void)snprintf(why, whyn, "%s/%s.%s: not written: %s", SERVICES_DIR, r->name,
-                       SX_SERVICE_FILE_TYPE, strerror(errno));
+        (void)snprintf(why, whyn, "%s/%s.%s: not written: %s", SERVICES_DIR, r->name, RECORD_TYPE,
+                       strerror(errno));
         return -1;
     }
     return 0;

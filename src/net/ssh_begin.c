@@ -9,6 +9,7 @@
  * See the LICENSE file in the repository root.
  */
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 #include <SDL3/SDL.h>
@@ -77,7 +78,8 @@ SxSsh *sx_ssh_begin(int argc, char *const argv[], const SxSshHost *host)
 static struct
 {
     SxSshHost host;
-    SxSshOptions given; /* from the command line */
+    SxServices *services; /* where the record is read at each start */
+    SxSshOptions given;   /* from the command line */
     bool from_line;     /* the command line asked for the server */
     SxSsh *ssh;
 } s_service;
@@ -86,10 +88,24 @@ static int service_start(void *ctx, char *where, size_t wheren, char *why, size_
 {
     (void)ctx;
     SxSshOptions opt = s_service.given;
-    if (!s_service.from_line && s_service.host.runner != NULL &&
-        sx_ssh_setting(sx_runner_kernel(s_service.host.runner), &opt, why, whyn) != 0)
+    SxServiceRecord r;
+    if (!s_service.from_line && sx_services_record(s_service.services, SX_SSH_SERVICE, &r) == 0)
     {
-        return -1;
+        /* The record's parameters (checked when set: whole port 1 to 65535, an address). */
+        const char *port = sx_service_param(&r, "port");
+        const char *address = sx_service_param(&r, "address");
+        char *end = NULL;
+        const unsigned long p = (port != NULL) ? strtoul(port, &end, 10) : SX_SSH_PORT;
+        if (port != NULL && (end == port || *end != '\0' || p == 0 || p > 65535))
+        {
+            (void)snprintf(why, whyn, "the port parameter \"%s\" is not a port (1 to 65535)",
+                           port);
+            SDL_Log("ssh: not started: %s", why);
+            return -1;
+        }
+        opt.port = (unsigned)p;
+        (void)snprintf(opt.address, sizeof opt.address, "%s",
+                       (address != NULL) ? address : SX_SSH_ADDRESS);
     }
     s_service.ssh = sx_ssh_start(&opt, &s_service.host, why, whyn);
     if (s_service.ssh == NULL)
@@ -133,7 +149,7 @@ static size_t service_users(void *ctx, char *names, size_t size)
     return count;
 }
 
-/* The ssh server's record: SINTRANX/services/SSH.SRVC in the root; made once from SSH:SXCF ON=
+/* The ssh server's record: SINTRANX/services/SSH.json in the root; made once from SSH:SXCF ON=
  * when there is none. */
 static void service_record(SxServiceFiles *files, const SxSshHost *host, SxServiceRecord *r)
 {
@@ -143,7 +159,7 @@ static void service_record(SxServiceFiles *files, const SxSshHost *host, SxServi
                                     : 0;
     if (got == 1 && strcmp(r->program, SX_SSH_PROGRAM) != 0)
     {
-        SDL_Log("ssh: SINTRANX/services/SSH.SRVC: PROGRAM is %s, not %s; not started at boot",
+        SDL_Log("ssh: SINTRANX/services/SSH.json: PROGRAM is %s, not %s; not started at boot",
                 r->program, SX_SSH_PROGRAM);
     }
     if (got == 1)
@@ -165,13 +181,21 @@ static void service_record(SxServiceFiles *files, const SxSshHost *host, SxServi
         setting.on = false;
     }
     r->start = setting.on ? SX_SERVICE_BOOT : SX_SERVICE_MANUAL;
+    /* port and address as SSH:SXCF gave them, else 22 and 127.0.0.1 (sx_ssh_options' default). */
+    char port[16];
+    (void)snprintf(port, sizeof port, "%u", setting.port);
+    if (sx_service_param_set(r, "port", port, why, sizeof why) != 0 ||
+        sx_service_param_set(r, "address", setting.address, why, sizeof why) != 0)
+    {
+        SDL_Log("ssh: %s", why);
+    }
     if (files != NULL && sx_service_files_save(files, r, why, sizeof why) != 0)
     {
-        SDL_Log("ssh: SINTRANX/services/SSH.SRVC not made: %s", why);
+        SDL_Log("ssh: SINTRANX/services/SSH.json not made: %s", why);
     }
     else if (files != NULL)
     {
-        SDL_Log("ssh: SINTRANX/services/SSH.SRVC made from SSH:SXCF: START=%s",
+        SDL_Log("ssh: SINTRANX/services/SSH.json made from SSH:SXCF: START=%s",
                 setting.on ? "BOOT" : "MANUAL");
     }
 }
@@ -190,6 +214,7 @@ int sx_ssh_service_add(SxServices *services, SxServiceFiles *files, int argc, ch
         return -1;
     }
     s_service.from_line = s_service.given.on;
+    s_service.services = services;
     s_service.host = *host;
     if (s_service.host.check == NULL)
     {

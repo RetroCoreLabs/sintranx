@@ -493,7 +493,43 @@ static void test_service_set(void)
     sx_services_destroy(s);
 }
 
+/* Settings: named parameters and a comment, changed by SYSTEM only, saved; a bad name or value
+ * refused, an empty value takes the parameter away; the record read back by name. */
+static void test_service_settings(void)
+{
+    SxServices *s = sx_services_create(NULL);
+    Ordered o[1];
+    memset(o, 0, sizeof o);
+    add_ordered(s, &o[0], "A", SX_SERVICE_MANUAL, NULL);
+    Store st = {0};
+    const SxServiceStore store = {store_save, &st};
+    sx_services_set_store(s, &store);
+    char why[256];
+    CHECK(sx_services_set_param(s, "A", "GUEST", "port", "2222", why, sizeof why) == -1);
+    CHECK(sx_services_set_param(s, "A", "SYSTEM", "port", "2222", why, sizeof why) == 0);
+    CHECK(st.saves == 1 && strcmp(sx_service_param(&st.last, "port"), "2222") == 0);
+    CHECK(sx_services_set_param(s, "A", "SYSTEM", "address", "127.0.0.1", why, sizeof why) == 0);
+    CHECK(sx_services_set_param(s, "A", "SYSTEM", "PORT", "22", why, sizeof why) == 0);
+    SxServiceRecord r;
+    CHECK(sx_services_record(s, "A", &r) == 0 && r.param_count == 2);
+    CHECK(strcmp(sx_service_param(&r, "port"), "22") == 0); /* names in small letters */
+    CHECK(sx_services_set_param(s, "A", "SYSTEM", "bad name", "1", why, sizeof why) == -1);
+    CHECK(sx_services_set_param(s, "A", "SYSTEM", "x", "a\nb", why, sizeof why) == -1);
+    CHECK(sx_services_set_param(s, "A", "SYSTEM", "address", "", why, sizeof why) == 0);
+    CHECK(sx_services_record(s, "A", &r) == 0 && r.param_count == 1);
+    CHECK(sx_service_param(&r, "address") == NULL);
+    CHECK(sx_services_set_comment(s, "A", "SYSTEM", "for the lab", why, sizeof why) == 0);
+    CHECK(strcmp(st.last.comment, "for the lab") == 0);
+    CHECK(sx_services_set_comment(s, "A", "GUEST", "x", why, sizeof why) == -1);
+    CHECK(sx_services_record(s, "NOPE", &r) == -1);
+    st.refuse = true;
+    CHECK(sx_services_set_param(s, "A", "SYSTEM", "port", "1", why, sizeof why) == -1);
+    CHECK(sx_services_record(s, "A", &r) == 0 && strcmp(sx_service_param(&r, "port"), "22") == 0);
+    sx_services_destroy(s);
+}
+
 const TestCase services_tests[] = {
+    {"service_settings", test_service_settings},
     {"service_record", test_service_record},
     {"service_boot", test_service_boot},
     {"service_stop_start", test_service_stop_start},

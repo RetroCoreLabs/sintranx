@@ -824,6 +824,57 @@ static int set_text(SxSsh *s, enum ssh_bind_options_e what, const char *value)
     return ssh_bind_options_set(s->bind, what, value);
 }
 
+int sx_ssh_port_problem(unsigned port, const char *address, char *why, size_t whyn)
+{
+    struct addrinfo hints = {.ai_family = AF_UNSPEC, .ai_socktype = SOCK_STREAM,
+                             .ai_flags = AI_NUMERICSERV | AI_PASSIVE};
+    struct addrinfo *list = NULL;
+    char service[16];
+    (void)snprintf(service, sizeof service, "%u", port);
+    if (address == NULL || getaddrinfo(address, service, &hints, &list) != 0 || list == NULL)
+    {
+        (void)snprintf(why, whyn, "%s is not an address of this machine",
+                       (address != NULL) ? address : "(none)");
+        return -1;
+    }
+    const int fd = socket(list->ai_family, list->ai_socktype, list->ai_protocol);
+    int err = (fd < 0) ? errno : 0;
+    if (fd >= 0)
+    {
+        const int one = 1; /* as the ssh library sets it */
+        (void)setsockopt(fd, SOL_SOCKET, SO_REUSEADDR, &one, sizeof one);
+        err = (bind(fd, list->ai_addr, list->ai_addrlen) != 0) ? errno : 0;
+        (void)close(fd);
+    }
+    freeaddrinfo(list);
+    if (err == 0)
+    {
+        return 0;
+    }
+    if (err == EADDRINUSE)
+    {
+        (void)snprintf(why, whyn, "another program already uses port %u on %s", port, address);
+    }
+    else if (err == EACCES || err == EPERM)
+    {
+        (void)snprintf(why, whyn,
+                       "port %u on %s needs extra rights: on Linux a port below 1024 may only be "
+                       "opened by root or a program given the right to (CAP_NET_BIND_SERVICE); "
+                       "choose a port of 1024 or above, such as 2222",
+                       port, address);
+    }
+    else if (err == EADDRNOTAVAIL)
+    {
+        (void)snprintf(why, whyn, "%s is not an address of this machine", address);
+    }
+    else
+    {
+        (void)snprintf(why, whyn, "port %u on %s cannot be opened: %s", port, address,
+                       strerror(err));
+    }
+    return -1;
+}
+
 /* Bind and listen. */
 static int listen_on(SxSsh *s, const SxSshOptions *opt, const char *key, char *why, size_t whyn)
 {
@@ -849,8 +900,12 @@ static int listen_on(SxSsh *s, const SxSshOptions *opt, const char *key, char *w
     }
     if (ssh_bind_listen(s->bind) != SSH_OK)
     {
-        (void)snprintf(why, whyn, "port %u on %s: %s", opt->port, opt->address,
-                       ssh_get_error(s->bind));
+        /* The plain reason when a test bind finds it; else the ssh library's words. */
+        if (sx_ssh_port_problem(opt->port, opt->address, why, whyn) == 0)
+        {
+            (void)snprintf(why, whyn, "port %u on %s: %s", opt->port, opt->address,
+                           ssh_get_error(s->bind));
+        }
         return -1;
     }
     s->listen_fd = ssh_bind_get_fd(s->bind);

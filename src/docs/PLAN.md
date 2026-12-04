@@ -120,12 +120,12 @@ for it (a VM console window kind, a start menu item, a task manager group).
 
 ## Services: the ssh server and the Services tool (owner, 2026-12-03) - what is left
 
-The service manager (`src/services`) keeps each record as a host file `SINTRANX/services/NAME.SRVC` in
+The service manager (`src/services`) keeps each record as a JSON file `SINTRANX/services/NAME.json` in
 the SINTRAN root, beside `USERS.JSON`, outside every user's folder (owner, 2026-12-04; `service_file.h`), starts services after the ones in their AFTER, and SYSTEM has the tool "Services"
 (`src/apps/services_tool.c`, a start menu row for SYSTEM only). Left:
 
 - The ssh server is the only service. Records of other programs (`PROGRAM=(SYSTEM)X:PROG`) wait for V3 of
-  plan-rt-services.md; a `.SRVC` file of a service sintranx does not have is not read.
+  plan-rt-services.md; a `.json` record of a service sintranx does not have is not read.
 - The question boxes (Stop / Cancel) are not clicked by a test; the MCP answer "stop" and the tool's
   actions (`sx_svc_act`) are tested. The tool's window is not drawn in a test.
 
