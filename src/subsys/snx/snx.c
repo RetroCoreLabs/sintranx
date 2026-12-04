@@ -1,0 +1,725 @@
+/*
+ * snx.c - the .snx subsystem (see snx.h): a WebAssembly module on snxwasm, its monitor calls
+ * carried out by ndmonlib's ND-500 path.
+ *
+ * SPDX-License-Identifier: GPL-2.0-only
+ * Copyright (C) 2026 RetroCore Labs
+ *
+ * This program is free software; you can redistribute it and/or modify it under the terms of
+ * the GNU General Public License version 2 as published by the Free Software Foundation.
+ * See the LICENSE file in the repository root.
+ *
+ * The engine runs on the program's thread in slices of SX_SNX_SLICE instructions. The door's
+ * host function only notes its arguments and PARKS the engine (snxw_host_resume); the program's
+ * thread then hands the call to the kernel thread (sx_kernel_call), which builds an ND-500
+ * MonContext whose memory callbacks read the module's memory at base + address, big-endian,
+ * and calls mon_dispatch - the same entry the nd500x glue (nd500_mon_glue.c) uses for a :DOM.
+ * The module's memory is not touched by the engine while it is parked, so the kernel thread may
+ * read and write it.
+ *
+ * The run library steps around the calls (the program noted as loaded, the ESCAPE poll, the
+ * input waits) follow nd500x's nd500_run.c, step for step, with the ndmonlib calls it makes.
+ */
+#include "snx.h"
+
+#include <stdarg.h>
+#include <stdio.h>
+#include <string.h>
+#include <strings.h>
+
+#include <SDL3/SDL.h>
+
+#include "mon.h"
+#include "mon_calling.h"
+#include "mon_file_table.h"
+#include "mon_session.h"
+#include "mon_wait.h"
+#include "program.h"
+#include "snxw/snxw_engine.h"
+#include "snxw/snxw_module.h"
+#include "snxw/snxw_snx.h"
+
+/* What the door's host function noted for the program's thread. */
+typedef struct
+{
+    uint32_t number;
+    uint32_t base;
+    uint32_t block;
+} SnxDoorCall;
+
+/* How one call through the door went (kernel thread -> program thread). */
+typedef enum
+{
+    SNX_CALL_DONE = 0,   /* result holds the door's answer */
+    SNX_CALL_ENDED,      /* the program's own end (MON 0B, or a call that ends it as 0B does) */
+    SNX_CALL_STOP,       /* stopped by name; text says why */
+    SNX_CALL_WAIT_INPUT, /* the call waits for typed input on wait_device; make it again after */
+    SNX_CALL_WAIT_OWN    /* the call waits for something of its own (mon_wait.h); again after */
+} SnxCallEnd;
+
+/* One run of a .snx program. */
+typedef struct
+{
+    SxProgram *program;
+    SnxwModule module;
+    bool module_decoded;
+    SnxwInstance *inst;
+    SnxDoorCall door;   /* the call the engine is parked on */
+    SnxwHostFunc door_fn; /* the door as the instance imports it: the engine keeps a pointer
+                           * to it, so it lives as long as the instance */
+    uint8_t *mem;       /* the module's memory while a call is carried out */
+    uint64_t mem_size;
+    uint32_t base;
+    int outside;        /* a callback was given an address outside memory */
+    uint32_t outside_at; /* the first such program address */
+    MonWaitState wait;  /* a call's own wait (ndmonlib mon_wait.h) */
+    MonInputWait input; /* a typed-input wait */
+    uint32_t wait_device;
+    int32_t result;     /* SNX_CALL_DONE: the door's answer */
+    SnxCallEnd end;
+    char text[512];     /* SNX_CALL_STOP: why */
+} SnxRun;
+
+/* ---- Memory of the module, as ndmonlib's ND-500 callbacks see it ---------------------------
+ * `cpu` is the SnxRun. A program address is relative to base. An access outside memory reads 0
+ * and writes nothing, and marks the run: the call is then stopped by name (door answer -2),
+ * never answered. */
+
+static uint8_t *at(SnxRun *r, uint32_t addr, uint32_t n)
+{
+    const uint64_t a = (uint64_t)r->base + addr;
+    if (a + n > r->mem_size || r->mem == NULL)
+    {
+        if (!r->outside)
+        {
+            r->outside = 1;
+            r->outside_at = addr;
+        }
+        return NULL;
+    }
+    return r->mem + a;
+}
+
+static uint32_t snx_read_word(void *cpu, uint32_t addr)
+{
+    const uint8_t *p = at(cpu, addr, 4);
+    return (p == NULL) ? 0u
+                       : ((uint32_t)p[0] << 24) | ((uint32_t)p[1] << 16) | ((uint32_t)p[2] << 8) |
+                             (uint32_t)p[3];
+}
+
+static void snx_write_word(void *cpu, uint32_t addr, uint32_t val)
+{
+    uint8_t *p = at(cpu, addr, 4);
+    if (p != NULL)
+    {
+        p[0] = (uint8_t)(val >> 24);
+        p[1] = (uint8_t)(val >> 16);
+        p[2] = (uint8_t)(val >> 8);
+        p[3] = (uint8_t)val;
+    }
+}
+
+static uint16_t snx_read_halfword(void *cpu, uint32_t addr)
+{
+    const uint8_t *p = at(cpu, addr, 2);
+    return (p == NULL) ? 0u : (uint16_t)(((uint32_t)p[0] << 8) | (uint32_t)p[1]);
+}
+
+static void snx_write_halfword(void *cpu, uint32_t addr, uint16_t val)
+{
+    uint8_t *p = at(cpu, addr, 2);
+    if (p != NULL)
+    {
+        p[0] = (uint8_t)(val >> 8);
+        p[1] = (uint8_t)val;
+    }
+}
+
+static uint8_t snx_read_byte(void *cpu, uint32_t addr)
+{
+    const uint8_t *p = at(cpu, addr, 1);
+    return (p == NULL) ? 0u : *p;
+}
+
+static void snx_write_byte(void *cpu, uint32_t addr, uint8_t val)
+{
+    uint8_t *p = at(cpu, addr, 1);
+    if (p != NULL)
+    {
+        *p = val;
+    }
+}
+
+/* K and W1 are not registers here: the door's answer carries them (ctx.error_flag and
+ * ctx.error_code after the dispatch). A call that sets W1 to a value of its own (an I1 result)
+ * has no place to put it through this door; such a call is stopped by name. */
+static void snx_set_k_flag(void *cpu, int value)
+{
+    (void)cpu;
+    (void)value;
+}
+
+static void snx_set_error_code(void *cpu, int32_t code)
+{
+    (void)cpu;
+    (void)code;
+}
+
+static void snx_set_i1(void *cpu, uint32_t value)
+{
+    SnxRun *r = cpu;
+    (void)value;
+    if (r->end == SNX_CALL_DONE && r->text[0] == '\0')
+    {
+        (void)snprintf(r->text, sizeof r->text,
+                       "MON %oB returns a value in W1, and the .snx door has no place for it",
+                       (unsigned)r->door.number);
+    }
+}
+
+static uint32_t snx_get_i1(void *cpu)
+{
+    (void)cpu;
+    return 0;
+}
+
+/* ---- Steps on the kernel thread -------------------------------------------------------- */
+
+/* Before the first instruction (nd500_run.c run_mon_begin): arguments, the program record, the
+ * terminal, reads waited outside, the scratch file. */
+static int step_begin(void *arg)
+{
+    SnxRun *r = arg;
+    SxProgram *p = r->program;
+    MonSession *before = mon_session_serve(p->mon);
+    mon_set_command_buffer(p->args);
+    mon_program_load(MON_CPU_ND500, p->name, 0);
+    if (p->mon->console != NULL)
+    {
+        mon_file_table_set_console(p->mon->console);
+    }
+    mon_session()->reads_wait_outside = true;
+    (void)mon_ensure_scratch_file();
+    (void)mon_session_serve(before);
+    return 0;
+}
+
+/* After the run (nd500_run.c run_mon_release). */
+static int step_release(void *arg)
+{
+    SnxRun *r = arg;
+    MonSession *before = mon_session_serve(r->program->mon);
+    mon_session()->reads_wait_outside = false;
+    (void)mon_session_serve(before);
+    return 0;
+}
+
+/* Was ESCAPE pressed on the program's terminal? 1 yes. */
+static int step_poll_break(void *arg)
+{
+    SnxRun *r = arg;
+    MonSession *before = mon_session_serve(r->program->mon);
+    const int brk = mon_console_poll_user_break() ? 1 : 0;
+    (void)mon_session_serve(before);
+    return brk;
+}
+
+/* A typed-input wait: note what to wait for. Never waits. */
+static int step_wait_begin(void *arg)
+{
+    SnxRun *r = arg;
+    MonSession *before = mon_session_serve(r->program->mon);
+    mon_console_wait_begin(&r->input);
+    (void)mon_session_serve(before);
+    return 0;
+}
+
+static void stop_text(SnxRun *r, const char *fmt, ...) __attribute__((format(printf, 2, 3)));
+
+static void stop_text(SnxRun *r, const char *fmt, ...)
+{
+    va_list ap;
+    va_start(ap, fmt);
+    r->end = SNX_CALL_STOP;
+    (void)vsnprintf(r->text, sizeof r->text, fmt, ap);
+    va_end(ap);
+}
+
+/* The call the engine is parked on, through ndmonlib's ND-500 entry. */
+static int step_call(void *arg)
+{
+    SnxRun *r = arg;
+    const SnxDoorCall *d = &r->door;
+    r->end = SNX_CALL_DONE;
+    r->text[0] = '\0';
+    r->result = 0;
+    r->outside = 0;
+    r->base = d->base;
+    r->mem = snxw_instance_memory(r->inst, &r->mem_size);
+
+    if (d->number >= MON_ND500_CALLS || mon_get_entry(d->number) == NULL)
+    {
+        stop_text(r, "MON %oB: not a monitor call SINTRAN III has (door answer -1)", (unsigned)d->number);
+        return 0;
+    }
+    if ((uint64_t)d->base > r->mem_size)
+    {
+        stop_text(r, "MON %oB: base %u lies outside the program's memory (door answer -2)",
+                  (unsigned)d->number, (unsigned)d->base);
+        return 0;
+    }
+
+    MonContext ctx;
+    memset(&ctx, 0, sizeof ctx);
+    ctx.session = r->program->mon;
+    ctx.cpu = r;
+    ctx.mon_number = d->number;
+    /* No program counter: the CALL block's address names the call for the wait's retry
+     * (mon_wait_enter compares number and address). */
+    ctx.instruction_address = d->block;
+    ctx.return_address = d->block;
+    ctx.read_word = snx_read_word;
+    ctx.write_word = snx_write_word;
+    ctx.read_halfword = snx_read_halfword;
+    ctx.write_halfword = snx_write_halfword;
+    ctx.read_byte = snx_read_byte;
+    ctx.write_byte = snx_write_byte;
+    ctx.set_k_flag = snx_set_k_flag;
+    ctx.set_error_code = snx_set_error_code;
+    ctx.set_i1 = snx_set_i1;
+    ctx.get_i1 = snx_get_i1;
+    /* Physical memory, segments and files connected as segments have no meaning for a module:
+     * NULL callbacks, so a call that needs one stops in ndmonlib by name. */
+
+    const uint32_t count = snx_read_word(r, d->block);
+    if (count > SX_SNX_OPERANDS_MAX || count > MON_MAX_ARGS)
+    {
+        stop_text(r, "MON %oB: %u operands in the CALL block, at most 16 (door)", (unsigned)d->number,
+                  (unsigned)count);
+        return 0;
+    }
+    ctx.arg_count = count;
+    for (uint32_t i = 0; i < count; i++)
+    {
+        ctx.arg_addresses[i] = snx_read_word(r, d->block + 4u + 4u * i);
+    }
+    if (r->outside)
+    {
+        stop_text(r, "MON %oB: the CALL block at %u lies outside the program's memory "
+                     "(door answer -2)", (unsigned)d->number, (unsigned)d->block);
+        return 0;
+    }
+
+    MonSession *before = mon_session_serve(ctx.session);
+    mon_wait_enter(&r->wait, &ctx);
+    (void)mon_dispatch(&ctx);
+    const int own_wait = mon_wait_note(&r->wait, &ctx);
+    (void)mon_session_serve(before);
+
+    if (r->outside)
+    {
+        stop_text(r, "MON %oB: an operand at %u lies outside the program's memory "
+                     "(door answer -2)", (unsigned)d->number, (unsigned)r->outside_at);
+    }
+    else if (ctx.wait_requested)
+    {
+        if (own_wait < 0)
+        {
+            stop_text(r, "MON %oB: the call waits for something of its own, and nobody makes "
+                         "the wait", (unsigned)d->number);
+        }
+        else if (own_wait > 0)
+        {
+            r->end = SNX_CALL_WAIT_OWN;
+        }
+        else
+        {
+            r->end = SNX_CALL_WAIT_INPUT;
+            r->wait_device = ctx.wait_device;
+        }
+    }
+    else if (ctx.halt_requested)
+    {
+        if (ctx.program_ended)
+        {
+            r->end = SNX_CALL_ENDED;
+        }
+        else
+        {
+            r->end = SNX_CALL_STOP;
+            (void)snprintf(r->text, sizeof r->text, "MON %oB: %s", (unsigned)d->number,
+                           (ctx.halt_reason != NULL) ? ctx.halt_reason : "stopped by ndmonlib");
+        }
+    }
+    else if (ctx.break_requested)
+    {
+        const char *name = mon_get_name(d->number);
+        r->end = SNX_CALL_STOP;
+        (void)snprintf(r->text, sizeof r->text,
+                       "MON %oB (%s): known, but not built in ndmonlib (door answer -3)",
+                       (unsigned)d->number, (name != NULL) ? name : "?");
+    }
+    else if (r->text[0] != '\0')
+    {
+        r->end = SNX_CALL_STOP; /* snx_set_i1 wrote why */
+    }
+    else if (ctx.error_flag)
+    {
+        if (ctx.error_code <= 0)
+        {
+            stop_text(r, "MON %oB: K set with error code %d, which the door cannot carry",
+                      (unsigned)d->number, (int)ctx.error_code);
+        }
+        else
+        {
+            r->result = ctx.error_code;
+        }
+    }
+    r->mem = NULL;
+    return 0;
+}
+
+/* ---- The door ------------------------------------------------------------------------- */
+
+static int door_mon_call(void *user, SnxwInstance *inst, const uint64_t *args, uint64_t *results)
+{
+    SnxRun *r = user;
+    (void)inst;
+    (void)results;
+    r->door.number = (uint32_t)args[0];
+    r->door.base = (uint32_t)args[1];
+    r->door.block = (uint32_t)args[2];
+    return SNXW_HOST_PARK;
+}
+
+static const uint8_t DOOR_PARAMS[3] = {SNXW_I32, SNXW_I32, SNXW_I32};
+static const uint8_t DOOR_RESULTS[1] = {SNXW_I32};
+
+/* ---- The run, on the program's thread ------------------------------------------------- */
+
+static int kernel(SnxRun *r, int (*fn)(void *), char *msg, size_t msgn)
+{
+    int res = -1;
+    if (sx_kernel_call(r->program->kernel, fn, r, &res) != 0)
+    {
+        (void)snprintf(msg, msgn, "the kernel thread is stopping");
+        return -1;
+    }
+    return res;
+}
+
+static bool stop_asked(const SxProgram *p)
+{
+    return __atomic_load_n(&p->stop, __ATOMIC_ACQUIRE) != 0;
+}
+
+/* Decode, validate, instantiate. 0, or -1 with msg. */
+static int load(SnxRun *r, char *msg, size_t msgn)
+{
+    size_t size = 0;
+    uint8_t *bytes = SDL_LoadFile(r->program->path, &size);
+    if (bytes == NULL)
+    {
+        (void)snprintf(msg, msgn, "%s: not read: %s", r->program->path, SDL_GetError());
+        return -1;
+    }
+    SnxwError err;
+    memset(&err, 0, sizeof err);
+    int rc = snxw_module_decode(bytes, size, &r->module, &err);
+    /* The module keeps spans into the bytes: they stay until the run's end (run_snx frees). */
+    r->module_decoded = true;
+    r->program->instance = bytes;
+    if (rc == SNXW_OK)
+    {
+        rc = snxw_module_validate(&r->module, &err);
+    }
+    if (rc != SNXW_OK)
+    {
+        (void)snprintf(msg, msgn, "%s: not a valid WebAssembly module: %s at byte %zu",
+                       r->program->path, snxw_result_text(rc), err.offset);
+        return -1;
+    }
+    /* snx-format.md B.2: the version section is required; B.3, B.4: the door and the entry. */
+    SnxwSnxInfo info;
+    rc = snxw_snx_info(&r->module, &info);
+    if (rc != SNXW_OK)
+    {
+        (void)snprintf(msg, msgn, "%s: not a .snx program: %s", r->program->path,
+                       snxw_result_text(rc));
+        return -1;
+    }
+    SnxwSnxEntry entry;
+    if (snxw_snx_check_entry(&r->module, &entry) != SNXW_OK || !entry.has_start ||
+        !entry.has_memory || entry.other_import_count != 0 || entry.mon_call_wrong_type)
+    {
+        (void)snprintf(msg, msgn,
+                       "%s: not a .snx program: it must import only snx.mon_call "
+                       "(i32, i32, i32) -> i32 and export _start () -> () and \"memory\"",
+                       r->program->path);
+        return -1;
+    }
+    r->door_fn = (SnxwHostFunc){.module = "snx",
+                               .field = "mon_call",
+                               .params = DOOR_PARAMS,
+                               .param_count = 3,
+                               .results = DOOR_RESULTS,
+                               .result_count = 1,
+                               .fn = door_mon_call,
+                               .user = r};
+    SnxwHostTable host;
+    memset(&host, 0, sizeof host);
+    host.funcs = &r->door_fn;
+    host.func_count = 1;
+    SnxwConfig cfg;
+    snxw_config_default(&cfg);
+    cfg.max_memory_pages = SX_SNX_MEMORY_DEFAULT / 65536u;
+    rc = snxw_instance_new(&r->module, &host, &cfg, &r->inst, &err);
+    if (rc != SNXW_OK)
+    {
+        (void)snprintf(msg, msgn, "%s: not started: %s%s", r->program->path,
+                       snxw_result_text(rc),
+                       (rc == SNXW_ERR_IMPORT) ? " (a .snx module imports only snx.mon_call)" : "");
+        return -1;
+    }
+    uint32_t mem_index = 0;
+    if (snxw_instance_find_export(r->inst, "memory", 6, SNXW_KIND_MEMORY, &mem_index) != SNXW_OK)
+    {
+        (void)snprintf(msg, msgn, "%s: exports no memory named \"memory\"", r->program->path);
+        return -1;
+    }
+    return 0;
+}
+
+/* A typed-input wait on the program's thread (nd500_run.c run_wait_input, device not 0).
+ * 1 make the call again, 0 no input can come, -1 stopped. */
+static int wait_input(SnxRun *r, char *msg, size_t msgn)
+{
+    if (r->wait_device == 0)
+    {
+        /* nd500_run.c refills the command buffer from the terminal for a device-0 read; that
+         * step is not in ndmonlib for other callers yet (BUGS.md S38). */
+        (void)snprintf(msg, msgn, "MON %oB: a read of device 0 that waits for a typed line is "
+                                  "not built for .snx programs yet",
+                       (unsigned)r->door.number);
+        return -1;
+    }
+    if (kernel(r, step_wait_begin, msg, msgn) < 0)
+    {
+        return -1;
+    }
+    const int got = mon_console_wait_block(&r->input);
+    if (stop_asked(r->program))
+    {
+        return -1;
+    }
+    return got ? 1 : 0;
+}
+
+/* Run until DONE, a trap or a stop, carrying out each door call. */
+static SxProgramEnd drive(SnxRun *r, char *msg, size_t msgn)
+{
+    for (;;)
+    {
+        const int st = snxw_run(r->inst, SX_SNX_SLICE);
+        if (st == SNXW_RUN_DONE || st == SNXW_RUN_IDLE)
+        {
+            return SX_END_ENDED;
+        }
+        if (st == SNXW_RUN_TRAP)
+        {
+            (void)snprintf(msg, msgn, "the program trapped: %s",
+                           snxw_trap_text(snxw_trap_code(r->inst)));
+            return SX_END_FAULT;
+        }
+        if (stop_asked(r->program))
+        {
+            (void)snprintf(msg, msgn, "aborted");
+            return SX_END_ABORTED;
+        }
+        if (st == SNXW_RUN_BUDGET)
+        {
+            const int brk = kernel(r, step_poll_break, msg, msgn);
+            if (brk != 0)
+            {
+                if (brk > 0)
+                {
+                    (void)snprintf(msg, msgn, "aborted");
+                }
+                return SX_END_ABORTED;
+            }
+            continue;
+        }
+        /* SNXW_RUN_PARKED: the door. */
+        for (;;)
+        {
+            if (r->program->room != NULL)
+            {
+                r->program->room(r->program->room_ctx, &r->program->stop);
+            }
+            if (kernel(r, step_call, msg, msgn) < 0)
+            {
+                return SX_END_ABORTED;
+            }
+            if (r->end == SNX_CALL_WAIT_OWN)
+            {
+                const MonWaitResult w = mon_wait_make(&r->wait);
+                if (stop_asked(r->program) || (w != MON_WAIT_WOKEN && w != MON_WAIT_TIMEOUT))
+                {
+                    (void)snprintf(msg, msgn, "aborted");
+                    return SX_END_ABORTED;
+                }
+                continue;
+            }
+            if (r->end == SNX_CALL_WAIT_INPUT)
+            {
+                const int w = wait_input(r, msg, msgn);
+                if (w > 0)
+                {
+                    continue;
+                }
+                if (w == 0)
+                {
+                    (void)snprintf(msg, msgn, "the program waits for input and none can come");
+                    return SX_END_MON_STOP;
+                }
+                if (msg[0] == '\0')
+                {
+                    (void)snprintf(msg, msgn, "aborted");
+                    return SX_END_ABORTED;
+                }
+                return SX_END_MON_STOP;
+            }
+            break;
+        }
+        if (r->end == SNX_CALL_ENDED)
+        {
+            return SX_END_ENDED;
+        }
+        if (r->end == SNX_CALL_STOP)
+        {
+            (void)snprintf(msg, msgn, "%s", r->text);
+            snxw_host_trap(r->inst);
+            return SX_END_MON_STOP;
+        }
+        const uint64_t res = (uint32_t)r->result;
+        if (snxw_host_resume(r->inst, &res, 1) != SNXW_OK)
+        {
+            (void)snprintf(msg, msgn, "the engine did not take the door's answer");
+            return SX_END_FAULT;
+        }
+    }
+}
+
+/* _start came back: the program ends as MON 0B ends it (ndmonlib closes its files). */
+static int step_leave(void *arg)
+{
+    SnxRun *r = arg;
+    r->door.number = 0;
+    r->door.base = 0;
+    r->door.block = 0;
+    /* MON 0B takes no operands; a block of count 0 at address 0 needs 4 bytes of memory. */
+    MonContext ctx;
+    memset(&ctx, 0, sizeof ctx);
+    ctx.session = r->program->mon;
+    ctx.cpu = r;
+    ctx.mon_number = 0;
+    ctx.set_k_flag = snx_set_k_flag;
+    ctx.set_error_code = snx_set_error_code;
+    ctx.set_i1 = snx_set_i1;
+    ctx.get_i1 = snx_get_i1;
+    MonSession *before = mon_session_serve(ctx.session);
+    (void)mon_dispatch(&ctx);
+    (void)mon_session_serve(before);
+    return 0;
+}
+
+static SxProgramEnd run_snx(void *state, SxProgram *p, char *msg, size_t msgn)
+{
+    (void)state;
+    SnxRun *r = SDL_calloc(1, sizeof *r);
+    if (r == NULL)
+    {
+        (void)snprintf(msg, msgn, "no memory for a .snx program");
+        return SX_END_NOT_LOADED;
+    }
+    r->program = p;
+    r->wait.makes_waits = 1;
+    r->wait.stop = &p->stop;
+    msg[0] = '\0';
+    SxProgramEnd end = SX_END_NOT_LOADED;
+    if (load(r, msg, msgn) == 0 && kernel(r, step_begin, msg, msgn) == 0)
+    {
+        /* snxw_instance_new prepared the module's start function, if it has one, as the first
+         * call; it runs before _start (spec 4.5.4). */
+        end = drive(r, msg, msgn);
+        if (end == SX_END_ENDED && r->end != SNX_CALL_ENDED)
+        {
+            const int64_t start = snxw_instance_find_func(r->inst, "_start");
+            if (start < 0)
+            {
+                (void)snprintf(msg, msgn, "%s: exports no function _start", p->path);
+                end = SX_END_NOT_LOADED;
+            }
+            else if (snxw_call(r->inst, (uint32_t)start, NULL, 0) != SNXW_OK)
+            {
+                (void)snprintf(msg, msgn, "%s: _start is not a function () -> ()", p->path);
+                end = SX_END_NOT_LOADED;
+            }
+            else
+            {
+                end = drive(r, msg, msgn);
+                if (end == SX_END_ENDED && r->end != SNX_CALL_ENDED)
+                {
+                    (void)kernel(r, step_leave, msg, msgn);
+                }
+            }
+        }
+        (void)kernel(r, step_release, msg, msgn);
+    }
+    snxw_instance_free(r->inst);
+    if (r->module_decoded)
+    {
+        snxw_module_free(&r->module);
+    }
+    SDL_free(p->instance);
+    p->instance = NULL;
+    SDL_free(r);
+    return end;
+}
+
+static SxClaim snx_claims(void *state, const char *path)
+{
+    (void)state;
+    const char *dot = strrchr(path, '.');
+    return (dot != NULL && strcasecmp(dot, ".snx") == 0) ? SX_CLAIM_TYPE : SX_CLAIM_NO;
+}
+
+static void *snx_bring_up(SxKernel *k, char *why, size_t whyn)
+{
+    static int up; /* each run makes its own instance: there is no state */
+    (void)k;
+    (void)why;
+    (void)whyn;
+    return &up;
+}
+
+static void snx_take_down(void *state)
+{
+    (void)state;
+}
+
+static const SxSubsystem SUBSYSTEM = {.name = ".snx",
+                                      .engine = "snxwasm",
+                                      .machine = SX_MACHINE_SNX,
+                                      .places = SX_SNX_PLACES,
+                                      .claims = snx_claims,
+                                      .bring_up = snx_bring_up,
+                                      .take_down = snx_take_down,
+                                      .run = run_snx,
+                                      .stop = sx_program_wake_window};
+
+const SxSubsystem *sx_snx_subsystem(void)
+{
+    return &SUBSYSTEM;
+}

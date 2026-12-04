@@ -203,7 +203,7 @@ static Proc *new_record(const SxProcStart *s)
 uint32_t sx_proc_start(SxProcTable *t, const SxProcStart *s)
 {
     if (t == NULL || s == NULL || s->name == NULL || s->user == NULL || s->what == NULL ||
-        (int)s->machine < 0 || s->machine > SX_MACHINE_NATIVE)
+        (int)s->machine < 0 || s->machine > SX_MACHINE_SNX)
     {
         return 0;
     }

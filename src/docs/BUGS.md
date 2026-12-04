@@ -449,3 +449,21 @@ Open (2026-12-04), two things missing:
    text (PROTECTED COMMAND) is ndmonlib's error text; the text index in S3ERRP is not decoded either.
 A hand-made class list in sintranx is not allowed (no second command processor), so nothing changed
 here. Reported to nd-lang.
+
+## S38 - A .snx program that reads a line from device 0 is stopped
+
+A .snx program (src/subsys/snx) whose read of device 0 (the command buffer) finds it empty is
+stopped with "a read of device 0 that waits for a typed line is not built for .snx programs yet".
+For a :DOM, nd500x's run library refills the command buffer with one typed line (nd500_run.c
+`feed_command_line`, echo and ESCAPE included) and the read is made again. That step is a static
+function of nd500x, not an ndmonlib call; copying it into sintranx would be a second copy of the
+logic. Fix: the line feed moves into ndmonlib (one function both run libraries and the .snx
+subsystem call), then the .snx subsystem uses it. Reads of other devices wait and work.
+
+## S39 - .snx: no instruction count for TIME-USED, memory limit not a setting
+
+The .snx subsystem does not report executed instructions to ndmonlib (`mon_cpu_executed`), so
+TIME-USED shows nothing for a .snx program; the engine's budget counts are there to give it. The
+memory limit is the fixed 64 MiB default (`SX_SNX_MEMORY_DEFAULT`); the owner's decision makes it
+a setting SYSTEM can change, which is not built.
+

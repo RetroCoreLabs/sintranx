@@ -34,6 +34,7 @@
 #include "nd100.h"
 #include "native_programs.h"
 #include "nd500.h"
+#include "snx.h"
 #include "program.h"
 
 /* A terminal's session. */
@@ -205,6 +206,7 @@ static int bring_up(SxRunner *r, char *why, size_t whyn)
     r->subsystems = sx_subsystems_create(r->kernel);
     if (sx_subsystems_add(r->subsystems, sx_nd100_subsystem(), why, whyn) != 0 ||
         sx_subsystems_add(r->subsystems, sx_nd500_subsystem(), why, whyn) != 0 ||
+        sx_subsystems_add(r->subsystems, sx_snx_subsystem(), why, whyn) != 0 ||
         sx_subsystems_add(r->subsystems, sx_native_subsystem(), why, whyn) != 0)
     {
         return -1;

@@ -52,7 +52,8 @@ typedef enum
 {
     SX_MACHINE_ND100 = 0,
     SX_MACHINE_ND500,
-    SX_MACHINE_NATIVE
+    SX_MACHINE_NATIVE,
+    SX_MACHINE_SNX /* a WebAssembly module (.snx) on snxwasm */
 } SxMachine;
 
 /* Where a program is between its start and its end; a program that has ended has no record. */

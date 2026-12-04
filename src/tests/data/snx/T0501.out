@@ -1,0 +1,12 @@
+a < b       T
+a > b       F
+a = b       F
+a >< b      T
+a <= 3      T
+a >= 4      F
+yes AND no  F
+yes OR no   T
+yes XOR yes F
+NOT yes     F
+a<b AND b<9 T
+no OR yes AND no F

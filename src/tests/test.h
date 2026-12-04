@@ -38,6 +38,7 @@ extern const TestCase wm_tests[];
 extern const TestCase tasks_tests[];
 extern const TestCase kernel_tests[];
 extern const TestCase core_tests[];
+extern const TestCase snx_tests[];
 extern const TestCase run_tests[];
 extern const TestCase mcp_tests[];
 extern const TestCase native_tests[];

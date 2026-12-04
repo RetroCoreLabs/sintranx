@@ -104,6 +104,13 @@ add_library(sxnd500 STATIC subsys/nd500/nd500.c subsys/nd500/nd500_window.c)
 target_include_directories(sxnd500 PUBLIC subsys/nd500)
 target_link_libraries(sxnd500 PUBLIC sxsubsys PRIVATE nd500_run mon house_warnings)
 
+# The .snx subsystem: WebAssembly modules on snxwasm (submodule external/snxwasm, the library
+# only; subsys/snx/snx.h).
+add_subdirectory(external/snxwasm/src ${CMAKE_BINARY_DIR}/snxwasm EXCLUDE_FROM_ALL)
+add_library(sxsnx STATIC subsys/snx/snx.c)
+target_include_directories(sxsnx PUBLIC subsys/snx)
+target_link_libraries(sxsnx PUBLIC sxsubsys PRIVATE snxwasm mon house_warnings)
+
 # The native subsystem (subsys/native/native_programs.h); the programs are given to it.
 add_library(sxnativesub STATIC subsys/native/native_programs.c)
 target_include_directories(sxnativesub PUBLIC subsys/native)
@@ -114,7 +121,7 @@ target_link_libraries(sxnativesub PUBLIC sxsubsys PRIVATE house_warnings)
 # MON calls queued to the kernel thread (run/run.h).
 add_library(sxrun STATIC run/run.c run/mon175.c session/password.c)
 target_include_directories(sxrun PUBLIC run)
-target_link_libraries(sxrun PUBLIC sxconsole sxkernel sxproc sxsubsys PRIVATE sxnd100 sxnd500 sxnativesub mon house_warnings)
+target_link_libraries(sxrun PUBLIC sxconsole sxkernel sxproc sxsubsys PRIVATE sxnd100 sxnd500 sxsnx sxnativesub mon house_warnings)
 
 # The group ADMIN and the files of SYSTEM that say what sintranx does (session/admin.h).
 target_sources(sxrun PRIVATE session/admin.c session/system_file.c session/keyboard_setting.c)
@@ -249,8 +256,8 @@ set(SX_TEST_ENV "SX_TEST_SRC=${CMAKE_CURRENT_SOURCE_DIR}"
     "SX_TEST_DOM=${CMAKE_CURRENT_SOURCE_DIR}/tests/data/TRAP2.DOM"
     "SX_TEST_WINDOW_DOM=${CMAKE_CURRENT_SOURCE_DIR}/tests/data/WINDOW.DOM")
 
-list(APPEND SX_SUITES gfx draw admin svcadmin usertool keystool pointer)
-target_sources(sintranx_unit_tests PRIVATE tests/test_gfx.c tests/test_draw.c tests/test_admin.c tests/test_svcadmin.c tests/test_usertool.c tests/test_keystool.c tests/test_pointer.c)
+list(APPEND SX_SUITES gfx draw admin svcadmin usertool keystool pointer snx)
+target_sources(sintranx_unit_tests PRIVATE tests/test_gfx.c tests/test_draw.c tests/test_admin.c tests/test_svcadmin.c tests/test_usertool.c tests/test_keystool.c tests/test_pointer.c tests/test_snx.c)
 target_link_libraries(sintranx_unit_tests PRIVATE sxgfx sxpointer)
 
 foreach(suite IN LISTS SX_SUITES)
