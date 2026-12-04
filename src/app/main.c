@@ -3372,6 +3372,21 @@ int main(int argc, char *argv[])
             exit_after_ms = SDL_strtoull(argv[i + 1], NULL, 10);
         }
     }
+    /* A test run pointed at the make-run root (SX_FORBIDDEN_ROOT, set by ctest) ends here,
+     * loudly, before anything can be written there (BUGS S31). */
+    char forbid_why[4352];
+    if (sx_core_root_forbidden(root, forbid_why, sizeof forbid_why))
+    {
+        (void)fprintf(stderr, "sintranx: %s\n", forbid_why);
+        if (kernel != NULL)
+        {
+            sx_kernel_stop(kernel);
+        }
+        SDL_DestroyRenderer(ren);
+        SDL_DestroyWindow(win);
+        SDL_Quit();
+        return 2;
+    }
     const bool core_up = (kernel != NULL) && (sx_core_start(kernel, root) == 0);
     if (kernel != NULL && !core_up)
     {

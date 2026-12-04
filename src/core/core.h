@@ -19,12 +19,29 @@
 
 #include "kernel.h"
 
+#include <stddef.h>
+
+/** The environment variable that names a root no run may use (BUGS S31). ctest sets it to the
+ *  make-run root (build/root) for every test, so a test can never use or change it. */
+#define SX_FORBIDDEN_ROOT_ENV "SX_FORBIDDEN_ROOT"
+
+/**
+ * @brief Is this root the one SX_FORBIDDEN_ROOT names? Both are compared as real folders (".",
+ *        "..", links and a trailing slash do not hide it; NULL is the current folder).
+ * @param root     The root a run is about to use; NULL for the current folder.
+ * @param why      Where the refusal text goes ("refused root <folder>: ..."); may be NULL.
+ * @param why_size Size of why.
+ * @return 1 when the root is forbidden, 0 when it is not or nothing is forbidden.
+ */
+int sx_core_root_forbidden(const char *root, char *why, size_t why_size);
+
 /**
  * @brief Start the core on the kernel thread: set the SINTRAN root folder, then mon_init().
  * @param k    The kernel thread.
  * @param root The host folder that holds the SINTRAN files; NULL for ndmonlib's default
  *             (the current folder).
- * @return 0, or -1 when the kernel refused the call or the core is started already.
+ * @return 0, or -1 when the kernel refused the call, the core is started already, or the root
+ *         is forbidden (sx_core_root_forbidden; the reason goes to standard error).
  */
 int sx_core_start(SxKernel *k, const char *root);
 

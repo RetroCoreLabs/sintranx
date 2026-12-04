@@ -8,7 +8,11 @@
  * the GNU General Public License version 2 as published by the Free Software Foundation.
  * See the LICENSE file in the repository root.
  */
+#define _XOPEN_SOURCE 700 /* mkdtemp, setenv */
+#include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
+#include <unistd.h>
 
 #include "core.h"
 #include "mon_config.h"
@@ -35,18 +39,69 @@ static void test_core_start_stop(void)
     SxKernel *k = sx_kernel_start();
     CHECK(k != NULL);
     CHECK(sx_core_stop(k) == -1); /* not started */
-    CHECK(sx_core_start(k, "/srv/sintran-root") == 0);
+    /* A root this test makes and removes: never a folder it did not make (BUGS S31). */
+    char dir[] = "/tmp/sxcoreXXXXXX";
+    CHECK(mkdtemp(dir) != NULL);
+    CHECK(sx_core_start(k, dir) == 0);
     CHECK(sx_core_start(k, "/other") == -1); /* one core only */
     int res = -1;
     CHECK(sx_kernel_call(k, read_root, NULL, &res) == 0 && res == 0);
-    CHECK(strcmp(g_root_seen, "/srv/sintran-root") == 0);
+    CHECK(strcmp(g_root_seen, dir) == 0);
     CHECK(sx_core_stop(k) == 0);
     CHECK(sx_core_stop(k) == -1);
     sx_kernel_stop(k);
     CHECK(sx_core_start(NULL, NULL) == -1);
+    char cmd[64];
+    (void)snprintf(cmd, sizeof cmd, "rm -rf %s", dir);
+    CHECK(system(cmd) == 0);
+}
+
+/* BUGS S31: the root named in SX_FORBIDDEN_ROOT (ctest names the make-run root, build/root) is
+ * refused, however it is spelled; another root still starts. The forbidden folder is one this
+ * test makes, so nothing outside the test is touched. */
+static void test_core_refuses_forbidden_root(void)
+{
+    char forbidden[] = "/tmp/sxforbidXXXXXX";
+    char other[] = "/tmp/sxotherXXXXXX";
+    CHECK(mkdtemp(forbidden) != NULL);
+    CHECK(mkdtemp(other) != NULL);
+    const char *was = getenv("SX_FORBIDDEN_ROOT");
+    char saved[512] = "";
+    if (was != NULL)
+    {
+        (void)snprintf(saved, sizeof saved, "%s", was);
+    }
+    CHECK(setenv("SX_FORBIDDEN_ROOT", forbidden, 1) == 0);
+    char spelled[64];
+    (void)snprintf(spelled, sizeof spelled, "%s/./", forbidden);
+    SxKernel *k = sx_kernel_start();
+    CHECK(k != NULL);
+    CHECK(sx_core_start(k, forbidden) == -1);
+    CHECK(sx_core_start(k, spelled) == -1);
+    /* The current folder (root NULL) is refused when it is the forbidden one. */
+    char cwd[512];
+    CHECK(getcwd(cwd, sizeof cwd) != NULL);
+    CHECK(chdir(forbidden) == 0);
+    CHECK(sx_core_start(k, NULL) == -1);
+    CHECK(chdir(cwd) == 0);
+    CHECK(sx_core_start(k, other) == 0);
+    CHECK(sx_core_stop(k) == 0);
+    sx_kernel_stop(k);
+    if (was != NULL)
+    {
+        CHECK(setenv("SX_FORBIDDEN_ROOT", saved, 1) == 0);
+    }
+    else
+    {
+        CHECK(unsetenv("SX_FORBIDDEN_ROOT") == 0);
+    }
+    char cmd[128];
+    (void)snprintf(cmd, sizeof cmd, "rm -rf %s %s", forbidden, other);
+    CHECK(system(cmd) == 0);
 }
 
 const TestCase core_tests[] = {
     {"core_start_stop", test_core_start_stop},
+    {"core_refuses_forbidden_root", test_core_refuses_forbidden_root},
     {NULL, NULL},
 };

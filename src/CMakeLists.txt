@@ -256,21 +256,20 @@ endforeach()
 # A real run of the program: start it with SDL's dummy video driver (no display needed), with
 # a SINTRAN root, and let it end by itself after 2 seconds. Label "run". In a sanitizer build
 # this is the run the sanitizers check; with valgrind below it is checked again under memcheck.
-set(SX_RUN_ROOT ${CMAKE_CURRENT_BINARY_DIR}/run-root)
-file(MAKE_DIRECTORY ${SX_RUN_ROOT})
-# The runs log in as SYSTEM, who has no password there, and so open a terminal.
-file(WRITE ${SX_RUN_ROOT}/USERS.JSON
-     "{\"users\": [{\"name\": \"SYSTEM\", \"directory_index\": 0, \"user_index\": 0}]}\n")
+# Each run gets a root of its own, made and removed by tests/run-temp-root.sh (SYSTEM with no
+# password in its USERS.JSON, so --user SYSTEM opens a terminal); never a shared folder and never
+# the make-run root (BUGS S31).
+set(SX_TEMP_ROOT ${CMAKE_CURRENT_SOURCE_DIR}/tests/run-temp-root.sh)
 set(SX_RUN_ENV SDL_VIDEO_DRIVER=dummy SDL_RENDER_DRIVER=software)
-add_test(NAME run_app COMMAND sintranx --root ${SX_RUN_ROOT} --user SYSTEM --exit-after 2000
-                              --mcp-port 0)
+add_test(NAME run_app COMMAND ${SX_TEMP_ROOT} $<TARGET_FILE:sintranx> --user SYSTEM
+                              --exit-after 2000 --mcp-port 0)
 set_tests_properties(run_app PROPERTIES LABELS run ENVIRONMENT "${SX_RUN_ENV}" TIMEOUT 60 RUN_SERIAL TRUE)
 # --help lists the options, --start-service and its shorthand --ssh among them, and ends at once.
 add_test(NAME help_app COMMAND sintranx --help)
 set_tests_properties(help_app PROPERTIES LABELS run ENVIRONMENT "${SX_RUN_ENV}" TIMEOUT 20
                      PASS_REGULAR_EXPRESSION "--start-service=NAME.*--ssh ")
 # --start-service of a service that is not there is refused by name; sintranx goes on.
-add_test(NAME start_service_app COMMAND sintranx --root ${SX_RUN_ROOT} --user SYSTEM
+add_test(NAME start_service_app COMMAND ${SX_TEMP_ROOT} $<TARGET_FILE:sintranx> --user SYSTEM
                                         --exit-after 1500 --mcp-port 0 --start-service=nope)
 set_tests_properties(start_service_app PROPERTIES LABELS run ENVIRONMENT "${SX_RUN_ENV}" TIMEOUT 60
                      RUN_SERIAL TRUE
@@ -309,8 +308,40 @@ if(SX_VALGRIND)
                                                                ENVIRONMENT "${SX_TEST_ENV}")
     endforeach()
     add_test(NAME memcheck_run_app
-             COMMAND ${SX_MEMCHECK} $<TARGET_FILE:sintranx> --root ${SX_RUN_ROOT}
+             COMMAND ${SX_TEMP_ROOT} ${SX_MEMCHECK} $<TARGET_FILE:sintranx>
                      --user SYSTEM --exit-after 20000 --mcp-port 0)
     set_tests_properties(memcheck_run_app PROPERTIES LABELS memcheck
                          ENVIRONMENT "${SX_RUN_ENV}" TIMEOUT 300 RUN_SERIAL TRUE)
 endif()
+
+# The make-run root (`make run`, the Makefile's ROOT: build/root in the repository) belongs to
+# the owner: no test may use it or change it (BUGS S31). Two guards:
+#  - every test runs with SX_FORBIDDEN_ROOT naming it; sx_core_start refuses that root and
+#    sintranx ends at once with exit code 2 (core/core.h sx_core_root_forbidden);
+#  - root_hash_before records the root's bytes before any other test, root_hash_after checks
+#    them after all of them (a ctest fixture, so a run of one label or one test gets both too).
+set(SX_MAKE_RUN_ROOT ${CMAKE_CURRENT_SOURCE_DIR}/../build/root CACHE PATH
+    "The folder make run uses as SINTRAN root; tests refuse it and check it is unchanged")
+get_filename_component(SX_MAKE_RUN_ROOT_ABS ${SX_MAKE_RUN_ROOT} ABSOLUTE)
+# The refusal itself, through the real program: a run pointed at the forbidden root says so and
+# ends (any other outcome, or no message, fails).
+add_test(NAME forbidden_root_app COMMAND ${SX_TEMP_ROOT} --forbid $<TARGET_FILE:sintranx>
+                                         --user SYSTEM --exit-after 2000 --mcp-port 0)
+set_tests_properties(forbidden_root_app PROPERTIES LABELS run ENVIRONMENT "${SX_RUN_ENV}"
+                     TIMEOUT 60
+                     PASS_REGULAR_EXPRESSION "refused root .*: it is the make-run root and this is a test run")
+get_property(sx_all_tests DIRECTORY PROPERTY TESTS)
+set(SX_ROOT_STATE ${CMAKE_CURRENT_BINARY_DIR}/Testing/make-run-root.state)
+add_test(NAME root_hash_before COMMAND ${CMAKE_CURRENT_SOURCE_DIR}/tests/root-hash.sh save
+                                       ${SX_MAKE_RUN_ROOT_ABS} ${SX_ROOT_STATE})
+add_test(NAME root_hash_after COMMAND ${CMAKE_CURRENT_SOURCE_DIR}/tests/root-hash.sh check
+                                      ${SX_MAKE_RUN_ROOT_ABS} ${SX_ROOT_STATE})
+set_tests_properties(root_hash_before PROPERTIES FIXTURES_SETUP sx_make_run_root)
+set_tests_properties(root_hash_after PROPERTIES FIXTURES_CLEANUP sx_make_run_root)
+foreach(t IN LISTS sx_all_tests)
+    if(NOT t STREQUAL "forbidden_root_app")
+        set_property(TEST ${t} APPEND PROPERTY ENVIRONMENT
+                     "SX_FORBIDDEN_ROOT=${SX_MAKE_RUN_ROOT_ABS}")
+    endif()
+    set_property(TEST ${t} APPEND PROPERTY FIXTURES_REQUIRED sx_make_run_root)
+endforeach()

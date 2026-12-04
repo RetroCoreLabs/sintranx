@@ -326,3 +326,36 @@ memcheck_unit_logout 3.0 to 3.6 s, load average about 4 to 5): every run passed.
 test_logout_cancel waits 2000 ms for the refused box; a much busier host could pass those limits, as
 S24 and S25 were. Next time it fails: keep the test's output (`ctest --output-on-failure`), which names
 the file and line of the check.
+
+## S31 - SYSTEM's password in the make-run root was set, and the owner was locked out - FIXED 2026-12-04
+
+On 2026-12-03 SYSTEM's password in `build/root/USERS.JSON` (the root `make run` uses) was set, and
+log-in, Shutdown and close all asked for a password the owner did not know. It was cleared by hand.
+
+What was proven from the evidence:
+- No ctest entry used `build/root`. The unit suites make their roots with `mkdtemp`; the app tests
+  (`run_app`, `start_service_app`, `memcheck_run_app`) used `build/run-root`; `test_mcp_app.py` and
+  `test_ssh_app.py` make temporary roots. The one exception, `test_core.c`, named `/srv/sintran-root`,
+  a folder it did not make (not `build/root`).
+- `build/root` itself changed at 20:23:05 on 2026-12-03 (the folder's time; ndmonlib saves USERS.JSON
+  as USERS.JSON.TMP and renames it, `mon_config.c`, which changes that time).
+- At 20:21:43 an assistant session started the app on that root (`build/sintranx --root build/root
+  --ssh`, on port 5800) so the owner could try ssh, and at 20:22:52 told the owner that ssh needs a
+  full password and to set SYSTEM's with the start menu's "Change password" row. Thirteen seconds
+  later the root changed. Commit f53c096 (20:19:48) had just added CHANGE-PASSWORD at the @ prompt.
+
+What is NOT proven: who typed the password. The timing points to the "Change password" row in the app
+that ran on `build/root`, used on that advice; no test or script was involved. Nothing records the
+key presses, so this stays a strong inference.
+
+Fixed so a test can never reach the make-run root, whatever the cause was:
+- Every ctest entry runs with `SX_FORBIDDEN_ROOT` naming the make-run root (`SX_MAKE_RUN_ROOT`, by
+  default `build/root` in the repository). `sx_core_start` refuses that root however it is spelled
+  (`core/core.h` `sx_core_root_forbidden`), and the app ends at once with exit code 2 and the reason
+  on standard error. Tests: `unit_core` `core_refuses_forbidden_root` (failed with 2 checks before
+  the fix) and `forbidden_root_app` (failed before the fix).
+- The app tests no longer share `build/run-root`: each run gets a root made and removed by
+  `tests/run-temp-root.sh`. `test_core.c` makes its own root too.
+- `root_hash_before` records every path, mode and file hash under the make-run root before any other
+  test, and `root_hash_after` checks them after all others (a ctest fixture, so any filtered run gets
+  both): a run that changes one byte there fails (`tests/root-hash.sh`).

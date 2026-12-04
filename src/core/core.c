@@ -8,9 +8,14 @@
  * the GNU General Public License version 2 as published by the Free Software Foundation.
  * See the LICENSE file in the repository root.
  */
+#define _XOPEN_SOURCE 700 /* realpath */
 #include "core.h"
 
+#include <limits.h>
 #include <stdbool.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
 
 #include "mon.h"
 #include "mon_config.h"
@@ -18,6 +23,82 @@
 
 /* Read and written on the kernel thread only. */
 static bool s_started;
+
+/* The folder a root names, made absolute and with "." and ".." and links resolved. A folder that
+ * does not exist yet is resolved through its parent, so a root about to be made is still
+ * recognised. Returns 0, or -1 when neither resolves. */
+static int root_real_path(const char *root, char *out, size_t n)
+{
+    char buf[PATH_MAX];
+    if (realpath((root != NULL) ? root : ".", buf) != NULL)
+    {
+        return (snprintf(out, n, "%s", buf) < (int)n) ? 0 : -1;
+    }
+    if (root == NULL)
+    {
+        return -1;
+    }
+    char copy[PATH_MAX];
+    if (snprintf(copy, sizeof copy, "%s", root) >= (int)sizeof copy)
+    {
+        return -1;
+    }
+    size_t len = strlen(copy);
+    while (len > 1 && copy[len - 1] == '/')
+    {
+        copy[--len] = '\0';
+    }
+    char *slash = strrchr(copy, '/');
+    const char *name = (slash != NULL) ? slash + 1 : copy;
+    const char *parent = ".";
+    if (slash == copy)
+    {
+        parent = "/";
+    }
+    else if (slash != NULL)
+    {
+        *slash = '\0';
+        parent = copy;
+    }
+    if (realpath(parent, buf) == NULL)
+    {
+        return -1;
+    }
+    return (snprintf(out, n, "%s/%s", (strcmp(buf, "/") == 0) ? "" : buf, name) < (int)n) ? 0
+                                                                                        : -1;
+}
+
+int sx_core_root_forbidden(const char *root, char *why, size_t why_size)
+{
+    const char *forbidden = getenv(SX_FORBIDDEN_ROOT_ENV);
+    if (forbidden == NULL || forbidden[0] == '\0')
+    {
+        return 0;
+    }
+    char want[PATH_MAX];
+    char have[PATH_MAX];
+    if (root_real_path(forbidden, want, sizeof want) != 0)
+    {
+        return 0;
+    }
+    /* A root that cannot be resolved is compared as given. */
+    if (root_real_path(root, have, sizeof have) != 0)
+    {
+        (void)snprintf(have, sizeof have, "%s", (root != NULL) ? root : ".");
+    }
+    if (strcmp(want, have) != 0)
+    {
+        return 0;
+    }
+    if (why != NULL && why_size > 0)
+    {
+        (void)snprintf(why, why_size,
+                       "refused root %s: it is the make-run root and this is a test run "
+                       "(%s, BUGS S31)",
+                       have, SX_FORBIDDEN_ROOT_ENV);
+    }
+    return 1;
+}
 
 static int core_start_call(void *arg)
 {
@@ -49,6 +130,12 @@ static int core_stop_call(void *arg)
 
 int sx_core_start(SxKernel *k, const char *root)
 {
+    char why[PATH_MAX + 128];
+    if (sx_core_root_forbidden(root, why, sizeof why))
+    {
+        (void)fprintf(stderr, "sintranx: %s\n", why);
+        return -1;
+    }
     int res = -1;
     if (sx_kernel_call(k, core_start_call, (void *)root, &res) != 0)
     {

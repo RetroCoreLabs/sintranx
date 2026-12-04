@@ -131,9 +131,6 @@ SYSTEM only) that types the same commands, no second way. Left:
   the user. It goes through ndmonlib like the other actions, not a second way; if ndmonlib has no
   command for a reset by SYSTEM, measure SINTRAN's own way on lane 2 first and add it to ndmonlib.
 - TAKE-USER-SPACE is not in the window (measured in one form only).
-- No test may change the make-run root (`build/root`): on 2026-12-03 SYSTEM's password there was
-  set by something unknown, which locked the owner out (log-in, shutdown and close all ask for it).
-  Find what set it and make tests use their own root.
 - The question box (Delete / Cancel) is not clicked by a test, and the window is not drawn in a test;
   the tool's actions (`sx_users_act`) and its list are tested.
 
