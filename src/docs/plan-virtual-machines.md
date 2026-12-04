@@ -187,6 +187,21 @@ programs are NOT listed there: they live inside the VM, out of sintranx's sight.
 - The task manager groups entries; a VM is one group.
 - The shell's terminal and a VM console share the console widget (80 x 25, key ring, snapshot).
 
+## NDIX as a machine kind (owner, 2026-12-04)
+
+Analysis: `analysis-ndix-in-sintranx.md` (NDIX boots to its login prompt on plain nd500x today).
+
+- NDIX comes in this phase as one more kind of virtual machine, beside SINTRAN VMs: the same VM
+  manager, console window, terminal windows and virtual network. Nothing is built for it before.
+- The ND-100 side NDIX talks to (disk, terminals, network) is C code inside nd500x, not a real
+  SINTRAN on an emulated ND-100. The owner accepts it for now; it is named as a stand-in in the
+  docs and in BUGS.md when the work starts. A real SINTRAN loading NDIX onto the ND-500 is a
+  separate, very large piece of work.
+- Needed from nd500x then (requests E6-E8 in the analysis): per-machine state with settings passed
+  in, a library call for the clean stop, an in-process network link for the switches.
+- Still to ask when the phase starts: network choices and default, disk changes kept or thrown
+  away, console terminal type (analysis section 8, Q3-Q5).
+
 ## Requests for the emulators (to the nd-lang session, when this phase starts)
 
 - E1: the CPU number as an INI key and a command-line option, per machine, not only an
