@@ -1,0 +1,23 @@
+# sixth.corpus - which users get PROTECTED COMMAND (BUGS S37; format: first.corpus,
+# tools/bak_compare.py). The same lines as user UTILITY (an ordinary user of the pack, slot 2) in third..sixth.corpus,
+# measured in docs/measurements-command-class-and-case.md.
+# sixth.expected has no files/: UTILITY owns three ND programs on the pack (BACKUP-SERV-I05:PROG,
+# BACKUP-SYS-I05:PROG, LINKAGE-LOAD-H02:UTIL), not ours to commit, so files are not compared.
+USER UTILITY
+# Class-1 commands (RT commands in 3COMT word 3, NDInsight cmdtable-L07.generated.md), all only
+# read or name a program that does not exist.
+LINE RT XYZ
+LINE LIST-RT-PROGRAMS
+LINE LIST-RT-ACCOUNT
+# Class-2 commands that only read. STOP-SYSTEM, COLD-START, RESTART-SYSTEM and the other class-2
+# commands that change the running system are left out on purpose: as a user allowed to give them
+# they would act at once.
+LINE LIST-INITIAL-COMMANDS
+LINE GET-ERROR-DEVICE
+LINE LIST-SERVERS
+# Class-0 commands for comparison.
+LINE WHO-IS-ON
+LINE LIST-RT-DESCRIPTION XYZ
+# A command that is refused by another rule than the class word (second.corpus line 39).
+LINE CREATE-USER
+LINE

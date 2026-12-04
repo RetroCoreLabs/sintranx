@@ -421,6 +421,15 @@ typed); its command lookup already turns the word into capitals. Where SINTRAN I
 into capitals is not found in the carve (S3CP CLASS `035434` accepts only `A`-`Z`; ITEM1 section 7), so
 sintranx does not upcase the line on a guess (that would also change parameters). Reported to nd-lang.
 
+Measured on lane 2 (2026-12-04, `seventh.corpus`, docs/measurements-command-class-and-case.md section 2):
+command names match without regard to case; file names in parameters and in answers to questions are
+turned into capitals (`cr-fi new1:symb,0` makes `NEW1:SYMB`, `MixEd:Symb` makes `MIXED:SYMB`, the
+answer `qans:symb` makes `QANS:SYMB`); an unknown word is quoted whole in capitals with its type and
+directory (`"ABC:PROG"`, `"(LANE2)ABC"`), a missing file too (`"LOWC:SYMB"`); the echo stays as typed.
+Open: whether a free text parameter is changed (no command that prints one was measured). The fix in
+ndmonlib: `mon_command_program` quotes the capitals form of the word, and every name the commands pass to
+the file layer is the capitals form; the echo is left alone.
+
 ## S36 - A bare RETURN at @ gives one line end too few - FIXED 2026-12-04
 
 `bak_second` line 24 (an empty line): lane 2 printed two line ends and `@`; sintranx printed one line
@@ -453,6 +462,16 @@ Open (2026-12-04), two things missing:
    text (PROTECTED COMMAND) is ndmonlib's error text; the text index in S3ERRP is not decoded either.
 A hand-made class list in sintranx is not allowed (no second command processor), so nothing changed
 here. Reported to nd-lang.
+
+Measured on lane 2 (2026-12-04, `third`..`sixth.corpus`, docs/measurements-command-class-and-case.md
+section 1): an ordinary user (LANE2 made by ndtool, UTILITY on the pack) is refused class 1 and class 2,
+so its class is 0; RT passes class 1 and is refused class 2 (class 1); SYSTEM passes both (class 2 or
+more). The refusal comes before any question or parameter check. CREATE-USER is not refused by class: it
+asks `USER NAME:` for everyone and then prints `YOU ARE NOT AUTHORIZED TO DO THIS` for every user but
+SYSTEM, RT included. Open: whether the class follows the name, the slot (SYSTEM 0, RT 5) or a byte of the
+user entry - the pack's RT is both. The fix in ndmonlib: a user class (SYSTEM 2, RT 1, others 0 until the
+open point is measured) compared in `mon_command_begin` with the command's 3COMT class after the lookup and
+before any question, printing the 342B text framed as an empty line, `PROTECTED COMMAND`, an empty line.
 
 ## S38 - A .snx program that reads a line from device 0 is stopped - FIXED 2026-12-04
 

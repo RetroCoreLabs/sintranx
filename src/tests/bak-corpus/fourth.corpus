@@ -1,0 +1,26 @@
+# fourth.corpus - which users get PROTECTED COMMAND (BUGS S37; format: first.corpus,
+# tools/bak_compare.py). The same lines as user SYSTEM (slot 0) in third..sixth.corpus,
+# measured in docs/measurements-command-class-and-case.md.
+# As SYSTEM and RT, a command that passed the class check and asks OUTPUT FILE: takes the NEXT
+# line as its answer (lane 2): the line after LIST-RT-PROGRAMS, LIST-INITIAL-COMMANDS or LIST-SERVERS
+# is a file name there, not a command, and gives NO SUCH FILE NAME.
+# fourth.expected has no files/: SYSTEM owns the 95 files of the lane-2 pack (32 MB of ND
+# software, not ours to commit), so the files are not compared for this corpus.
+USER SYSTEM
+# Class-1 commands (RT commands in 3COMT word 3, NDInsight cmdtable-L07.generated.md), all only
+# read or name a program that does not exist.
+LINE RT XYZ
+LINE LIST-RT-PROGRAMS
+LINE LIST-RT-ACCOUNT
+# Class-2 commands that only read. STOP-SYSTEM, COLD-START, RESTART-SYSTEM and the other class-2
+# commands that change the running system are left out on purpose: as a user allowed to give them
+# they would act at once.
+LINE LIST-INITIAL-COMMANDS
+LINE GET-ERROR-DEVICE
+LINE LIST-SERVERS
+# Class-0 commands for comparison.
+LINE WHO-IS-ON
+LINE LIST-RT-DESCRIPTION XYZ
+# A command that is refused by another rule than the class word (second.corpus line 39).
+LINE CREATE-USER
+LINE

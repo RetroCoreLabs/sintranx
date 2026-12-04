@@ -1,0 +1,29 @@
+# seventh.corpus - lower case and mixed case at the @ prompt (BUGS S35; format: first.corpus,
+# tools/bak_compare.py): which parts SINTRAN turns into capitals. Measured in
+# docs/measurements-command-class-and-case.md.
+USER LANE2
+FILE LANE2/A:SYMB HELLO\r\n
+# Command names.
+LINE li-fi a,terminal
+LINE List-Files A,Terminal
+# File names in parameters: made, copied, then listed.
+LINE cr-fi new1:symb,0
+LINE Cr-Fi MixEd:Symb,0
+LINE copy-file lowc:symb,a:symb
+LINE COPY-FILE NEW1:SYMB,a:symb
+# File names given as answers to questions.
+LINE create-file
+LINE qans:symb
+LINE 0
+LINE LIST-FILES ,TERMINAL
+# Unknown program names.
+LINE xyzzy
+LINE Zork
+LINE abc:prog
+LINE (lane2)abc
+# A comment line in lower case, and an ambiguous name.
+LINE @cc hello World
+LINE co
+# Delete in lower case.
+LINE del-fi qans:symb
+LINE LIST-FILES ,TERMINAL
