@@ -184,14 +184,18 @@ size_t sx_svc_rows(SxServices *s, char rows[][SX_SVC_ROW_MAX], size_t max)
 
 /* ---- the window ---- */
 
+/* The list's columns, characters: Name, State, Start mode (sx_svc_rows writes them so), then
+ * Depends on, which gets the rest of LIST_CHARS. */
+static const int COLUMNS[] = {8, 9, 10, 0};
+static const char *const HEADINGS[] = {"Name", "State", "Start mode", "Depends on"};
+
 // clang-format off
 enum
 {
-    WIN_W = 660, WIN_H = 380,
-    LIST_X = 12, LIST_Y = 12, LIST_W = 636, LIST_H = 200,
-    ROW1_Y = 224, ROW2_Y = 266, NOTE_Y = 306,
-    BUTTON_W = 96, BUTTON_GAP = 8,
-    FIELD_X = 120, FIELD_W = 300,
+    LIST_CHARS = 48,  /* a row: 8 + 9 + 10 and the spaces, then 18 for Depends on */
+    LIST_ROWS = 6,
+    NOTE_ROWS = 3,    /* the note wraps over this many rows */
+    FIELD_CHARS = 24, /* the Depends on field */
     ROWS_MAX = SX_SERVICES_MAX,
     REFRESH_MS = 1000
 };
@@ -308,25 +312,57 @@ static void act(Tool *t, SxSvcAction a)
 /* Make the window; false when a part of it was refused. */
 static bool make_window(Tool *t)
 {
-    t->window = sx_calls_open(&t->c, WIN_W, WIN_H, SX_WIN_FLAG_MINIMISE, "Services");
+    /* Every size from the texts (wincalls.h layout): the list fits LIST_CHARS, the window fits
+     * the list, each row of controls starts after the widest row label. */
+    const int m = SX_CALLS_MARGIN;
+    const int gap = SX_CALLS_GAP;
+    const int rh = sx_calls_row_h();
+    const int list_w = sx_calls_list_w(LIST_CHARS);
+    const int win_w = list_w + (2 * m);
+    const int head_y = m;
+    const int list_y = head_y + rh;
+    const int list_h = (LIST_ROWS * rh) + 2;
+    const int run_y = list_y + list_h + gap + 4;
+    const int mode_y = run_y + SX_CALLS_LINE;
+    const int deps_y = mode_y + SX_CALLS_LINE;
+    const int note_y = deps_y + SX_CALLS_LINE + 4;
+    const int win_h = note_y + (NOTE_ROWS * rh) + m;
+    const int controls_x = m + sx_calls_label_w("Start mode:") + (2 * gap);
+    t->window = sx_calls_open(&t->c, win_w, win_h, SX_WIN_FLAG_MINIMISE, "Services");
+    char heading[SX_SVC_ROW_MAX];
+    sx_calls_columns(heading, sizeof heading, COLUMNS, HEADINGS, 4);
+    /* The heading lines up with the rows: the list's frame and padding before them. */
+    const uint32_t head = sx_calls_create(&t->c, SX_WIN_LABEL, t->window,
+                                          (SxRect){m + 7, head_y, 0, 0}, heading);
     t->list = sx_calls_create(&t->c, SX_WIN_LIST, t->window,
-                              (SxRect){LIST_X, LIST_Y, LIST_W, LIST_H}, "");
+                              (SxRect){m, list_y, list_w, list_h}, "");
+    static const char *const ROW_LABELS[3] = {"Run:", "Start mode:", "Depends on:"};
+    const int row_y[3] = {run_y, mode_y, deps_y};
+    bool ok = t->window != 0 && head != 0 && t->list != 0;
+    for (int i = 0; i < 3; i++)
+    {
+        ok = ok && sx_calls_create(&t->c, SX_WIN_LABEL, t->window,
+                                   (SxRect){m, row_y[i] + ((i == 2) ? 4 : 0), 0, 0},
+                                   ROW_LABELS[i]) != 0;
+    }
+    int x = controls_x;
     for (size_t i = 0; i < BUTTON_COUNT; i++)
     {
-        const int x = LIST_X + (int)i * (BUTTON_W + BUTTON_GAP) + ((i >= 3) ? BUTTON_GAP * 3 : 0);
+        x = (i == 3) ? controls_x : x; /* Start / Stop / Restart, then the start modes */
         t->button[i] = sx_calls_create(&t->c, SX_WIN_BUTTON, t->window,
-                                       (SxRect){x, ROW1_Y, BUTTON_W, 0}, BUTTONS[i].text);
+                                       (SxRect){x, (i < 3) ? run_y : mode_y, 0, 0},
+                                       BUTTONS[i].text);
+        x += sx_calls_button_w(BUTTONS[i].text) + gap;
     }
-    const uint32_t label = sx_calls_create(&t->c, SX_WIN_LABEL, t->window,
-                                           (SxRect){LIST_X, ROW2_Y + 4, 0, 0}, "Depends on:");
+    const int field_w = sx_calls_list_w(FIELD_CHARS);
     t->field = sx_calls_create(&t->c, SX_WIN_TEXT_FIELD, t->window,
-                               (SxRect){FIELD_X, ROW2_Y, FIELD_W, 0}, "");
+                               (SxRect){controls_x, deps_y, field_w, 0}, "");
     t->set = sx_calls_create(&t->c, SX_WIN_BUTTON, t->window,
-                             (SxRect){FIELD_X + FIELD_W + BUTTON_GAP, ROW2_Y, BUTTON_W, 0}, "Set");
-    t->note = sx_calls_create(&t->c, SX_WIN_LABEL, t->window, (SxRect){LIST_X, NOTE_Y, 0, 0},
+                             (SxRect){controls_x + field_w + gap, deps_y, 0, 0}, "Set");
+    t->note = sx_calls_create(&t->c, SX_WIN_LABEL, t->window,
+                              (SxRect){m, note_y, win_w - (2 * m), NOTE_ROWS * rh},
                               "Choose a service. Changes are saved in SINTRANX/services/NAME.SRVC.");
-    bool ok = t->window != 0 && t->list != 0 && label != 0 && t->field != 0 && t->set != 0 &&
-              t->note != 0;
+    ok = ok && t->field != 0 && t->set != 0 && t->note != 0;
     for (size_t i = 0; i < BUTTON_COUNT; i++)
     {
         ok = ok && t->button[i] != 0;

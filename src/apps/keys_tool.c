@@ -258,17 +258,29 @@ static void tool_begin(Tool *t, SxProgram *p, const char *who)
 // clang-format off
 enum
 {
-    WIN_W = 840, WIN_H = 420,
-    HEAD_Y = 12, SLOTS_X = 12, LIST_Y = 32, SLOTS_W = 300, LIST_H = 300,
-    CHOICES_X = 324, CHOICES_W = 304,
-    COLOURS_X = 640, COLOURS_W = 188, COLOURS_H = 260, OWN_Y = 300,
-    BUTTON_Y = 344, BUTTON_W = 110, BUTTON_GAP = 8, NOTE_Y = 384
+    SLOT_ROWS = 18,   /* rows the slot list shows */
+    CHOICE_ROWS = 9,  /* rows the key choice list shows */
+    COLOUR_ROWS = 6,  /* rows the colour list shows */
+    NOTE_ROWS = 2,    /* the note wraps over this many rows */
+    OWN_CHARS = 18    /* the own colours field: "#RRGGBB #RRGGBB" */
 };
 // clang-format on
 
 static const char *const BUTTON_TEXT[3] = {"Set key", "None", "Default"};
 
 static char s_rows[512][SX_KEYS_ROW_MAX]; /* Keyboard keys runs once at a time (most = 1) */
+
+/* The longest of n rows, characters; a list is made this wide so no row is cut. */
+static size_t longest(const char rows[][SX_KEYS_ROW_MAX], size_t n)
+{
+    size_t most = 0;
+    for (size_t i = 0; i < n; i++)
+    {
+        const size_t len = strlen(rows[i]);
+        most = (len > most) ? len : most;
+    }
+    return most;
+}
 
 /* The slot list again, the chosen row kept. */
 static void show_slots(Tool *t)
@@ -375,34 +387,57 @@ static void save(Tool *t, const SxKeyboardUser *in)
 
 static bool make_keys_window(Tool *t, const char *note)
 {
-    t->window = sx_calls_open(&t->c, WIN_W, WIN_H, SX_WIN_FLAG_MINIMISE, "Keyboard keys");
-    const uint32_t head = sx_calls_create(&t->c, SX_WIN_LABEL, t->window,
-                                          (SxRect){SLOTS_X, HEAD_Y, 0, 0},
-                                          "ALT key        sends              Choose a key:");
-    t->slots = sx_calls_create(&t->c, SX_WIN_LIST, t->window,
-                               (SxRect){SLOTS_X, LIST_Y, SLOTS_W, LIST_H}, "");
+    /* Every size from the texts (wincalls.h layout): each list as wide as its longest row.
+     * Left: the slots. Right: the key choices, then the colours, each with its heading. */
+    const int m = SX_CALLS_MARGIN;
+    const int gap = SX_CALLS_GAP;
+    const int rh = sx_calls_row_h();
+    const int slots_w = sx_calls_list_w(longest(s_rows, sx_keys_slot_rows(&t->keys.keys, s_rows, 512)));
+    const size_t choice_chars = longest(s_rows, sx_keys_choice_rows(t->language, s_rows, 512));
+    const size_t colour_chars = longest(s_rows, sx_keys_colour_rows(s_rows, 512));
+    const int right_w = sx_calls_list_w(SDL_max(choice_chars, colour_chars));
+    const int right_x = m + slots_w + (2 * gap);
+    const int win_w = right_x + right_w + m;
+    const int list_y = m + rh;
+    const int slots_h = (SLOT_ROWS * rh) + 2;
+    const int choices_h = (CHOICE_ROWS * rh) + 2;
+    const int chead_y = list_y + choices_h + gap;
+    const int colours_y = chead_y + rh;
+    const int colours_h = (COLOUR_ROWS * rh) + 2;
+    const int own_y = colours_y + colours_h + gap;
+    const int buttons_y = SDL_max(list_y + slots_h, own_y + rh) + gap + 4;
+    const int note_y = buttons_y + SX_CALLS_LINE + 4;
+    const int win_h = note_y + (NOTE_ROWS * rh) + m;
+    t->window = sx_calls_open(&t->c, win_w, win_h, SX_WIN_FLAG_MINIMISE, "Keyboard keys");
+    const uint32_t head = sx_calls_create(&t->c, SX_WIN_LABEL, t->window, (SxRect){m + 7, m, 0, 0},
+                                          "Key            sends");
+    const uint32_t khead = sx_calls_create(&t->c, SX_WIN_LABEL, t->window,
+                                           (SxRect){right_x, m, 0, 0}, "Choose a key:");
+    t->slots = sx_calls_create(&t->c, SX_WIN_LIST, t->window, (SxRect){m, list_y, slots_w, slots_h},
+                               "");
     t->choices = sx_calls_create(&t->c, SX_WIN_LIST, t->window,
-                                 (SxRect){CHOICES_X, LIST_Y, CHOICES_W, LIST_H}, "");
-    bool ok = t->window != 0 && head != 0 && t->slots != 0 && t->choices != 0;
+                                 (SxRect){right_x, list_y, right_w, choices_h}, "");
+    bool ok = t->window != 0 && head != 0 && khead != 0 && t->slots != 0 && t->choices != 0;
+    int x = m;
     for (int i = 0; i < 3; i++)
     {
-        const int x = SLOTS_X + i * (BUTTON_W + BUTTON_GAP);
-        t->button[i] = sx_calls_create(&t->c, SX_WIN_BUTTON, t->window,
-                                       (SxRect){x, BUTTON_Y, BUTTON_W, 0}, BUTTON_TEXT[i]);
+        t->button[i] = sx_calls_create(&t->c, SX_WIN_BUTTON, t->window, (SxRect){x, buttons_y, 0, 0},
+                                       BUTTON_TEXT[i]);
+        x += sx_calls_button_w(BUTTON_TEXT[i]) + gap;
         ok = ok && t->button[i] != 0;
     }
     const uint32_t chead = sx_calls_create(&t->c, SX_WIN_LABEL, t->window,
-                                           (SxRect){COLOURS_X, HEAD_Y, 0, 0}, "Colours:");
+                                           (SxRect){right_x, chead_y, 0, 0}, "Colours:");
     t->colours = sx_calls_create(&t->c, SX_WIN_LIST, t->window,
-                                 (SxRect){COLOURS_X, LIST_Y, COLOURS_W, COLOURS_H}, "");
-    t->own = sx_calls_create(&t->c, SX_WIN_TEXT_FIELD, t->window,
-                             (SxRect){COLOURS_X, OWN_Y, COLOURS_W, 0}, "");
+                                 (SxRect){right_x, colours_y, right_w, colours_h}, "");
+    const int own_w = sx_calls_list_w(OWN_CHARS);
+    t->own = sx_calls_create(&t->c, SX_WIN_TEXT_FIELD, t->window, (SxRect){right_x, own_y, own_w, 0},
+                             "");
     t->colour_button = sx_calls_create(&t->c, SX_WIN_BUTTON, t->window,
-                                       (SxRect){COLOURS_X, BUTTON_Y, COLOURS_W, 0},
-                                       "Set colours");
+                                       (SxRect){right_x + own_w + gap, own_y, 0, 0}, "Set colours");
     ok = ok && chead != 0 && t->colours != 0 && t->own != 0 && t->colour_button != 0;
-    t->note = sx_calls_create(&t->c, SX_WIN_LABEL, t->window, (SxRect){SLOTS_X, NOTE_Y, 0, 0},
-                              note);
+    t->note = sx_calls_create(&t->c, SX_WIN_LABEL, t->window,
+                              (SxRect){m, note_y, win_w - (2 * m), NOTE_ROWS * rh}, note);
     return ok && t->note != 0;
 }
 
@@ -496,7 +531,7 @@ const SxNativeProgram *sx_keys_tool_program(void)
 // clang-format off
 enum
 {
-    HELP_W = 640, HELP_H = 440, HELP_LIST_H = 380
+    HELP_ROWS = 16 /* rows the key list shows */
 };
 // clang-format on
 
@@ -506,18 +541,24 @@ static void list_run(void *program, SxProgram *p)
     char why[512];
     tool_begin(t, p, "Key list");
     read_keys(t, why, sizeof why);
-    t->window = sx_calls_open(&t->c, HELP_W, HELP_H, SX_WIN_FLAG_MINIMISE, "Key list");
-    const uint32_t head = sx_calls_create(&t->c, SX_WIN_LABEL, t->window,
-                                          (SxRect){SLOTS_X, HEAD_Y, 0, 0},
-                                          "TDV 2200 key                   PC keys that send it");
+    static char rows[512][SX_KEYS_ROW_MAX]; /* Key list runs once at a time (most = 1) */
+    const size_t n = sx_keys_help_rows(&t->keys.keys, t->language, rows, 512);
+    /* The list as wide as its longest row (wincalls.h layout). */
+    const int m = SX_CALLS_MARGIN;
+    const int rh = sx_calls_row_h();
+    static const char HEADING[] = "TDV 2200 key                   PC keys that send it";
+    const int list_w = sx_calls_list_w(SDL_max(longest(rows, n), sizeof HEADING - 1));
+    const int list_h = (HELP_ROWS * rh) + 2;
+    t->window = sx_calls_open(&t->c, list_w + (2 * m), m + rh + list_h + m, SX_WIN_FLAG_MINIMISE,
+                              "Key list");
+    const uint32_t head = sx_calls_create(&t->c, SX_WIN_LABEL, t->window, (SxRect){m + 7, m, 0, 0},
+                                          HEADING);
     t->list = sx_calls_create(&t->c, SX_WIN_LIST, t->window,
-                              (SxRect){SLOTS_X, LIST_Y, HELP_W - 2 * SLOTS_X, HELP_LIST_H}, "");
+                              (SxRect){m, m + rh, list_w, list_h}, "");
     if (t->window == 0 || head == 0 || t->list == 0)
     {
         return;
     }
-    static char rows[512][SX_KEYS_ROW_MAX]; /* Key list runs once at a time (most = 1) */
-    const size_t n = sx_keys_help_rows(&t->keys.keys, t->language, rows, 512);
     for (size_t i = 0; i < n; i++)
     {
         sx_calls_add_row(&t->c, t->list, rows[i]);

@@ -108,7 +108,7 @@ static void users_file(const World *w, char *out, size_t n)
     }
 }
 
-/* The list: slot order, pages reserved and used, "?" where the user file has no number. */
+/* The list: slot order, pages reserved and used, "not set" where the user file has no number. */
 static void test_rows(void)
 {
     World w;
@@ -122,9 +122,9 @@ static void test_rows(void)
     CHECK(strcmp(name, "SYSTEM") == 0);
     sx_users_row_name(rows[1], name, sizeof name);
     CHECK(strcmp(name, "GUEST") == 0);
-    /* Name in 16, reserved and used in 9 each (users_tool.c rows_call) */
-    CHECK(strcmp(rows[0], "SYSTEM                 100         3") == 0);
-    CHECK(strcmp(rows[1], "GUEST                    ?         ?") == 0);
+    /* Name in 16, reserved in 14, used in 10 (users_tool.c rows_call), under their headings */
+    CHECK(strcmp(rows[0], "SYSTEM                      100          3") == 0);
+    CHECK(strcmp(rows[1], "GUEST                   not set    not set") == 0);
     CHECK(sx_users_rows(d, rows, 1) == 1); /* room for one */
     sx_users_door_close(d);
     world_down(&w);

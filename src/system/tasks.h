@@ -31,7 +31,7 @@
 #define SX_TASKS_MAX      128
 #define SX_TASK_NAME_MAX  32
 #define SX_TASK_OWNER_MAX 16
-#define SX_TASK_WHAT_MAX  24
+#define SX_TASK_WHAT_MAX  96
 
 typedef enum
 {

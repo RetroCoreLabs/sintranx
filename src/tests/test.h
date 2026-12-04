@@ -61,6 +61,7 @@ extern const TestCase svcadmin_tests[];
 extern const TestCase usertool_tests[];
 extern const TestCase vm_tests[];
 extern const TestCase keystool_tests[];
+extern const TestCase layout_tests[];
 extern const TestCase pointer_tests[];
 #define CONSOLE_TESTS console_tests
 #define SHELL_TESTS   shell_tests

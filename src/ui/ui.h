@@ -98,4 +98,18 @@ void sx_ui_list(SDL_Renderer *r, const SxTheme *t, SxRect area, const char *titl
 void sx_ui_panel(SDL_Renderer *r, const SxTheme *t, SxRect area, const char *title,
                  const char *const *lines, size_t count);
 
+/**
+ * @brief Break a text into lines of at most `cols` characters, at spaces; a word longer than a
+ *        line is cut at the line's end. The spaces at a break are dropped.
+ * @param s The text, one byte a character.
+ * @param len Its length.
+ * @param cols Characters a line holds.
+ * @param starts Receives where each line starts (the first `max` lines).
+ * @param lens Receives each line's length (the first `max` lines).
+ * @param max Room in starts and lens; 0 only counts.
+ * @return How many lines the whole text needs (may be more than max); 0 for an empty text.
+ */
+size_t sx_ui_wrap(const uint8_t *s, size_t len, size_t cols, size_t *starts, size_t *lens,
+                  size_t max);
+
 #endif /* UI_H */

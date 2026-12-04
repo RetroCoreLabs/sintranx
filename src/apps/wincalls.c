@@ -10,6 +10,7 @@
  */
 #include "wincalls.h"
 
+#include <stdio.h>
 #include <string.h>
 
 #include <SDL3/SDL.h>
@@ -245,4 +246,54 @@ bool sx_calls_wait(SxCalls *c, SxCallsEvent *out)
     out->character = sx_win_get16(ev + SX_WE_CHARACTER);
     out->value = sx_win_get32(ev + SX_WE_VALUE);
     return true;
+}
+
+/* ---- layout ---- */
+
+int sx_calls_button_w(const char *text)
+{
+    const SxTheme *t = sx_ui_default_theme();
+    return ((int)strlen(text) * sx_ui_char_w(t)) + (2 * t->pad);
+}
+
+int sx_calls_label_w(const char *text)
+{
+    return (int)strlen(text) * sx_ui_char_w(sx_ui_default_theme());
+}
+
+int sx_calls_list_w(size_t chars)
+{
+    const SxTheme *t = sx_ui_default_theme();
+    return ((int)chars * sx_ui_char_w(t)) + (2 * t->pad) + 2; /* + the frame */
+}
+
+int sx_calls_row_h(void)
+{
+    return sx_ui_row_h(sx_ui_default_theme());
+}
+
+int sx_calls_wrap_rows(const char *text, int width)
+{
+    const int cols = width / sx_ui_char_w(sx_ui_default_theme());
+    const size_t rows = sx_ui_wrap((const uint8_t *)text, strlen(text),
+                                   (cols > 1) ? (size_t)cols : 1, NULL, NULL, 0);
+    return (rows > 0) ? (int)rows : 1;
+}
+
+void sx_calls_columns(char *out, size_t n, const int *widths, const char *const *cells,
+                      size_t count)
+{
+    size_t used = 0;
+    if (out == NULL || n == 0)
+    {
+        return;
+    }
+    out[0] = '\0';
+    for (size_t i = 0; i < count && used < n; i++)
+    {
+        const bool last = (i + 1 == count);
+        const int w = snprintf(out + used, n - used, "%s%-*s", (i > 0) ? " " : "",
+                               last ? 0 : widths[i], cells[i]);
+        used = (w > 0) ? used + (size_t)w : used;
+    }
 }

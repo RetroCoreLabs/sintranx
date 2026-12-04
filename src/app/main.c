@@ -510,8 +510,9 @@ static void draw_tasks(SDL_Renderer *r, SxRect area, float scale)
     fill(r, area, 10, 20, 40);
     SDL_SetRenderScale(r, scale, scale);
     SDL_SetRenderDrawColor(r, 210, 210, 210, 255);
-    const float ox = (float)area.x / scale;
-    const float oy = (float)area.y / scale;
+    /* Half a character of margin left and top, so the text does not touch the window's edge. */
+    const float ox = ((float)area.x / scale) + 4.0f;
+    const float oy = ((float)area.y / scale) + 4.0f;
     char line[SX_CONSOLE_COLS + 1];
     for (int row = 0; row < SX_CONSOLE_ROWS; row++)
     {

@@ -262,8 +262,8 @@ set(SX_TEST_ENV "SX_TEST_SRC=${CMAKE_CURRENT_SOURCE_DIR}"
     "SX_TEST_DOM=${CMAKE_CURRENT_SOURCE_DIR}/tests/data/TRAP2.DOM"
     "SX_TEST_WINDOW_DOM=${CMAKE_CURRENT_SOURCE_DIR}/tests/data/WINDOW.DOM")
 
-list(APPEND SX_SUITES gfx draw admin svcadmin usertool keystool pointer snx vm)
-target_sources(sintranx_unit_tests PRIVATE tests/test_gfx.c tests/test_draw.c tests/test_admin.c tests/test_svcadmin.c tests/test_usertool.c tests/test_keystool.c tests/test_pointer.c tests/test_snx.c tests/test_vm.c)
+list(APPEND SX_SUITES gfx draw admin svcadmin usertool keystool layout pointer snx vm)
+target_sources(sintranx_unit_tests PRIVATE tests/test_gfx.c tests/test_draw.c tests/test_admin.c tests/test_svcadmin.c tests/test_usertool.c tests/test_keystool.c tests/test_layout.c tests/test_pointer.c tests/test_snx.c tests/test_vm.c)
 target_link_libraries(sintranx_unit_tests PRIVATE sxgfx sxpointer sxvm)
 
 foreach(suite IN LISTS SX_SUITES)

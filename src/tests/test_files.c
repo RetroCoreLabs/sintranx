@@ -119,6 +119,9 @@ static void test_browser(void)
     size_t n = 0;
     const char *const *users = sx_files_user_rows(f, &n);
     CHECK(n == 2 && strcmp(users[1], "GUEST") == 0);
+    /* It opens on the user's own folder: GUEST's files are listed before any click. */
+    (void)sx_files_file_rows(f, &n);
+    CHECK(n == 3);
 
     const SxRect content = {0, 0, 960, 480};
     SxRect ur;

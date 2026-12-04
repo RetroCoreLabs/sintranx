@@ -97,4 +97,34 @@ void sx_calls_timer(SxCalls *c, uint32_t ms);
 /** @brief WAIT-EVENT with no time limit. False: the program is being stopped. */
 bool sx_calls_wait(SxCalls *c, SxCallsEvent *out);
 
+/* ---- layout: sizes measured from the text, so nothing a tool shows is cut ---- */
+
+/** The spacing grid every tool window uses, pixels. */
+#define SX_CALLS_MARGIN 12 /* from the window's edge */
+#define SX_CALLS_GAP    8  /* between elements on a row */
+#define SX_CALLS_LINE   34 /* from one row of controls to the next */
+
+/** @brief Width a button needs to show its text whole (what width 0 gives it). */
+int sx_calls_button_w(const char *text);
+
+/** @brief Width a one-line label needs to show its text whole. */
+int sx_calls_label_w(const char *text);
+
+/** @brief Width a list needs to show rows of `chars` characters whole. */
+int sx_calls_list_w(size_t chars);
+
+/** @brief Height of one row of text (a label, a button, a list row). */
+int sx_calls_row_h(void);
+
+/** @brief Rows a label `width` wide needs to show `text` whole when it wraps. */
+int sx_calls_wrap_rows(const char *text, int width);
+
+/**
+ * @brief Text cells in columns: each cell left-aligned and padded to its width, one space
+ *        between columns, the last one not padded; a list header and its rows built with the
+ *        same widths line up.
+ */
+void sx_calls_columns(char *out, size_t n, const int *widths, const char *const *cells,
+                      size_t count);
+
 #endif /* WINCALLS_H */

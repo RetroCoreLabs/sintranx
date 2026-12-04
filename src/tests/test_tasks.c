@@ -57,9 +57,10 @@ static void test_tasks_add_change_remove(void)
     CHECK(sx_tasks_count(t, SX_TASK_USER) == 2 && sx_tasks_count(t, SX_TASK_RT) == 0);
     CHECK(sx_tasks_set_what(t, c, "LIST-FILES") == 0);
     (void)sx_tasks_format(t, SX_TASKS_ALL_SESSIONS, "", &g_grid[0][0], ROWS, COLS);
-    CHECK(strcmp(row(1), "  TERM 1               local        shell") == 0);
-    CHECK(strcmp(row(2), "  TERM 2               local        LIST-FILES") == 0);
-    CHECK(strcmp(row(11), "  Desktop                           UI thread") == 0);
+    /* name column 8 wide (at least), owner 6 (at least): the longest entries are shorter */
+    CHECK(strcmp(row(1), "  TERM 1   local  shell") == 0);
+    CHECK(strcmp(row(2), "  TERM 2   local  LIST-FILES") == 0);
+    CHECK(strcmp(row(11), "  Desktop         UI thread") == 0);
     CHECK(sx_tasks_remove(t, a) == 0);
     CHECK(sx_tasks_remove(t, a) == -1);
     CHECK(sx_tasks_set_what(t, a, "x") == -1);
@@ -113,7 +114,42 @@ static void test_tasks_session(void)
     sx_logins_destroy(l);
 }
 
+/* Columns as wide as their longest entry; a long what goes on in more rows under its column,
+ * broken at a space, nothing of it lost. */
+static void test_tasks_wrap(void)
+{
+    SxTasks *t = sx_tasks_create(NULL);
+    CHECK(sx_tasks_add(t, SX_TASK_SYSTEM, "Desktop", "", "UI thread", 0) > 0);
+    CHECK(sx_tasks_add(t, SX_TASK_SYSTEM, "SINTRAN core", "", "/tmp/sx-docs-tour-2enpol0a", 0) > 0);
+    CHECK(sx_tasks_add(t, SX_TASK_SYSTEM, "MCP server", "",
+                       "127.0.0.1:36077, MCP over HTTP POST /mcp, one message each", 0) > 0);
+    /* name 12 (SINTRAN core), owner 6: the what column starts at 2 + 12 + 1 + 6 + 1 = 22 */
+    CHECK(sx_tasks_format(t, SX_TASKS_ALL_SESSIONS, "", &g_grid[0][0], ROWS, 48) > 0);
+    char at[49];
+    const char *grid = &g_grid[0][0]; /* rows 48 wide here, not COLS */
+    int first = -1;
+    for (int r = 0; r < ROWS && first < 0; r++)
+    {
+        first = (strncmp(grid + (r * 48), "  MCP server", 12) == 0) ? r : -1;
+    }
+    CHECK(first > 0);
+    if (first > 0)
+    {
+        memcpy(at, grid + (first * 48), 48);
+        at[48] = '\0';
+        CHECK(strncmp(at + 22, "127.0.0.1:36077, MCP over ", 26) == 0);
+        memcpy(at, grid + ((first + 1) * 48), 48);
+        CHECK(strncmp(at, "                      HTTP POST /mcp, one ", 42) == 0);
+        memcpy(at, grid + ((first + 2) * 48), 48);
+        CHECK(strncmp(at, "                      message each ", 35) == 0);
+        memcpy(at, grid + ((first - 1) * 48), 48);
+        CHECK(strncmp(at + 22, "/tmp/sx-docs-tour-2enpol0a", 26) == 0);
+    }
+    sx_tasks_destroy(t);
+}
+
 const TestCase tasks_tests[] = {
+    {"tasks_wrap", test_tasks_wrap},
     {"tasks_empty", test_tasks_empty},
     {"tasks_add_change_remove", test_tasks_add_change_remove},
     {"tasks_limits", test_tasks_limits},

@@ -40,7 +40,7 @@ static const Suite SUITES[] = {
     {"subsys", SUBSYS_TESTS},   {"session", SESSION_TESTS},   {"page", PAGE_TESTS},
     {"logout", LOGOUT_TESTS},   {"password", PASSWORD_TESTS}, {"gfx", gfx_tests},
     {"draw", draw_tests},       {"admin", admin_tests},     {"services", services_tests},
-    {"svcadmin", svcadmin_tests}, {"usertool", usertool_tests}, {"keystool", keystool_tests}, {"pointer", pointer_tests},
+    {"svcadmin", svcadmin_tests}, {"usertool", usertool_tests}, {"keystool", keystool_tests}, {"layout", layout_tests}, {"pointer", pointer_tests},
     {"snx", snx_tests},         {"vm", vm_tests},
 };
 

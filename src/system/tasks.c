@@ -188,9 +188,22 @@ int sx_tasks_format(SxTasks *t, uint32_t login, const char *user, char *out, siz
         return -1;
     }
     memset(out, ' ', rows * cols);
-    char line[160];
+    char line[SX_TASK_NAME_MAX + SX_TASK_OWNER_MAX + SX_TASK_WHAT_MAX + 8];
     size_t r = 0;
     SDL_LockMutex(t->lock);
+    /* The name and owner columns as wide as their longest entry (the shown ones), so the what
+     * column lines up and gets the rest of the row. */
+    int name_w = 8;
+    int owner_w = 6;
+    for (size_t i = 0; i < t->count; i++)
+    {
+        if (listed(&t->entries[i], login, user))
+        {
+            name_w = SDL_max(name_w, (int)strlen(t->entries[i].name));
+            owner_w = SDL_max(owner_w, (int)strlen(t->entries[i].owner));
+        }
+    }
+    const size_t what_at = 2 + (size_t)name_w + 1 + (size_t)owner_w + 1;
     for (int g = 0; g < (int)SX_TASK_GROUPS; g++)
     {
         if (g > 0)
@@ -207,8 +220,34 @@ int sx_tasks_format(SxTasks *t, uint32_t login, const char *user, char *out, siz
                 continue;
             }
             any = true;
-            (void)snprintf(line, sizeof line, "  %-20s %-12s %s", e->name, e->owner, e->what);
-            r = put_row(out, rows, cols, r, line);
+            /* A what longer than the rest of the row goes on in more rows under its column,
+             * broken at a space where there is one. */
+            const char *what = e->what;
+            bool first = true;
+            do
+            {
+                size_t n = strlen(what);
+                const size_t room = (cols > what_at + 1) ? cols - what_at : 1;
+                if (n > room)
+                {
+                    size_t brk = room;
+                    while (brk > 0 && what[brk] != ' ')
+                    {
+                        brk--;
+                    }
+                    n = (brk > 0) ? brk : room;
+                }
+                (void)snprintf(line, sizeof line, "  %-*s %-*s %.*s", name_w,
+                               first ? e->name : "", owner_w, first ? e->owner : "", (int)n,
+                               what);
+                r = put_row(out, rows, cols, r, line);
+                what += n;
+                while (*what == ' ')
+                {
+                    what++;
+                }
+                first = false;
+            } while (*what != '\0');
         }
         if (!any)
         {

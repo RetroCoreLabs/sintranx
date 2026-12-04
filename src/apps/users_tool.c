@@ -239,6 +239,9 @@ int sx_users_act(SxUsersDoor *d, SxUsersAction a, const char *name, const char *
 
 /* ---- the list ---- */
 
+/* A row and the list's heading: name, pages reserved, pages used. */
+#define ROW_FORMAT "%-16.16s %14.14s %10.10s"
+
 typedef struct
 {
     char (*rows)[SX_USERS_ROW_MAX];
@@ -246,7 +249,8 @@ typedef struct
     size_t n;
 } RowsJob;
 
-/* A number of pages, or "?" when ndmonlib does not know it. */
+/* A number of pages, or "not set" when the user's record in USERS.JSON has no page counts
+ * (ndmonlib mon_config_get_user_pages does not answer MON_USER_PAGES_KNOWN). */
 static void pages_text(int known, int64_t pages, char *out, size_t n)
 {
     if (known == 1)
@@ -255,7 +259,7 @@ static void pages_text(int known, int64_t pages, char *out, size_t n)
     }
     else
     {
-        (void)snprintf(out, n, "?");
+        (void)snprintf(out, n, "not set");
     }
 }
 
@@ -280,7 +284,7 @@ static int rows_call(void *arg)
             char rtext[24];
             char utext[24];
             /* Both counts from one read that never writes USERS.JSON; a user without both keys
-             * shows "?" in both, as ndmonlib does not know them. */
+             * shows "not set" in both, as ndmonlib does not know them. */
             const int known = mon_config_get_user_pages(name, &reserved, &used);
             pages_text(known == MON_USER_PAGES_KNOWN, reserved, rtext, sizeof rtext);
             pages_text(known == MON_USER_PAGES_KNOWN, used, utext, sizeof utext);
@@ -288,7 +292,7 @@ static int rows_call(void *arg)
             {
                 *p = (char)SDL_toupper((unsigned char)*p);
             }
-            (void)snprintf(j->rows[j->n], SX_USERS_ROW_MAX, "%-16.16s %9.9s %9.9s", name, rtext,
+            (void)snprintf(j->rows[j->n], SX_USERS_ROW_MAX, ROW_FORMAT, name, rtext,
                            utext);
             j->n++;
         }
@@ -322,11 +326,10 @@ void sx_users_row_name(const char *row, char *name, size_t n)
 // clang-format off
 enum
 {
-    WIN_W = 560, WIN_H = 400,
-    HEAD_Y = 12, LIST_X = 12, LIST_Y = 32, LIST_W = 536, LIST_H = 200,
-    ROW1_Y = 244, ROW2_Y = 284, NOTE_Y = 324,
-    LABEL_W = 56, NAME_X = 70, NAME_W = 200, PAGES_LABEL_X = 290, PAGES_X = 350, PAGES_W = 100,
-    BUTTON_W = 110, BUTTON_GAP = 8,
+    LIST_CHARS = 42, /* a row: 16 + 14 + 10 and the spaces (ROW_FORMAT) */
+    LIST_ROWS = 8,
+    NOTE_ROWS = 2,   /* the note wraps over this many rows */
+    NAME_CHARS = 16, PAGES_CHARS = 8,
     ROWS_MAX = 256,
     REFRESH_MS = 2000
 };
@@ -413,27 +416,48 @@ static void act(Tool *t, SxUsersAction a)
 /* Make the window; false when a part of it was refused. */
 static bool make_window(Tool *t)
 {
-    t->window = sx_calls_open(&t->c, WIN_W, WIN_H, SX_WIN_FLAG_MINIMISE, "Users");
+    /* Every size from the texts (wincalls.h layout). */
+    const int m = SX_CALLS_MARGIN;
+    const int gap = SX_CALLS_GAP;
+    const int rh = sx_calls_row_h();
+    const int list_w = sx_calls_list_w(LIST_CHARS);
+    const int win_w = list_w + (2 * m);
+    const int list_y = m + rh;
+    const int list_h = (LIST_ROWS * rh) + 2;
+    const int fields_y = list_y + list_h + gap + 4;
+    const int buttons_y = fields_y + SX_CALLS_LINE;
+    const int note_y = buttons_y + SX_CALLS_LINE + 4;
+    const int win_h = note_y + (NOTE_ROWS * rh) + m;
+    t->window = sx_calls_open(&t->c, win_w, win_h, SX_WIN_FLAG_MINIMISE, "Users");
+    char heading[SX_USERS_ROW_MAX];
+    (void)snprintf(heading, sizeof heading, ROW_FORMAT, "Name", "Reserved pages", "Used pages");
+    /* The heading lines up with the rows: the list's frame and padding before them. */
     const uint32_t head = sx_calls_create(&t->c, SX_WIN_LABEL, t->window,
-                                          (SxRect){LIST_X, HEAD_Y, 0, 0},
-                                          "Name              Reserved      Used   (pages)");
-    t->list = sx_calls_create(&t->c, SX_WIN_LIST, t->window,
-                              (SxRect){LIST_X, LIST_Y, LIST_W, LIST_H}, "");
+                                          (SxRect){m + 7, m, 0, 0}, heading);
+    t->list = sx_calls_create(&t->c, SX_WIN_LIST, t->window, (SxRect){m, list_y, list_w, list_h},
+                              "");
+    int x = m;
     const uint32_t name_label = sx_calls_create(&t->c, SX_WIN_LABEL, t->window,
-                                                (SxRect){LIST_X, ROW1_Y + 4, LABEL_W, 0}, "Name:");
+                                                (SxRect){x, fields_y + 4, 0, 0}, "Name:");
+    x += sx_calls_label_w("Name:") + gap;
+    const int name_w = sx_calls_list_w(NAME_CHARS);
     t->name = sx_calls_create(&t->c, SX_WIN_TEXT_FIELD, t->window,
-                              (SxRect){NAME_X, ROW1_Y, NAME_W, 0}, "");
-    const uint32_t pages_label = sx_calls_create(
-        &t->c, SX_WIN_LABEL, t->window, (SxRect){PAGES_LABEL_X, ROW1_Y + 4, LABEL_W, 0}, "Pages:");
+                              (SxRect){x, fields_y, name_w, 0}, "");
+    x += name_w + (3 * gap);
+    const uint32_t pages_label = sx_calls_create(&t->c, SX_WIN_LABEL, t->window,
+                                                 (SxRect){x, fields_y + 4, 0, 0}, "Pages:");
+    x += sx_calls_label_w("Pages:") + gap;
     t->pages = sx_calls_create(&t->c, SX_WIN_TEXT_FIELD, t->window,
-                               (SxRect){PAGES_X, ROW1_Y, PAGES_W, 0}, "");
+                               (SxRect){x, fields_y, sx_calls_list_w(PAGES_CHARS), 0}, "");
+    x = m;
     for (size_t i = 0; i < BUTTON_COUNT; i++)
     {
-        const int x = LIST_X + (int)i * (BUTTON_W + BUTTON_GAP);
         t->button[i] = sx_calls_create(&t->c, SX_WIN_BUTTON, t->window,
-                                       (SxRect){x, ROW2_Y, BUTTON_W, 0}, BUTTONS[i].text);
+                                       (SxRect){x, buttons_y, 0, 0}, BUTTONS[i].text);
+        x += sx_calls_button_w(BUTTONS[i].text) + gap;
     }
-    t->note = sx_calls_create(&t->c, SX_WIN_LABEL, t->window, (SxRect){LIST_X, NOTE_Y, 0, 0},
+    t->note = sx_calls_create(&t->c, SX_WIN_LABEL, t->window,
+                              (SxRect){m, note_y, win_w - (2 * m), NOTE_ROWS * rh},
                               "Choose a user or type a name. The commands are SINTRAN's.");
     bool ok = t->window != 0 && head != 0 && t->list != 0 && name_label != 0 && t->name != 0 &&
               pages_label != 0 && t->pages != 0 && t->note != 0;

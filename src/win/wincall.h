@@ -703,4 +703,16 @@ void sx_win_sweep_pictures(SxWinService *w);
 /** @brief Handles in use (tests). */
 size_t sx_win_count(SxWinService *w);
 
+/**
+ * @brief The elements of a window whose text does not show whole: a label or button narrower
+ *        than its text, a wrapping label with more lines than rows, a list row wider than the
+ *        list, or any of them running past the window's edge.
+ * @param w The service.
+ * @param window The window's handle.
+ * @param out Receives the start of each such text, "; " between them (may be NULL).
+ * @param n Room in out.
+ * @return How many were found.
+ */
+size_t sx_win_cut_texts(SxWinService *w, uint32_t window, char *out, size_t n);
+
 #endif /* WINCALL_H */

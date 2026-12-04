@@ -184,3 +184,49 @@ void sx_ui_panel(SDL_Renderer *r, const SxTheme *t, SxRect area, const char *tit
         sx_ui_text(r, t, area.x + t->pad, y + (t->pad / 2), t->text, lines[i], fit);
     }
 }
+
+size_t sx_ui_wrap(const uint8_t *s, size_t len, size_t cols, size_t *starts, size_t *lens,
+                  size_t max)
+{
+    size_t lines = 0;
+    size_t at = 0;
+    if (s == NULL || cols == 0)
+    {
+        return 0;
+    }
+    while (at < len)
+    {
+        while (at < len && s[at] == (uint8_t)' ')
+        {
+            at++; /* a line never starts with the space it was broken at */
+        }
+        if (at >= len)
+        {
+            break;
+        }
+        size_t n = len - at;
+        if (n > cols)
+        {
+            /* The last space inside the line; a word longer than the line is cut hard. */
+            size_t brk = cols;
+            while (brk > 0 && s[at + brk] != (uint8_t)' ')
+            {
+                brk--;
+            }
+            n = (brk > 0) ? brk : cols;
+        }
+        size_t shown = n;
+        while (shown > 0 && s[at + shown - 1] == (uint8_t)' ')
+        {
+            shown--; /* no spaces at the end of a line */
+        }
+        if (lines < max)
+        {
+            starts[lines] = at;
+            lens[lines] = shown;
+        }
+        lines++;
+        at += n;
+    }
+    return lines;
+}

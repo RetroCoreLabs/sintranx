@@ -10,6 +10,7 @@
  */
 #include "wincall.h"
 
+#include <stdio.h>
 #include <string.h>
 
 #include "cliptext.h"
@@ -637,6 +638,23 @@ static int natural_width(const Obj *o)
 {
     const SxTheme *t = sx_ui_default_theme();
     return ((int)o->text_len * sx_ui_char_w(t)) + (2 * t->pad);
+}
+
+/* The most rows a wrapping label draws. */
+#define LABEL_LINES_MAX 32
+
+/* A label with a set width and more than one row of height breaks its text over its rows. */
+static bool wraps(const Obj *o)
+{
+    return o->kind == OBJ_LABEL && !o->natural_w &&
+           o->h >= 2 * sx_ui_row_h(sx_ui_default_theme());
+}
+
+/* Characters across a label (labels draw with no padding). */
+static size_t label_cols(const Obj *o)
+{
+    const int n = o->w / sx_ui_char_w(sx_ui_default_theme());
+    return (n > 1) ? (size_t)n : 1;
 }
 
 static int query(const SxWinService *w, Call *c)
@@ -3228,6 +3246,20 @@ static void draw_element(SDL_Renderer *r, SxWinService *w, const Obj *o, SxRect 
     const SxColour colour = is_disabled(w, o) ? t->dim_text : colour_of(o->text_colour);
     if (!takes_keys(o))
     {
+        if (wraps(o))
+        {
+            /* A label taller than one row breaks its text at spaces over its rows. */
+            size_t starts[LABEL_LINES_MAX];
+            size_t lens[LABEL_LINES_MAX];
+            const size_t lines = SDL_min(lines_down(o), (size_t)LABEL_LINES_MAX);
+            const size_t n = sx_ui_wrap(o->text, o->text_len, label_cols(o), starts, lens, lines);
+            for (size_t i = 0; i < n && i < lines; i++)
+            {
+                draw_cells(r, shown, place.x, place.y + ((int)i * sx_ui_row_h(t)) + (t->pad / 2),
+                           colour, o->text + starts[i], lens[i]);
+            }
+            return;
+        }
         const int left = (o->kind == OBJ_BUTTON) ? t->pad : 0;
         draw_cells(r, shown, place.x + left, place.y + (t->pad / 2), colour, o->text,
                    o->text_len);
@@ -3427,4 +3459,76 @@ size_t sx_win_count(SxWinService *w)
     }
     SDL_UnlockMutex(w->lock);
     return n;
+}
+
+/* One cut text into out: its first characters, "; " before all but the first. */
+static void note_cut(char *out, size_t n, size_t found, const uint8_t *text, size_t len)
+{
+    if (out == NULL || n == 0)
+    {
+        return;
+    }
+    const size_t used = strlen(out);
+    (void)snprintf(out + used, n - used, "%s%.*s", (found > 0) ? "; " : "",
+                   (int)SDL_min(len, (size_t)24), (text != NULL) ? (const char *)text : "");
+}
+
+size_t sx_win_cut_texts(SxWinService *w, uint32_t window, char *out, size_t n)
+{
+    size_t found = 0;
+    if (out != NULL && n > 0)
+    {
+        out[0] = '\0';
+    }
+    if (w == NULL)
+    {
+        return 0;
+    }
+    const SxTheme *t = sx_ui_default_theme();
+    const int cw = sx_ui_char_w(t);
+    SDL_LockMutex(w->lock);
+    const Obj *win = find_any(w, window);
+    for (size_t i = 1; win != NULL && win->kind == OBJ_WINDOW && i < OBJECTS; i++)
+    {
+        const Obj *o = &w->obj[i];
+        const bool texted = (o->kind == OBJ_LABEL || o->kind == OBJ_BUTTON);
+        if ((!texted && o->kind != OBJ_LIST) || o->window != (window & SLOT_MASK) ||
+            is_hidden(w, o))
+        {
+            continue;
+        }
+        SxRect place;
+        SxRect shown;
+        place_of(w, o, &place, &shown);
+        const bool past_edge = (shown.w < place.w || shown.h < place.h);
+        if (texted && o->text_len > 0)
+        {
+            bool cut_here = past_edge;
+            if (wraps(o))
+            {
+                cut_here = cut_here ||
+                           sx_ui_wrap(o->text, o->text_len, label_cols(o), NULL, NULL, 0) >
+                               lines_down(o);
+            }
+            else
+            {
+                const int left = (o->kind == OBJ_BUTTON) ? t->pad : 0;
+                cut_here = cut_here || (left + ((int)o->text_len * cw) > o->w);
+            }
+            if (cut_here)
+            {
+                note_cut(out, n, found++, o->text, o->text_len);
+            }
+        }
+        for (size_t r = 0; o->kind == OBJ_LIST && r < o->rows->count; r++)
+        {
+            const SxRow *row = &o->rows->rows[r];
+            if (past_edge || row->len > cells_across(o))
+            {
+                note_cut(out, n, found++, row->text, row->len);
+            }
+        }
+    }
+    SDL_UnlockMutex(w->lock);
+    return found;
 }

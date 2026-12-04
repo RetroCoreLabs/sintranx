@@ -82,6 +82,8 @@ static void load_info(SxFiles *f)
     info_clear(f);
     if (f->user_sel < 0 || f->file_sel < 0 || (size_t)f->file_sel >= f->file_count)
     {
+        info_line(f, "Choose a file to see");
+        info_line(f, "its details.");
         return;
     }
     const char *user = f->users[f->user_sel];
@@ -213,6 +215,16 @@ SxFiles *sx_files_create(SxRunner *r, const char *user, uint32_t login)
     {
         f->info_rows[i] = f->info[i];
     }
+    /* It opens on the user's own folder, as a file manager opens on the home folder. */
+    for (size_t i = 0; i < f->user_count && f->user_sel < 0; i++)
+    {
+        f->user_sel = (SDL_strcasecmp(f->users[i], user) == 0) ? (int)i : -1;
+    }
+    if (f->user_sel >= 0)
+    {
+        load_files(f);
+    }
+    load_info(f);
     return f;
 }
 
