@@ -497,7 +497,7 @@ to ndmonlib as `get_i1` before the call, the final W1 written back after it) and
 (bit 0 = K), then the unchanged ND-500 CALL block. Tests `snx_k_and_w1`, `snx_long_header`,
 `snx_door_stops` (header size below 16) and `snx_read_device0`.
 
-## S39 - Lane-2 corpora third..seventh: differences left after ndmonlib 7e3318d (open, 2026-12-04)
+## S40 - Lane-2 corpora third..seventh: differences left after ndmonlib 7e3318d (open, 2026-12-04)
 
 PROTECTED COMMAND (S37) and capitals (S35) now match lane 2 in every line (ndmonlib BUGS M61: the class
 is decided by the user's name, settled on lane 2 with renamed user entries). bak_first and bak_second
