@@ -212,6 +212,8 @@ Ways in the owner named, each to be designed:
 - from a sintranx terminal window or the @ prompt, possibly through special sintranx shell
   commands (names and form not decided; they must not clash with SINTRAN's own commands);
 - from outside over ssh, probably on its own port, apart from the sintranx shell's ssh port.
+- or: always through the sintranx shell - log in over the normal sintranx ssh port, then
+  connect to the serial port server from there (one door, one login, no second ssh port).
 
 Questions for when this phase starts: who may connect to which machine's lines (users,
 SYSTEM, per-VM rights); one user per line or watching/sharing; what happens to a line nobody
