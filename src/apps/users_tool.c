@@ -276,12 +276,14 @@ static int rows_call(void *arg)
                 continue;
             }
             int64_t reserved = 0;
+            int64_t used = 0;
             char rtext[24];
-            const int known = mon_config_get_pages_reserved(name, &reserved);
-            pages_text(known, reserved, rtext, sizeof rtext);
-            /* The used pages: ndmonlib has no call that only reads them (mon_config.h has
-             * mon_config_change_pages_used, which writes), so they are shown as not known. */
-            const char *utext = "?";
+            char utext[24];
+            /* Both counts from one read that never writes USERS.JSON; a user without both keys
+             * shows "?" in both, as ndmonlib does not know them. */
+            const int known = mon_config_get_user_pages(name, &reserved, &used);
+            pages_text(known == MON_USER_PAGES_KNOWN, reserved, rtext, sizeof rtext);
+            pages_text(known == MON_USER_PAGES_KNOWN, used, utext, sizeof utext);
             for (char *p = name; *p != '\0'; p++)
             {
                 *p = (char)SDL_toupper((unsigned char)*p);

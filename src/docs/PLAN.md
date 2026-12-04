@@ -126,8 +126,6 @@ CREATE-USER, DELETE-USER, LIST-USERS and GIVE-USER-SPACE are ndmonlib's commands
 out at @ and over ssh, and SYSTEM has the tool "Users" (`src/apps/users_tool.c`, a start menu row for
 SYSTEM only) that types the same commands, no second way. Left:
 
-- **Pages used**: the list shows "?" in that column. ndmonlib has no call that only reads a user's used
-  pages (`mon_config_change_pages_used` writes the file); a read call is to be asked for in ndmonlib.
 - Set password and TAKE-USER-SPACE are not in the window (today a password is changed from the start
   menu, CHANGE-PASSWORD; TAKE-USER-SPACE is measured in one form only).
 - The question box (Delete / Cancel) is not clicked by a test, and the window is not drawn in a test;

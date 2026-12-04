@@ -472,6 +472,47 @@ def users_tool():
     return bad
 
 
+def admin_rows_refused():
+    """--open Users and --open Services are SYSTEM's rows only: for GUEST they are refused with a
+    box and a log line naming the row, and the tool does not start."""
+    bad = []
+    folder = tempfile.mkdtemp(prefix="sxadm")
+    atexit.register(shutil.rmtree, folder, True)
+    services_lines = None
+    for row in ("Users", "Services"):
+        log = os.path.join(folder, row + ".log")
+        proc, sx = start(make_root(), "--user", "GUEST", "--open", row, log=log)
+        try:
+            end = time.monotonic() + 20
+            while "Notice" not in sx.tasks() and time.monotonic() < end:
+                time.sleep(0.02)
+            tasks = sx.tasks()
+            if "Notice" not in tasks:
+                bad.append(f"{row}: no box:\n{tasks}")
+            # "Services" is also the name of a group in the task list, so the count is compared
+            # with the run that did not ask for Services.
+            if row == "Users":
+                services_lines = tasks.count("Services")
+                if "Users" in tasks:
+                    bad.append(f"Users: started for GUEST:\n{tasks}")
+            elif tasks.count("Services") != services_lines:
+                bad.append(f"Services: started for GUEST:\n{tasks}")
+            sx.quit()
+            if ends(proc) != 0:
+                bad.append(f"{row}: exit code {proc.returncode}")
+        finally:
+            proc.kill()
+            proc.wait()
+        with open(log, encoding="utf-8", errors="replace") as f:
+            said = f.read()
+        want = f"--open {row}: only SYSTEM may open {row}; GUEST is logged in."
+        if want not in said:
+            bad.append(f"{row}: the log has no line '{want}'")
+    for what in bad:
+        print("admin_rows_refused: " + what)
+    return len(bad)
+
+
 def main():
     # A root of its own: ndmonlib makes the terminal's scratch file there, and without --root
     # that would be the folder ctest runs in.
@@ -534,6 +575,7 @@ def main():
     failures += passwords()
     failures += shutdown_tests()
     failures += users_tool()
+    failures += admin_rows_refused()
     failures += silent_about_passwords(os.path.dirname(os.path.abspath(sys.argv[2])))
     print("mcp_app: " + ("passed" if failures == 0 else f"{failures} failed"))
     return 1 if failures else 0

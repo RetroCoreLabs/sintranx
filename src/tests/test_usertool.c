@@ -122,8 +122,9 @@ static void test_rows(void)
     CHECK(strcmp(name, "SYSTEM") == 0);
     sx_users_row_name(rows[1], name, sizeof name);
     CHECK(strcmp(name, "GUEST") == 0);
-    CHECK(strstr(rows[0], " 100") != NULL);
-    CHECK(strstr(rows[1], "?") != NULL);
+    /* Name in 16, reserved and used in 9 each (users_tool.c rows_call) */
+    CHECK(strcmp(rows[0], "SYSTEM                 100         3") == 0);
+    CHECK(strcmp(rows[1], "GUEST                    ?         ?") == 0);
     CHECK(sx_users_rows(d, rows, 1) == 1); /* room for one */
     sx_users_door_close(d);
     world_down(&w);

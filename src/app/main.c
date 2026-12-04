@@ -1757,8 +1757,8 @@ static void shutdown_want(SxWm *wm)
     }
 }
 
-/* Why there is no shutdown, in a box and in the log. */
-static void shutdown_notice(const char *text)
+/* A refusal (no shutdown, a row for SYSTEM only), in a box and in the log. */
+static void notice_show(const char *text)
 {
     char why[256] = "";
     const SxProgramWhere where = {.user = login_user_name(), .session = s_login};
@@ -1926,7 +1926,7 @@ static void service_tick(void)
         service_ask_forget();
         if (service_stop_now(name, why, sizeof why) != 0)
         {
-            shutdown_notice(why);
+            notice_show(why);
         }
     }
 }
@@ -1946,14 +1946,14 @@ static void shutdown_tick(SxWm *wm)
         {
             char text[256];
             (void)snprintf(text, sizeof text, SX_NOTICE_NOT_ADMIN, s_admin.user);
-            shutdown_notice(text);
+            notice_show(text);
         }
     }
     else if (s_admin.thread != NULL && !s_admin.told && s_admin.session == s_login &&
              SDL_GetTicks() - s_admin.since >= SHUTDOWN_LIMIT_MS)
     {
         s_admin.told = true;
-        shutdown_notice("Shutdown: the SINTRAN core does not answer, so it is not known who is in "
+        notice_show("Shutdown: the SINTRAN core does not answer, so it is not known who is in "
                         "the group ADMIN.");
     }
     if (s_shutdown.phase == SHUTDOWN_ASKING)
@@ -3470,7 +3470,17 @@ int main(int argc, char *argv[])
         {
             row++;
         }
-        if (row < MENU_COUNT)
+        if (row < MENU_COUNT && MENU[row].admin_only &&
+            SDL_strcasecmp(login_user_name(), SX_SERVICES_ADMIN) != 0)
+        {
+            /* The same rule as the start menu (menu_up): a row for SYSTEM only is not run for
+             * anyone else, also when it is asked for by name at start. */
+            char text[160];
+            (void)snprintf(text, sizeof text, "--open %s: only %s may open %s; %s is logged in.",
+                           MENU[row].label, SX_SERVICES_ADMIN, MENU[row].label, login_user_name());
+            notice_show(text);
+        }
+        else if (row < MENU_COUNT)
         {
             MENU[row].open(&wm, &next_number);
         }
