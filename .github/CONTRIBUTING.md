@@ -9,14 +9,19 @@ like, and what will get a change sent back.
 |---|---|---|
 | 1 | Linux or WSL, gcc | `gcc --version` |
 | 2 | CMake 3.16 or newer, Ninja | `cmake --version`, `ninja --version` |
-| 3 | The submodules (nd100x, SDL3) | `git submodule update --init --recursive` |
+| 3 | python3 (the docs checker and the tests that drive the real program) | `python3 --version` |
+| 4 | The submodules under `src/external` (nd100x, ndmonlib, SDL3, libssh, Mbed TLS, RetroTermWeb, snxwasm) | `git submodule update --init --recursive` |
 
 ```bash
 # from the repository root
 cmake -S src -B build -G Ninja -DCMAKE_BUILD_TYPE=Debug
 cmake --build build -j8
-build/sintranx_unit_tests
+ctest --test-dir build --output-on-failure </dev/null   # what CI runs; or simply: make test
 ```
+
+Run ctest with standard input from `/dev/null`, as CI does. A unit suite run by hand needs the
+environment ctest gives it, for example
+`SX_TEST_DOM=src/tests/data/TRAP2.DOM build/sintranx_unit_tests --suite run`.
 
 ## What the code looks like
 
