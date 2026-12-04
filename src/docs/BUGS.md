@@ -694,7 +694,24 @@ prompt after the line is done, which wakes the wait. Test: `test_nd100_reads_key
 `in_line` while the program waits for its key and after its end (did not build before the change).
 
 
-## S52 - ssh_app failed once in a run of the five ssh tests (open, 2026-12-04)
+## S52 - ssh_app failed once in a run of the five ssh tests - FIXED 2026-12-04
+
+**Cause:** at a shutdown with a text (`sx_ssh_shut_down`), `wait_client` in `src/net/ssh.c` did
+not wait for the client's own end of the connection: its loop stopped at once because the server
+was stopping. The server sent the exit status, EOF and channel close, and then at once
+`ssh_disconnect` and closed the socket. A LOGOUT waits for the client (test
+`test_client_ends_first`); the shutdown did not. A client that read the channel close and the
+disconnect in one read, or whose own close was answered by a reset, ended with code 255. Whether it
+did depended on timing, so the test failed only now and then.
+
+**Fix:** `orderly_end` - the end of a line keeps its time (flush, then wait for the client, within
+`GOODBYE_MS`) at a shutdown with a text, as at a log-out; only `sx_ssh_stop` (no text) ends every
+line at once. Test `shut_down_waits` in `test_ssh_app.py`: one client through the holding proxy of
+`test_client_ends_first` (what the server sends is kept until it has been quiet a second). Before
+the fix it failed every time (`at a shutdown the server waits for the client's end`); ssh_app
+passed 10 of 10 before the test was added, so the old test alone could not show it.
+
+The history:
 
 `ctest -R ssh` on the local build failed `ssh_app` once (17.96 s); the same test passed alone right
 after, and the five ssh tests passed in later runs. The failing run was made without

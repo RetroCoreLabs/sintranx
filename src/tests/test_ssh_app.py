@@ -196,6 +196,44 @@ def shut_down(root, env):
         app.wait()
 
 
+def shut_down_waits(root, env):
+    """At a shutdown the server waits for the client's own end of the connection, as after
+    LOGOUT (test_ssh_client.py test_client_ends_first). Ended from the server's side right after
+    the channel close, the client can get the exit status, the close and the disconnect in one
+    read, or lose them to a reset, and it then ends with code 255 (BUGS S52). The proxy keeps what
+    the server sends until it has been quiet for a second, so a server that does not wait has
+    ended while its bytes are still kept."""
+    app, sx, log = desktop(root, env, "--user", "SYSTEM")
+    try:
+        with client.socket.create_server(("127.0.0.1", 0)) as door:
+            real, client.PORT = client.PORT, door.getsockname()[1]
+            s = client.Session("lane1", PASSWORD)
+            client.PORT = real
+            near = door.accept()[0]
+        far = client.socket.create_connection(("127.0.0.1", client.PORT))
+        early = client.threading.Event()
+        holding = client.threading.Event()
+        t = client.threading.Thread(target=client.proxy, args=(near, far, early, holding),
+                                    daemon=True)
+        t.start()
+        client.check(s.wait("@") is not None, "a prompt")
+        client.check(sx.shutdown() == "asking: LANE1 over ssh", "the remote user")
+        holding.set()
+        said = sx.shutdown("anyway", user="SYSTEM")
+        client.check(said == "shutting down", "shutdown: " + said)
+        client.check(s.wait("\r\nsintranx is shutting down\\.\r\n") is not None, "the text")
+        client.check(s.ended() == 0, "the line ends in order: %s" % s.code)
+        t.join()
+        far.close()
+        client.check(not early.is_set(), "at a shutdown the server waits for the client's end")
+        app.wait(30)
+        client.check(app.returncode == 0, "exit code %s" % app.returncode)
+    finally:
+        if app.poll() is None:
+            app.kill()
+        app.wait()
+
+
 def service(root, env):
     """The ssh server as a service: started at boot by its setting, listed, stopped by SYSTEM
     with users connected (who is shown first, Cancel keeps them), then each user is told and
@@ -288,6 +326,7 @@ def main():
         service(root, env)
         records(root, env)
         shut_down(root, env)
+        shut_down_waits(root, env)
     return 1 if client.FAILED else 0
 
 

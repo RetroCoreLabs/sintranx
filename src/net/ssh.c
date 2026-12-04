@@ -567,13 +567,21 @@ static void run_terminal(Conn *c)
     }
 }
 
+/* Whether the end of the line may still take its time: always, except at a stop with no text for
+ * the clients (sx_ssh_stop), which ends every line at once. A shutdown with a text ends each line
+ * in order, as a log-out does. */
+static bool orderly_end(const Conn *c)
+{
+    return !stopping(c) || c->srv->farewell != NULL;
+}
+
 /* Let what was written go out, within the time. */
 static void flush_out(Conn *c)
 {
     const uint64_t end = SDL_GetTicks() + CLOSE_MS;
     while ((ssh_get_status(c->ses) & (SSH_WRITE_PENDING | SSH_CLOSED | SSH_CLOSED_ERROR)) ==
                SSH_WRITE_PENDING &&
-           SDL_GetTicks() < end && (!stopping(c) || c->srv->farewell != NULL))
+           SDL_GetTicks() < end && orderly_end(c))
     {
         if (ssh_event_dopoll(c->ev, 50) == SSH_ERROR)
         {
@@ -596,12 +604,14 @@ static void say_farewell(Conn *c)
 
 /* Until the client has ended the connection, within the time. Ended from this side while bytes of
  * the client are on their way, the connection is reset, and the client can lose the last text and
- * the exit status: it then ends with code 255. */
+ * the exit status: it then ends with code 255. The same at a shutdown with a text (BUGS S52): not
+ * waiting there, free_ssh sent the disconnect right after the channel close, and a client that read
+ * the close and the disconnect together, or was reset, ended with code 255. */
 static void wait_client(Conn *c)
 {
     const uint64_t end = SDL_GetTicks() + GOODBYE_MS;
     while ((ssh_get_status(c->ses) & (SSH_CLOSED | SSH_CLOSED_ERROR)) == 0 &&
-           SDL_GetTicks() < end && !stopping(c))
+           SDL_GetTicks() < end && orderly_end(c))
     {
         if (ssh_event_dopoll(c->ev, 1000) == SSH_ERROR)
         {
