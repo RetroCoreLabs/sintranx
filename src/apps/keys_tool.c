@@ -276,7 +276,7 @@ static size_t longest(const char rows[][SX_KEYS_ROW_MAX], size_t n)
     size_t most = 0;
     for (size_t i = 0; i < n; i++)
     {
-        const size_t len = strlen(rows[i]);
+        const size_t len = sx_ui_chars(rows[i]); /* characters, not UTF-8 bytes */
         most = (len > most) ? len : most;
     }
     return most;

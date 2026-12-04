@@ -44,9 +44,14 @@ static void put_bytes(SxCalls *c, size_t address_at, const void *bytes, size_t n
     sx_win_put16(&c->memory[address_at + 4], (uint16_t)n);
 }
 
+/* A native program's texts are UTF-8 C strings; the window call takes 8-bit text, one byte a
+ * character cell (ui.h, sx_ui_from_utf8). Every native tool's title, label, button and list row
+ * comes through here. Guest programs' 175B texts are 8-bit already and do not. */
 static void put_text(SxCalls *c, size_t address_at, const char *text)
 {
-    put_bytes(c, address_at, text, strnlen(text, SX_WIN_TEXT_MAX));
+    const size_t n = sx_ui_from_utf8(&c->memory[SX_CALLS_TEXT_AT], SX_WIN_TEXT_MAX, text);
+    put32(c, address_at, SX_CALLS_TEXT_AT);
+    sx_win_put16(&c->memory[address_at + 4], (uint16_t)n);
 }
 
 uint32_t sx_calls_open(SxCalls *c, int w, int h, uint16_t flags, const char *title)
@@ -253,12 +258,12 @@ bool sx_calls_wait(SxCalls *c, SxCallsEvent *out)
 int sx_calls_button_w(const char *text)
 {
     const SxTheme *t = sx_ui_default_theme();
-    return ((int)strlen(text) * sx_ui_char_w(t)) + (2 * t->pad);
+    return ((int)sx_ui_chars(text) * sx_ui_char_w(t)) + (2 * t->pad);
 }
 
 int sx_calls_label_w(const char *text)
 {
-    return (int)strlen(text) * sx_ui_char_w(sx_ui_default_theme());
+    return (int)sx_ui_chars(text) * sx_ui_char_w(sx_ui_default_theme());
 }
 
 int sx_calls_list_w(size_t chars)
@@ -275,8 +280,9 @@ int sx_calls_row_h(void)
 int sx_calls_wrap_rows(const char *text, int width)
 {
     const int cols = width / sx_ui_char_w(sx_ui_default_theme());
-    const size_t rows = sx_ui_wrap((const uint8_t *)text, strlen(text),
-                                   (cols > 1) ? (size_t)cols : 1, NULL, NULL, 0);
+    uint8_t cells[SX_WIN_TEXT_MAX]; /* as the window gets it (put_text) */
+    const size_t n = sx_ui_from_utf8(cells, sizeof cells, text);
+    const size_t rows = sx_ui_wrap(cells, n, (cols > 1) ? (size_t)cols : 1, NULL, NULL, 0);
     return (rows > 0) ? (int)rows : 1;
 }
 
@@ -292,8 +298,11 @@ void sx_calls_columns(char *out, size_t n, const int *widths, const char *const 
     for (size_t i = 0; i < count && used < n; i++)
     {
         const bool last = (i + 1 == count);
-        const int w = snprintf(out + used, n - used, "%s%-*s", (i > 0) ? " " : "",
-                               last ? 0 : widths[i], cells[i]);
+        /* Padded by characters, not bytes: a UTF-8 cell is one character (sx_ui_chars). */
+        const size_t chars = sx_ui_chars(cells[i]);
+        const int pad = (!last && widths[i] > (int)chars) ? widths[i] - (int)chars : 0;
+        const int w = snprintf(out + used, n - used, "%s%s%*s", (i > 0) ? " " : "", cells[i],
+                               pad, "");
         used = (w > 0) ? used + (size_t)w : used;
     }
 }

@@ -230,3 +230,125 @@ size_t sx_ui_wrap(const uint8_t *s, size_t len, size_t cols, size_t *starts, siz
     }
     return lines;
 }
+
+/* ---- UTF-8 into the 8-bit text of the font (ui.h) ---- */
+
+/* One UTF-8 character at s: its code point, *used the bytes it takes. -1: not UTF-8 (one byte
+ * used). Overlong forms and surrogates count as not UTF-8. */
+static long utf8_step(const uint8_t *s, size_t *used)
+{
+    const uint8_t b = s[0];
+    size_t n = 0;
+    unsigned long cp = 0;
+    unsigned long least = 0;
+    *used = 1;
+    if (b < 0x80u)
+    {
+        return (long)b;
+    }
+    if ((b & 0xE0u) == 0xC0u)
+    {
+        n = 2;
+        cp = b & 0x1Fu;
+        least = 0x80u;
+    }
+    else if ((b & 0xF0u) == 0xE0u)
+    {
+        n = 3;
+        cp = b & 0x0Fu;
+        least = 0x800u;
+    }
+    else if ((b & 0xF8u) == 0xF0u)
+    {
+        n = 4;
+        cp = b & 0x07u;
+        least = 0x10000u;
+    }
+    else
+    {
+        return -1;
+    }
+    for (size_t i = 1; i < n; i++)
+    {
+        if ((s[i] & 0xC0u) != 0x80u) /* also the ending zero */
+        {
+            return -1;
+        }
+        cp = (cp << 6u) | (s[i] & 0x3Fu);
+    }
+    if (cp < least || cp > 0x10FFFFu || (cp >= 0xD800u && cp <= 0xDFFFu))
+    {
+        return -1;
+    }
+    *used = n;
+    return (long)cp;
+}
+
+/* The byte the font shows for a code point (ui.h, sx_ui_from_utf8). */
+static uint8_t font_byte(long cp)
+{
+    if (cp >= 0 && cp < 0x80)
+    {
+        return (uint8_t)cp;
+    }
+    if (cp >= 0xA1 && cp <= 0xFF)
+    {
+        return (uint8_t)cp;
+    }
+    switch (cp)
+    {
+    case 0x2039: /* single left guillemet */
+    case 0x2190: /* leftwards arrow */
+    case 0x21D0: /* leftwards double arrow */
+        return '<';
+    case 0x203A: /* single right guillemet */
+    case 0x2192: /* rightwards arrow */
+    case 0x21D2: /* rightwards double arrow */
+        return '>';
+    case 0x2191: /* upwards arrow */
+    case 0x21D1: /* upwards double arrow */
+        return '^';
+    case 0x2193: /* downwards arrow */
+    case 0x21D3: /* downwards double arrow */
+        return 'v';
+    case 0x2334: /* the space key's sign */
+        return '_';
+    default:
+        return '?';
+    }
+}
+
+size_t sx_ui_from_utf8(uint8_t *out, size_t cap, const char *utf8)
+{
+    size_t n = 0;
+    if (out == NULL || utf8 == NULL)
+    {
+        return 0;
+    }
+    const uint8_t *s = (const uint8_t *)utf8;
+    while (*s != 0u && n < cap)
+    {
+        size_t used = 1;
+        out[n++] = font_byte(utf8_step(s, &used));
+        s += used;
+    }
+    return n;
+}
+
+size_t sx_ui_chars(const char *utf8)
+{
+    size_t n = 0;
+    if (utf8 == NULL)
+    {
+        return 0;
+    }
+    const uint8_t *s = (const uint8_t *)utf8;
+    while (*s != 0u)
+    {
+        size_t used = 1;
+        (void)utf8_step(s, &used);
+        s += used;
+        n++;
+    }
+    return n;
+}

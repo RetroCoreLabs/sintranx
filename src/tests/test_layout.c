@@ -32,6 +32,7 @@
 #include "users_tool.h"
 #include "ui.h"
 #include "wincall.h"
+#include "wincalls.h"
 
 /* The proc table of sintranx (proc/). */
 #include "proc.h"
@@ -198,8 +199,46 @@ static void test_wrap(void)
     CHECK(sx_ui_wrap((const uint8_t *)s, strlen(s), 80, NULL, NULL, 0) == 1);
 }
 
+/* UTF-8 from host code (RetroTermWeb's key titles, C string literals) into the 8-bit text of the
+ * window call, one byte a cell, read as Latin-1 by the font (SDL's 8 x 8 font: glyphs 33-126
+ * and 161-255). Before the change the bytes went in as they were: "(\xC2\xAB)" drew as "(Â«)". */
+static void test_text_8bit(void)
+{
+    uint8_t out[64];
+    /* ASCII stays. */
+    CHECK(sx_ui_from_utf8(out, sizeof out, "SEARCH") == 6 && memcmp(out, "SEARCH", 6) == 0);
+    /* Latin-1 letters and signs: one byte each, the font's own glyph. */
+    CHECK(sx_ui_from_utf8(out, sizeof out, "(\xC2\xAB)") == 3 && out[1] == 0xABu);
+    CHECK(sx_ui_from_utf8(out, sizeof out, "\xC2\xB7\xC2\xB7\xC2\xB7") == 3 && out[0] == 0xB7u &&
+          out[2] == 0xB7u);
+    CHECK(sx_ui_from_utf8(out, sizeof out, "\xC3\x98\xC3\xA6\xC3\x85") == 3 && out[0] == 0xD8u &&
+          out[1] == 0xE6u && out[2] == 0xC5u);
+    /* Not in the font, with a plain look-alike in it: single guillemets, arrows. */
+    CHECK(sx_ui_from_utf8(out, sizeof out, "\xE2\x80\xB9\xE2\x80\xBA") == 2 && out[0] == '<' &&
+          out[1] == '>');
+    CHECK(sx_ui_from_utf8(out, sizeof out, "\xE2\x86\x90\xE2\x86\x92\xE2\x86\x91\xE2\x86\x93") ==
+              4 &&
+          memcmp(out, "<>^v", 4) == 0);
+    CHECK(sx_ui_from_utf8(out, sizeof out, "\xE2\x87\x90\xE2\x87\x92") == 2 &&
+          memcmp(out, "<>", 2) == 0);
+    /* Anything else: one '?' a character, never its bytes. */
+    CHECK(sx_ui_from_utf8(out, sizeof out, "a\xE2\x82\xAC" "b") == 3 && memcmp(out, "a?b", 3) == 0);
+    CHECK(sx_ui_from_utf8(out, sizeof out, "\xF0\x9F\x98\x80") == 1 && out[0] == '?');
+    /* Bytes that are not UTF-8: one '?' each. */
+    CHECK(sx_ui_from_utf8(out, sizeof out, "x\xAB" "y") == 3 && memcmp(out, "x?y", 3) == 0);
+    CHECK(sx_ui_from_utf8(out, sizeof out, "\xC3") == 1 && out[0] == '?');
+    /* Latin-1 code points the font has no glyph for (128-160): '?'. */
+    CHECK(sx_ui_from_utf8(out, sizeof out, "\xC2\x85") == 1 && out[0] == '?');
+    /* Cut at the room. */
+    CHECK(sx_ui_from_utf8(out, 3, "\xC2\xAB\xC2\xAB\xC2\xAB\xC2\xAB") == 3);
+    /* Widths count characters, not bytes. */
+    CHECK(sx_ui_chars("(\xC2\xAB)") == 3);
+    CHECK(sx_calls_label_w("\xC2\xAB") == sx_ui_char_w(sx_ui_default_theme()));
+}
+
 const TestCase layout_tests[] = {
     {"wrap", test_wrap},
+    {"text_8bit", test_text_8bit},
     {"tools_fit", test_tools_fit},
     {NULL, NULL},
 };

@@ -112,4 +112,24 @@ void sx_ui_panel(SDL_Renderer *r, const SxTheme *t, SxRect area, const char *tit
 size_t sx_ui_wrap(const uint8_t *s, size_t len, size_t cols, size_t *starts, size_t *lens,
                   size_t max);
 
+/**
+ * @brief UTF-8 text from host code (C string literals, RetroTermWeb's key titles) into the 8-bit
+ *        text the window call and its font take: one byte a character cell, read as Latin-1.
+ *        The font is SDL's 8 x 8 debug font (SDL_RenderDebugText): glyphs for 33-126 and
+ *        161-255 (SDL_render.c, DrawDebugCharacter), 0-32 and 127-160 blank.
+ *        - Code points below 128 stay as they are (control characters too).
+ *        - 161-255 become that byte: the font's own glyph.
+ *        - A few with no glyph get a plain look-alike the font has: single guillemets U+2039/
+ *          U+203A as < >, arrows U+2190-2193 and U+21D0-21D3 as < ^ > v, U+2334 as _.
+ *        - Everything else, 128-160, and bytes that are not UTF-8: one '?' a character.
+ * @param out Gets the bytes; not ended with a zero.
+ * @param cap Room in out; the text is cut there.
+ * @param utf8 The text, ended with a zero.
+ * @return Bytes written (= character cells).
+ */
+size_t sx_ui_from_utf8(uint8_t *out, size_t cap, const char *utf8);
+
+/** @brief Character cells a UTF-8 text takes once in the 8-bit text (sx_ui_from_utf8). */
+size_t sx_ui_chars(const char *utf8);
+
 #endif /* UI_H */
