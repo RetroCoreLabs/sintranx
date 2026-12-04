@@ -377,3 +377,19 @@ kernel thread (a program stopped in the middle of a kernel call must not hold th
    or should sintranx keep it in its own layer on top of an unchanged libdap?
 5. **Order:** MCP debugger tools before the DAP port (recommended, testable at once), or DAP
    first for VS Code?
+
+## Decided by the owner, 2026-12-04
+
+- **One debug port, every running program a DAP thread** (option B): ND-100, ND-500, .snx and the
+  kernel; stopping one program leaves the others running.
+- **DAP first.** The DAP layer is the core and MCP hooks into it, so nothing is built twice: the
+  MCP debugger tools call the same core functions the DAP requests call.
+- **Thread support goes into libdap itself**, in its server-side hooks: the callbacks the host
+  answers for threads, stack traces, scopes, variables, stepping and breakpoints carry the thread
+  id, and the host (sintranx) answers them per program. Single-program users (nd100x, nd500x, the
+  GUI) keep working unchanged.
+- **The kernel thread is look-only**: its queues and records are shown, it is never paused.
+- **The WebAssembly engine** (libwasmvm) gets debug hooks only (inspect API, breakpoints,
+  single-step, a stopped event); a DWARF source-line reader and a DAP adapter on libdap are
+  optional add-ons in its repository, reused by sintranx's debugger.
+- Still to ask when the work starts: who may attach to another user's program.
