@@ -472,6 +472,29 @@ def users_tool():
     return bad
 
 
+def keys_tools():
+    """The start menu rows "Keyboard keys" and "Key list" start for any user (GUEST here); each
+    runs until sintranx ends."""
+    bad = 0
+    for row, task in (("Keyboard keys", "KeyboardKeys"), ("Key list", "KeyList")):
+        proc, sx = start(make_root(), "--user", "GUEST", "--open", row)
+        try:
+            end = time.monotonic() + 20
+            while task not in sx.tasks() and time.monotonic() < end:
+                time.sleep(0.02)
+            if task not in sx.tasks():
+                print(f"{row}: not in the task list:\n" + sx.tasks())
+                bad += 1
+            sx.quit()
+            if ends(proc) != 0:
+                print(f"{row}: exit code {proc.returncode}")
+                bad += 1
+        finally:
+            proc.kill()
+            proc.wait()
+    return bad
+
+
 def admin_rows_refused():
     """--open Users and --open Services are SYSTEM's rows only: for GUEST they are refused with a
     box and a log line naming the row, and the tool does not start."""
@@ -575,6 +598,7 @@ def main():
     failures += passwords()
     failures += shutdown_tests()
     failures += users_tool()
+    failures += keys_tools()
     failures += admin_rows_refused()
     failures += silent_about_passwords(os.path.dirname(os.path.abspath(sys.argv[2])))
     print("mcp_app: " + ("passed" if failures == 0 else f"{failures} failed"))

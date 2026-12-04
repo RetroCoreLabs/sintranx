@@ -92,6 +92,20 @@ SDL's dummy video driver, no display needed, ending by itself after 2 seconds) a
 indirectly lost, fails). Run one label with `ctest --test-dir build -L memcheck </dev/null`.
 The host is chosen in `src/cmake/platform.cmake`; only Linux is built so far.
 
+## Console windows: keys and mouse
+
+- **ALT keys.** ALT with one of 24 PC keys sends a TDV 2200 key (Alt+H HJELP, Alt+S SLUTT, ...).
+  Each user can give these keys another TDV key, or none, in the start menu row
+  "Keyboard keys". The choice is kept in the user's own file `(USER)KEYBOARD:SXCF`, beside
+  `LANGUAGE=`, and only the keys that differ from the standard table are written, as
+  `alt.H = G54`.
+- **Key list.** The start menu row "Key list" lists every TDV 2200 key, its key-top label in the
+  user's keyboard language, and the PC keys that send it.
+- **Copy and paste.** Drag with the left mouse button to mark text (shown inverted); it goes to
+  the clipboard when the button comes up, and Ctrl+Shift+C copies it again. The middle mouse
+  button or Ctrl+Shift+V pastes, as if the text were typed. Ctrl+C and Ctrl+V alone still send
+  their control bytes to the program.
+
 ## Current limitations
 
 - **No SINTRAN commands yet** - see Status.

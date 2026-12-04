@@ -134,16 +134,6 @@ SYSTEM only) that types the same commands, no second way. Left:
 - The question box (Delete / Cancel) is not clicked by a test, and the window is not drawn in a test;
   the tool's actions (`sx_users_act`) and its list are tested.
 
-## Console window: features from ndterm (owner, 2026-12-04)
-
-The C terminal programs ndterm and ndtermx (RetroTermWeb c/apps) have three things the sintranx
-console gets: settable ALT keys (24 PC keys, each any TDV key, kept per user beside LANGUAGE= in
-KEYBOARD:SXCF, changed in a settings window), a key list help window (each TDV key, the PC keys
-that send it, its key-top label), and mouse copy and paste. Their code moves into the RetroTermWeb C
-library first (asked of the RetroTerm session 2026-12-04), so ndterm, ndtermx and sintranx share one
-copy; sintranx then moves its pin and builds the windows. Not taken: the remote connection part,
-the text-drawn F12 menu, the status line, the statistics page.
-
 ## Reentrant programs and RT programs (owner, 2026-12-03)
 
 Now (quick): programs always run emulated on nd100x; around them a name table (name, program, start,

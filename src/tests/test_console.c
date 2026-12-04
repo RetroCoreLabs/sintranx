@@ -15,6 +15,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "retroterm/rt_keymap.h"
 #include "retroterm/rt_keys.h"
 #include "retroterm/rt_render.h"
 
@@ -343,8 +344,8 @@ static void test_console_pixels(void)
         static RtPainter pb;
         memset(&pa, 0, sizeof pa);
         memset(&pb, 0, sizeof pb);
-        CHECK(rt_render_paint(&pa, &mine, &look, NULL, 0, &sa, NULL, 0) > 0);
-        CHECK(rt_render_paint(&pb, &ref_screen, &look, NULL, 0, &sb, NULL, 0) > 0);
+        CHECK(rt_render_paint(&pa, &mine, &look, &sa, NULL) > 0);
+        CHECK(rt_render_paint(&pb, &ref_screen, &look, &sb, NULL) > 0);
         CHECK(memcmp(a, b, (size_t)w * (size_t)h * sizeof *a) == 0);
         size_t lit = 0; /* the text is drawn: not every pixel is the background */
         for (size_t i = 0; i < (size_t)w * (size_t)h; i++)
@@ -459,6 +460,112 @@ static void test_console_wait_change(void)
     sx_console_destroy(c);
 }
 
+/* The bytes ALT and a host key send while a program runs, read from the key ring. */
+static size_t alt_bytes(SxConsole *c, int host, uint16_t *keys, size_t cap)
+{
+    while (sx_console_poll_key(c) >= 0)
+    {
+    }
+    (void)sx_console_host_key(c, host, RT_MOD_ALT, -1);
+    return sx_console_peek_keys(c, keys, cap);
+}
+
+/* The bytes of a TDV key as ALT sends it (Extended Control Mode, rt_keys_tdv_code). */
+static int tdv_code_bytes(int key, uint8_t *out, size_t cap)
+{
+    RtState st;
+    RtTerm *ref = reference_term(RT_MODEL_TDV2200, "", 0);
+    rt_term_state(ref, &st);
+    RtKeyModes modes = rt_keys_modes(&st, RT_LANG_NORWEGIAN);
+    modes.extended = true;
+    modes.app_keypad = false;
+    const int n = rt_keys_tdv_code(key, RT_MOD_ALT, &modes, out, cap);
+    rt_term_destroy(ref);
+    return n;
+}
+
+/* The user's ALT keys (sx_console_set_keymap): a changed slot sends its TDV key, a slot set to
+ * none sends nothing, the others the library's key; NULL is the library's table again. */
+static void test_console_keymap(void)
+{
+    SxConsole *c = sx_console_create();
+    sx_console_set_bytes_only(c, true);
+    uint16_t keys[16];
+    uint8_t want[RT_KEYS_MAX];
+    const int hjelp = rt_keys_find_name("HJELP");
+    const int slutt = rt_keys_find_name("SLUTT");
+    CHECK(hjelp >= 0 && slutt >= 0 && rt_keymap_alt(NULL, 'H', false) == hjelp);
+    int n = tdv_code_bytes(hjelp, want, sizeof want);
+    size_t got = alt_bytes(c, 'H', keys, 16);
+    CHECK(n > 0 && got == (size_t)n);
+    RtKeymap map;
+    rt_keymap_defaults(&map);
+    map.alt[0] = slutt;          /* slot 0 is Alt+H (rt_keymap_slots) */
+    map.alt[1] = RT_KEYMAP_NONE; /* slot 1 is Alt+S */
+    CHECK(rt_keymap_slots(NULL)[0].host == 'H' && rt_keymap_slots(NULL)[1].host == 'S');
+    sx_console_set_keymap(c, &map);
+    n = tdv_code_bytes(slutt, want, sizeof want);
+    got = alt_bytes(c, 'H', keys, 16);
+    CHECK(n > 0 && got == (size_t)n);
+    for (size_t i = 0; n > 0 && i < got && i < (size_t)n; i++)
+    {
+        CHECK(keys[i] == want[i]);
+    }
+    CHECK(alt_bytes(c, 'S', keys, 16) == 0);
+    sx_console_set_keymap(c, NULL);
+    n = tdv_code_bytes(rt_keymap_alt(NULL, 'S', false), want, sizeof want);
+    CHECK(n > 0 && alt_bytes(c, 'S', keys, 16) == (size_t)n);
+    sx_console_destroy(c);
+}
+
+/* A drag marks text (sx_console_select_start / _to); its text is UTF-8 by rt_screen_text, rows
+ * joined by LF, the blanks at the end left out; a click without a drag marks nothing. */
+static void test_console_selection(void)
+{
+    SxConsole *c = sx_console_create();
+    static const char TEXT[] = "HELLO WORLD\r\nSECOND LINE\r\n";
+    (void)sx_console_write(c, TEXT, strlen(TEXT));
+    RtSelection sel;
+    char out[256];
+    sx_console_selection(c, &sel);
+    CHECK(!sel.on && sx_console_selection_text(c, out, sizeof out) == 0 && out[0] == '\0');
+    sx_console_select_start(c, 0, 6);
+    sx_console_selection(c, &sel);
+    CHECK(!sel.on); /* a press alone marks nothing */
+    sx_console_select_to(c, 0, 10);
+    sx_console_selection(c, &sel);
+    CHECK(sel.on && sel.row0 == 0 && sel.col0 == 6 && sel.row1 == 0 && sel.col1 == 10);
+    CHECK(sx_console_selection_text(c, out, sizeof out) == 5 && strcmp(out, "WORLD") == 0);
+    sx_console_select_to(c, 1, 5);
+    CHECK(sx_console_selection_text(c, out, sizeof out) > 0 && strcmp(out, "WORLD\nSECOND") == 0);
+    sx_console_select_clear(c);
+    sx_console_selection(c, &sel);
+    CHECK(!sel.on && sx_console_selection_text(c, out, sizeof out) == 0);
+    sx_console_selection(NULL, &sel);
+    CHECK(!sel.on);
+    sx_console_destroy(c);
+}
+
+/* Paste goes in as typed keys (rt_keys_text): at the prompt each byte, the Norwegian AE OE AA
+ * as their 7-bit codes [ \ ]; a line end as it is; while a program runs, the same bytes. */
+static void test_console_paste(void)
+{
+    SxConsole *c = sx_console_create();
+    uint16_t keys[32];
+    static const char TEXT[] = "A\xc3\x86\xc3\x98\xc3\x85" "b\n";
+    CHECK(sx_console_paste(c, TEXT, strlen(TEXT)) == 6);
+    static const uint16_t WANT[6] = {'A', '[', '\\', ']', 'b', '\n'};
+    CHECK(sx_console_peek_keys(c, keys, 32) == 6 && memcmp(keys, WANT, sizeof WANT) == 0);
+    while (sx_console_poll_key(c) >= 0)
+    {
+    }
+    sx_console_set_bytes_only(c, true);
+    CHECK(sx_console_paste(c, "xy", 2) == 2);
+    CHECK(sx_console_peek_keys(c, keys, 32) == 2 && keys[0] == 'x' && keys[1] == 'y');
+    CHECK(sx_console_paste(NULL, "x", 1) == 0 && sx_console_paste(c, NULL, 1) == 0);
+    sx_console_destroy(c);
+}
+
 const TestCase console_tests[] = {
     {"console_read_grid_keeps_changed", test_console_read_grid_keeps_changed},
     {"console_wait_change", test_console_wait_change},
@@ -475,6 +582,9 @@ const TestCase console_tests[] = {
     {"console_tdv_key", test_console_tdv_key},
     {"console_vk_at_prompt", test_console_vk_at_prompt},
     {"console_language", test_console_language},
+    {"console_keymap", test_console_keymap},
+    {"console_selection", test_console_selection},
+    {"console_paste", test_console_paste},
     {"console_pixels", test_console_pixels},
     {"console_keys_in_order", test_console_keys_in_order},
     {"console_full_buffer_loses_key", test_console_full_buffer_loses_key},

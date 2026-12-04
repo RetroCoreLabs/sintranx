@@ -19,8 +19,10 @@
 #include "mon_file_table.h"
 #include "mon_path.h"
 
-/* May anybody but SYSTEM write the file? -1: yes, or it cannot be told; why says which. */
-static int only_system_writes(const char *spec, const char *path, char *why, size_t whyn)
+/* May anybody but SYSTEM and owner write the file? -1: yes, or it cannot be told; why says
+ * which. */
+static int only_owner_writes(const char *spec, const char *path, const char *owner, char *why,
+                             size_t whyn)
 {
     char user[64];
     size_t i = 0;
@@ -28,7 +30,7 @@ static int only_system_writes(const char *spec, const char *path, char *why, siz
     {
         unsigned tier = 0;
         char because[256] = "";
-        if (strcasecmp(user, "SYSTEM") == 0)
+        if (strcasecmp(user, "SYSTEM") == 0 || strcasecmp(user, owner) == 0)
         {
             continue;
         }
@@ -54,6 +56,12 @@ static int only_system_writes(const char *spec, const char *path, char *why, siz
 int sx_system_file_load(const char *name, const char *type, size_t max, uint8_t **text, size_t *n,
                         char *why, size_t whyn)
 {
+    return sx_user_file_load("SYSTEM", name, type, max, text, n, why, whyn);
+}
+
+int sx_user_file_load(const char *owner, const char *name, const char *type, size_t max,
+                      uint8_t **text, size_t *n, char *why, size_t whyn)
+{
     char spec[64];
     char path[1024];
     struct stat st;
@@ -62,7 +70,7 @@ int sx_system_file_load(const char *name, const char *type, size_t max, uint8_t 
     {
         return 0; /* there is none */
     }
-    if (only_system_writes(spec, path, why, whyn) != 0)
+    if (only_owner_writes(spec, path, owner, why, whyn) != 0)
     {
         return -1;
     }

@@ -27,6 +27,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include "retroterm/rt_keymap.h"
 #include "retroterm/rt_keys.h"
 #include "retroterm/rt_screen.h"
 #include "retroterm/rt_vkeyboard.h"
@@ -325,5 +326,72 @@ uint64_t sx_console_read_text(SxConsole *c, char *out, size_t cap, int *cur_col,
  */
 bool sx_console_snapshot(SxConsole *c, char out[SX_CONSOLE_ROWS][SX_CONSOLE_COLS],
                          int *cur_col, int *cur_row);
+
+
+/**
+ * @brief Set the ALT keys of the console's user (session/keyboard_setting.h, the user's
+ *        KEYBOARD:SXCF): while a program runs on a TDV 2200, ALT (or ALT and SHIFT) with a host
+ *        key sends the key rt_keymap_alt gives for this map; a slot set to none sends nothing.
+ * @param c   The console.
+ * @param map The map, copied; NULL for the library's table.
+ */
+void sx_console_set_keymap(SxConsole *c, const RtKeymap *map);
+
+/**
+ * @brief The console's ALT keys, as sx_console_set_keymap set them.
+ * @param c   The console.
+ * @param out Gets the map; the library's table (every slot RT_KEYMAP_DEFAULT) when c is NULL.
+ */
+void sx_console_keymap(SxConsole *c, RtKeymap *out);
+
+/**
+ * @brief The mouse button went down on a character of the screen: the start of a drag. What
+ *        was marked before is no longer marked; nothing is marked until sx_console_select_to.
+ * @param c   The console.
+ * @param row Row of the character, from 0.
+ * @param col Column of the character, from 0.
+ */
+void sx_console_select_start(SxConsole *c, int row, int col);
+
+/**
+ * @brief The mouse moved to a character during a drag: the text from the start to here, through
+ *        whole lines, is marked (RtSelection, not a block). Nothing without a start.
+ * @param c   The console.
+ * @param row Row, from 0.
+ * @param col Column, from 0.
+ */
+void sx_console_select_to(SxConsole *c, int row, int col);
+
+/** @brief Nothing is marked any more, and no drag goes on. NULL does nothing. */
+void sx_console_select_clear(SxConsole *c);
+
+/**
+ * @brief The marked text, for drawing it inverted (RtPaint.selection).
+ * @param c   The console; NULL gives nothing marked.
+ * @param out Gets it; out->on false when nothing is marked.
+ */
+void sx_console_selection(SxConsole *c, RtSelection *out);
+
+/**
+ * @brief The marked text as UTF-8 (rt_screen_text): rows joined by LF, the blanks at the end
+ *        of each row left out, a TDV character Unicode lacks as U+FFFD.
+ * @param c   The console.
+ * @param out Gets as much as fits, always ended with NUL.
+ * @param cap Room in out, at least 1.
+ * @return The bytes of the whole text without the NUL; 0 when nothing is marked.
+ */
+size_t sx_console_selection_text(SxConsole *c, char *out, size_t cap);
+
+/**
+ * @brief Pasted text into the terminal's input, as typed keys go (terminal_text in main.c):
+ *        each character as rt_keys_text gives it for the console's language and model (the
+ *        Norwegian AE OE AA as [ \ ]), line ends as they are. A byte with bit 7 is not sent
+ *        (a 7-bit line). Text that does not fit in the key ring is left out from there.
+ * @param c      The console.
+ * @param utf8   The text.
+ * @param length Its bytes.
+ * @return How many bytes went in; 0 for a NULL pointer.
+ */
+size_t sx_console_paste(SxConsole *c, const char *utf8, size_t length);
 
 #endif

@@ -41,6 +41,7 @@
 #include "core.h"
 #include "kernel.h"
 #include "keyboard_setting.h"
+#include "keys_tool.h"
 #include "logout.h"
 #include "mcp.h"
 #include "native_programs.h"
@@ -122,6 +123,13 @@ static SxTasks *s_tasks;
  * (session/keyboard_setting.h); Norwegian without one (owner, 2026-12-03). */
 static RtLanguage s_language = SX_KEYBOARD_DEFAULT;
 
+/* The desktop user's own keyboard file, (USER)KEYBOARD:SXCF: the ALT keys, and a language that
+ * takes the place of s_language (session/keyboard_setting.h). Read at log-in and again when the
+ * Keyboard keys window saved it (s_keys_changed, set on that window's thread). */
+static SxKeyboardUser s_user_keys;
+static SDL_AtomicInt s_keys_changed;
+static SxKeysHost s_keys_host;
+
 /* The log-in sessions (session/session.h), and the one the desktop shows; 0: none. */
 static SxLogins *s_logins;
 static uint32_t s_login;
@@ -169,6 +177,10 @@ static SxSubsystems *s_subsystems;
 /* The program window (MON 175B) that got the last mouse press, by desktop id, -1 none: it gets
  * the moves and the release too, wherever the mouse is by then. */
 static int s_mouse_window = -1;
+
+/* The terminal window where a mouse drag marks text (sx_console_select_*), by desktop id; -1
+ * none. The marked text goes to the clipboard when the button comes up. */
+static int s_select_window = -1;
 
 /* The services (services.h): the ssh server is the first (ssh.h, sx_ssh_service_add). Their
  * records are SINTRAN files (service_file.h); the Services tool (services_tool.h) works on them. */
@@ -353,8 +365,10 @@ static Terminal *terminal_open(SxWm *wm, int number)
     t->con = sx_console_create(); /* a TDV 2200 (owner, 2026-12-03) */
     t->screen = SDL_calloc(1, sizeof *t->screen);
     t->pixels = SDL_calloc((size_t)TERM_BASE_W * TERM_BASE_H, sizeof *t->pixels);
-    t->keyboard.language = s_language;
-    sx_console_set_language(t->con, s_language);
+    const RtLanguage language = s_user_keys.has_language ? s_user_keys.language : s_language;
+    t->keyboard.language = language;
+    sx_console_set_language(t->con, language);
+    sx_console_set_keymap(t->con, &s_user_keys.keys);
     if (t->con == NULL || t->screen == NULL || t->pixels == NULL)
     {
         sx_console_destroy(t->con);
@@ -468,8 +482,12 @@ static void draw_terminal(SDL_Renderer *r, SxRect area, Terminal *t, bool front)
     const RtLook look = rt_render_look(sx_console_model(t->con));
     const RtSurface surface = {t->pixels, TERM_BASE_W, TERM_BASE_H, (size_t)TERM_BASE_W * 4u,
                                RT_PIXEL_ARGB32};
-    if (rt_render_paint(&t->painter, t->screen, &look, NULL, (uint32_t)SDL_GetTicks(), &surface,
-                        NULL, 0) > 0)
+    /* The text marked with the mouse is drawn inverted by rt_render (sx_console_selection). */
+    RtSelection marked;
+    sx_console_selection(t->con, &marked);
+    const RtPaint paint = {.selection = marked.on ? &marked : NULL,
+                           .now_ms = (uint32_t)SDL_GetTicks()};
+    if (rt_render_paint(&t->painter, t->screen, &look, &surface, &paint) > 0)
     {
         (void)SDL_UpdateTexture(t->texture, NULL, t->pixels, TERM_BASE_W * 4);
     }
@@ -930,6 +948,42 @@ static void capitals(char *out, size_t outn, const char *user)
 
 /* The desktop for a user who may log in: the locked session of his, or a new one with a
  * terminal. Returns 0; -1 when refused (why says why). */
+/* The desktop user's keyboard file into s_user_keys, and its keys and language into each of the
+ * user's terminal windows. A refused file is named in the log; the library's keys are used. */
+static void user_keys_read(SxWm *wm)
+{
+    char why[256] = "";
+    sx_keyboard_user_defaults(&s_user_keys);
+    if (s_runner != NULL && s_login != 0 &&
+        sx_keyboard_user_load(sx_runner_kernel(s_runner), login_user_name(), &s_user_keys, why,
+                              sizeof why) != 0)
+    {
+        SDL_Log("keyboard keys of %s: the defaults: %s", login_user_name(), why);
+        sx_keyboard_user_defaults(&s_user_keys);
+    }
+    const RtLanguage language = s_user_keys.has_language ? s_user_keys.language : s_language;
+    for (size_t i = 0; wm != NULL && i < wm->count; i++)
+    {
+        const SxWindow *win = &wm->windows[i];
+        if (win->kind == SX_CONTENT_TERMINAL && win->session == s_login)
+        {
+            Terminal *t = win->content;
+            t->keyboard.language = language;
+            sx_console_set_language(t->con, language);
+            sx_console_set_keymap(t->con, &s_user_keys.keys);
+        }
+    }
+}
+
+/* SxKeysHost.changed, on the Keyboard keys window's thread: the UI thread reads the file again
+ * at its next frame (win_sync). */
+static void user_keys_changed(void *ctx, const char *user)
+{
+    (void)ctx;
+    (void)user;
+    SDL_SetAtomicInt(&s_keys_changed, 1);
+}
+
 static int desktop_enter(SxWm *wm, int *next_number, const char *user, char *why, size_t whyn)
 {
     if (s_shutdown.phase >= SHUTDOWN_ENDING)
@@ -968,6 +1022,7 @@ static int desktop_enter(SxWm *wm, int *next_number, const char *user, char *why
     }
     s_page_mode = PAGE_LOGIN;
     page_wipe();
+    user_keys_read(wm);
     sx_wm_show_session(wm, s_login);
     menu_up(wm); /* SYSTEM has rows the others do not */
     if (locked == 0 && terminal_open(wm, *next_number) != NULL)
@@ -2382,6 +2437,101 @@ static Terminal *terminal_focused(SxWm *wm)
     return (win != NULL && win->kind == SX_CONTENT_TERMINAL) ? (Terminal *)win->content : NULL;
 }
 
+/* The character of a terminal window under the mouse: the content rectangle shows the
+ * terminal's 640 x 350 pixels scaled (draw_terminal); rt_render_cell_at finds the cell. */
+static bool terminal_cell(const SxWindow *win, int x, int y, int *row, int *col)
+{
+    const SxRect rc = sx_wm_content_rect(win);
+    if (win->kind != SX_CONTENT_TERMINAL || rc.w <= 0 || rc.h <= 0)
+    {
+        return false;
+    }
+    Terminal *t = win->content;
+    const int px = SDL_clamp((x - rc.x) * TERM_BASE_W / rc.w, 0, TERM_BASE_W - 1);
+    const int py = SDL_clamp((y - rc.y) * TERM_BASE_H / rc.h, 0, TERM_BASE_H - 1);
+    const RtLook look = rt_render_look(sx_console_model(t->con));
+    return rt_render_cell_at(t->screen, &look, px, py, row, col);
+}
+
+/* Clipboard text into a terminal's input, as typed keys go (sx_console_paste). */
+static void terminal_paste(Terminal *t)
+{
+    if (t == NULL || !SDL_HasClipboardText())
+    {
+        return;
+    }
+    char *text = SDL_GetClipboardText();
+    if (text != NULL)
+    {
+        (void)sx_console_paste(t->con, text, SDL_strlen(text));
+        SDL_free(text);
+    }
+}
+
+/* The marked text of a terminal to the clipboard; nothing when nothing is marked. */
+static void terminal_copy(Terminal *t)
+{
+    if (t == NULL)
+    {
+        return;
+    }
+    enum { COPY_MAX = 25 * 80 * 4 + 25 + 1 }; /* every cell 4 bytes of UTF-8, a LF a row */
+    char *text = SDL_malloc(COPY_MAX);
+    if (text != NULL && sx_console_selection_text(t->con, text, COPY_MAX) > 0)
+    {
+        (void)SDL_SetClipboardText(text);
+    }
+    SDL_free(text);
+}
+
+/* A mouse press on the contents of a terminal window: the left button starts marking text,
+ * the middle button pastes the clipboard. Window moves, the close box and the keyboard box
+ * are hits of their own (sx_wm_hit) and never come here. */
+static void terminal_press(SxWm *wm, int x, int y, Uint8 button)
+{
+    const SxHit hit = sx_wm_hit(wm, x, y);
+    const SxWindow *win = (hit.kind == SX_HIT_CONTENT) ? sx_wm_find(wm, hit.window_id) : NULL;
+    if (win == NULL || win->kind != SX_CONTENT_TERMINAL)
+    {
+        return;
+    }
+    Terminal *t = win->content;
+    int row = 0;
+    int col = 0;
+    if (button == SDL_BUTTON_MIDDLE)
+    {
+        terminal_paste(t);
+    }
+    else if (button == SDL_BUTTON_LEFT && terminal_cell(win, x, y, &row, &col))
+    {
+        sx_console_select_start(t->con, row, col);
+        s_select_window = win->id;
+    }
+}
+
+/* The mouse moved while the left button marks text. */
+static void terminal_drag(SxWm *wm, int x, int y)
+{
+    const SxWindow *win = (s_select_window >= 0) ? sx_wm_find(wm, s_select_window) : NULL;
+    int row = 0;
+    int col = 0;
+    if (win != NULL && terminal_cell(win, x, y, &row, &col))
+    {
+        sx_console_select_to(((Terminal *)win->content)->con, row, col);
+    }
+}
+
+/* The left button came up: the marked text, if any, goes to the clipboard and stays shown. */
+static void terminal_release(SxWm *wm)
+{
+    const SxWindow *win = (s_select_window >= 0) ? sx_wm_find(wm, s_select_window) : NULL;
+    s_select_window = -1;
+    if (win != NULL && win->kind == SX_CONTENT_TERMINAL)
+    {
+        terminal_copy(win->content);
+    }
+}
+
 /* A key pressed in a terminal window. At the shell it gives the editing code of key_byte;
  * while a program runs, the bytes the TDV 2200 sends for it (ESCAPE, function keys, cursor
  * keys: rt_keys_tdv_host). A key that types a character comes as text; with CTRL no text
@@ -2391,6 +2541,21 @@ static void terminal_key(SxWm *wm, const SDL_KeyboardEvent *k, int b)
     Terminal *t = terminal_focused(wm);
     if (t == NULL)
     {
+        return;
+    }
+    /* Ctrl+Shift+C copies the marked text, Ctrl+Shift+V pastes: as in Linux terminal programs;
+     * Ctrl+C and Ctrl+V alone stay the control bytes 003 and 026 a SINTRAN program reads. */
+    if (((k->mod & SDL_KMOD_CTRL) != 0) && ((k->mod & SDL_KMOD_SHIFT) != 0) &&
+        ((k->mod & SDL_KMOD_ALT) == 0) && (k->key == SDLK_C || k->key == SDLK_V))
+    {
+        if (k->key == SDLK_C)
+        {
+            terminal_copy(t);
+        }
+        else
+        {
+            terminal_paste(t);
+        }
         return;
     }
     const int host = sdl_host_key(k->key);
@@ -2555,6 +2720,10 @@ static bool subsystems_up(void)
         }
         sx_subsystems_set_procs(s_subsystems, s_procs);
     }
+    s_keys_host = (SxKeysHost){.runner = s_runner,
+                               .system_language = &s_language,
+                               .changed = user_keys_changed,
+                               .ctx = NULL};
     return sx_native_add(s_subsystems, sx_files_program(), s_runner) == 0 &&
            sx_native_add(s_subsystems, sx_editor_program(), s_runner) == 0 &&
            sx_native_add(s_subsystems, sx_windemo_program(), NULL) == 0 &&
@@ -2564,7 +2733,9 @@ static bool subsystems_up(void)
            sx_native_add(s_subsystems, sx_shutdown_question_program(), &s_shutdown.answer) == 0 &&
            sx_native_add(s_subsystems, sx_service_question_program(), &s_svc_ask.answer) == 0 &&
            sx_native_add(s_subsystems, sx_services_tool_program(), &s_svc_host) == 0 &&
-           sx_native_add(s_subsystems, sx_users_tool_program(), s_runner) == 0;
+           sx_native_add(s_subsystems, sx_users_tool_program(), s_runner) == 0 &&
+           sx_native_add(s_subsystems, sx_keys_tool_program(), &s_keys_host) == 0 &&
+           sx_native_add(s_subsystems, sx_key_list_program(), &s_keys_host) == 0;
 }
 
 /* The task lines of the machines: one a subsystem that has any. */
@@ -2648,6 +2819,22 @@ static void menu_users(SxWm *wm, int *next_number)
     (void)start_native(sx_users_tool_program(), "");
 }
 
+/* Keyboard keys, any user's window for the own ALT keys (keys_tool.h). */
+static void menu_keyboard_keys(SxWm *wm, int *next_number)
+{
+    (void)wm;
+    (void)next_number;
+    (void)start_native(sx_keys_tool_program(), "");
+}
+
+/* Key list, every TDV 2200 key and the PC keys that send it (keys_tool.h). */
+static void menu_key_list(SxWm *wm, int *next_number)
+{
+    (void)wm;
+    (void)next_number;
+    (void)start_native(sx_key_list_program(), "");
+}
+
 /* The rows for the log-in session. */
 static void menu_lock(SxWm *wm, int *next_number)
 {
@@ -2695,6 +2882,8 @@ static const MenuEntry MENU[] = {
     {"Task manager", menu_task_manager, false, false},
     {"Services", menu_services, false, true},
     {"Users", menu_users, false, true},
+    {"Keyboard keys", menu_keyboard_keys, false, false},
+    {"Key list", menu_key_list, false, false},
     {"Change password", menu_change_password, true, false},
     {"Lock", menu_lock, false, false},
     {"Logout", menu_logout, false, false},
@@ -3036,6 +3225,10 @@ static int program_window(const SxWm *wm, uint32_t owner, int except)
  * or released. Runs on the UI thread once a frame. */
 static void win_sync(SxWm *wm)
 {
+    if (SDL_CompareAndSwapAtomicInt(&s_keys_changed, 1, 0))
+    {
+        user_keys_read(wm);
+    }
     SxWinNew n;
     while (sx_win_next_new(s_win, &n))
     {
@@ -3164,6 +3357,7 @@ static void handle_event(const SDL_Event *ev, SxWm *wm, int *next_number)
         break;
     case SDL_EVENT_MOUSE_BUTTON_DOWN:
         program_press(wm, (int)ev->button.x, (int)ev->button.y, ev->button.button);
+        terminal_press(wm, (int)ev->button.x, (int)ev->button.y, ev->button.button);
         if (ev->button.button == SDL_BUTTON_LEFT)
         {
             mouse_down(wm, (int)ev->button.x, (int)ev->button.y, (int)ev->button.clicks,
@@ -3175,6 +3369,7 @@ static void handle_event(const SDL_Event *ev, SxWm *wm, int *next_number)
         {
             program_move(wm, (int)ev->motion.x, (int)ev->motion.y, ev->motion.state);
         }
+        terminal_drag(wm, (int)ev->motion.x, (int)ev->motion.y);
         break;
     case SDL_EVENT_MOUSE_WHEEL:
         program_wheel(wm, &ev->wheel);
@@ -3183,6 +3378,10 @@ static void handle_event(const SDL_Event *ev, SxWm *wm, int *next_number)
         sx_wm_mouse_up(wm);
         keyboards_release(wm);
         program_release(wm, (int)ev->button.x, (int)ev->button.y, ev->button.button);
+        if (ev->button.button == SDL_BUTTON_LEFT)
+        {
+            terminal_release(wm);
+        }
         break;
     case SDL_EVENT_CLIPBOARD_UPDATE:
     case SDL_EVENT_WINDOW_FOCUS_GAINED:

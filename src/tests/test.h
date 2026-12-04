@@ -58,6 +58,7 @@ extern const TestCase admin_tests[];
 extern const TestCase services_tests[];
 extern const TestCase svcadmin_tests[];
 extern const TestCase usertool_tests[];
+extern const TestCase keystool_tests[];
 #define CONSOLE_TESTS console_tests
 #define SHELL_TESTS   shell_tests
 #define WM_TESTS      wm_tests

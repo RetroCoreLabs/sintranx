@@ -20,6 +20,7 @@
 #include <string.h>
 
 #include "retroterm/rt_term.h"
+#include "retroterm/rt_screen.h"
 
 struct SxConsole
 {
@@ -39,6 +40,9 @@ struct SxConsole
     bool closed;
     bool bytes_only; /* sx_console_set_bytes_only */
     RtLanguage language; /* sx_console_set_language; 0 is RT_LANG_NORWEGIAN */
+    RtKeymap keymap;     /* sx_console_set_keymap; every slot RT_KEYMAP_DEFAULT at the start */
+    RtSelection marked;  /* sx_console_select_*: the text marked with the mouse */
+    bool dragging;       /* between sx_console_select_start and sx_console_select_clear */
     void (*output)(void *ctx, const char *text, size_t len); /* sx_console_set_output */
     void *output_ctx;
 };
@@ -76,6 +80,7 @@ SxConsole *sx_console_create_as(RtModel model, bool answers)
     {
         return NULL;
     }
+    rt_keymap_defaults(&c->keymap);
     c->lock = SDL_CreateMutex();
     c->key_ready = SDL_CreateCondition();
     c->grid_changed = SDL_CreateCondition();
@@ -199,8 +204,29 @@ static int host_key_bytes(SxConsole *c, int host, unsigned mods, uint8_t *out, s
         const RtKeyModes modes = rt_keys_modes(&state, RT_LANG_USASCII);
         return rt_keys_vt100_host(host, mods, &modes, out, cap);
     }
-    const RtKeyModes modes = rt_keys_modes(&state, c->language);
-    const RtKeyPress press = rt_keys_tdv_host(host, mods, &modes, out, cap);
+    RtKeyModes modes = rt_keys_modes(&state, c->language);
+    RtKeyPress press = {0};
+    const unsigned held = mods & (RT_MOD_SHIFT | RT_MOD_CTRL | RT_MOD_ALT | RT_MOD_META);
+    if (held == RT_MOD_ALT || held == (RT_MOD_ALT | RT_MOD_SHIFT))
+    {
+        /* ALT keys by the user's map; as alt_press in keys_tdv.c of RetroTermWeb: the code of
+         * Extended Control Mode, no application keypad. */
+        const bool shift = (mods & RT_MOD_SHIFT) != 0u;
+        const int key = rt_keymap_alt(&c->keymap, host, shift);
+        if (key < 0)
+        {
+            return RT_KEYS_E_NOTHING; /* none in the map; the library has none either, or the
+                                       * user set the slot to none */
+        }
+        modes.extended = true;
+        modes.app_keypad = false;
+        press.bytes = rt_keys_tdv_code(key, mods, &modes, out, cap);
+        press.push = (press.bytes == RT_KEYS_E_PUSH) ? rt_keys_push_number(key, mods) : 0;
+    }
+    else
+    {
+        press = rt_keys_tdv_host(host, mods, &modes, out, cap);
+    }
     if (press.bytes == RT_KEYS_E_PUSH)
     {
         size_t n = 0;
@@ -774,4 +800,151 @@ uint64_t sx_console_read_text(SxConsole *c, char *out, size_t cap, int *cur_col,
         *cur_row = state.row;
     }
     return gen;
+}
+
+void sx_console_set_keymap(SxConsole *c, const RtKeymap *map)
+{
+    if (c == NULL)
+    {
+        return;
+    }
+    SDL_LockMutex(c->lock);
+    if (map != NULL)
+    {
+        c->keymap = *map;
+    }
+    else
+    {
+        rt_keymap_defaults(&c->keymap);
+    }
+    SDL_UnlockMutex(c->lock);
+}
+
+void sx_console_keymap(SxConsole *c, RtKeymap *out)
+{
+    if (out == NULL)
+    {
+        return;
+    }
+    if (c == NULL)
+    {
+        rt_keymap_defaults(out);
+        return;
+    }
+    SDL_LockMutex(c->lock);
+    *out = c->keymap;
+    SDL_UnlockMutex(c->lock);
+}
+
+void sx_console_select_start(SxConsole *c, int row, int col)
+{
+    if (c == NULL)
+    {
+        return;
+    }
+    SDL_LockMutex(c->lock);
+    c->marked = (RtSelection){.on = false, .block = false, .row0 = row, .col0 = col,
+                              .row1 = row, .col1 = col};
+    c->dragging = true;
+    SDL_UnlockMutex(c->lock);
+}
+
+void sx_console_select_to(SxConsole *c, int row, int col)
+{
+    if (c == NULL)
+    {
+        return;
+    }
+    SDL_LockMutex(c->lock);
+    if (c->dragging)
+    {
+        c->marked.row1 = row;
+        c->marked.col1 = col;
+        c->marked.on = true;
+    }
+    SDL_UnlockMutex(c->lock);
+}
+
+void sx_console_select_clear(SxConsole *c)
+{
+    if (c == NULL)
+    {
+        return;
+    }
+    SDL_LockMutex(c->lock);
+    c->marked.on = false;
+    c->dragging = false;
+    SDL_UnlockMutex(c->lock);
+}
+
+void sx_console_selection(SxConsole *c, RtSelection *out)
+{
+    if (out == NULL)
+    {
+        return;
+    }
+    if (c == NULL)
+    {
+        *out = (RtSelection){0};
+        return;
+    }
+    SDL_LockMutex(c->lock);
+    *out = c->marked;
+    SDL_UnlockMutex(c->lock);
+}
+
+size_t sx_console_selection_text(SxConsole *c, char *out, size_t cap)
+{
+    if (out == NULL || cap == 0)
+    {
+        return 0;
+    }
+    out[0] = '\0';
+    RtSelection sel;
+    sx_console_selection(c, &sel);
+    if (!sel.on)
+    {
+        return 0;
+    }
+    RtScreen *screen = calloc(1, sizeof *screen); /* large: not on the stack */
+    if (screen == NULL)
+    {
+        return 0;
+    }
+    (void)sx_console_copy(c, screen);
+    const size_t n = rt_screen_text(screen, &sel, out, cap);
+    free(screen);
+    return n;
+}
+
+size_t sx_console_paste(SxConsole *c, const char *utf8, size_t length)
+{
+    if (c == NULL || utf8 == NULL)
+    {
+        return 0;
+    }
+    const RtModel model = sx_console_model(c);
+    const RtLanguage lang = (model == RT_MODEL_VT100) ? RT_LANG_USASCII : sx_console_language(c);
+    const size_t cap = length * 8u + 1u; /* 8 bytes a character is always enough (rt_keys.h) */
+    uint8_t *bytes = malloc(cap);
+    if (bytes == NULL)
+    {
+        return 0;
+    }
+    const size_t n = rt_keys_text(utf8, length, lang, rt_keys_encoding(model), bytes, cap);
+    size_t put = 0;
+    for (size_t i = 0; i < n; i++)
+    {
+        if (bytes[i] >= 0200u)
+        {
+            continue; /* a 7-bit line: as terminal_text, a byte with bit 7 is not sent */
+        }
+        if (sx_console_put_key(c, bytes[i]) != 0)
+        {
+            break; /* the key ring is full: the rest is left out */
+        }
+        put++;
+    }
+    free(bytes);
+    return put;
 }
