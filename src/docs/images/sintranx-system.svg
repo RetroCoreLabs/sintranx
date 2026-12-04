@@ -50,10 +50,10 @@
 <text x="888" y="264" font-family="Lato, 'Segoe UI', 'Helvetica Neue', Arial, sans-serif" font-size="14" font-weight="400" fill="#0f172a" text-anchor="start">ssh settings.</text>
 <text x="1144" y="161" font-family="Lato, 'Segoe UI', 'Helvetica Neue', Arial, sans-serif" font-size="12.5" font-weight="400" fill="#0f172a" text-anchor="start"></text>
 <rect x="870" y="340" width="290" height="112" rx="16" fill="#e0e7ff" stroke="#4f46e5" stroke-width="2" fill-opacity="1.0"/>
-<text x="888" y="372" font-family="Lato, 'Segoe UI', 'Helvetica Neue', Arial, sans-serif" font-size="19" font-weight="800" fill="#312e81" text-anchor="start">ssh server</text>
-<text x="888" y="398" font-family="Lato, 'Segoe UI', 'Helvetica Neue', Arial, sans-serif" font-size="14" font-weight="400" fill="#0f172a" text-anchor="start">Off unless switched on.</text>
-<text x="888" y="417" font-family="Lato, 'Segoe UI', 'Helvetica Neue', Arial, sans-serif" font-size="14" font-weight="400" fill="#0f172a" text-anchor="start">ssh USER@host -p 2222 gives</text>
-<text x="888" y="436" font-family="Lato, 'Segoe UI', 'Helvetica Neue', Arial, sans-serif" font-size="14" font-weight="400" fill="#0f172a" text-anchor="start">one SINTRAN terminal.</text>
+<text x="888" y="372" font-family="Lato, 'Segoe UI', 'Helvetica Neue', Arial, sans-serif" font-size="19" font-weight="800" fill="#312e81" text-anchor="start">ssh service (sshd)</text>
+<text x="888" y="398" font-family="Lato, 'Segoe UI', 'Helvetica Neue', Arial, sans-serif" font-size="14" font-weight="400" fill="#0f172a" text-anchor="start">Started and stopped in the</text>
+<text x="888" y="417" font-family="Lato, 'Segoe UI', 'Helvetica Neue', Arial, sans-serif" font-size="14" font-weight="400" fill="#0f172a" text-anchor="start">Services window; off on a fresh</text>
+<text x="888" y="436" font-family="Lato, 'Segoe UI', 'Helvetica Neue', Arial, sans-serif" font-size="14" font-weight="400" fill="#0f172a" text-anchor="start">root; port set in its settings.</text>
 <text x="1144" y="371" font-family="'DejaVu Sans Mono', Consolas, 'Courier New', monospace" font-size="12.5" font-weight="400" fill="#4f46e5" text-anchor="end">src/net</text>
 <path d="M 868 400 L 842 400" fill="none" stroke="#4f46e5" stroke-width="2.2" stroke-linejoin="round" marker-end="url(#ah4f46e5)"/>
 <text x="870" y="120" font-family="Lato, 'Segoe UI', 'Helvetica Neue', Arial, sans-serif" font-size="13" font-weight="800" fill="#475569" text-anchor="start">SYSTEM PARTS AND SSH</text>

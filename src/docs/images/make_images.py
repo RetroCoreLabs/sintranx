@@ -10,8 +10,8 @@ program.h, nd100, nd500, snx, native), src/kernel/kernel.h, src/core/core.h, src
 src/session/session.h, src/services/services.h, src/system/tasks.h, src/mcp/mcp.h, src/net/ssh.h,
 src/docs/os-design.md, src/docs/plan-virtual-machines.md, src/docs/analysis-ndix-in-sintranx.md,
 src/docs/analysis-debugger-dap.md and src/docs/analysis-snx-door.md.
-The pictures hold no counts or dates that change; the fixed ports (5800, 2222) are constants
-in mcp.h and ssh.h.
+The pictures hold no counts or dates that change; the one port shown (5800) is a constant
+in mcp.h; the ssh port is a service setting, so it is not drawn.
 """
 import os
 import subprocess
@@ -157,8 +157,8 @@ def system():
         ["The log-ins, the task list,", "the service manager (SYSTEM", "starts and stops services;", "ssh is one), keyboard and", "ssh settings."],
         None, tsize=19, bsize=14, gap=19)
     s.text(dx + dw - 16, y + 31, "", 12.5)
-    box(s, dx, y2, dw, 112, "door", "ssh server",
-        ["Off unless switched on.", "ssh USER@host -p 2222 gives", "one SINTRAN terminal."],
+    box(s, dx, y2, dw, 112, "door", "ssh service (sshd)",
+        ["Started and stopped in the", "Services window; off on a fresh", "root; port set in its settings."],
         None, tsize=19, bsize=14, gap=19)
     s.text(dx + dw - 16, y2 + 31, "src/net", 12.5, C["door"][1], 400, "end", mono=True)
     s.arrow([(dx - 2, y2 + 60), (842, y2 + 60)], C["door"][1])
