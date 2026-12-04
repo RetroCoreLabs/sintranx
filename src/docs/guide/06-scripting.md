@@ -1,0 +1,33 @@
+# 6. Scripting over MCP
+
+[Guide index](README.md)
+
+An MCP server runs inside sintranx, on 127.0.0.1:5800 (`--mcp-port N` for another port, 0 for
+any free one). It speaks MCP over HTTP: a POST to `/mcp` carries one JSON-RPC message. Many
+clients can be connected at once, and they all see the same live desktop.
+
+The tools, by group:
+
+| Group | Tools |
+|---|---|
+| Consoles | `terminal_list`, `terminal_open`, `terminal_close`, `terminal_readscreen`, `terminal_send`, `terminal_waitfor`, `terminal_output`, `run` |
+| Desktop | `menu_open`, `window_list`, `screenshot`, `tasks_list`, `quit` |
+| Sessions | `session_list`, `login`, `lock`, `logout`, `shutdown` |
+| Services | `service_list`, `service_start`, `service_stop`, `service_set_mode`, `service_depends` |
+
+`src/tools/sintranx_mcp.py` is a small Python client:
+
+```python
+from sintranx_mcp import Sintranx
+sx = Sintranx()                       # 127.0.0.1:5800
+sx.waitfor(1, "@")
+sx.send(1, "LIST-FILES\r")
+sx.menu_open("Task manager")
+sx.screenshot("/tmp/desktop.png")     # the desktop as drawn, as a PNG
+```
+
+`make docs-images` uses exactly this to take the pictures of this guide. Running sintranx with
+no display: `SDL_VIDEO_DRIVER=dummy SDL_RENDER_DRIVER=software build/sintranx --root <folder>`.
+
+Every thing the desktop can do is meant to be an MCP tool as well; the ones still missing are
+listed in [../plan-user-guide.md](../plan-user-guide.md).

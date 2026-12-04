@@ -55,6 +55,14 @@ typedef struct
      * program calls sx_vm_act as the desktop's user, the call the VM manager window makes. */
     int (*vm)(void *ctx, const char *action, const char *name, const char *text, char *out,
               size_t outn);
+    /* Pictures of the desktop for the user guide (src/docs/plan-user-guide.md). screenshot
+     * draws the desktop as the person at it sees it (without the mouse pointer) and writes it,
+     * or the window whose title is title ("" the whole desktop), to a PNG file at path; out
+     * gets "WIDTHxHEIGHT path". menu_open runs a start menu row by its label with the start
+     * menu's rules. window_list writes the shown windows, "id title" a line, front last. */
+    int (*screenshot)(void *ctx, const char *path, const char *title, char *out, size_t outn);
+    int (*menu_open)(void *ctx, const char *row, char *out, size_t outn);
+    int (*window_list)(void *ctx, char *out, size_t outn);
 } SxMcpHost;
 
 /**

@@ -377,7 +377,97 @@ static void test_mcp_desktop_tools(void)
     sx_mcp_stop(m);
 }
 
+typedef struct
+{
+    char path[128];
+    char title[64];
+    char row[64];
+} FakeShots;
+
+static int fake_screenshot(void *ctx, const char *path, const char *title, char *out, size_t outn)
+{
+    FakeShots *f = ctx;
+    (void)snprintf(f->path, sizeof f->path, "%s", path);
+    (void)snprintf(f->title, sizeof f->title, "%s", title);
+    (void)snprintf(out, outn, "640x480 %s", path);
+    return (strcmp(title, "No such") == 0) ? -1 : 0;
+}
+
+static int fake_menu_open(void *ctx, const char *row, char *out, size_t outn)
+{
+    FakeShots *f = ctx;
+    (void)snprintf(f->row, sizeof f->row, "%s", row);
+    (void)snprintf(out, outn, "opened %s", row);
+    return 0;
+}
+
+static int fake_window_list(void *ctx, char *out, size_t outn)
+{
+    (void)ctx;
+    (void)snprintf(out, outn, "1 TERM 1\n2 File browser\n");
+    return 0;
+}
+
+/* screenshot, menu_open and window_list (the user guide's pictures, src/docs/plan-user-guide.md)
+ * go to the program's host calls with their arguments; without a host they are not available. */
+static void test_mcp_picture_tools(void)
+{
+    char why[256] = "";
+    SxMcp *m = sx_mcp_start(0, NULL, why, sizeof why);
+    CHECK(m != NULL);
+    const int fd = connect_to(sx_mcp_port(m));
+    static char out[65536];
+    memset(out, 0, sizeof out);
+    CHECK(post(fd, "/mcp",
+               "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/call\",\"params\":{\"name\":"
+               "\"screenshot\",\"arguments\":{\"path\":\"/x/a.png\"}}}",
+               out, sizeof out) == 200);
+    CHECK(strstr(out, "screenshot is not available") != NULL && strstr(out, "isError") != NULL);
+
+    FakeShots f;
+    memset(&f, 0, sizeof f);
+    const SxMcpHost host = {.screenshot = fake_screenshot,
+                            .menu_open = fake_menu_open,
+                            .window_list = fake_window_list,
+                            .ctx = &f};
+    sx_mcp_set_host(m, &host);
+    memset(out, 0, sizeof out);
+    CHECK(post(fd, "/mcp",
+               "{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"tools/call\",\"params\":{\"name\":"
+               "\"screenshot\",\"arguments\":{\"path\":\"/x/a.png\"}}}",
+               out, sizeof out) == 200);
+    CHECK(strstr(out, "640x480 /x/a.png") != NULL && strstr(out, "isError") == NULL);
+    CHECK(strcmp(f.path, "/x/a.png") == 0 && f.title[0] == '\0');
+    memset(out, 0, sizeof out);
+    CHECK(post(fd, "/mcp",
+               "{\"jsonrpc\":\"2.0\",\"id\":3,\"method\":\"tools/call\",\"params\":{\"name\":"
+               "\"screenshot\",\"arguments\":{\"path\":\"/x/b.png\",\"window\":\"No such\"}}}",
+               out, sizeof out) == 200);
+    CHECK(strcmp(f.title, "No such") == 0 && strstr(out, "isError") != NULL);
+    memset(out, 0, sizeof out);
+    CHECK(post(fd, "/mcp",
+               "{\"jsonrpc\":\"2.0\",\"id\":4,\"method\":\"tools/call\",\"params\":{\"name\":"
+               "\"screenshot\",\"arguments\":{}}}",
+               out, sizeof out) == 200);
+    CHECK(strstr(out, "path is missing") != NULL && strstr(out, "isError") != NULL);
+    memset(out, 0, sizeof out);
+    CHECK(post(fd, "/mcp",
+               "{\"jsonrpc\":\"2.0\",\"id\":5,\"method\":\"tools/call\",\"params\":{\"name\":"
+               "\"menu_open\",\"arguments\":{\"row\":\"File browser\"}}}",
+               out, sizeof out) == 200);
+    CHECK(strstr(out, "opened File browser") != NULL && strcmp(f.row, "File browser") == 0);
+    memset(out, 0, sizeof out);
+    CHECK(post(fd, "/mcp",
+               "{\"jsonrpc\":\"2.0\",\"id\":6,\"method\":\"tools/call\",\"params\":{\"name\":"
+               "\"window_list\",\"arguments\":{}}}",
+               out, sizeof out) == 200);
+    CHECK(strstr(out, "2 File browser") != NULL);
+    (void)close(fd);
+    sx_mcp_stop(m);
+}
+
 const TestCase mcp_tests[] = {
+    {"mcp_picture_tools", test_mcp_picture_tools},
     {"mcp_desktop_tools", test_mcp_desktop_tools},
     {"mcp_protocol", test_mcp_protocol},
     {"mcp_terminal_tools", test_mcp_terminal_tools},

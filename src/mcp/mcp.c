@@ -322,6 +322,20 @@ static const ToolInfo TOOLS[] = {
      "{\"type\":\"object\",\"properties\":{\"name\":{\"type\":\"string\"}},\"required\":[\"name\"]}"},
     {"vm_stop", "Stop a virtual machine. Refused today: the VM engine is not built yet.",
      "{\"type\":\"object\",\"properties\":{\"name\":{\"type\":\"string\"}},\"required\":[\"name\"]}"},
+    {"screenshot",
+     "Write the desktop as it is drawn (without the mouse pointer), or one window of it by its "
+     "title, to a PNG file at path, on the machine sintranx runs on. Says WIDTHxHEIGHT and the "
+     "path. Made for the user guide's pictures (src/docs/plan-user-guide.md).",
+     "{\"type\":\"object\",\"properties\":{\"path\":{\"type\":\"string\"},"
+     "\"window\":{\"type\":\"string\"}},\"required\":[\"path\"]}"},
+    {"menu_open",
+     "Run a start menu row by its label (New terminal, File browser, Text editor, Window demo, "
+     "Drawing demo, Task manager, Services, Users, Keyboard keys, Key list, ...), with the start "
+     "menu's rules: the rows for SYSTEM only are refused for other users.",
+     "{\"type\":\"object\",\"properties\":{\"row\":{\"type\":\"string\"}},"
+     "\"required\":[\"row\"]}"},
+    {"window_list", "The desktop's shown windows, one a line: id, then the title; front last.",
+     "{\"type\":\"object\",\"properties\":{}}"},
     {"quit", "End sintranx at once.", "{\"type\":\"object\",\"properties\":{}}"},
 };
 
@@ -703,6 +717,40 @@ static cJSON *tool_session(SxMcp *m, const char *n, const cJSON *args)
     return text_result(text, rc != 0);
 }
 
+/* The tools for the user guide's pictures: done by the program on its UI thread (SxMcpHost). */
+static cJSON *tool_picture(SxMcp *m, const char *n, const cJSON *args)
+{
+    SDL_LockMutex(m->lock);
+    const SxMcpHost host = m->host;
+    SDL_UnlockMutex(m->lock);
+    char text[4096];
+    (void)snprintf(text, sizeof text, "%s is not available", n);
+    int rc = -1;
+    if (strcmp(n, "screenshot") == 0)
+    {
+        if (host.screenshot != NULL && string_arg(args, "path")[0] == '\0')
+        {
+            (void)snprintf(text, sizeof text, "screenshot: path is missing");
+        }
+        else if (host.screenshot != NULL)
+        {
+            rc = host.screenshot(host.ctx, string_arg(args, "path"), string_arg(args, "window"),
+                                 text, sizeof text);
+        }
+    }
+    else if (strcmp(n, "menu_open") == 0)
+    {
+        rc = (host.menu_open != NULL)
+                 ? host.menu_open(host.ctx, string_arg(args, "row"), text, sizeof text)
+                 : -1;
+    }
+    else
+    {
+        rc = (host.window_list != NULL) ? host.window_list(host.ctx, text, sizeof text) : -1;
+    }
+    return text_result(text, rc != 0);
+}
+
 /* The VM manager's tools: done by the program (SxMcpHost.vm), which calls sx_vm_act. */
 static cJSON *tool_vm(SxMcp *m, const char *n, const cJSON *args)
 {
@@ -757,6 +805,11 @@ static cJSON *call_tool(SxMcp *m, const cJSON *params)
     else if (is_session_tool(n))
     {
         res = tool_session(m, n, args);
+    }
+    else if (strcmp(n, "screenshot") == 0 || strcmp(n, "menu_open") == 0 ||
+             strcmp(n, "window_list") == 0)
+    {
+        res = tool_picture(m, n, args);
     }
     else if (strcmp(n, "run") == 0)
     {

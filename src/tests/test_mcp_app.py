@@ -472,6 +472,56 @@ def users_tool():
     return bad
 
 
+def png_size(path):
+    """(width, height) from a PNG file's IHDR; None when the file is no PNG."""
+    with open(path, "rb") as f:
+        head = f.read(24)
+    if len(head) < 24 or head[:8] != b"\x89PNG\r\n\x1a\n" or head[12:16] != b"IHDR":
+        return None
+    return int.from_bytes(head[16:20], "big"), int.from_bytes(head[20:24], "big")
+
+
+def pictures():
+    """menu_open, window_list and screenshot (the user guide's pictures, docs/plan-user-guide.md):
+    a start menu row opened by name shows in the window list; the desktop and one window are
+    written as PNG files of the size the tool says; an unknown row or window is refused."""
+    bad = 0
+    root = make_root()
+    proc, sx = start(root, "--user", "SYSTEM")
+    try:
+        sx.menu_open("Task manager")
+        if "Task manager" not in sx.windows():
+            print("pictures: Task manager not in the window list:\n" + sx.windows())
+            bad += 1
+        whole = os.path.join(root, "whole.png")
+        said = sx.screenshot(whole)
+        size = png_size(whole)
+        if size is None or said.split()[0] != f"{size[0]}x{size[1]}":
+            print(f"pictures: desktop picture {size}, the tool said {said!r}")
+            bad += 1
+        one = os.path.join(root, "one.png")
+        said = sx.screenshot(one, window="Task manager")
+        part = png_size(one)
+        if part is None or size is None or not (0 < part[0] < size[0] and 0 < part[1] < size[1]):
+            print(f"pictures: window picture {part} against desktop {size} ({said!r})")
+            bad += 1
+        for call, arg in ((sx.menu_open, "No such row"),):
+            if refused(call, arg) is None:
+                print(f"pictures: {arg} was not refused")
+                bad += 1
+        if refused(sx.screenshot, os.path.join(root, "x.png"), "No such window") is None:
+            print("pictures: an unknown window was not refused")
+            bad += 1
+        sx.quit()
+        if ends(proc) != 0:
+            print(f"pictures: exit code {proc.returncode}")
+            bad += 1
+    finally:
+        proc.kill()
+        proc.wait()
+    return bad
+
+
 def keys_tools():
     """The start menu rows "Keyboard keys" and "Key list" start for any user (GUEST here); each
     runs until sintranx ends."""
@@ -599,6 +649,7 @@ def main():
     failures += shutdown_tests()
     failures += users_tool()
     failures += keys_tools()
+    failures += pictures()
     failures += admin_rows_refused()
     failures += silent_about_passwords(os.path.dirname(os.path.abspath(sys.argv[2])))
     print("mcp_app: " + ("passed" if failures == 0 else f"{failures} failed"))

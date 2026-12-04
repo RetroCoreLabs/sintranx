@@ -718,13 +718,17 @@ static void draw_pointer(SDL_Renderer *r)
     }
 }
 
-static void draw(SDL_Renderer *r, SxWm *wm, bool blink)
+/* One frame into the renderer, not yet presented. pointer: our own pointer is drawn (never in
+ * the user guide's pictures, which show the desktop without the mouse). */
+static void draw_frame(SDL_Renderer *r, SxWm *wm, bool blink, bool pointer)
 {
     if (page_is_shown())
     {
         sx_page_draw(r, &s_page, wm->desk_w, wm->desk_h, blink);
-        draw_pointer(r);
-        SDL_RenderPresent(r);
+        if (pointer)
+        {
+            draw_pointer(r);
+        }
         return;
     }
     SDL_SetRenderDrawColor(r, 20, 60, 90, 255); /* desktop */
@@ -756,7 +760,15 @@ static void draw(SDL_Renderer *r, SxWm *wm, bool blink)
             }
         }
     }
-    draw_pointer(r);
+    if (pointer)
+    {
+        draw_pointer(r);
+    }
+}
+
+static void draw(SDL_Renderer *r, SxWm *wm, bool blink)
+{
+    draw_frame(r, wm, blink, true);
     SDL_RenderPresent(r);
 }
 
@@ -835,7 +847,10 @@ typedef enum
     UI_SHUTDOWN,       /* session: the one whose user may */
     UI_SHUTDOWN_ANSWER, /* to a shutdown that asks */
     UI_SERVICE,         /* a service: user the action ("start", "stop"), name, answer */
-    UI_VM               /* the VM manager: user the action, name the machine, answer the text */
+    UI_VM,              /* the VM manager: user the action, name the machine, answer the text */
+    UI_SCREENSHOT,      /* a picture: name the PNG file's path, answer the window title or "" */
+    UI_MENU_OPEN,       /* a start menu row: name its label */
+    UI_WINDOW_LIST      /* the shown windows into out */
 } UiKind;
 
 typedef struct UiRequest
@@ -2226,6 +2241,87 @@ static int service_from_mcp(const UiRequest *r)
     return service_stop_want(r->name, r->answer, r->out, r->outn);
 }
 
+/* The renderer the desktop is drawn with: the picture tool draws a frame of its own into it. */
+static SDL_Renderer *s_ren;
+
+/* UI thread: the desktop as drawn now, or one shown window of it, into a PNG file. */
+static int screenshot_from_mcp(SxWm *wm, const UiRequest *r)
+{
+    if (s_ren == NULL)
+    {
+        (void)snprintf(r->out, r->outn, "screenshot: no renderer");
+        return -1;
+    }
+    SDL_Rect crop = {0, 0, 0, 0};
+    bool one = r->answer != NULL && r->answer[0] != '\0';
+    if (one)
+    {
+        const SxWindow *found = NULL;
+        for (size_t i = 0; i < wm->count; i++)
+        {
+            const SxWindow *w = &wm->windows[i];
+            if (sx_wm_is_shown(wm, w) && SDL_strcmp(w->title, r->answer) == 0)
+            {
+                found = w; /* the last one: the one in front */
+            }
+        }
+        if (found == NULL)
+        {
+            (void)snprintf(r->out, r->outn, "screenshot: no shown window is called %s", r->answer);
+            return -1;
+        }
+        /* The frame, kept inside the desktop. */
+        const int x0 = SDL_max(found->frame.x, 0);
+        const int y0 = SDL_max(found->frame.y, 0);
+        const int x1 = SDL_min(found->frame.x + found->frame.w, wm->desk_w);
+        const int y1 = SDL_min(found->frame.y + found->frame.h, wm->desk_h);
+        crop = (SDL_Rect){x0, y0, x1 - x0, y1 - y0};
+        if (crop.w <= 0 || crop.h <= 0)
+        {
+            (void)snprintf(r->out, r->outn, "screenshot: %s is outside the desktop", r->answer);
+            return -1;
+        }
+    }
+    draw_frame(s_ren, wm, true, false);
+    SDL_Surface *shot = SDL_RenderReadPixels(s_ren, one ? &crop : NULL);
+    if (shot == NULL)
+    {
+        (void)snprintf(r->out, r->outn, "screenshot: %s", SDL_GetError());
+        return -1;
+    }
+    const bool saved = SDL_SavePNG(shot, r->name);
+    const int w = shot->w;
+    const int h = shot->h;
+    SDL_DestroySurface(shot);
+    if (!saved)
+    {
+        (void)snprintf(r->out, r->outn, "screenshot: %s: %s", r->name, SDL_GetError());
+        return -1;
+    }
+    (void)snprintf(r->out, r->outn, "%dx%d %s", w, h, r->name);
+    return 0;
+}
+
+/* UI thread: the shown windows, "id title" a line, front last. */
+static int window_list_from_mcp(SxWm *wm, const UiRequest *r)
+{
+    size_t at = 0;
+    r->out[0] = '\0';
+    for (size_t i = 0; i < wm->count && at < r->outn; i++)
+    {
+        const SxWindow *w = &wm->windows[i];
+        if (!sx_wm_is_shown(wm, w))
+        {
+            continue;
+        }
+        const int n = snprintf(r->out + at, r->outn - at, "%d %s\n", w->id, w->title);
+        at += (n > 0) ? (size_t)n : 0u;
+    }
+    return 0;
+}
+
+static int menu_open_from_mcp(SxWm *wm, int *next_number, const UiRequest *r);
+
 static int ui_run_one(SxWm *wm, int *next_number, const UiRequest *r)
 {
     switch (r->kind)
@@ -2264,6 +2360,12 @@ static int ui_run_one(SxWm *wm, int *next_number, const UiRequest *r)
         return service_from_mcp(r);
     case UI_VM:
         return vm_from_mcp(r);
+    case UI_SCREENSHOT:
+        return screenshot_from_mcp(wm, r);
+    case UI_MENU_OPEN:
+        return menu_open_from_mcp(wm, next_number, r);
+    case UI_WINDOW_LIST:
+        return window_list_from_mcp(wm, r);
     default:
         return -1;
     }
@@ -2467,6 +2569,27 @@ static int host_vm(void *ctx, const char *action, const char *name, const char *
     (void)ctx;
     UiRequest r = {
         .kind = UI_VM, .user = action, .name = name, .answer = text, .out = out, .outn = outn};
+    return ui_send(&r);
+}
+
+static int host_screenshot(void *ctx, const char *path, const char *title, char *out, size_t outn)
+{
+    (void)ctx;
+    UiRequest r = {.kind = UI_SCREENSHOT, .name = path, .answer = title, .out = out, .outn = outn};
+    return ui_send(&r);
+}
+
+static int host_menu_open(void *ctx, const char *row, char *out, size_t outn)
+{
+    (void)ctx;
+    UiRequest r = {.kind = UI_MENU_OPEN, .name = row, .out = out, .outn = outn};
+    return ui_send(&r);
+}
+
+static int host_window_list(void *ctx, char *out, size_t outn)
+{
+    (void)ctx;
+    UiRequest r = {.kind = UI_WINDOW_LIST, .out = out, .outn = outn};
     return ui_send(&r);
 }
 
@@ -2964,6 +3087,36 @@ static void menu_up(SxWm *wm)
         s_menu_rows[s_menu_count++] = i;
     }
     sx_wm_set_menu(wm, labels, s_menu_count, lines);
+}
+
+/* UI thread: a start menu row by its label, as a click on it in the menu (menu_up's rule: the
+ * rows for SYSTEM only are refused for everybody else). */
+static int menu_open_from_mcp(SxWm *wm, int *next_number, const UiRequest *r)
+{
+    if (s_login == 0)
+    {
+        (void)snprintf(r->out, r->outn, "nobody is logged in on the desktop");
+        return -1;
+    }
+    size_t row = 0;
+    while (row < MENU_COUNT && SDL_strcasecmp(MENU[row].label, r->name) != 0)
+    {
+        row++;
+    }
+    if (row == MENU_COUNT)
+    {
+        (void)snprintf(r->out, r->outn, "no start menu row is called %s", r->name);
+        return -1;
+    }
+    if (MENU[row].admin_only && SDL_strcasecmp(login_user_name(), SX_SERVICES_ADMIN) != 0)
+    {
+        (void)snprintf(r->out, r->outn, "only %s may open %s; %s is logged in", SX_SERVICES_ADMIN,
+                       MENU[row].label, login_user_name());
+        return -1;
+    }
+    MENU[row].open(wm, next_number);
+    (void)snprintf(r->out, r->outn, "opened %s", MENU[row].label);
+    return 0;
 }
 
 /* The 175B bits for the keyboard's modifier keys. */
@@ -3715,7 +3868,11 @@ int main(int argc, char *argv[])
                             .login = host_login,
                             .shutdown = host_shutdown,
                             .service = host_service,
-                            .vm = host_vm};
+                            .vm = host_vm,
+                            .screenshot = host_screenshot,
+                            .menu_open = host_menu_open,
+                            .window_list = host_window_list};
+    s_ren = ren;
     sx_mcp_set_host(s_mcp, &host);
     if (s_mcp == NULL)
     {

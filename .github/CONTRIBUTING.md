@@ -32,6 +32,26 @@ environment ctest gives it, for example
   measured, not from what seems reasonable.
 - No absolute machine paths in any file (`python3 src/tools/check-docs.py .` reports them).
 
+## The user guide's pictures
+
+The user guide (`src/docs/guide/`) shows sintranx in pictures taken from the program itself, with
+no window and no person's desktop: `make docs-images` starts sintranx headless on a fresh
+temporary root, drives each chapter over the MCP server and writes the PNG files into
+`src/docs/guide/images/` (`src/docs/plan-user-guide.md`).
+
+- **After a large change to anything visible** - the desktop, a window or tool, the start menu,
+  the log-in page, a command's output, start-up, the programs a chapter shows - run
+  `make docs-images` in the same piece of work and commit the new pictures with it.
+- **Look at every PNG** before committing: it shows what the page next to it says, nothing is cut
+  off, and no picture is an error screen. Correct the page when the picture changed its meaning.
+  `docs_tour.py` prints each picture it made, each chapter it skipped and why, and FAILED for a
+  step that did not work; a FAILED line is fixed, never committed around.
+- **The architecture pictures** in `src/docs/images/` are redrawn when the architecture changes:
+  a new thread, subsystem, service, or way into the program.
+- **Everything is reachable over MCP.** A new screen or action gets an MCP tool on the same live
+  state, so the tour (and any script) can reach it. A screen the tour cannot reach is listed in the
+  plan as "MCP tool needed".
+
 ## What gets a change sent back
 
 - A test that tolerates failures, or a test skipped to make the run green.

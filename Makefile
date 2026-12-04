@@ -48,7 +48,7 @@ export ND_ARCHIVE ND500_DOMS
 CTEST_FLAGS := --output-on-failure
 
 .PHONY: reconfigure all debug release sanitize test test-unit test-run valgrind check run run-sanitize \
-        submodules docs-check format clean help
+        submodules docs-check docs-images format clean help
 
 all: debug
 
@@ -126,6 +126,12 @@ submodules: ## Fetch every submodule (SDL, nd100x, ndmonlib and theirs)
 
 docs-check: ## The documentation checker (house standard)
 	python3 $(SRC)/tools/check-docs.py .
+
+# The user guide's pictures (src/docs/guide/images/), taken from a headless sintranx over its MCP
+# server on a fresh temporary root (src/docs/plan-user-guide.md). Real ND programs come only from
+# the folders src/local.mk names; without them the tour says which chapters it skipped.
+docs-images: debug ## Retake the user guide's pictures (src/docs/guide/images/) from a headless sintranx
+	python3 $(SRC)/tools/docs_tour.py $(BUILD_DIR)/sintranx $(SRC)/docs/guide/images
 
 format: ## clang-format every sintranx source file (not the submodules)
 	find $(SRC)/app $(SRC)/core $(SRC)/desktop $(SRC)/kernel $(SRC)/net $(SRC)/run $(SRC)/shell \

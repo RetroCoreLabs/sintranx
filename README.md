@@ -142,6 +142,7 @@ SINTRAN III was the operating system of Norsk Data's computers, from the NORD-10
 
 ## Documentation
 
+- [src/docs/guide/README.md](src/docs/guide/README.md) - the user guide, with pictures: log in, the command line, running ND-100, ND-500 and .snx programs, the desktop tools, users and services, scripting over MCP.
 - [src/docs/ssh-server.md](src/docs/ssh-server.md) - log in to sintranx over ssh: how to start and reach it, what is refused.
 - [src/docs/os-design.md](src/docs/os-design.md) - sintranx as an operating system: how programs, users and files are kept apart.
 - [src/docs/emulator-run-program-request.md](src/docs/emulator-run-program-request.md) - the change in nd100x and nd500x the shell waits for.

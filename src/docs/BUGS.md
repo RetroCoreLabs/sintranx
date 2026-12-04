@@ -527,5 +527,24 @@ pass. What still differs, each a separate cause:
    after QANS was deleted; sintranx gives QANS 2, MIXED 3 and keeps 3. Measured on lane 2
    (measurements-command-class-and-case.md section 4): a new file gets the lowest free FILE number of
    the user, a delete frees its number and renumbers nothing, LIST-FILES lists in number order. (The
+
+## S42 - MCP cannot reach every screen of the desktop (open, 2026-12-04)
+
+Owner rule 2026-12-04: MCP controls everything in sintranx; every thing the desktop does is also
+an MCP tool on the same live state. The user guide's tour (`src/tools/docs_tour.py`,
+`src/docs/plan-user-guide.md` section 3) found these screens and actions it cannot reach:
+
+- MCP tool needed: `window_click` - a button or field of any window, by window and element name.
+- MCP tool needed: `window_key` / `window_text` - keys and text into the window in front.
+- MCP tool needed: `password_change` - send or cancel the change-password page (once opened by
+  `menu_open "Change password"` it covers the desktop and no tool can close it).
+- MCP tool needed: `files_select`, `files_open` - the file browser.
+- MCP tool needed: `editor_open`, `editor_save` - the text editor.
+- MCP tool needed: `user_add`, `user_remove`, `user_set` - the Users tool.
+- MCP tool needed: `keys_set` - the Keyboard keys tool.
+- MCP tool needed: `clipboard_get`, `clipboard_paste`, `window_drag` - copy and paste.
+- MCP tool needed: `menu_show` - the start menu drawn open.
+
+The tools that exist since this entry: `screenshot`, `menu_open`, `window_list`.
    earlier note here that lane 2 renumbers was wrong.) The fix belongs in ndmonlib: keep the number
    with the file's entry, lowest free number at create. ndmonlib was not changed.

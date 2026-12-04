@@ -113,6 +113,20 @@ class Sintranx:
         given = {"answer": answer, "user": user, "password": password}
         return self.call("shutdown", **{k: v for k, v in given.items() if v is not None})
 
+    def screenshot(self, path, window=None):
+        """Write the desktop as it is drawn, or one window of it (by its title), to a PNG file at
+        path (a path on the machine sintranx runs on). Returns "WIDTHxHEIGHT path"."""
+        return self.call("screenshot", path=path, **({"window": window} if window else {}))
+
+    def menu_open(self, row):
+        """Run a start menu row by its label ("File browser", "Task manager", ...), with the
+        start menu's rules: rows for SYSTEM only are refused for other users."""
+        return self.call("menu_open", row=row)
+
+    def windows(self):
+        """The desktop's windows, one a line: id, then the title; the window in front last."""
+        return self.call("window_list")
+
     def quit(self):
         """End sintranx at once."""
         self.call("quit")
