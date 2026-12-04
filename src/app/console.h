@@ -100,6 +100,20 @@ void sx_console_destroy(SxConsole *c);
 int sx_console_write(SxConsole *c, const char *text, size_t len);
 
 /**
+ * @brief A text for the terminal with every line ended by CR LF.
+ *
+ * Each LF that does not follow a CR becomes CR LF; everything else is copied. For texts made for a
+ * host log (the run libraries' stop and dump texts end lines with LF alone): on a TDV 2200 an LF
+ * moves down only, so the next line would start in the column where the last one ended (BUGS S46).
+ *
+ * @param in   The text, ended by NUL.
+ * @param out  Where to put it; always ended by NUL when outn is above 0 (cut when it does not fit).
+ * @param outn The size of out.
+ * @return The length written to out, without the NUL.
+ */
+size_t sx_text_lines(const char *in, char *out, size_t outn);
+
+/**
  * @brief Give every text written from now on to fn too, before it is on the grid.
  *
  * For a terminal that is not a window (net/line.h). fn is called on the writer's thread, often

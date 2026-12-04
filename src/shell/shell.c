@@ -227,8 +227,12 @@ static bool run_program(SxConsole *con, SxRunner *runner, SxSession *session, co
     }
     if (sx_run_program(runner, session, path, args, msg, sizeof msg) != 0)
     {
+        /* The run libraries' stop and dump texts end lines with LF alone (made for a host log);
+         * on the terminal each line ends CR LF (BUGS S46). */
+        static _Thread_local char lines[2u * sizeof msg];
+        (void)sx_text_lines(msg, lines, sizeof lines);
         say(con, runner, session, "\r\n");
-        say(con, runner, session, msg);
+        say(con, runner, session, lines);
         say(con, runner, session, "\r\n");
     }
     return true;

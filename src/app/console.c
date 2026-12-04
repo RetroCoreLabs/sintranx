@@ -169,6 +169,31 @@ size_t sx_console_output_since(SxConsole *c, uint64_t from, char *out, size_t ca
     return n;
 }
 
+size_t sx_text_lines(const char *in, char *out, size_t outn)
+{
+    size_t n = 0;
+    if (out == NULL || outn == 0)
+    {
+        return 0;
+    }
+    for (size_t i = 0; in != NULL && in[i] != '\0'; i++)
+    {
+        const bool add_cr = in[i] == '\n' && (i == 0 || in[i - 1] != '\r');
+        const size_t need = add_cr ? 2u : 1u;
+        if (n + need >= outn)
+        {
+            break;
+        }
+        if (add_cr)
+        {
+            out[n++] = '\r';
+        }
+        out[n++] = in[i];
+    }
+    out[n] = '\0';
+    return n;
+}
+
 int sx_console_write(SxConsole *c, const char *text, size_t len)
 {
     if (c == NULL || (text == NULL && len > 0))

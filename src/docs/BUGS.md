@@ -595,7 +595,7 @@ nd-lang probe MONSG - P+1, A 177777B for every name tried; ndmonlib keeps no nam
 name gets that answer (ndmonlib BUGS M63). Run again: NOTIS-DS asks for the segment `DS1D` and prints
 `NO SUCH SEGMENT NAME` (S50).
 
-## S46 - Stop and dump texts end their lines with LF alone (open, 2026-12-04)
+## S46 - Stop and dump texts end their lines with LF alone (fixed, 2026-12-04)
 
 After `[STOP] MON 214B: ...` the next lines (`[STOP] at P=...`, `-- dump ...`) start at column 77, the
 column where the first line ended, and run into column 80 (picture in
@@ -604,6 +604,12 @@ column where the first line ended, and run into column 80 (picture in
 a TDV 2200 LF moves down only, in sintranx and in the C# RetroTerm (`TDV2115CompatibilityHandler.cs`).
 Settled by: CR LF at the end of each line where the text reaches the console, with a test on the
 screen after a stop.
+
+Fixed where the text reaches the terminal: the shell (`src/shell/shell.c`, the end of a program run)
+passes the run's text through `sx_text_lines` (`src/app/console.c`), which makes each LF not after a CR
+into CR LF. That covers the texts of nd100x, nd500x and sintranx's own at once; nd100x keeps LF in its
+texts, which also go to a host log (stderr) where a CR does not belong. Test `console_text_lines`
+(did not build before): the strings, and a stop text on the console grid, each line from column 0.
 
 ## S47 - `set_k_flag callback is NULL!` logged as an error on every ND-100 call - FIXED 2026-12-04
 
@@ -625,6 +631,14 @@ After S44, S3-CONFIG-E01 and S3-CONFIGURATION get past 214B and 262B and stop at
 D=000001 T=000113 X=000003 B=004613 L=013153 (both programs alike). Needs (nd-lang): the ND-100 form
 of 336B from the manual and lane 2, then the work part (ndmonlib's ND-500 336B stops every function it
 does not carry out by name, nd-lang moncall-237b-214b-2026-12-01.md section 4).
+
+Read 2026-12-04 (re-run with ndmonlib 2356ef6, MON-LOG on: still call 5, the same registers). The code
+before the call (S3-CONFIG-E01:PROG from `Mega64/nd120/WD0.IMG`, Bank 1, 000616B-000653B, nd100-dis on
+byte-swapped words): it fills a 4-word list through the pointer at B-162 and a 3-word list through the
+pointer at B-161, sets A to that second pointer + 1, and calls MON 336; after the return it compares A
+with 25 and on not-equal copies 4 words back. The manual's MAC example (T = terminal, L = function,
+A = flag) does not match this shape, so the ND-100 form is NOT settled: it needs a lane-2 probe (the
+carve has no calling form: `mon-analysis/336B-Terminal`, the MFELL bridge is not carved). Not yet done.
 
 ## S49 - PED: "MAIN - Bad file number" before its banner, and HELP lines joined by && (fixed, 2026-12-04)
 

@@ -64,6 +64,25 @@ static void test_console_lf_keeps_column(void)
     sx_console_destroy(c);
 }
 
+static void test_console_text_lines(void)
+{
+    /* sintranx BUGS S46: a stop text from nd100x ("\n[STOP] ...\n[STOP] at P=...\n") ends its
+     * lines with LF alone; on the terminal each line must start in column 0. */
+    char out[128];
+    CHECK(sx_text_lines("\n[STOP] A\n[STOP] B\n", out, sizeof out) == strlen("\r\n[STOP] A\r\n[STOP] B\r\n"));
+    CHECK(strcmp(out, "\r\n[STOP] A\r\n[STOP] B\r\n") == 0);
+    CHECK(sx_text_lines("X\r\nY", out, sizeof out) == 4 && strcmp(out, "X\r\nY") == 0); /* CR LF kept */
+    CHECK(sx_text_lines("ABCDEF\n", out, 5) == 4 && strcmp(out, "ABCD") == 0);         /* cut, ended */
+    SxConsole *c = sx_console_create();
+    int col;
+    int row;
+    (void)sx_text_lines("\n[STOP] MON 214B: a long line\n[STOP] at P=000100\n", out, sizeof out);
+    write_str(c, out);
+    CHECK(strcmp(row_text(c, 1, &col, &row), "[STOP] MON 214B: a long line") == 0);
+    CHECK(strcmp(row_text(c, 2, &col, &row), "[STOP] at P=000100") == 0);
+    sx_console_destroy(c);
+}
+
 static void test_console_parity_and_control(void)
 {
     SxConsole *c = sx_console_create();
@@ -667,6 +686,7 @@ const TestCase console_tests[] = {
     {"console_wait_change", test_console_wait_change},
     {"console_cr_lf", test_console_cr_lf},
     {"console_lf_keeps_column", test_console_lf_keeps_column},
+    {"console_text_lines", test_console_text_lines},
     {"console_parity_and_control", test_console_parity_and_control},
     {"console_scrolls", test_console_scrolls},
     {"console_wraps_full_line", test_console_wraps_full_line},
