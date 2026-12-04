@@ -428,6 +428,10 @@ def bpun(words):
 
 WAITING_BPUN = bpun(WAITING_WORDS)
 
+# Prints OK and ends: test_run.c's PROGRAM (MON 2B twice, MON 0B).
+OK_WORDS = (0o171001, 0o170400 | ord("O"), 0o153002, 0o170400, 0o170400 | ord("K"), 0o153002,
+            0o170400, 0o153000)
+
 
 def silent_about_passwords(folder):
     """Nothing the screens and the network say may tell that a user has no password (owner). Every
@@ -589,7 +593,10 @@ def admin_rows_refused():
 def main():
     # A root of its own: ndmonlib makes the terminal's scratch file there, and without --root
     # that would be the folder ctest runs in.
-    proc, sx = start(make_root(), "--user", "SYSTEM")
+    root = make_root()
+    with open(os.path.join(root, "SYSTEM", "OKPROG.BPUN"), "wb") as f:
+        f.write(bpun(OK_WORDS))
+    proc, sx = start(root, "--user", "SYSTEM")
     failures = 0
     try:
         for tool in ("terminal_list", "terminal_send", "terminal_waitfor",
@@ -619,6 +626,24 @@ def main():
         out = sx.call("run", terminal=1, line="who-is-on", timeout_ms=10000)
         if not out.startswith("command\n") or out.count("===>") < 2:
             print("run gave:\n" + out)
+            failures += 1
+        # mon_log: nothing to read before a logged run; on, a run writes <root>/MON-LOG/...,
+        # read gives its path and the calls (2B twice, then 0B); off again.
+        try:
+            sx.call("mon_log", terminal=1, read=True)
+            print("mon_log read before any logged run gave no error")
+            failures += 1
+        except SintranxError:
+            pass
+        if sx.call("mon_log", terminal=1, on=True) != "on":
+            print("mon_log on did not say on")
+            failures += 1
+        sx.call("run", terminal=1, line="OKPROG:BPUN", timeout_ms=20000)
+        log = sx.call("mon_log", terminal=1, on=False, read=True)
+        first = log.split("\n", 1)[0]
+        if (not first.startswith(os.path.join(root, "MON-LOG") + "/") or "#1 ND-100 MON 2B " not in log
+                or "#3 ND-100 MON 0B " not in log):
+            print("mon_log read gave:\n" + log)
             failures += 1
         # A second window, opened and closed from here; then the program is told to end and
         # must end by itself, with exit code 0.

@@ -3699,9 +3699,11 @@ static void print_help(void)
                 "  --mcp-address A       the MCP server on IPv4 address A (else 127.0.0.1;\n"
                 "                        0.0.0.0 only in a closed virtual machine: no log-in)\n"
                 "  --exit-after MS       end by itself after MS milliseconds\n"
-                "  --mon-log LEVEL       log every monitor call to stderr (ndmonlib's log;\n"
-                "                        1 errors, 2 warnings, 3 each call, 4 parameters,\n"
-                "                        5 data)\n"
+                "  --mon-log [LEVEL]     every program run writes a monitor-call log, one file\n"
+                "                        per run in <root>/MON-LOG (each call, its inputs and\n"
+                "                        outputs, octal). With LEVEL 1-5 also ndmonlib's own\n"
+                "                        log to stderr: 1 errors, 2 warnings, 3 each call,\n"
+                "                        4 parameters, 5 data\n"
                 "  --pointer MODE        the mouse pointer: auto (the system one, but our own\n"
                 "                        when SDL makes no cursors or the video driver is\n"
                 "                        kmsdrm), own (always our own), system (always the\n"
@@ -3833,14 +3835,6 @@ int main(int argc, char *argv[])
         {
             exit_after_ms = SDL_strtoull(argv[i + 1], NULL, 10);
         }
-        else if (SDL_strcmp(argv[i], "--mon-log") == 0)
-        {
-            /* ndmonlib's own log of every monitor call, to stderr (mon_log.h levels 1-5:
-             * errors, warnings, each call, parameters, data); for measuring programs. */
-            const unsigned long level = SDL_strtoul(argv[i + 1], NULL, 10);
-            mon_log_set_level((MonLogLevel)SDL_clamp(level, 1ul, 5ul));
-            mon_log_enable(1);
-        }
         else if (SDL_strcmp(argv[i], "--pointer") == 0)
         {
             (void)sx_pointer_mode_parse(argv[i + 1], &pointer_mode); /* checked in main's start */
@@ -3888,6 +3882,23 @@ int main(int argc, char *argv[])
     /* The machines programs run on, set up as `nd100x --shell` has them. */
     char why[512] = "";
     s_runner = core_up ? sx_runner_create(kernel, root, why, sizeof why) : NULL;
+    /* --mon-log [LEVEL]: the monitor-call log of every program run (ndmonlib mon_call_log.h,
+     * a file per run in <root>/MON-LOG); a LEVEL 1-5 after it also turns on ndmonlib's own
+     * log to stderr (mon_log.h: errors, warnings, each call, parameters, data). It may be
+     * the last argument, so it is looked for here and not in the loop of pairs above. */
+    for (int i = 1; i < argc; i++)
+    {
+        if (SDL_strcmp(argv[i], "--mon-log") != 0)
+        {
+            continue;
+        }
+        sx_runner_set_mon_log(s_runner, true);
+        if (i + 1 < argc && argv[i + 1][0] >= '1' && argv[i + 1][0] <= '5' && argv[i + 1][1] == '\0')
+        {
+            mon_log_set_level((MonLogLevel)(argv[i + 1][0] - '0'));
+            mon_log_enable(1);
+        }
+    }
     if (core_up && s_runner == NULL)
     {
         SDL_Log("the ND-100 machine did not start: %s", why);

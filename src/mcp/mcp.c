@@ -244,6 +244,14 @@ static const ToolInfo TOOLS[] = {
      "{\"type\":\"object\",\"properties\":{\"terminal\":{\"type\":\"integer\"},"
      "\"line\":{\"type\":\"string\"},\"timeout_ms\":{\"type\":\"integer\"}},"
      "\"required\":[\"terminal\",\"line\"]}"},
+    {"mon_log",
+     "The monitor-call log of a terminal's programs (one file per run in <root>/MON-LOG: each "
+     "call in order, the machine, every input and output, octal). on true: every program run "
+     "from that terminal from now on writes one; on false: no more. read true: returns the "
+     "last log file of the terminal (its path on the first line), the last max_bytes of it.",
+     "{\"type\":\"object\",\"properties\":{\"terminal\":{\"type\":\"integer\"},"
+     "\"on\":{\"type\":\"boolean\"},\"read\":{\"type\":\"boolean\"},"
+     "\"max_bytes\":{\"type\":\"integer\"}},\"required\":[\"terminal\"]}"},
     {"session_list",
      "The log-in sessions, one a line: number, user, kind (desktop, telnet, ssh), state (active, "
      "locked, ending), and what is in it.",
@@ -541,8 +549,35 @@ static cJSON *tool_run(SxMcp *m, SxConsole *con, SxSession *session, const cJSON
     const uint32_t timeout = cJSON_IsNumber(t) && t->valuedouble >= 0
                                  ? (uint32_t)t->valuedouble
                                  : WAIT_DEFAULT_MS;
+    const uint64_t deadline = SDL_GetTicks() + timeout;
+    char screen[SCREEN_BYTES];
     SxLineResult before;
-    sx_session_result(session, &before);
+    /* A line typed before this one (a program still running or ending) must be finished
+     * first: its end would otherwise count as this line's (BUGS S51). Woken by the console's
+     * change signal - the shell draws its prompt after the line is done. */
+    for (;;)
+    {
+        const uint64_t gen = screen_text(con, screen, NULL, NULL);
+        sx_session_result(session, &before);
+        if (!before.in_line)
+        {
+            break;
+        }
+        const uint64_t ticks = SDL_GetTicks();
+        if (ticks >= deadline)
+        {
+            char out[SCREEN_BYTES + 64];
+            (void)snprintf(out, sizeof out, "the terminal is still busy with a line\n%s", screen);
+            return text_result(out, true);
+        }
+        SDL_UnlockMutex(m->call_lock);
+        const int rc = sx_console_wait_change(con, gen, (uint32_t)(deadline - ticks));
+        SDL_LockMutex(m->call_lock);
+        if (rc < 0)
+        {
+            return text_result("the terminal closed", true);
+        }
+    }
     for (const unsigned char *p = (const unsigned char *)line->valuestring; *p; p++)
     {
         if (sx_console_put_key(con, *p) != 0)
@@ -554,8 +589,6 @@ static cJSON *tool_run(SxMcp *m, SxConsole *con, SxSession *session, const cJSON
     {
         return text_result("the terminal took no more keys (closed or full)", true);
     }
-    const uint64_t deadline = SDL_GetTicks() + timeout;
-    char screen[SCREEN_BYTES];
     SxLineResult now;
     for (;;)
     {
@@ -595,6 +628,59 @@ static cJSON *tool_run(SxMcp *m, SxConsole *con, SxSession *session, const cJSON
         (void)snprintf(out, sizeof out, "program stopped: %s\n%s", now.text, screen);
     }
     return text_result(out, now.ran_program && !now.program_ok);
+}
+
+/* mon_log: switch a terminal's monitor-call log on or off, and read its last file. */
+static cJSON *tool_mon_log(SxSession *session, const cJSON *args)
+{
+    if (session == NULL)
+    {
+        return text_result("this terminal has no session: mon_log is not available", true);
+    }
+    const cJSON *on = cJSON_GetObjectItemCaseSensitive(args, "on");
+    if (cJSON_IsBool(on))
+    {
+        sx_session_set_mon_log(session, cJSON_IsTrue(on));
+    }
+    const cJSON *rd = cJSON_GetObjectItemCaseSensitive(args, "read");
+    if (!cJSON_IsTrue(rd))
+    {
+        return text_result(cJSON_IsBool(on) ? (cJSON_IsTrue(on) ? "on" : "off") : "unchanged", false);
+    }
+    char path[1024];
+    if (sx_session_mon_log_path(session, path, sizeof path) != 0)
+    {
+        return text_result("no log file yet: no program has run with the log on", true);
+    }
+    const cJSON *mb = cJSON_GetObjectItemCaseSensitive(args, "max_bytes");
+    long max = (cJSON_IsNumber(mb) && mb->valuedouble > 0) ? (long)mb->valuedouble : 65536L;
+    if (max > 4L * 1024L * 1024L)
+    {
+        max = 4L * 1024L * 1024L;
+    }
+    FILE *f = fopen(path, "rb");
+    if (f == NULL)
+    {
+        return text_result("the log file cannot be opened", true);
+    }
+    (void)fseek(f, 0, SEEK_END);
+    const long size = ftell(f);
+    const long from = (size > max) ? size - max : 0;
+    (void)fseek(f, from, SEEK_SET);
+    const size_t head = strlen(path) + 64u;
+    char *buf = malloc((size_t)(size - from) + head + 1u);
+    if (buf == NULL)
+    {
+        (void)fclose(f);
+        return text_result("no memory for the log", true);
+    }
+    int k = snprintf(buf, head, "%s%s\n", path, from > 0 ? " (the end of it)" : "");
+    const size_t got = fread(buf + k, 1, (size_t)(size - from), f);
+    (void)fclose(f);
+    buf[(size_t)k + got] = '\0';
+    cJSON *r = text_result(buf, false);
+    free(buf);
+    return r;
 }
 
 static cJSON *tool_tasks(SxMcp *m)
@@ -832,6 +918,22 @@ static cJSON *call_tool(SxMcp *m, const cJSON *params)
              strcmp(n, "window_list") == 0)
     {
         res = tool_picture(m, n, args);
+    }
+    else if (strcmp(n, "mon_log") == 0)
+    {
+        const cJSON *tn = cJSON_GetObjectItemCaseSensitive(args, "terminal");
+        const int number = cJSON_IsNumber(tn) ? tn->valueint : 0;
+        SxSession *session = NULL;
+        SxConsole *con = term_take(m, number, &session);
+        if (con == NULL)
+        {
+            res = text_result("no such terminal", true);
+        }
+        else
+        {
+            res = tool_mon_log(session, args);
+            term_give_back(m, number);
+        }
     }
     else if (strcmp(n, "run") == 0)
     {

@@ -648,7 +648,7 @@ NOTIS-DS (SYSTEM)NOTIS-DS-NO-D04 DSD`) made segments 132B, 133B, 134B, and 322B 
 LIST-REENTRANT, and 322B finds the names (ndmonlib BUGS M63, M64). Open: a segment's pages are not
 loaded anywhere (plan step 3), so NOTIS-DS cannot yet run the code of DS1D.
 
-## S51 - test_mcp_app.py "after cancel" can read the end of the program instead of WHO-IS-ON (open, 2026-12-04)
+## S51 - test_mcp_app.py "after cancel" can read the end of the program instead of WHO-IS-ON (fixed, 2026-12-04)
 
 CI run 47387275245 (commit d19feba) failed only in mcp_app: `shutdown_tests: after cancel`. Three local
 runs passed. The test sends `q` to the waiting ECHO program, waits for the echoed `q`, and calls the
@@ -657,4 +657,10 @@ before it types and returns as soon as the count grows; the ECHO program's own l
 first look, so on a slow machine `run` returns the screen of the program's end, without `===>`. Settled
 by: `run` waiting until the terminal has no program running before it types (or refusing while one
 runs), with a test that holds the program's end back.
+
+Fixed: the session says whether the shell is in a line (`SxLineResult.in_line`: set by
+`sx_session_line_taken` when the shell has a whole line, cleared by `sx_session_line_done`). `tool_run`
+waits, on the console's change signal, until `in_line` is false before it types; the shell draws its
+prompt after the line is done, which wakes the wait. Test: `test_nd100_reads_keyboard` checks
+`in_line` while the program waits for its key and after its end (did not build before the change).
 

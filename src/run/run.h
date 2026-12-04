@@ -167,14 +167,42 @@ int sx_session_program(SxRunner *r, SxSession *s, const char *line, char *path, 
  */
 int sx_session_ambiguous(SxRunner *r, SxSession *s);
 
+/**
+ * @brief Every program run by this runner writes a monitor-call log (sintranx --mon-log): a
+ *        file per run in <root>/MON-LOG, written by ndmonlib's mon_call_log.h (each call, its
+ *        inputs and outputs, octal). NULL does nothing.
+ */
+void sx_runner_set_mon_log(SxRunner *r, bool all);
+
+/** @brief Every program run in this session writes a monitor-call log (MCP mon_log). */
+void sx_session_set_mon_log(SxSession *s, bool on);
+
+/** @brief The next program run in this session writes a monitor-call log (MON-LOG <program>). */
+void sx_session_mon_log_next(SxSession *s);
+
+/**
+ * @brief The last monitor-call log file of the session.
+ * @return 0 and the path in out; -1 when the session has written none (out gets "").
+ */
+int sx_session_mon_log_path(SxSession *s, char *out, size_t n);
+
 /* How the last command line of a session ended (sx_session_result). */
 typedef struct
 {
     uint64_t lines;   /* command lines finished in the session so far */
     bool ran_program; /* the last line ran a program */
     bool program_ok;  /* ... and it ended by itself */
+    bool in_line;     /* the shell has taken a line and not finished it (a program may run) */
     char text[1024];  /* ... else why it did not (a stop notice, "aborted") */
 } SxLineResult;
+
+/**
+ * @brief The shell has taken a whole command line and starts on it: sx_session_result says
+ *        in_line until sx_session_line_done. The MCP tool run waits for that to clear before
+ *        it types (BUGS S51).
+ * @param s The session; NULL does nothing.
+ */
+void sx_session_line_taken(SxSession *s);
 
 /**
  * @brief The shell has finished a command line: publish what it did (a program run by

@@ -80,6 +80,16 @@ class Sintranx:
             .partition("\n")
         return int(head), bytes.fromhex(hexed)
 
+    def mon_log(self, terminal, on=None, read=False, max_bytes=None):
+        """Switch the terminal's monitor-call log on/off (on=True/False) and/or read its last
+        file (read=True: its path on the first line, then the text)."""
+        args = {"terminal": terminal, "read": read}
+        if on is not None:
+            args["on"] = on
+        if max_bytes is not None:
+            args["max_bytes"] = max_bytes
+        return self.call("mon_log", **args)
+
     def tasks(self):
         return self.call("tasks_list")
 

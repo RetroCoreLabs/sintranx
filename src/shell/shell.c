@@ -113,6 +113,7 @@ static void echo_key(SxConsole *con, const SxEditor *ed, SxEditResult res, const
 /* sintranx's own command, not SINTRAN III's: it closes the terminal's window. Written in full,
  * so it can never be the short form of a SINTRAN command. */
 #define EXIT_WORD "EXIT"
+#define MON_LOG_WORD "MON-LOG" /* before a program: a monitor-call log of that run */
 
 /* SINTRAN III's command that ends a network line's session. */
 #define LOGOUT_COMMAND "LOGOUT"
@@ -363,6 +364,26 @@ static bool run_line(SxConsole *con, SxRunner *runner, SxSession *session, const
     {
         line++;
     }
+    /* MON-LOG <program> [arguments]: that run writes a monitor-call log (run.h,
+     * sx_session_mon_log_next). A sintranx word, not a SINTRAN III command: the full word
+     * only, and no SINTRAN III command begins with MON (ndmonlib sintran_commands.txt). */
+    if (strncasecmp(line, MON_LOG_WORD, sizeof MON_LOG_WORD - 1) == 0
+        && (line[sizeof MON_LOG_WORD - 1] == '\0' || line[sizeof MON_LOG_WORD - 1] == ' '
+            || line[sizeof MON_LOG_WORD - 1] == ','))
+    {
+        line += sizeof MON_LOG_WORD - 1;
+        while (*line == ' ' || *line == ',')
+        {
+            line++;
+        }
+        command_word(line, word, sizeof word);
+        if (word[0] == '\0')
+        {
+            say(con, runner, session, "MON-LOG: name the program to run after it\r\n");
+            return false;
+        }
+        sx_session_mon_log_next(session);
+    }
     MonCommandStep step;
     int rc = sx_session_line_begin(runner, session, line, &step);
     rc = ask_questions(con, runner, session, rc, &step);
@@ -460,6 +481,7 @@ int sx_shell_run(SxConsole *con, SxRunner *runner, SxSession *session)
             res = sx_editor_key(&ed, key);
             echo_key(con, &ed, res, before, before_len, before_pos, &drawn);
         }
+        sx_session_line_taken(session); /* NULL session: nothing */
         put_text(con, "\r\n");
         char word[SX_EDIT_MAX + 1];
         command_word(ed.text, word, sizeof word);

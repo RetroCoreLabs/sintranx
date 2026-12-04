@@ -1567,8 +1567,13 @@ static void test_nd100_reads_keyboard(void)
         }
     }
     CHECK(prompted);
-    CHECK(sx_console_put_key(c, 'Q') == 0);
+    /* The program waits for its key: the shell is still in the line (BUGS S51: the MCP tool
+     * run types its line only once this is false). */
     SxLineResult res;
+    sx_session_result(s, &res);
+    CHECK(res.in_line);
+    CHECK(res.lines == 0);
+    CHECK(sx_console_put_key(c, 'Q') == 0);
     for (int i = 0; i < 500; i++)
     {
         sx_session_result(s, &res);
@@ -1583,6 +1588,7 @@ static void test_nd100_reads_keyboard(void)
     char text[SX_CONSOLE_ROWS * (SX_CONSOLE_COLS + 1) + 1];
     screen_text(c, text, sizeof text);
     CHECK(res.ran_program && res.program_ok);
+    CHECK(!res.in_line);
     /* Row 2: the prompt, the terminal's echo of the key, then the program's own copy of it. */
     CHECK(strncmp(text + SX_CONSOLE_COLS + 1, "?QQ", 3) == 0);
     if (!res.program_ok)
@@ -1596,6 +1602,102 @@ static void test_nd100_reads_keyboard(void)
     sx_console_destroy(c);
     sx_runner_destroy(r);
     procs_check_and_free(&procs, 1);
+    CHECK(sx_core_stop(k) == 0);
+    sx_kernel_stop(k);
+    remove_tree(dir);
+}
+
+/* Reads a whole small file into buf (NUL-ended); its length, or -1. */
+static long read_small_file(const char *path, char *buf, size_t n)
+{
+    FILE *f = fopen(path, "rb");
+    if (f == NULL)
+    {
+        return -1;
+    }
+    const size_t got = fread(buf, 1, n - 1, f);
+    buf[got] = '\0';
+    (void)fclose(f);
+    return (long)got;
+}
+
+/* The monitor-call log of a run: switched on for the session, OKPROG writes one file in
+ * <root>/MON-LOG with each call (2B twice, 0B) and its registers; typed at the shell as
+ * MON-LOG <program>, only that run is logged. Off, no file. */
+static void test_mon_log(void)
+{
+    char dir[] = "/tmp/sxrunXXXXXX";
+    CHECK(mkdtemp(dir) != NULL);
+    char path[600];
+    (void)snprintf(path, sizeof path, "%s/SYSTEM", dir);
+    CHECK(mkdir(path, 0755) == 0);
+    (void)snprintf(path, sizeof path, "%s/SYSTEM/OKPROG.BPUN", dir);
+    CHECK(write_bpun(path, PROGRAM, (uint16_t)(sizeof PROGRAM / sizeof PROGRAM[0])) == 0);
+    CHECK(write_users(dir) == 0);
+    SxKernel *k = sx_kernel_start();
+    CHECK(k != NULL);
+    CHECK(sx_core_start(k, dir) == 0);
+    char why[512] = "";
+    SxRunner *r = sx_runner_create(k, dir, why, sizeof why);
+    CHECK(r != NULL);
+    Procs procs;
+    procs_up(&procs, r);
+    SxConsole *c = sx_console_create();
+    SxSession *s = sx_session_create(r, c, "SYSTEM", 0);
+    CHECK(s != NULL);
+    char msg[1024] = "";
+    char logpath[1024] = "";
+    static char text[16384];
+
+    /* off: no file */
+    CHECK(sx_run_program(r, s, path, "", msg, sizeof msg) == 0);
+    CHECK(sx_session_mon_log_path(s, logpath, sizeof logpath) == -1);
+
+    sx_session_set_mon_log(s, true);
+    CHECK(sx_run_program(r, s, path, "", msg, sizeof msg) == 0);
+    CHECK(sx_session_mon_log_path(s, logpath, sizeof logpath) == 0);
+    char folder[700];
+    (void)snprintf(folder, sizeof folder, "%s/MON-LOG/", dir);
+    CHECK(strncmp(logpath, folder, strlen(folder)) == 0);
+    CHECK(read_small_file(logpath, text, sizeof text) > 0);
+    CHECK(strstr(text, "#1 ND-100 MON 2B ") != NULL);
+    CHECK(strstr(text, "  in     A=000117B D=") != NULL); /* 'O' in A */
+    CHECK(strstr(text, "#2 ND-100 MON 2B ") != NULL);
+    CHECK(strstr(text, "#3 ND-100 MON 0B ") != NULL);
+    CHECK(strstr(text, "OKPROG") != NULL);           /* the header names the program */
+    if (strstr(text, "#3 ND-100 MON 0B ") == NULL)
+    {
+        printf("log %s:\n%s\n", logpath, text);
+    }
+    sx_session_set_mon_log(s, false);
+
+    /* MON-LOG typed before the program at the shell: that run only */
+    SxConsole *c2 = sx_console_create();
+    SxSession *s2 = sx_session_create(r, c2, "SYSTEM", 0);
+    ShellArgs a = {c2, r, s2};
+    SDL_Thread *t = SDL_CreateThread(shell_thread, "shell", &a);
+    CHECK(t != NULL);
+    shell_line(c2, s2, "mon-log okprog:bpun");
+    SxLineResult res;
+    sx_session_result(s2, &res);
+    CHECK(res.ran_program && res.program_ok);
+    char second[1024] = "";
+    CHECK(sx_session_mon_log_path(s2, second, sizeof second) == 0);
+    CHECK(read_small_file(second, text, sizeof text) > 0);
+    CHECK(strstr(text, "#3 ND-100 MON 0B ") != NULL);
+    shell_line(c2, s2, "okprog:bpun"); /* not logged: the path stays the first run's */
+    char third[1024] = "";
+    CHECK(sx_session_mon_log_path(s2, third, sizeof third) == 0);
+    CHECK(strcmp(second, third) == 0);
+    sx_console_close(c2);
+    SDL_WaitThread(t, NULL);
+
+    sx_session_destroy(r, s2);
+    sx_console_destroy(c2);
+    sx_session_destroy(r, s);
+    sx_console_destroy(c);
+    sx_runner_destroy(r);
+    procs_check_and_free(&procs, 4);
     CHECK(sx_core_stop(k) == 0);
     sx_kernel_stop(k);
     remove_tree(dir);
@@ -2107,6 +2209,7 @@ const TestCase run_tests[] = {
     {"shell_session_commands", test_shell_session_commands},
     {"terminal_numbers", test_terminal_numbers},
     {"nd100_reads_keyboard", test_nd100_reads_keyboard},
+    {"mon_log", test_mon_log},
     {"nd100_key_parity", test_nd100_key_parity},
     {"nd100_abort_while_waiting", test_nd100_abort_while_waiting},
     {"nd100_window", test_nd100_window},

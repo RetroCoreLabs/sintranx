@@ -15,9 +15,12 @@
  */
 #include "run.h"
 
+#include <errno.h>
 #include <stddef.h>
 #include <stdio.h>
 #include <string.h>
+#include <sys/stat.h>
+#include <time.h>
 
 #include <SDL3/SDL.h>
 
@@ -59,6 +62,13 @@ struct SxSession
     SDL_Mutex *result_lock;
     SxLineResult pending;   /* filled by sx_run_program during the line */
     SxLineResult published; /* the last finished line */
+
+    /* The monitor-call log (ndmonlib mon_call_log.h). The flags and the path under
+     * result_lock; the file is used on the kernel thread only. */
+    bool mon_log_on;           /* every program run in this session (sx_session_set_mon_log) */
+    bool mon_log_once;         /* the next program run only (MON-LOG typed before it) */
+    char mon_log_path[1024];   /* the last log file written; "" none */
+    FILE *mon_log_file;        /* open while a logged program runs */
 };
 
 struct SxRunner
@@ -67,6 +77,8 @@ struct SxRunner
     char root[512];
     SxProcTable *procs; /* the records of programs */
     SxSubsystems *subsystems;
+    SDL_AtomicInt mon_log_all; /* sx_runner_set_mon_log: every program run gets a call log */
+    uint32_t mon_log_runs;     /* call logs opened (part of the file name); kernel thread only */
 };
 
 /* ---- the window as ndmonlib's console (called on the kernel thread) ---- */
@@ -578,6 +590,17 @@ int sx_session_ambiguous(SxRunner *r, SxSession *s)
     return sx_kernel_call(r->kernel, ambiguous_call, s, NULL);
 }
 
+void sx_session_line_taken(SxSession *s)
+{
+    if (s == NULL)
+    {
+        return;
+    }
+    SDL_LockMutex(s->result_lock);
+    s->published.in_line = true;
+    SDL_UnlockMutex(s->result_lock);
+}
+
 void sx_session_line_done(SxSession *s)
 {
     if (s == NULL)
@@ -588,6 +611,8 @@ void sx_session_line_done(SxSession *s)
     const uint64_t lines = s->published.lines + 1;
     s->published = s->pending;
     s->published.lines = lines;
+    s->published.in_line = false;
+    s->mon_log_once = false; /* MON-LOG before a line that started no program */
     memset(&s->pending, 0, sizeof s->pending);
     SDL_UnlockMutex(s->result_lock);
 }
@@ -686,7 +711,137 @@ static void program_known(void *host, SxProgram *p)
     SDL_UnlockMutex(s->result_lock);
 }
 
-/* Start the program and wait for its end. */
+/* ---- the monitor-call log of a run (ndmonlib mon_call_log.h) ---- */
+
+typedef struct
+{
+    SxRunner *r;
+    SxSession *s;
+    const char *path;    /* the program file */
+    const char *args;    /* its command line */
+    const char *machine; /* the subsystem's name: ND-100, ND-500, .snx, native */
+    uint16_t terminal;
+    const char *end;     /* close: how the run ended */
+} MonLogJob;
+
+/* ndmonlib's sink: the text of one call into the session's open log file. */
+static void mon_log_write(void *host, const char *text, size_t n)
+{
+    FILE *f = host;
+    (void)fwrite(text, 1, n, f);
+    (void)fflush(f); /* the log is read while the program runs (MCP mon_log) */
+}
+
+/* On the kernel thread: <root>/MON-LOG/<PROGRAM>-<date>-<time>-T<terminal>-<n>.LOG, a header,
+ * and the session's log on. -1 when the folder or the file cannot be made (the run goes on
+ * without a log; the reason is printed in the window). */
+static int mon_log_open_call(void *arg)
+{
+    MonLogJob *j = arg;
+    char folder[600];
+    (void)snprintf(folder, sizeof folder, "%s/MON-LOG", j->r->root);
+    if (mkdir(folder, 0755) != 0 && errno != EEXIST)
+    {
+        return -1;
+    }
+    const char *base = strrchr(j->path, '/');
+    base = (base != NULL) ? base + 1 : j->path;
+    char name[64];
+    size_t n = 0;
+    for (; base[n] != '\0' && base[n] != '.' && n + 1 < sizeof name; n++)
+    {
+        name[n] = (char)SDL_toupper((unsigned char)base[n]);
+    }
+    name[n] = '\0';
+    const time_t now = time(NULL);
+    struct tm tm;
+    (void)localtime_r(&now, &tm);
+    char file[1024];
+    (void)snprintf(file, sizeof file, "%s/%s-%04d%02d%02d-%02d%02d%02d-T%u-%u.LOG", folder, name,
+                   tm.tm_year + 1900, tm.tm_mon + 1, tm.tm_mday, tm.tm_hour, tm.tm_min, tm.tm_sec,
+                   (unsigned)j->terminal, (unsigned)++j->r->mon_log_runs);
+    FILE *f = fopen(file, "w");
+    if (f == NULL)
+    {
+        return -1;
+    }
+    (void)fprintf(f,
+                  "sintranx monitor-call log\nprogram  %s\ncommand  %s\nmachine  %s\nuser     %s\n"
+                  "terminal %u\nstarted  %04d-%02d-%02d %02d:%02d:%02d\nnumbers  octal\n\n",
+                  j->path, j->args, j->machine, j->s->mon.user, (unsigned)j->terminal,
+                  tm.tm_year + 1900, tm.tm_mon + 1, tm.tm_mday, tm.tm_hour, tm.tm_min, tm.tm_sec);
+    (void)fflush(f);
+    if (mon_call_log_on(&j->s->mon, j->machine, mon_log_write, f) != 0)
+    {
+        (void)fclose(f);
+        return -1;
+    }
+    j->s->mon_log_file = f;
+    SDL_LockMutex(j->s->result_lock);
+    (void)snprintf(j->s->mon_log_path, sizeof j->s->mon_log_path, "%s", file);
+    SDL_UnlockMutex(j->s->result_lock);
+    return 0;
+}
+
+/* On the kernel thread: the log off, the end written, the file closed. */
+static int mon_log_close_call(void *arg)
+{
+    MonLogJob *j = arg;
+    mon_call_log_off(&j->s->mon);
+    if (j->s->mon_log_file != NULL)
+    {
+        (void)fprintf(j->s->mon_log_file, "\nended    %s\n", j->end);
+        (void)fclose(j->s->mon_log_file);
+        j->s->mon_log_file = NULL;
+    }
+    return 0;
+}
+
+void sx_runner_set_mon_log(SxRunner *r, bool all)
+{
+    if (r != NULL)
+    {
+        SDL_SetAtomicInt(&r->mon_log_all, all ? 1 : 0);
+    }
+}
+
+void sx_session_set_mon_log(SxSession *s, bool on)
+{
+    if (s != NULL)
+    {
+        SDL_LockMutex(s->result_lock);
+        s->mon_log_on = on;
+        SDL_UnlockMutex(s->result_lock);
+    }
+}
+
+void sx_session_mon_log_next(SxSession *s)
+{
+    if (s != NULL)
+    {
+        SDL_LockMutex(s->result_lock);
+        s->mon_log_once = true;
+        SDL_UnlockMutex(s->result_lock);
+    }
+}
+
+int sx_session_mon_log_path(SxSession *s, char *out, size_t n)
+{
+    if (s == NULL || out == NULL || n == 0)
+    {
+        return -1;
+    }
+    SDL_LockMutex(s->result_lock);
+    const int rc = (s->mon_log_path[0] != '\0') ? 0 : -1;
+    (void)snprintf(out, n, "%s", s->mon_log_path);
+    SDL_UnlockMutex(s->result_lock);
+    return rc;
+}
+
+static int start_and_wait_plain(SxRunner *r, SxSession *s, const char *path, const char *args,
+                                 char *msg, size_t msgn, const WhoJob *j);
+
+/* Start the program and wait for its end; with a call log when one is asked for. */
 static int start_and_wait(SxRunner *r, SxSession *s, const char *path, const char *args,
                           char *msg, size_t msgn)
 {
@@ -696,6 +851,40 @@ static int start_and_wait(SxRunner *r, SxSession *s, const char *path, const cha
         (void)snprintf(msg, msgn, "the kernel thread is stopping");
         return -1;
     }
+    SDL_LockMutex(s->result_lock);
+    const bool logged = s->mon_log_on || s->mon_log_once || SDL_GetAtomicInt(&r->mon_log_all) != 0;
+    s->mon_log_once = false;
+    SDL_UnlockMutex(s->result_lock);
+    if (!logged)
+    {
+        return start_and_wait_plain(r, s, path, args, msg, msgn, &j);
+    }
+    const SxSubsystem *sub = sx_subsystems_for(r->subsystems, path, NULL);
+    MonLogJob lj = {.r = r,
+                    .s = s,
+                    .path = path,
+                    .args = args,
+                    .machine = (sub != NULL) ? sub->name : "unknown",
+                    .terminal = j.terminal};
+    int opened = -1;
+    if (sx_kernel_call(r->kernel, mon_log_open_call, &lj, &opened) != 0 || opened != 0)
+    {
+        static const char said[] = "MON-LOG: the log file could not be made\r\n";
+        (void)sx_console_put_bytes(s->con, (const uint8_t *)said, sizeof said - 1);
+    }
+    const int rc = start_and_wait_plain(r, s, path, args, msg, msgn, &j);
+    if (opened == 0)
+    {
+        lj.end = (rc == 0) ? "by itself" : msg;
+        (void)sx_kernel_call(r->kernel, mon_log_close_call, &lj, NULL);
+    }
+    return rc;
+}
+
+static int start_and_wait_plain(SxRunner *r, SxSession *s, const char *path, const char *args,
+                                 char *msg, size_t msgn, const WhoJob *wj)
+{
+    const WhoJob j = *wj;
     const SxProgramWhere where = {.mon = &s->mon,
                                   .user = j.user,
                                   .session = s->login,
