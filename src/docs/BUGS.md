@@ -637,9 +637,24 @@ and 101B, 50B of UE-ERRORS-ENG-A:ERR, 143B, 16B (type 103), 1B on device 0, 71B/
 answer PED takes as a bad file number, and what PED does with CR and LF from the help file. Settled by:
 PED on lane 2 (it is not on ND5000.IMG; it would have to be put there) and a comparison of the calls.
 
-## S50 - NOTIS-DS needs the segment DS1D: ndmonlib keeps no named segments (open, 2026-12-04)
+## S50 - NOTIS-DS needs the segment DS1D (open, 2026-12-04; first step done)
 
 After S45 NOTIS-DS-NO-D04 asks 322B for the segment `DS1D`, gets P+1 and A 177777B (as lane 2 answers
-for a name no segment has) and prints `NO SUCH SEGMENT NAME`. On a real system such a segment is made by
-the NOTIS installation (RT LOADER or DUMP-PROGRAM-REENTRANT). Needs (owner's decision): whether
-sintranx should keep named reentrant segments; until then NOTIS-DS cannot start (ndmonlib BUGS M63).
+for a name no segment has) and prints `NO SUCH SEGMENT NAME`. The owner said "yes, plan and build";
+the plan is `plan-reentrant-segments.md`. On lane 2 the installer's own commands
+(`LOAD-REENTRANT-SEGMENT (SYSTEM)DS-SEG1-D04 DS1D`, `... DS-SEG2-D04 DS2D`, `DUMP-PROGRAM-REENTRANT
+NOTIS-DS (SYSTEM)NOTIS-DS-NO-D04 DSD`) made segments 132B, 133B, 134B, and 322B then found them (nd-lang
+`docs/measurements/reentrant-segments-2026-12-04.md`). ndmonlib bbe8270 has those three commands and
+LIST-REENTRANT, and 322B finds the names (ndmonlib BUGS M63, M64). Open: a segment's pages are not
+loaded anywhere (plan step 3), so NOTIS-DS cannot yet run the code of DS1D.
+
+## S51 - test_mcp_app.py "after cancel" can read the end of the program instead of WHO-IS-ON (open, 2026-12-04)
+
+CI run 47387275245 (commit d19feba) failed only in mcp_app: `shutdown_tests: after cancel`. Three local
+runs passed. The test sends `q` to the waiting ECHO program, waits for the echoed `q`, and calls the
+MCP tool `run` with `who-is-on` at once. `tool_run` (src/mcp/mcp.c) takes the session's line count
+before it types and returns as soon as the count grows; the ECHO program's own line can end after that
+first look, so on a slow machine `run` returns the screen of the program's end, without `===>`. Settled
+by: `run` waiting until the terminal has no program running before it types (or refusing while one
+runs), with a test that holds the program's end back.
+

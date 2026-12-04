@@ -147,3 +147,20 @@ M08):PROG with its NYE-FUNK-WP-NO-M :STXT, :BDT, :TEXT and LANGUAGE-DEP-NO:LDEP.
   `@NEXT-TERMINATION-COMMAND`; which SINTRAN program runs `:XCOM` files was not found here, and none
   of these commands is in sintranx;
 - INST-WP-100-M04 and WP-MAIN are ND-100 :PROGs: they will meet at least S43 (scratch file) like PED.
+
+## Third run of NOTIS-DS-NO-D04: named segments (2026-12-04)
+
+sintranx with ndmonlib bbe8270 (named reentrant segments, BUGS S50) and nd100x 0ff5cbf. A headless
+sintranx on a root of its own (fill-run-root.sh, plus DS-SEG1-D04:PROG and DS-SEG2-D04:PROG from the
+floppy 210691D04-XX-01D), logged in as SYSTEM, the MCP `run` tool at TERM 1. Typed first, as the
+installer's DS-LOAD mode file does: `LOAD-REENTRANT-SEGMENT (SYSTEM)DS-SEG1-D04 DS1D`, the same for DS2D,
+then `DUMP-PROGRAM-REENTRANT NOTIS-DS (SYSTEM)NOTIS-DS-NO-D04 DSD`. `LIST-REENTRANT` then listed
+`0B 1B 134B NOTIS-DS`, as lane 2 did. A second start of sintranx on the same root still had them
+(SEGMENTS.JSON).
+
+NOTIS-DS-NO-D04 now gets segment 132B from 322B for DS1D and goes on to its next call, where it stops:
+`[STOP] 323B SegmentOverlay: reentrant segment 132; the shells load no reentrant segment (BUGS.md M45)`,
+at P=000303, A=000003 D=023447 T=000050 X=000006. That is step 3 of `plan-reentrant-segments.md`: the
+segment's pages.
+
+![NOTIS-DS-NO-D04](images/programs-2026-12-04/notis-ds-no-d04-3.png)
