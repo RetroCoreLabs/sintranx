@@ -30,6 +30,8 @@
 #include "service_file.h"
 #include "services_tool.h"
 #include "users_tool.h"
+#include "vm_manager.h"
+#include "vm_tool.h"
 #include "wincall.h"
 #include "windemo.h"
 #include "drawdemo.h"
@@ -832,7 +834,8 @@ typedef enum
     UI_LOGOUT,
     UI_SHUTDOWN,       /* session: the one whose user may */
     UI_SHUTDOWN_ANSWER, /* to a shutdown that asks */
-    UI_SERVICE          /* a service: user the action ("start", "stop"), name, answer */
+    UI_SERVICE,         /* a service: user the action ("start", "stop"), name, answer */
+    UI_VM               /* the VM manager: user the action, name the machine, answer the text */
 } UiKind;
 
 typedef struct UiRequest
@@ -2175,6 +2178,13 @@ static void page_event(const SDL_Event *ev, SxWm *wm)
     page_press(wm, button);
 }
 
+/* The VM manager's MCP tools: sx_vm_act as the desktop's user, the call the window makes. */
+static int vm_from_mcp(const UiRequest *r)
+{
+    return sx_vm_act(sx_runner_root(s_runner), login_user_name(), r->user, r->name,
+                     r->answer, r->out, r->outn);
+}
+
 /* A service tool's start or stop, on the UI thread. */
 static int service_from_mcp(const UiRequest *r)
 {
@@ -2252,6 +2262,8 @@ static int ui_run_one(SxWm *wm, int *next_number, const UiRequest *r)
         return shutdown_answer(wm, r->user, r->out, r->outn);
     case UI_SERVICE:
         return service_from_mcp(r);
+    case UI_VM:
+        return vm_from_mcp(r);
     default:
         return -1;
     }
@@ -2446,6 +2458,15 @@ static int host_service(void *ctx, const char *action, const char *name, const c
                    .answer = answer,
                    .out = out,
                    .outn = outn};
+    return ui_send(&r);
+}
+
+static int host_vm(void *ctx, const char *action, const char *name, const char *text, char *out,
+                   size_t outn)
+{
+    (void)ctx;
+    UiRequest r = {
+        .kind = UI_VM, .user = action, .name = name, .answer = text, .out = out, .outn = outn};
     return ui_send(&r);
 }
 
@@ -2752,6 +2773,7 @@ static bool subsystems_up(void)
            sx_native_add(s_subsystems, sx_service_question_program(), &s_svc_ask.answer) == 0 &&
            sx_native_add(s_subsystems, sx_services_tool_program(), &s_svc_host) == 0 &&
            sx_native_add(s_subsystems, sx_users_tool_program(), s_runner) == 0 &&
+           sx_native_add(s_subsystems, sx_vm_tool_program(), s_runner) == 0 &&
            sx_native_add(s_subsystems, sx_keys_tool_program(), &s_keys_host) == 0 &&
            sx_native_add(s_subsystems, sx_key_list_program(), &s_keys_host) == 0;
 }
@@ -2837,6 +2859,15 @@ static void menu_users(SxWm *wm, int *next_number)
     (void)start_native(sx_users_tool_program(), "");
 }
 
+/* Virtual machines, SYSTEM's VM manager (vm_tool.h); its menu row is SYSTEM's only. The VM
+ * engine is not built: the window defines machines, Start and Stop say so. */
+static void menu_virtual_machines(SxWm *wm, int *next_number)
+{
+    (void)wm;
+    (void)next_number;
+    (void)start_native(sx_vm_tool_program(), "");
+}
+
 /* Keyboard keys, any user's window for the own ALT keys (keys_tool.h). */
 static void menu_keyboard_keys(SxWm *wm, int *next_number)
 {
@@ -2900,6 +2931,7 @@ static const MenuEntry MENU[] = {
     {"Task manager", menu_task_manager, false, false},
     {"Services", menu_services, false, true},
     {"Users", menu_users, false, true},
+    {"Virtual machines", menu_virtual_machines, false, true},
     {"Keyboard keys", menu_keyboard_keys, false, false},
     {"Key list", menu_key_list, false, false},
     {"Change password", menu_change_password, true, false},
@@ -3682,7 +3714,8 @@ int main(int argc, char *argv[])
                             .logout = host_logout,
                             .login = host_login,
                             .shutdown = host_shutdown,
-                            .service = host_service};
+                            .service = host_service,
+                            .vm = host_vm};
     sx_mcp_set_host(s_mcp, &host);
     if (s_mcp == NULL)
     {

@@ -296,6 +296,32 @@ static const ToolInfo TOOLS[] = {
      "{\"type\":\"object\",\"properties\":{\"name\":{\"type\":\"string\"},"
      "\"answer\":{\"type\":\"string\",\"enum\":[\"stop\",\"cancel\"]}},"
      "\"required\":[\"name\"]}"},
+    {"vm_list",
+     "The virtual machines, one a line: name, kind, state, CPU number and memory when set. Every "
+     "machine is off: the VM engine is not built yet. The desktop's user must be SYSTEM.",
+     "{\"type\":\"object\",\"properties\":{}}"},
+    {"vm_show", "A virtual machine's definition file SINTRANX/vms/NAME.VM, as its text. The "
+     "desktop's user must be SYSTEM.",
+     "{\"type\":\"object\",\"properties\":{\"name\":{\"type\":\"string\"}},\"required\":[\"name\"]}"},
+    {"vm_create",
+     "Make a virtual machine from the whole text of a definition file (KEY=VALUE lines: NAME, "
+     "KIND, CPU-NUMBER, MEMORY, DISK, BOOT, TERMINAL, HDLC, ETHERNET, START, STOP, COMMENT; "
+     "src/docs/plan-virtual-machines.md). A bad file is refused with the line and why. The "
+     "desktop's user must be SYSTEM.",
+     "{\"type\":\"object\",\"properties\":{\"text\":{\"type\":\"string\"}},"
+     "\"required\":[\"text\"]}"},
+    {"vm_edit",
+     "Replace a virtual machine's definition with the whole text of a file; another NAME in "
+     "the text renames it. The desktop's user must be SYSTEM.",
+     "{\"type\":\"object\",\"properties\":{\"name\":{\"type\":\"string\"},"
+     "\"text\":{\"type\":\"string\"}},\"required\":[\"name\",\"text\"]}"},
+    {"vm_delete", "Delete a virtual machine's definition file (its disk images stay). The "
+     "desktop's user must be SYSTEM.",
+     "{\"type\":\"object\",\"properties\":{\"name\":{\"type\":\"string\"}},\"required\":[\"name\"]}"},
+    {"vm_start", "Start a virtual machine. Refused today: the VM engine is not built yet.",
+     "{\"type\":\"object\",\"properties\":{\"name\":{\"type\":\"string\"}},\"required\":[\"name\"]}"},
+    {"vm_stop", "Stop a virtual machine. Refused today: the VM engine is not built yet.",
+     "{\"type\":\"object\",\"properties\":{\"name\":{\"type\":\"string\"}},\"required\":[\"name\"]}"},
     {"quit", "End sintranx at once.", "{\"type\":\"object\",\"properties\":{}}"},
 };
 
@@ -677,6 +703,20 @@ static cJSON *tool_session(SxMcp *m, const char *n, const cJSON *args)
     return text_result(text, rc != 0);
 }
 
+/* The VM manager's tools: done by the program (SxMcpHost.vm), which calls sx_vm_act. */
+static cJSON *tool_vm(SxMcp *m, const char *n, const cJSON *args)
+{
+    SDL_LockMutex(m->lock);
+    const SxMcpHost host = m->host;
+    SDL_UnlockMutex(m->lock);
+    static char text[8192]; /* tool calls run one at a time (call_lock) */
+    (void)snprintf(text, sizeof text, "%s is not available", n);
+    const int rc = (host.vm != NULL) ? host.vm(host.ctx, n + 3, string_arg(args, "name"),
+                                               string_arg(args, "text"), text, sizeof text)
+                                     : -1;
+    return text_result(text, rc != 0);
+}
+
 static bool is_session_tool(const char *n)
 {
     return strcmp(n, "session_list") == 0 || strcmp(n, "lock") == 0 || strcmp(n, "login") == 0 ||
@@ -709,6 +749,10 @@ static cJSON *call_tool(SxMcp *m, const cJSON *params)
              strcmp(n, "quit") == 0)
     {
         res = tool_desktop(m, n, args);
+    }
+    else if (strncmp(n, "vm_", 3) == 0)
+    {
+        res = tool_vm(m, n, args);
     }
     else if (is_session_tool(n))
     {

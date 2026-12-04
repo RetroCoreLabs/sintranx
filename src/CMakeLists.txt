@@ -166,14 +166,19 @@ target_link_libraries(sxgfx PUBLIC sxwin PRIVATE house_warnings)
 add_library(sxproc STATIC proc/proc.c)
 target_include_directories(sxproc PUBLIC proc)
 target_link_libraries(sxproc PUBLIC sxwin sxsystem SDL3::SDL3-static PRIVATE house_warnings)
-add_library(sxapps STATIC apps/files.c apps/windemo.c apps/drawdemo.c apps/wincalls.c apps/editdialogs.c apps/editor.c apps/notice.c apps/services_tool.c apps/users_tool.c apps/keys_tool.c)
+add_library(sxapps STATIC apps/files.c apps/windemo.c apps/drawdemo.c apps/wincalls.c apps/editdialogs.c apps/editor.c apps/notice.c apps/services_tool.c apps/users_tool.c apps/keys_tool.c apps/vm_tool.c)
 target_include_directories(sxapps PUBLIC apps)
-target_link_libraries(sxapps PUBLIC sxnativesub sxproc sxwin sxgfx sxui sxnative sxrun sxconsole sxservices PRIVATE mon house_warnings)
+target_link_libraries(sxapps PUBLIC sxnativesub sxproc sxwin sxgfx sxui sxnative sxrun sxconsole sxservices sxvm PRIVATE mon house_warnings)
 
 # The log-in page (login/page.h).
 add_library(sxlogin STATIC login/page.c login/logout.c)
 target_include_directories(sxlogin PUBLIC login)
 target_link_libraries(sxlogin PUBLIC sxui sxdesktop sxwin sxproc sxsubsys SDL3::SDL3-static PRIVATE house_warnings)
+
+# The virtual machine definitions and the VM manager's actions (vm/vm_file.h, vm/vm_manager.h).
+add_library(sxvm STATIC vm/vm_file.c vm/vm_manager.c)
+target_include_directories(sxvm PUBLIC vm)
+target_link_libraries(sxvm PRIVATE house_warnings)
 
 add_library(sxmcp STATIC mcp/mcp.c)
 target_include_directories(sxmcp PUBLIC mcp)
@@ -232,7 +237,7 @@ target_link_libraries(sxpointer PUBLIC SDL3::SDL3-static PRIVATE house_warnings)
 add_executable(sintranx app/main.c)
 target_link_libraries(sintranx PRIVATE sxnet sxproc sxwin sxapps sxui sxnative sxmcp sxcore sxkernel sxsystem sxdesktop sxshell sxconsole
                       SDL3::SDL3-static ${SX_PLATFORM_LIBS} house_warnings)
-target_link_libraries(sintranx PRIVATE sxlogin sxservices sxservicefile sxpointer)
+target_link_libraries(sintranx PRIVATE sxlogin sxservices sxservicefile sxpointer sxvm)
 
 enable_testing()
 add_executable(sintranx_unit_tests tests/test_main.c tests/test_console.c tests/test_shell.c tests/test_wm.c tests/test_tasks.c tests/test_kernel.c tests/test_core.c tests/test_run.c tests/test_mcp.c tests/test_native.c tests/test_files.c tests/test_wincall.c tests/test_proc.c tests/test_tek.c tests/test_editor.c tests/test_subsys.c tests/test_session.c tests/test_page.c tests/test_logout.c tests/test_password.c tests/test_services.c)
@@ -257,9 +262,9 @@ set(SX_TEST_ENV "SX_TEST_SRC=${CMAKE_CURRENT_SOURCE_DIR}"
     "SX_TEST_DOM=${CMAKE_CURRENT_SOURCE_DIR}/tests/data/TRAP2.DOM"
     "SX_TEST_WINDOW_DOM=${CMAKE_CURRENT_SOURCE_DIR}/tests/data/WINDOW.DOM")
 
-list(APPEND SX_SUITES gfx draw admin svcadmin usertool keystool pointer snx)
-target_sources(sintranx_unit_tests PRIVATE tests/test_gfx.c tests/test_draw.c tests/test_admin.c tests/test_svcadmin.c tests/test_usertool.c tests/test_keystool.c tests/test_pointer.c tests/test_snx.c)
-target_link_libraries(sintranx_unit_tests PRIVATE sxgfx sxpointer)
+list(APPEND SX_SUITES gfx draw admin svcadmin usertool keystool pointer snx vm)
+target_sources(sintranx_unit_tests PRIVATE tests/test_gfx.c tests/test_draw.c tests/test_admin.c tests/test_svcadmin.c tests/test_usertool.c tests/test_keystool.c tests/test_pointer.c tests/test_snx.c tests/test_vm.c)
+target_link_libraries(sintranx_unit_tests PRIVATE sxgfx sxpointer sxvm)
 
 foreach(suite IN LISTS SX_SUITES)
     add_test(NAME unit_${suite} COMMAND sintranx_unit_tests --suite ${suite})
@@ -315,6 +320,11 @@ if(Python3_Interpreter_FOUND)
                                   $<TARGET_FILE:sintranx> ${CMAKE_CURRENT_SOURCE_DIR}/tools)
     set_tests_properties(mcp_app PROPERTIES LABELS run TIMEOUT 120 RUN_SERIAL TRUE
                                              ENVIRONMENT PYTHONDONTWRITEBYTECODE=1)
+    # The VM manager in the real program through MCP (tests/test_vm_app.py), on a free port.
+    add_test(NAME vm_app COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/test_vm_app.py
+                                 $<TARGET_FILE:sintranx> ${CMAKE_CURRENT_SOURCE_DIR}/tools)
+    set_tests_properties(vm_app PROPERTIES LABELS run TIMEOUT 120
+                                           ENVIRONMENT PYTHONDONTWRITEBYTECODE=1)
     # The command-line comparison with lane 2 (tools/bak_compare.py, tests/bak-corpus): the tool's
     # own parts, then each corpus typed at a headless sintranx and compared byte for byte with the
     # console bytes and files lane 2 gave. No allowed differences: every difference fails the

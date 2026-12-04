@@ -50,6 +50,11 @@ typedef struct
      * service; answer, for a stop with users connected, "stop" or "cancel" ("" none). */
     int (*service)(void *ctx, const char *action, const char *name, const char *answer, char *out,
                    size_t outn);
+    /* The VM manager (vm/vm_manager.h): action "list", "show", "create", "edit", "delete",
+     * "start" or "stop"; name the machine; text a whole definition file (create, edit). The
+     * program calls sx_vm_act as the desktop's user, the call the VM manager window makes. */
+    int (*vm)(void *ctx, const char *action, const char *name, const char *text, char *out,
+              size_t outn);
 } SxMcpHost;
 
 /**

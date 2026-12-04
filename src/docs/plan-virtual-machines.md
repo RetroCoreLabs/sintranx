@@ -1,7 +1,8 @@
 # Virtual ND machines inside sintranx (LATER phase)
 
-Next: nothing to build yet. This is a later phase; the early work only has to keep room for it
-(see "What the early work must keep open").
+Next: the VM engine (requests E1-E5, questions Q1-Q3). Built early, at the owner's word
+(2026-12-04): the VM manager window and the definition file, with no engine behind them (see
+"What is built").
 
 ## What the owner asked for (2026-12-01)
 
@@ -178,6 +179,86 @@ A sintranx window, opened from the start menu:
 
 The task manager lists each running VM as a group with its CPU number, and a VM's own SINTRAN
 programs are NOT listed there: they live inside the VM, out of sintranx's sight.
+
+## What is built (2026-12-04): the VM manager window and the definition file, no engine
+
+The owner, 2026-12-04: "we should early make the vm manager window so we can start play around with
+ui and config even if the vm engine is not in place."
+
+Built:
+- **The definition file**, one text file a machine: `SINTRANX/vms/NAME.VM` in the SINTRAN root,
+  beside `SINTRANX/services` (a host folder, not a SINTRAN user's folder: no SINTRAN program sees
+  it). Reader, writer and checks in `vm/vm_file.c`; a bad file is refused whole, with the line and
+  what is wrong. Reference below.
+- **The VM manager's actions** (`vm/vm_manager.c`, `sx_vm_act`): list, show, create, edit
+  (another NAME renames), delete (the disk images stay), start, stop. SYSTEM only.
+- **The window** "Virtual machines" (`apps/vm_tool.c`), a start menu row for SYSTEM only, as Users
+  and Services. A list of the machines (name, kind, state, CPU number, memory), a form with one
+  field for each field of the file, the buttons New, Edit (or a double press on a row), Save,
+  Delete (asks first, in the system's question box), Start and Stop, and a "Console and terminals"
+  area that lists the chosen machine's console, terminal lines, HDLC cables and ethernet switch.
+- **MCP tools** `vm_list`, `vm_show`, `vm_create`, `vm_edit`, `vm_delete`, `vm_start`, `vm_stop`,
+  as the desktop's user. They call `sx_vm_act`, the same call the window makes.
+- Tests: suite `vm` (`tests/test_vm.c`: the file, the refusals, the form, the files, the actions,
+  the MCP tools) and `vm_app` (`tests/test_vm_app.py`: the real program through MCP).
+
+Not built:
+- **The VM engine.** Start and Stop, in the window and over MCP, answer
+  "VM engine not built yet (plan-virtual-machines.md)" and change nothing. Every machine is listed
+  as "off", which is true: no machine can run. There is no simulated running state.
+- The console window kind, the virtual cables and switches, the serial port server, import and
+  export, the switch editor, checkpoints. The cable and switch names in a file are only checked for
+  their form; nothing makes the cable or switch.
+- Whether the definition should live in each VM's own folder next to its disk images (section 2)
+  instead of one `SINTRANX/vms` folder is still open; today a relative image path is taken from
+  `SINTRANX/vms`.
+
+### The definition file reference
+
+One `KEY=VALUE` line a field, as a service record. Keys and values in any case; kept as typed only
+in IMAGE, HOST, DEVICE and COMMENT; empty lines passed over; parity bits left out; at most 4096
+bytes. Written back with CR LF, in this order:
+
+| Key | Required | Value | Missing means |
+|---|---|---|---|
+| NAME | yes | 1 to 16 letters, digits or `-`; the file is `NAME.VM` and must say the same NAME | - |
+| KIND | yes | `SINTRAN-ND100` (SINTRAN III on nd100x), `SINTRAN-ND100-ND500` (with an ND-500 on nd500x), `NDIX-ND500` (NDIX on nd500x) | - |
+| CPU-NUMBER | no | 0..65535, decimal: what SINTRAN prints as CPU NUMBER (section "CPU number") | not set |
+| MEMORY | no | K words (1024 16-bit words), 1..65536; the range is the file's own limit, not a measured hardware limit | not set |
+| DISK | no, up to 8 | `UNIT,IMAGE`: UNIT is `CONTROLLER.N.N` as nd100x names a boot device (`SMD.0.0`); IMAGE relative to `SINTRANX/vms` unless it starts with `/`; no unit twice | no disks |
+| BOOT | no | one of the DISK units | not set |
+| TERMINAL | no, up to 16 | `LINE,TYPE`: LINE 0..63, no line twice; TYPE `TDV2200` or `VT100`; the first is the console | no terminals |
+| HDLC | no, up to 4 | `LINE,CABLE`: LINE 0..3, no line twice; CABLE `NONE`, `VM:NAME.LINE`, `TCP-CLIENT:HOST:PORT`, `TCP-SERVER:PORT`, `SERIAL:DEVICE` (section 4) | no HDLC lines |
+| ETHERNET | no | `NONE` or `SWITCH:NAME` (section 5) | NONE |
+| START | no | `MANUAL`, or `AUTOMATIC` (started with sintranx) | MANUAL |
+| STOP | no | `ASK` or `POWER-OFF`: what happens to a running machine when sintranx quits | ASK |
+| COMMENT | no | free text, at most 120 characters | none |
+
+Refusals say what is wrong and the line: `a bad value: KIND=VAX`, `an unknown key: COLOUR=RED`,
+`a key twice: NAME=B`, `the unit twice: DISK=...`, `the line twice: TERMINAL=...`,
+`more than 8 DISK lines: ...`, `NAME is missing`, `BOOT=SMD.0.1 is not one of the DISK units`.
+
+Example:
+
+```
+NAME=LAB1
+KIND=SINTRAN-ND100
+CPU-NUMBER=102
+MEMORY=1024
+DISK=SMD.0.0,lab1-smd0.img
+BOOT=SMD.0.0
+TERMINAL=0,TDV2200
+TERMINAL=1,VT100
+HDLC=0,VM:LAB2.0
+HDLC=1,TCP-CLIENT:localhost:5001
+ETHERNET=SWITCH:LABNET
+START=MANUAL
+STOP=ASK
+COMMENT=the first test machine
+```
+
+In the window's form the repeated keys are one field each, entries with `;` between:
+`SMD.0.0,a.img; FLOPPY.0.1,b.img`.
 
 ## What the early work must keep open (now)
 
