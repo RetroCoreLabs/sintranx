@@ -72,6 +72,17 @@ In order, the first one straight after XMSG works:
 Tests: CONNECT-TO on the local machine reaches the log-in prompt and WHO-IS-ON shows the TAD number; the
 same between two machines. Nothing here starts before XMSG is there.
 
+## Chat server, server monitor and chat client (as soon as XMSG is in the kernel; owner, 2026-12-04)
+
+"i want to bring in the chat server and server monitor and client applications as soon as possible after
+we have xmsg into the kernel".
+
+Straight after XMSG works in sintranx's kernel, beside TADADM and CONNECT-TO above: bring in the chat
+server, the server monitor and the chat client. Which programs these are (nd-lang's PLANC chat
+programs: ND-100, ND-500 and .snx builds), what each needs from XMSG and the system, and the order, is
+worked out when XMSG is in. The end goal stays the same: the chat client and server run on the host,
+emulated, and on real ND-5000 (nd-lang `docs/plan-modern-sintran.md`).
+
 ## Later phase: virtual ND machines
 
 Full SINTRAN III machines inside sintranx, a VM manager, virtual cables for XMSG lines and
