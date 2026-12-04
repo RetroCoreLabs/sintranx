@@ -65,7 +65,18 @@ static int take_line(const char *spec, char *line, SxKeyboardUser *u, char *why,
     if (eq != NULL)
     {
         *eq = '\0';
-        if (rt_keymap_take(&u->keys, trimmed(copy), trimmed(eq + 1)) == 0)
+        const char *name = trimmed(copy);
+        if (strcasecmp(name, "colours") == 0)
+        {
+            RtColours colours = u->colours;
+            if (rt_colours_take(&colours, trimmed(eq + 1)) == 0)
+            {
+                u->colours = colours;
+                u->has_colours = true;
+                return 0;
+            }
+        }
+        else if (rt_keymap_take(&u->keys, name, trimmed(eq + 1)) == 0)
         {
             return 0;
         }
@@ -135,6 +146,16 @@ void sx_keyboard_user_defaults(SxKeyboardUser *u)
     u->language = SX_KEYBOARD_DEFAULT;
     u->has_language = false;
     rt_keymap_defaults(&u->keys);
+    rt_colours_defaults(&u->colours);
+    u->has_colours = false;
+}
+
+void sx_keyboard_user_look(const SxKeyboardUser *u, RtLook *look)
+{
+    if (u != NULL && look != NULL && u->has_colours)
+    {
+        rt_colours_apply(&u->colours, look);
+    }
 }
 
 int sx_keyboard_user_text(const char *text, size_t n, SxKeyboardUser *out, char *why, size_t whyn)
@@ -167,6 +188,20 @@ int sx_keyboard_user_format(const SxKeyboardUser *u, char *out, size_t cap)
             return -1;
         }
         used = (size_t)w;
+    }
+    if (u->has_colours)
+    {
+        char colours[48];
+        const int w = snprintf(out + used, cap - used, "colours = %s\r\n",
+                               (rt_colours_text(&u->colours, colours, sizeof colours) > 0)
+                                   ? colours
+                                   : "");
+        if (colours[0] == '\0' || w < 0 || (size_t)w >= cap - used)
+        {
+            out[0] = '\0';
+            return -1;
+        }
+        used += (size_t)w;
     }
     for (int slot = 0; slot < RT_KEYMAP_SLOTS; slot++)
     {

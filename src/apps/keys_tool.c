@@ -112,6 +112,60 @@ int sx_keys_choose(RtKeymap *map, int slot, size_t choice)
     return 0;
 }
 
+size_t sx_keys_colour_rows(char rows[][SX_KEYS_ROW_MAX], size_t max)
+{
+    if (rows == NULL)
+    {
+        return 0;
+    }
+    int count = 0;
+    const RtColourSet *sets = rt_colours_sets(&count);
+    size_t n = 0;
+    if (n < max)
+    {
+        (void)snprintf(rows[n++], SX_KEYS_ROW_MAX, "Terminal's own colours");
+    }
+    for (int i = 0; i < count && n < max; i++)
+    {
+        (void)snprintf(rows[n++], SX_KEYS_ROW_MAX, "%s", sets[i].name);
+    }
+    return n;
+}
+
+int sx_keys_colour_choose(SxKeyboardUser *u, size_t row, const char *own)
+{
+    if (u == NULL)
+    {
+        return -1;
+    }
+    RtColours colours = u->colours;
+    if (own != NULL && own[0] != '\0')
+    {
+        /* Own colours only: a set's name typed here is the list's job. */
+        if (own[0] != '#' || rt_colours_take(&colours, own) != 0 || colours.set != RT_COLOURS_OWN)
+        {
+            return -1;
+        }
+        u->colours = colours;
+        u->has_colours = true;
+        return 0;
+    }
+    int count = 0;
+    (void)rt_colours_sets(&count);
+    if (row > (size_t)count)
+    {
+        return -1;
+    }
+    if (row == 0)
+    {
+        u->has_colours = false; /* no colours line: the model's look */
+        return 0;
+    }
+    u->colours.set = (int)row - 1;
+    u->has_colours = true;
+    return 0;
+}
+
 size_t sx_keys_help_rows(const RtKeymap *map, RtLanguage language, char rows[][SX_KEYS_ROW_MAX],
                          size_t max)
 {
@@ -150,6 +204,9 @@ typedef struct
     uint32_t choices; /* Keyboard keys: the choice list */
     uint32_t list;    /* Key list: the rows */
     uint32_t button[3];
+    uint32_t colours;       /* Keyboard keys: the colour list */
+    uint32_t own;           /* Keyboard keys: own colours as hex */
+    uint32_t colour_button; /* Keyboard keys: "Set colours" */
     uint32_t note;
 } Tool;
 
@@ -201,9 +258,10 @@ static void tool_begin(Tool *t, SxProgram *p, const char *who)
 // clang-format off
 enum
 {
-    WIN_W = 640, WIN_H = 420,
+    WIN_W = 840, WIN_H = 420,
     HEAD_Y = 12, SLOTS_X = 12, LIST_Y = 32, SLOTS_W = 300, LIST_H = 300,
     CHOICES_X = 324, CHOICES_W = 304,
+    COLOURS_X = 640, COLOURS_W = 188, COLOURS_H = 260, OWN_Y = 300,
     BUTTON_Y = 344, BUTTON_W = 110, BUTTON_GAP = 8, NOTE_Y = 384
 };
 // clang-format on
@@ -228,10 +286,11 @@ static void show_slots(Tool *t)
     }
 }
 
+static void save(Tool *t, const SxKeyboardUser *in);
+
 /* A button: the chosen slot gets the chosen key, none or the default; the file is saved. */
 static void act(Tool *t, int button)
 {
-    char why[512] = "";
     const uint32_t slot = sx_calls_get(&t->c, t->slots, SX_WIN_PROP_VALUE);
     size_t choice = (button == 1) ? SX_KEYS_CHOICE_NONE : SX_KEYS_CHOICE_DEFAULT;
     if (button == 0)
@@ -255,6 +314,38 @@ static void act(Tool *t, int button)
         sx_calls_set_text(&t->c, t->note, "That choice is not a key.");
         return;
     }
+    save(t, &next);
+}
+
+/* "Set colours": the typed own colours (not for a double press on a row), else the chosen row of the colour list; saved. */
+static void act_colours(Tool *t, bool from_row)
+{
+    char own[64] = "";
+    if (!from_row)
+    {
+        sx_calls_get_text(&t->c, t->own, own, sizeof own);
+    }
+    const uint32_t row = sx_calls_get(&t->c, t->colours, SX_WIN_PROP_VALUE);
+    if (own[0] == '\0' && row == SX_WIN_NO_ROW)
+    {
+        sx_calls_set_text(&t->c, t->note, "Choose colours in the list, or type #RRGGBB #RRGGBB.");
+        return;
+    }
+    SxKeyboardUser next = t->keys;
+    if (sx_keys_colour_choose(&next, row, own) != 0)
+    {
+        sx_calls_set_text(&t->c, t->note,
+                          "Own colours are two colours as #RRGGBB #RRGGBB: text, then background.");
+        return;
+    }
+    save(t, &next);
+}
+
+/* The user's file written with next; on success the windows are told. */
+static void save(Tool *t, const SxKeyboardUser *in)
+{
+    char why[512] = "";
+    SxKeyboardUser next = *in;
     SxConsole *con = sx_console_create();
     SxSession *s = (con != NULL) ? sx_session_create_plain(t->host->runner, con, t->user, t->login)
                                  : NULL;
@@ -275,7 +366,7 @@ static void act(Tool *t, int button)
     }
     t->keys = next;
     show_slots(t);
-    sx_calls_set_text(&t->c, t->note, "Saved. Console windows use it at once.");
+    sx_calls_set_text(&t->c, t->note, "Saved. Terminal windows use it at once.");
     if (t->host->changed != NULL)
     {
         t->host->changed(t->host->ctx, t->user);
@@ -300,6 +391,16 @@ static bool make_keys_window(Tool *t, const char *note)
                                        (SxRect){x, BUTTON_Y, BUTTON_W, 0}, BUTTON_TEXT[i]);
         ok = ok && t->button[i] != 0;
     }
+    const uint32_t chead = sx_calls_create(&t->c, SX_WIN_LABEL, t->window,
+                                           (SxRect){COLOURS_X, HEAD_Y, 0, 0}, "Colours:");
+    t->colours = sx_calls_create(&t->c, SX_WIN_LIST, t->window,
+                                 (SxRect){COLOURS_X, LIST_Y, COLOURS_W, COLOURS_H}, "");
+    t->own = sx_calls_create(&t->c, SX_WIN_TEXT_FIELD, t->window,
+                             (SxRect){COLOURS_X, OWN_Y, COLOURS_W, 0}, "");
+    t->colour_button = sx_calls_create(&t->c, SX_WIN_BUTTON, t->window,
+                                       (SxRect){COLOURS_X, BUTTON_Y, COLOURS_W, 0},
+                                       "Set colours");
+    ok = ok && chead != 0 && t->colours != 0 && t->own != 0 && t->colour_button != 0;
     t->note = sx_calls_create(&t->c, SX_WIN_LABEL, t->window, (SxRect){SLOTS_X, NOTE_Y, 0, 0},
                               note);
     return ok && t->note != 0;
@@ -324,6 +425,25 @@ static void keys_run(void *program, SxProgram *p)
     {
         sx_calls_add_row(&t->c, t->choices, s_rows[i]);
     }
+    const size_t nc = sx_keys_colour_rows(s_rows, 512);
+    for (size_t i = 0; i < nc; i++)
+    {
+        sx_calls_add_row(&t->c, t->colours, s_rows[i]);
+    }
+    if (t->keys.has_colours && t->keys.colours.set >= 0)
+    {
+        (void)sx_calls_set(&t->c, t->colours, SX_WIN_PROP_VALUE, (uint32_t)t->keys.colours.set + 1u);
+    }
+    else if (t->keys.has_colours)
+    {
+        char own[48] = "";
+        (void)rt_colours_text(&t->keys.colours, own, sizeof own);
+        sx_calls_set_text(&t->c, t->own, own);
+    }
+    else
+    {
+        (void)sx_calls_set(&t->c, t->colours, SX_WIN_PROP_VALUE, 0u);
+    }
     SxCallsEvent ev;
     while (sx_calls_wait(&t->c, &ev)) /* false: the program is being stopped */
     {
@@ -338,6 +458,14 @@ static void keys_run(void *program, SxProgram *p)
         if (ev.kind == SX_WIN_EV_ROW && ev.element == t->choices)
         {
             act(t, 0); /* a double press on a key sets it */
+        }
+        if (ev.kind == SX_WIN_EV_ROW && ev.element == t->colours)
+        {
+            act_colours(t, true); /* a double press on a row sets those colours */
+        }
+        if (ev.kind == SX_WIN_EV_CLICK && ev.element == t->colour_button)
+        {
+            act_colours(t, false);
         }
         for (int i = 0; ev.kind == SX_WIN_EV_CLICK && i < 3; i++)
         {

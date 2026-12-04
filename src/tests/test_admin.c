@@ -252,6 +252,51 @@ static void test_keyboard_user_text(void)
     CHECK(sx_keyboard_user_format(&back, out, 4) == -1);
 }
 
+/* The terminal colours in a user's file (rt_colours.h): "colours = Amber" names one of the 12
+ * sets, "colours = #RRGGBB #RRGGBB" own colours (text, then background); written back in the same
+ * form after LANGUAGE= and before the keys; a file without the line keeps the RetroTerm look; a
+ * bad value refuses the whole file. */
+static void test_keyboard_user_colours(void)
+{
+    char why[256] = "";
+    SxKeyboardUser u;
+    sx_keyboard_user_defaults(&u);
+    CHECK(!u.has_colours && u.colours.set == 0);
+    static const char OLD[] = "LANGUAGE=sv\r\nalt.H = G54\r\n";
+    CHECK(sx_keyboard_user_text(OLD, strlen(OLD), &u, why, sizeof why) == 0 && !u.has_colours);
+    static const char SET[] = "colours = Amber\r\n";
+    CHECK(sx_keyboard_user_text(SET, strlen(SET), &u, why, sizeof why) == 0 && u.has_colours);
+    int count = 0;
+    const RtColourSet *sets = rt_colours_sets(&count);
+    CHECK(count == 12 && u.colours.set > 0 && strcmp(sets[u.colours.set].name, "Amber") == 0);
+    char out[SX_KEYBOARD_SETTING_MAX];
+    int n = sx_keyboard_user_format(&u, out, sizeof out);
+    CHECK(n > 0 && strcmp(out, "LANGUAGE=SV\r\ncolours = Amber\r\nalt.H = G54\r\n") == 0);
+    static const char OWN[] = "COLOURS=#00FF88 #001911\r\n";
+    SxKeyboardUser v;
+    sx_keyboard_user_defaults(&v);
+    CHECK(sx_keyboard_user_text(OWN, strlen(OWN), &v, why, sizeof why) == 0 && v.has_colours);
+    CHECK(v.colours.set == RT_COLOURS_OWN && (v.colours.foreground & 0xFFFFFFu) == 0x00FF88u &&
+          (v.colours.background & 0xFFFFFFu) == 0x001911u);
+    n = sx_keyboard_user_format(&v, out, sizeof out);
+    CHECK(n > 0 && strcmp(out, "colours = #00FF88 #001911\r\n") == 0);
+    static const char BAD[] = "LANGUAGE=sv\r\ncolours = Mauve\r\n";
+    sx_keyboard_user_defaults(&v);
+    why[0] = '\0';
+    CHECK(sx_keyboard_user_text(BAD, strlen(BAD), &v, why, sizeof why) == -1);
+    CHECK(why[0] != '\0' && !v.has_colours && !v.has_language);
+    /* The look a window paints with: the set's text and background, the rest the model's. */
+    RtLook look = rt_render_look(RT_MODEL_TDV2200);
+    sx_keyboard_user_look(&u, &look);
+    CHECK(look.foreground == sets[u.colours.set].foreground &&
+          look.background == sets[u.colours.set].background);
+    RtLook plain = rt_render_look(RT_MODEL_TDV2200);
+    RtLook same = plain;
+    sx_keyboard_user_defaults(&v);
+    sx_keyboard_user_look(&v, &same);
+    CHECK(memcmp(&same, &plain, sizeof plain) == 0);
+}
+
 /* (GUEST)KEYBOARD:SXCF: saved private to GUEST, read back; saved again over the old one; a
  * file another user may change is refused. */
 static void test_keyboard_user_file(void)
@@ -294,6 +339,7 @@ static void test_keyboard_user_file(void)
 
 const TestCase admin_tests[] = {
     {"keyboard_user_text", test_keyboard_user_text},
+    {"keyboard_user_colours", test_keyboard_user_colours},
     {"keyboard_user_file", test_keyboard_user_file},
     {"keyboard_setting_text", test_keyboard_setting_text},
     {"keyboard_setting_file", test_keyboard_setting_file},

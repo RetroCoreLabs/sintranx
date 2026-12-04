@@ -23,6 +23,14 @@
  * (rt_keymap_line). The file counts only when no user but its owner and SYSTEM may change it
  * (sx_user_file_load); it is written private to its owner (mon_file_create_private). The
  * system file is SYSTEM's own user file, so its reader takes ALT lines too.
+ *
+ * The plain keys (Home, End, Page Up, Page Down, Insert, Delete, F1 to F11, alone or with
+ * SHIFT) are kept in the same text form, "key.Home = G54" (rt_keymap.h).
+ *
+ * The colours of the user's terminal windows: "colours = Amber" names one of the 12 sets of
+ * RetroTermWeb's rt_colours.h, "colours = #RRGGBB #RRGGBB" gives own colours (text, then
+ * background); the name is upper or lower case. Without the line the windows keep the look of
+ * the terminal model (rt_render_look).
  */
 #ifndef SX_KEYBOARD_SETTING_H
 #define SX_KEYBOARD_SETTING_H
@@ -30,6 +38,7 @@
 #include <stddef.h>
 
 #include "kernel.h"
+#include "retroterm/rt_colours.h"
 #include "retroterm/rt_keymap.h"
 #include "retroterm/rt_keys.h"
 #include "run.h"
@@ -64,8 +73,18 @@ typedef struct
 {
     RtLanguage language; /* when has_language */
     bool has_language;   /* the file names a language; else the system language counts */
-    RtKeymap keys;       /* the ALT keys; RT_KEYMAP_DEFAULT where the library's key counts */
+    RtKeymap keys;       /* ALT and plain keys; RT_KEYMAP_DEFAULT where the library's key counts */
+    RtColours colours;   /* when has_colours */
+    bool has_colours;    /* the file names colours; else the model's look counts */
 } SxKeyboardUser;
+
+/**
+ * @brief The look a terminal window of this user paints with: the colours of the file put on
+ *        the model's look (rt_colours_apply); unchanged without a colours line or for NULL.
+ * @param u    The setting.
+ * @param look The model's look (rt_render_look); changed in place.
+ */
+void sx_keyboard_user_look(const SxKeyboardUser *u, RtLook *look);
 
 /** @brief No language, every ALT key the library's. NULL does nothing. */
 void sx_keyboard_user_defaults(SxKeyboardUser *u);
@@ -83,8 +102,8 @@ int sx_keyboard_user_text(const char *text, size_t n, SxKeyboardUser *out, char 
                           size_t whyn);
 
 /**
- * @brief The text of a user's file: LANGUAGE=CODE when set, then each ALT key that differs from
- *        the library's, lines ended with CR LF.
+ * @brief The text of a user's file: LANGUAGE=CODE when set, then "colours = ..." when set,
+ *        then each key that differs from the library's, lines ended with CR LF.
  * @param u   The setting.
  * @param out Gets the text, ended with NUL.
  * @param cap Room in out.

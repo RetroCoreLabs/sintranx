@@ -30,6 +30,7 @@
 #include <stddef.h>
 
 #include "native_programs.h"
+#include "keyboard_setting.h"
 #include "retroterm/rt_keymap.h"
 #include "retroterm/rt_keys.h"
 #include "run.h"
@@ -90,6 +91,24 @@ int sx_keys_choose(RtKeymap *map, int slot, size_t choice);
  */
 size_t sx_keys_help_rows(const RtKeymap *map, RtLanguage language, char rows[][SX_KEYS_ROW_MAX],
                          size_t max);
+
+/**
+ * @brief The rows of the colour list: "Terminal's own colours" (no colours line), then each set
+ *        of rt_colours.h by name, in its order.
+ * @param rows Gets the rows.
+ * @param max  Room in rows.
+ * @return How many rows.
+ */
+size_t sx_keys_colour_rows(char rows[][SX_KEYS_ROW_MAX], size_t max);
+
+/**
+ * @brief Give a user's terminal windows the colours of a colour row, or own colours.
+ * @param u   The setting; changed only when 0 is returned.
+ * @param row A row of sx_keys_colour_rows; not looked at when own is given.
+ * @param own Own colours "#RRGGBB #RRGGBB" (text, then background), or NULL / "" for the row.
+ * @return 0, or -1 for a row out of range, bad own colours or NULL.
+ */
+int sx_keys_colour_choose(SxKeyboardUser *u, size_t row, const char *own);
 
 /** @brief "Keyboard keys" as a row of the native subsystem; its host is an SxKeysHost. */
 const SxNativeProgram *sx_keys_tool_program(void);

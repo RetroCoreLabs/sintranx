@@ -92,6 +92,8 @@ typedef struct
     SDL_Texture *texture;
     RtVKeyboard keyboard; /* the on-screen keyboard's state for this terminal (SHIFT, CAPS) */
     int keyboard_window;  /* the window of its on-screen keyboard; 0: not open */
+    SxKeyboardUser look;  /* this window's colours (has_colours, colours), from the user's
+                           * KEYBOARD:SXCF when it opens or the file changes (UI thread only) */
 } Terminal;
 
 /* A terminal's on-screen TDV 2200 keyboard (rt_vk_render). It never takes the keyboard focus
@@ -372,6 +374,7 @@ static Terminal *terminal_open(SxWm *wm, int number)
     t->keyboard.language = language;
     sx_console_set_language(t->con, language);
     sx_console_set_keymap(t->con, &s_user_keys.keys);
+    t->look = s_user_keys;
     if (t->con == NULL || t->screen == NULL || t->pixels == NULL)
     {
         sx_console_destroy(t->con);
@@ -482,7 +485,8 @@ static void draw_terminal(SDL_Renderer *r, SxRect area, Terminal *t, bool front)
         t->screen->state.cursor_visible = false; /* the copy only; the next copy sets it */
     }
     /* Windows are TDV 2200 consoles: 640 x 350 at scale 1, the size of the pixels. */
-    const RtLook look = rt_render_look(sx_console_model(t->con));
+    RtLook look = rt_render_look(sx_console_model(t->con));
+    sx_keyboard_user_look(&t->look, &look); /* the colours of KEYBOARD:SXCF, if it has some */
     const RtSurface surface = {t->pixels, TERM_BASE_W, TERM_BASE_H, (size_t)TERM_BASE_W * 4u,
                                RT_PIXEL_ARGB32};
     /* The text marked with the mouse is drawn inverted by rt_render (sx_console_selection). */
@@ -1007,6 +1011,7 @@ static void user_keys_read(SxWm *wm)
             t->keyboard.language = language;
             sx_console_set_language(t->con, language);
             sx_console_set_keymap(t->con, &s_user_keys.keys);
+            t->look = s_user_keys;
         }
     }
 }
@@ -2611,7 +2616,8 @@ static bool terminal_cell(const SxWindow *win, int x, int y, int *row, int *col)
     Terminal *t = win->content;
     const int px = SDL_clamp((x - rc.x) * TERM_BASE_W / rc.w, 0, TERM_BASE_W - 1);
     const int py = SDL_clamp((y - rc.y) * TERM_BASE_H / rc.h, 0, TERM_BASE_H - 1);
-    const RtLook look = rt_render_look(sx_console_model(t->con));
+    RtLook look = rt_render_look(sx_console_model(t->con));
+    sx_keyboard_user_look(&t->look, &look);
     return rt_render_cell_at(t->screen, &look, px, py, row, col);
 }
 

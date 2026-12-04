@@ -13,6 +13,7 @@
 #include <string.h>
 
 #include "keys_tool.h"
+#include "keyboard_setting.h"
 #include "retroterm/rt_keymap.h"
 #include "retroterm/rt_keys.h"
 #include "test.h"
@@ -93,6 +94,28 @@ static void test_help_rows(void)
     CHECK(sx_keys_help_rows(&map, RT_LANG_NORWEGIAN, s_rows, 2) == 2);
 }
 
+/* The colour list: "Terminal's own" first, then the 12 sets of rt_colours.h by name; a row
+ * picks a set, the first row takes the colours line away, own colours come as hex text. */
+static void test_colour_rows(void)
+{
+    int count = 0;
+    const RtColourSet *sets = rt_colours_sets(&count);
+    const size_t n = sx_keys_colour_rows(s_rows, 512);
+    CHECK(n == (size_t)count + 1 && strncmp(s_rows[0], "Terminal", 8) == 0);
+    CHECK(strcmp(s_rows[1], sets[0].name) == 0 && strcmp(s_rows[n - 1], sets[count - 1].name) == 0);
+    CHECK(sx_keys_colour_rows(s_rows, 2) == 2);
+    SxKeyboardUser u;
+    sx_keyboard_user_defaults(&u);
+    CHECK(sx_keys_colour_choose(&u, 3, NULL) == 0 && u.has_colours && u.colours.set == 2);
+    CHECK(sx_keys_colour_choose(&u, 0, "") == 0 && !u.has_colours);
+    CHECK(sx_keys_colour_choose(&u, 5, "#112233 #445566") == 0 && u.has_colours);
+    CHECK(u.colours.set == RT_COLOURS_OWN && (u.colours.foreground & 0xFFFFFFu) == 0x112233u &&
+          (u.colours.background & 0xFFFFFFu) == 0x445566u);
+    CHECK(sx_keys_colour_choose(&u, 1, "#12") == -1 && u.colours.set == RT_COLOURS_OWN);
+    CHECK(sx_keys_colour_choose(&u, n, NULL) == -1 && u.colours.set == RT_COLOURS_OWN);
+    CHECK(sx_keys_colour_choose(NULL, 1, NULL) == -1);
+}
+
 /* Both windows are rows of the native subsystem that any user may start. */
 static void test_program_rows(void)
 {
@@ -106,6 +129,7 @@ const TestCase keystool_tests[] = {
     {"slot_rows", test_slot_rows},
     {"choices", test_choices},
     {"help_rows", test_help_rows},
+    {"colour_rows", test_colour_rows},
     {"program_rows", test_program_rows},
     {NULL, NULL},
 };
