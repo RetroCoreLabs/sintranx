@@ -120,13 +120,18 @@ The service manager (`src/services`) keeps each record as a SINTRAN file `(SYSTE
 - The question boxes (Stop / Cancel) are not clicked by a test; the MCP answer "stop" and the tool's
   actions (`sx_svc_act`) are tested. The tool's window is not drawn in a test.
 
-## Users: SINTRAN's commands, then a window (owner, 2026-12-03)
+## Users: what is left (owner, 2026-12-03)
 
-CREATE-USER, DELETE-USER, LIST-USERS and GIVE-USER-SPACE are measured on lane 2 and built in ndmonlib's
-command list by nd-lang (asked 2026-12-03); sintranx carries them out at @ and over ssh. Then a "Users"
-program for SYSTEM: a window listing the users with New, Remove, Set password and Page quota, done
-through the same command forms, no second way. Today only a password can be changed (start menu,
-CHANGE-PASSWORD).
+CREATE-USER, DELETE-USER, LIST-USERS and GIVE-USER-SPACE are ndmonlib's commands; sintranx carries them
+out at @ and over ssh, and SYSTEM has the tool "Users" (`src/apps/users_tool.c`, a start menu row for
+SYSTEM only) that types the same commands, no second way. Left:
+
+- **Pages used**: the list shows "?" in that column. ndmonlib has no call that only reads a user's used
+  pages (`mon_config_change_pages_used` writes the file); a read call is to be asked for in ndmonlib.
+- Set password and TAKE-USER-SPACE are not in the window (today a password is changed from the start
+  menu, CHANGE-PASSWORD; TAKE-USER-SPACE is measured in one form only).
+- The question box (Delete / Cancel) is not clicked by a test, and the window is not drawn in a test;
+  the tool's actions (`sx_users_act`) and its list are tested.
 
 ## Reentrant programs and RT programs (owner, 2026-12-03)
 

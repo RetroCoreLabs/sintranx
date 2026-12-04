@@ -451,6 +451,27 @@ def silent_about_passwords(folder):
     return bad
 
 
+def users_tool():
+    """The start menu row "Users" starts SYSTEM's Users tool; it runs until sintranx ends."""
+    bad = 0
+    proc, sx = start(make_root(), "--user", "SYSTEM", "--open", "Users")
+    try:
+        end = time.monotonic() + 20
+        while "Users" not in sx.tasks() and time.monotonic() < end:
+            time.sleep(0.02)
+        if "Users" not in sx.tasks():
+            print("users tool: not in the task list:\n" + sx.tasks())
+            bad += 1
+        sx.quit()
+        if ends(proc) != 0:
+            print(f"users tool: exit code {proc.returncode}")
+            bad += 1
+    finally:
+        proc.kill()
+        proc.wait()
+    return bad
+
+
 def main():
     # A root of its own: ndmonlib makes the terminal's scratch file there, and without --root
     # that would be the folder ctest runs in.
@@ -512,6 +533,7 @@ def main():
     failures += logout_asks()
     failures += passwords()
     failures += shutdown_tests()
+    failures += users_tool()
     failures += silent_about_passwords(os.path.dirname(os.path.abspath(sys.argv[2])))
     print("mcp_app: " + ("passed" if failures == 0 else f"{failures} failed"))
     return 1 if failures else 0

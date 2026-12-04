@@ -1,0 +1,227 @@
+/*
+ * test_usertool.c - unit tests for the Users tool's actions and list (apps/users_tool.h): every
+ * action goes through ndmonlib's command, as typed at the @ prompt, and shows what ndmonlib
+ * printed.
+ *
+ * SPDX-License-Identifier: GPL-2.0-only
+ * Copyright (C) 2026 RetroCore Labs
+ *
+ * This program is free software; you can redistribute it and/or modify it under the terms of
+ * the GNU General Public License version 2 as published by the Free Software Foundation.
+ * See the LICENSE file in the repository root.
+ */
+#define _XOPEN_SOURCE 700 /* nftw */
+#include <ftw.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/stat.h>
+#include <unistd.h>
+
+#include "core.h"
+#include "kernel.h"
+#include "run.h"
+#include "test.h"
+#include "users_tool.h"
+
+typedef struct
+{
+    char dir[32];
+    SxKernel *k;
+    SxRunner *r;
+} World;
+
+/* A root with SYSTEM (slot 0, 100 pages reserved, 3 used) and GUEST (slot 9, no page counts),
+ * and 500 pages not yet given to any user. */
+static void world_up(World *w)
+{
+    char path[96];
+    char why[512] = "";
+    (void)snprintf(w->dir, sizeof w->dir, "/tmp/sxusrXXXXXX");
+    CHECK(mkdtemp(w->dir) != NULL);
+    (void)snprintf(path, sizeof path, "%s/USERS.JSON", w->dir);
+    FILE *f = fopen(path, "w");
+    CHECK(f != NULL);
+    if (f != NULL)
+    {
+        (void)fputs("{\"ndfs.directory_pages_unreserved\":500,\"users\":["
+                    "{\"name\":\"SYSTEM\",\"directory_index\":0,\"user_index\":0,"
+                    "\"ndfs.pages_reserved\":100,\"ndfs.pages_used\":3},"
+                    "{\"name\":\"GUEST\",\"directory_index\":0,\"user_index\":9}]}\n",
+                    f);
+        CHECK(fclose(f) == 0);
+    }
+    static const char *const USERS[] = {"SYSTEM", "GUEST"};
+    for (int i = 0; i < 2; i++)
+    {
+        (void)snprintf(path, sizeof path, "%s/%s", w->dir, USERS[i]);
+        CHECK(mkdir(path, 0700) == 0);
+    }
+    w->k = sx_kernel_start();
+    CHECK(sx_core_start(w->k, w->dir) == 0);
+    w->r = sx_runner_create(w->k, w->dir, why, sizeof why);
+    CHECK(w->r != NULL);
+}
+
+static int remove_entry(const char *path, const struct stat *st, int flag, struct FTW *ftw)
+{
+    (void)st;
+    (void)flag;
+    (void)ftw;
+    return remove(path);
+}
+
+static void world_down(World *w)
+{
+    sx_runner_destroy(w->r);
+    CHECK(sx_core_stop(w->k) == 0);
+    sx_kernel_stop(w->k);
+    (void)nftw(w->dir, remove_entry, 8, FTW_DEPTH | FTW_PHYS);
+}
+
+/* The row of a user; NULL when the list has none. */
+static const char *row_of(char rows[][SX_USERS_ROW_MAX], size_t n, const char *name)
+{
+    for (size_t i = 0; i < n; i++)
+    {
+        char got[32];
+        sx_users_row_name(rows[i], got, sizeof got);
+        if (strcmp(got, name) == 0)
+        {
+            return rows[i];
+        }
+    }
+    return NULL;
+}
+
+static void users_file(const World *w, char *out, size_t n)
+{
+    char path[96];
+    (void)snprintf(path, sizeof path, "%s/USERS.JSON", w->dir);
+    out[0] = '\0';
+    FILE *f = fopen(path, "r");
+    if (f != NULL)
+    {
+        const size_t got = fread(out, 1, n - 1, f);
+        out[got] = '\0';
+        (void)fclose(f);
+    }
+}
+
+/* The list: slot order, pages reserved and used, "?" where the user file has no number. */
+static void test_rows(void)
+{
+    World w;
+    world_up(&w);
+    SxUsersDoor *d = sx_users_door_open(w.r, "SYSTEM", 0);
+    CHECK(d != NULL);
+    char rows[8][SX_USERS_ROW_MAX];
+    CHECK(sx_users_rows(d, rows, 8) == 2);
+    char name[32];
+    sx_users_row_name(rows[0], name, sizeof name);
+    CHECK(strcmp(name, "SYSTEM") == 0);
+    sx_users_row_name(rows[1], name, sizeof name);
+    CHECK(strcmp(name, "GUEST") == 0);
+    CHECK(strstr(rows[0], " 100") != NULL);
+    CHECK(strstr(rows[1], "?") != NULL);
+    CHECK(sx_users_rows(d, rows, 1) == 1); /* room for one */
+    sx_users_door_close(d);
+    world_down(&w);
+}
+
+/* Create, give space, delete: each through ndmonlib's command; its refusals shown as printed. */
+static void test_actions(void)
+{
+    World w;
+    world_up(&w);
+    SxUsersDoor *d = sx_users_door_open(w.r, "SYSTEM", 0);
+    CHECK(d != NULL);
+    char why[512];
+    char rows[8][SX_USERS_ROW_MAX];
+    char text[4096];
+    struct stat st;
+    char folder[96];
+    (void)snprintf(folder, sizeof folder, "%s/SXNEW", w.dir);
+
+    /* CREATE-USER: the entry and the folder; lower case typed is taken as capitals. */
+    CHECK(sx_users_act(d, SX_USERS_CREATE, "sxnew", "", false, why, sizeof why) == 0);
+    CHECK(strstr(why, "SXNEW") != NULL);
+    users_file(&w, text, sizeof text);
+    CHECK(strstr(text, "\"SXNEW\"") != NULL);
+    CHECK(stat(folder, &st) == 0 && S_ISDIR(st.st_mode));
+    CHECK(sx_users_rows(d, rows, 8) == 3 && row_of(rows, 3, "SXNEW") != NULL);
+    /* Again: ndmonlib's text, as it printed it. */
+    CHECK(sx_users_act(d, SX_USERS_CREATE, "SXNEW", "", false, why, sizeof why) == -1);
+    CHECK(strstr(why, "USER ALREADY EXISTS") != NULL);
+    /* A character SINTRAN refuses. */
+    CHECK(sx_users_act(d, SX_USERS_CREATE, "SX_X", "", false, why, sizeof why) == -1);
+    CHECK(strstr(why, "ILLEGAL CHARACTER") != NULL);
+
+    /* GIVE-USER-SPACE: the pages are added to the user's reserve. */
+    CHECK(sx_users_act(d, SX_USERS_GIVE, "SXNEW", "10", false, why, sizeof why) == 0);
+    CHECK(sx_users_rows(d, rows, 8) == 3);
+    const char *row = row_of(rows, 3, "SXNEW");
+    CHECK(row != NULL && strstr(row, " 10 ") != NULL);
+    CHECK(sx_users_act(d, SX_USERS_GIVE, "SXNEW", "TEN", false, why, sizeof why) == -1);
+    CHECK(strstr(why, "DECIMAL") != NULL);
+    CHECK(sx_users_act(d, SX_USERS_GIVE, "SXNEW", "1000", false, why, sizeof why) == -1);
+    CHECK(why[0] != '\0');
+    CHECK(sx_users_act(d, SX_USERS_GIVE, "SXNEW", "", false, why, sizeof why) == -1);
+    CHECK(why[0] != '\0'); /* no pages typed: nothing run */
+
+    /* DELETE-USER: asked first, naming the user; nothing done until it is answered. */
+    CHECK(sx_users_act(d, SX_USERS_DELETE, "SXNEW", "", false, why, sizeof why) ==
+          SX_USERS_ASK);
+    CHECK(strstr(why, "SXNEW") != NULL);
+    users_file(&w, text, sizeof text);
+    CHECK(strstr(text, "\"SXNEW\"") != NULL);
+    CHECK(sx_users_act(d, SX_USERS_DELETE, "SXNEW", "", true, why, sizeof why) == 0);
+    users_file(&w, text, sizeof text);
+    CHECK(strstr(text, "\"SXNEW\"") == NULL && strstr(text, "\"GUEST\"") != NULL);
+    CHECK(stat(folder, &st) != 0);
+    CHECK(sx_users_rows(d, rows, 8) == 2);
+    CHECK(sx_users_act(d, SX_USERS_DELETE, "NOSUCHU", "", true, why, sizeof why) == -1);
+    CHECK(strstr(why, "NO SUCH USER") != NULL);
+
+    /* What the field holds is checked before a command line is made of it. */
+    CHECK(sx_users_act(d, SX_USERS_CREATE, "", "", false, why, sizeof why) == -1);
+    CHECK(why[0] != '\0');
+    CHECK(sx_users_act(d, SX_USERS_CREATE, "A,B", "", false, why, sizeof why) == -1);
+    CHECK(sx_users_act(d, SX_USERS_GIVE, "GUEST", "1,2", false, why, sizeof why) == -1);
+    CHECK(sx_users_rows(d, rows, 8) == 2);
+    sx_users_door_close(d);
+    world_down(&w);
+}
+
+/* Another user than SYSTEM: ndmonlib refuses, and the tool shows its text. */
+static void test_not_system(void)
+{
+    World w;
+    world_up(&w);
+    SxUsersDoor *d = sx_users_door_open(w.r, "GUEST", 0);
+    CHECK(d != NULL);
+    char why[512];
+    CHECK(sx_users_act(d, SX_USERS_CREATE, "SXNEW", "", false, why, sizeof why) == -1);
+    CHECK(strstr(why, "NOT AUTHORIZED") != NULL);
+    CHECK(sx_users_act(d, SX_USERS_DELETE, "SYSTEM", "", true, why, sizeof why) == -1);
+    CHECK(strstr(why, "NOT AUTHORIZED") != NULL);
+    sx_users_door_close(d);
+    world_down(&w);
+}
+
+/* The tool changes the whole system: its row is marked system, so its window wears the band. */
+static void test_program_row(void)
+{
+    const SxNativeProgram *p = sx_users_tool_program();
+    CHECK(p != NULL && p->system && strcmp(p->name, "Users") == 0);
+    CHECK(sx_users_door_open(NULL, "SYSTEM", 0) == NULL);
+    sx_users_door_close(NULL);
+}
+
+const TestCase usertool_tests[] = {
+    {"rows", test_rows},
+    {"actions", test_actions},
+    {"not_system", test_not_system},
+    {"program_row", test_program_row},
+    {NULL, NULL},
+};

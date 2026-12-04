@@ -1,0 +1,537 @@
+/*
+ * users_tool.c - "Users", SYSTEM's tool for the users (users_tool.h).
+ *
+ * SPDX-License-Identifier: GPL-2.0-only
+ * Copyright (C) 2026 RetroCore Labs
+ *
+ * This program is free software; you can redistribute it and/or modify it under the terms of
+ * the GNU General Public License version 2 as published by the Free Software Foundation.
+ * See the LICENSE file in the repository root.
+ */
+#include "users_tool.h"
+
+#include <stdio.h>
+#include <string.h>
+
+#include <SDL3/SDL.h>
+
+#include "console.h"
+#include "editdialogs.h"
+#include "mon_command.h"
+#include "mon_command_line.h"
+#include "mon_config.h"
+#include "wincalls.h"
+
+#define PRINTED_MAX 1024 /* what one command printed; the user commands print one line at most */
+#define LINE_MAX    96   /* the command line made from the fields */
+#define NAME_MAX    32   /* a user name: SINTRAN III takes 16 characters (CREATE-USER) */
+
+struct SxUsersDoor
+{
+    SxRunner *runner;
+    SxConsole *con;
+    SxSession *session;
+    /* What ndmonlib wrote to the session's console during the last command. Written on the
+     * kernel thread (console_out), read on the tool's thread after sx_kernel_call came back. */
+    char printed[PRINTED_MAX];
+    size_t printed_len;
+};
+
+/* ---- the door: a session of the tool's own ---- */
+
+/* Every text written to the tool's console is kept too (sx_console_set_output). On the writer's
+ * thread with the console's lock held: no waiting, no console calls. */
+static void console_out(void *ctx, const char *text, size_t len)
+{
+    SxUsersDoor *d = ctx;
+    const size_t room = sizeof d->printed - 1 - d->printed_len;
+    const size_t n = (len < room) ? len : room;
+    memcpy(d->printed + d->printed_len, text, n);
+    d->printed_len += n;
+    d->printed[d->printed_len] = '\0';
+}
+
+SxUsersDoor *sx_users_door_open(SxRunner *r, const char *user, uint32_t login)
+{
+    if (r == NULL || user == NULL)
+    {
+        return NULL;
+    }
+    SxUsersDoor *d = SDL_calloc(1, sizeof *d);
+    if (d == NULL)
+    {
+        return NULL;
+    }
+    d->runner = r;
+    d->con = sx_console_create();
+    if (d->con != NULL)
+    {
+        sx_console_set_output(d->con, console_out, d);
+        d->session = sx_session_create_plain(r, d->con, user, login);
+    }
+    if (d->session == NULL)
+    {
+        sx_users_door_close(d);
+        return NULL;
+    }
+    return d;
+}
+
+void sx_users_door_close(SxUsersDoor *d)
+{
+    if (d == NULL)
+    {
+        return;
+    }
+    if (d->session != NULL)
+    {
+        sx_session_destroy(d->runner, d->session);
+    }
+    if (d->con != NULL)
+    {
+        sx_console_set_output(d->con, NULL, NULL);
+        sx_console_destroy(d->con);
+    }
+    SDL_free(d);
+}
+
+/* ---- the actions ---- */
+
+/* The printed text on one line: CR and LF runs become one space, blanks at the ends cut. */
+static void one_line(const char *in, char *out, size_t n)
+{
+    size_t used = 0;
+    bool blank = true; /* no space at the start, none twice */
+    for (const char *p = in; *p != '\0' && used + 1 < n; p++)
+    {
+        const char ch = (*p == '\r' || *p == '\n') ? ' ' : *p;
+        if (ch == ' ' && blank)
+        {
+            continue;
+        }
+        blank = (ch == ' ');
+        out[used++] = ch;
+    }
+    while (used > 0 && out[used - 1] == ' ')
+    {
+        used--;
+    }
+    out[used] = '\0';
+}
+
+/* A field's text may become one parameter of a command line: not empty, no separator (comma,
+ * space), no control character. The commands themselves judge the rest. */
+static bool one_parameter(const char *text)
+{
+    if (text == NULL || text[0] == '\0')
+    {
+        return false;
+    }
+    for (const char *p = text; *p != '\0'; p++)
+    {
+        if (*p == ',' || *p == ' ' || (unsigned char)*p < 040u || *p == 0177)
+        {
+            return false;
+        }
+    }
+    return true;
+}
+
+/* Type the line through ndmonlib's command list, as the @ prompt does; what it printed or why it
+ * did not run goes into why. 0 when it was carried out and printed nothing (the user commands
+ * print nothing when they are done, lane 2 2026-12-03); -1 otherwise. */
+static int run_line(SxUsersDoor *d, const char *line, char *why, size_t whyn)
+{
+    MonCommandStep step;
+    memset(&step, 0, sizeof step);
+    d->printed_len = 0;
+    d->printed[0] = '\0';
+    const int rc = sx_session_line_begin(d->runner, d->session, line, &step);
+    if (rc == MON_COMMAND_ASK)
+    {
+        /* Every parameter was given; a question means the line was not taken as meant. */
+        char prompt[64];
+        one_line((step.prompt != NULL) ? step.prompt : "", prompt, sizeof prompt);
+        (void)sx_session_line_answer(d->runner, d->session, NULL, &step);
+        (void)snprintf(why, whyn, "%s: not done: it asked %s", line, prompt);
+        return -1;
+    }
+    if (rc == MON_COMMAND_NOT_SUPPORTED)
+    {
+        (void)snprintf(why, whyn, "%s: not done: %s", line, step.why);
+        return -1;
+    }
+    if (rc != MON_COMMAND_DONE)
+    {
+        (void)snprintf(why, whyn, "%s: not done: ndmonlib answered %d", line, rc);
+        return -1;
+    }
+    one_line(d->printed, why, whyn);
+    return (why[0] == '\0') ? 0 : -1;
+}
+
+int sx_users_act(SxUsersDoor *d, SxUsersAction a, const char *name, const char *pages,
+                 bool asked, char *why, size_t whyn)
+{
+    if (why == NULL || whyn == 0)
+    {
+        return -1;
+    }
+    why[0] = '\0';
+    if (d == NULL)
+    {
+        (void)snprintf(why, whyn, "no session for the commands");
+        return -1;
+    }
+    if (!one_parameter(name))
+    {
+        (void)snprintf(why, whyn, "Type a user name: letters, digits and -, no spaces or commas.");
+        return -1;
+    }
+    char upper[NAME_MAX];
+    (void)snprintf(upper, sizeof upper, "%s", name);
+    for (char *p = upper; *p != '\0'; p++)
+    {
+        *p = (char)SDL_toupper((unsigned char)*p);
+    }
+    char line[LINE_MAX];
+    switch (a)
+    {
+    case SX_USERS_CREATE:
+        (void)snprintf(line, sizeof line, "CREATE-USER %s", name);
+        if (run_line(d, line, why, whyn) != 0)
+        {
+            return -1;
+        }
+        (void)snprintf(why, whyn, "User %s created.", upper);
+        return 0;
+    case SX_USERS_DELETE:
+        if (!asked)
+        {
+            (void)snprintf(why, whyn, "Delete user %s? Its entry and its empty folder go.", upper);
+            return SX_USERS_ASK;
+        }
+        (void)snprintf(line, sizeof line, "DELETE-USER %s", name);
+        if (run_line(d, line, why, whyn) != 0)
+        {
+            return -1;
+        }
+        (void)snprintf(why, whyn, "User %s deleted.", upper);
+        return 0;
+    case SX_USERS_GIVE:
+        if (!one_parameter(pages))
+        {
+            (void)snprintf(why, whyn, "Type the number of pages to give, no spaces or commas.");
+            return -1;
+        }
+        (void)snprintf(line, sizeof line, "GIVE-USER-SPACE %s,%s", name, pages);
+        if (run_line(d, line, why, whyn) != 0)
+        {
+            return -1;
+        }
+        (void)snprintf(why, whyn, "User %s was given %s pages.", upper, pages);
+        return 0;
+    default:
+        (void)snprintf(why, whyn, "an unknown action");
+        return -1;
+    }
+}
+
+/* ---- the list ---- */
+
+typedef struct
+{
+    char (*rows)[SX_USERS_ROW_MAX];
+    size_t max;
+    size_t n;
+} RowsJob;
+
+/* A number of pages, or "?" when ndmonlib does not know it. */
+static void pages_text(int known, int64_t pages, char *out, size_t n)
+{
+    if (known == 1)
+    {
+        (void)snprintf(out, n, "%lld", (long long)pages);
+    }
+    else
+    {
+        (void)snprintf(out, n, "?");
+    }
+}
+
+/* On the kernel thread: the users in slot order (LIST-USERS's order, ndmonlib
+ * mon_command_line.c run_list_users), PACK-ONE's (directory 0) only. */
+static int rows_call(void *arg)
+{
+    RowsJob *j = arg;
+    char name[NAME_MAX];
+    unsigned dir = 0;
+    unsigned index = 0;
+    for (unsigned slot = 0; slot <= 255u && j->n < j->max; slot++)
+    {
+        for (size_t k = 0; j->n < j->max && mon_config_get_user_at(k, name, sizeof name); k++)
+        {
+            if (!mon_config_get_user_index(name, &dir, &index) || dir != 0u || index != slot)
+            {
+                continue;
+            }
+            int64_t reserved = 0;
+            char rtext[24];
+            const int known = mon_config_get_pages_reserved(name, &reserved);
+            pages_text(known, reserved, rtext, sizeof rtext);
+            /* The used pages: ndmonlib has no call that only reads them (mon_config.h has
+             * mon_config_change_pages_used, which writes), so they are shown as not known. */
+            const char *utext = "?";
+            for (char *p = name; *p != '\0'; p++)
+            {
+                *p = (char)SDL_toupper((unsigned char)*p);
+            }
+            (void)snprintf(j->rows[j->n], SX_USERS_ROW_MAX, "%-16.16s %9.9s %9.9s", name, rtext,
+                           utext);
+            j->n++;
+        }
+    }
+    return 0;
+}
+
+size_t sx_users_rows(SxUsersDoor *d, char rows[][SX_USERS_ROW_MAX], size_t max)
+{
+    RowsJob j = {rows, max, 0};
+    if (d == NULL || rows == NULL ||
+        sx_session_kernel_call(d->runner, d->session, rows_call, &j, NULL) != 0)
+    {
+        return 0;
+    }
+    return j.n;
+}
+
+void sx_users_row_name(const char *row, char *name, size_t n)
+{
+    if (name == NULL || n == 0)
+    {
+        return;
+    }
+    const size_t len = (row != NULL) ? strcspn(row, " ") : 0;
+    (void)snprintf(name, n, "%.*s", (int)len, (row != NULL) ? row : "");
+}
+
+/* ---- the window ---- */
+
+// clang-format off
+enum
+{
+    WIN_W = 560, WIN_H = 400,
+    HEAD_Y = 12, LIST_X = 12, LIST_Y = 32, LIST_W = 536, LIST_H = 200,
+    ROW1_Y = 244, ROW2_Y = 284, NOTE_Y = 324,
+    LABEL_W = 56, NAME_X = 70, NAME_W = 200, PAGES_LABEL_X = 290, PAGES_X = 350, PAGES_W = 100,
+    BUTTON_W = 110, BUTTON_GAP = 8,
+    ROWS_MAX = 256,
+    REFRESH_MS = 2000
+};
+// clang-format on
+
+/* The buttons, left to right: their texts and actions. */
+static const struct
+{
+    const char *text;
+    SxUsersAction action;
+} BUTTONS[] = {
+    {"Create", SX_USERS_CREATE}, {"Delete", SX_USERS_DELETE}, {"Give space", SX_USERS_GIVE}};
+#define BUTTON_COUNT (sizeof BUTTONS / sizeof BUTTONS[0])
+
+typedef struct
+{
+    SxCalls c;
+    SxRunner *runner;
+    SxUsersDoor *door;
+    uint32_t window;
+    uint32_t list;
+    uint32_t name;
+    uint32_t pages;
+    uint32_t button[BUTTON_COUNT];
+    uint32_t note;
+    char rows[ROWS_MAX][SX_USERS_ROW_MAX];
+    size_t row_count;
+} Tool;
+
+/* Put the rows in the list again when they changed. */
+static void refresh(Tool *t)
+{
+    static char rows[ROWS_MAX][SX_USERS_ROW_MAX]; /* the tool runs once at a time (most = 1) */
+    const size_t n = sx_users_rows(t->door, rows, ROWS_MAX);
+    if (n == t->row_count && memcmp(rows, t->rows, n * sizeof rows[0]) == 0)
+    {
+        return;
+    }
+    memcpy(t->rows, rows, n * sizeof rows[0]);
+    t->row_count = n;
+    sx_calls_clear_rows(&t->c, t->list);
+    for (size_t i = 0; i < n; i++)
+    {
+        sx_calls_add_row(&t->c, t->list, rows[i]);
+    }
+}
+
+/* A row was chosen: its name into the name field. */
+static void choose(Tool *t, uint32_t row)
+{
+    if (row < t->row_count)
+    {
+        char name[NAME_MAX];
+        sx_users_row_name(t->rows[row], name, sizeof name);
+        sx_calls_set_text(&t->c, t->name, name);
+    }
+}
+
+/* A button's action on the fields; Delete asks first. */
+static void act(Tool *t, SxUsersAction a)
+{
+    char name[NAME_MAX] = "";
+    char pages[24] = "";
+    char why[512] = "";
+    sx_calls_get_text(&t->c, t->name, name, sizeof name);
+    sx_calls_get_text(&t->c, t->pages, pages, sizeof pages);
+    int rc = sx_users_act(t->door, a, name, pages, false, why, sizeof why);
+    if (rc == SX_USERS_ASK)
+    {
+        static const char *const ASK[3] = {"Delete", "Cancel", NULL};
+        if (sx_dlg_ask(&t->c, "Delete a user", why, ASK) == 0)
+        {
+            (void)sx_users_act(t->door, a, name, pages, true, why, sizeof why);
+        }
+        else
+        {
+            (void)snprintf(why, sizeof why, "User %s: not deleted.", name);
+        }
+    }
+    sx_calls_set_text(&t->c, t->note, why);
+    refresh(t);
+}
+
+/* Make the window; false when a part of it was refused. */
+static bool make_window(Tool *t)
+{
+    t->window = sx_calls_open(&t->c, WIN_W, WIN_H, SX_WIN_FLAG_MINIMISE, "Users");
+    const uint32_t head = sx_calls_create(&t->c, SX_WIN_LABEL, t->window,
+                                          (SxRect){LIST_X, HEAD_Y, 0, 0},
+                                          "Name              Reserved      Used   (pages)");
+    t->list = sx_calls_create(&t->c, SX_WIN_LIST, t->window,
+                              (SxRect){LIST_X, LIST_Y, LIST_W, LIST_H}, "");
+    const uint32_t name_label = sx_calls_create(&t->c, SX_WIN_LABEL, t->window,
+                                                (SxRect){LIST_X, ROW1_Y + 4, LABEL_W, 0}, "Name:");
+    t->name = sx_calls_create(&t->c, SX_WIN_TEXT_FIELD, t->window,
+                              (SxRect){NAME_X, ROW1_Y, NAME_W, 0}, "");
+    const uint32_t pages_label = sx_calls_create(
+        &t->c, SX_WIN_LABEL, t->window, (SxRect){PAGES_LABEL_X, ROW1_Y + 4, LABEL_W, 0}, "Pages:");
+    t->pages = sx_calls_create(&t->c, SX_WIN_TEXT_FIELD, t->window,
+                               (SxRect){PAGES_X, ROW1_Y, PAGES_W, 0}, "");
+    for (size_t i = 0; i < BUTTON_COUNT; i++)
+    {
+        const int x = LIST_X + (int)i * (BUTTON_W + BUTTON_GAP);
+        t->button[i] = sx_calls_create(&t->c, SX_WIN_BUTTON, t->window,
+                                       (SxRect){x, ROW2_Y, BUTTON_W, 0}, BUTTONS[i].text);
+    }
+    t->note = sx_calls_create(&t->c, SX_WIN_LABEL, t->window, (SxRect){LIST_X, NOTE_Y, 0, 0},
+                              "Choose a user or type a name. The commands are SINTRAN's.");
+    bool ok = t->window != 0 && head != 0 && t->list != 0 && name_label != 0 && t->name != 0 &&
+              pages_label != 0 && t->pages != 0 && t->note != 0;
+    for (size_t i = 0; i < BUTTON_COUNT; i++)
+    {
+        ok = ok && t->button[i] != 0;
+    }
+    return ok;
+}
+
+static void tool_loop(Tool *t)
+{
+    if (!make_window(t))
+    {
+        return; /* refused; what was made is released with the program */
+    }
+    refresh(t);
+    sx_calls_timer(&t->c, REFRESH_MS); /* users made at the @ prompt show up too */
+    SxCallsEvent ev;
+    while (sx_calls_wait(&t->c, &ev)) /* false: the program is being stopped */
+    {
+        if (ev.window != t->window)
+        {
+            continue;
+        }
+        if (ev.kind == SX_WIN_EV_CLOSE)
+        {
+            break;
+        }
+        if (ev.kind == SX_WIN_EV_TIMER)
+        {
+            refresh(t);
+        }
+        else if ((ev.kind == SX_WIN_EV_VALUE || ev.kind == SX_WIN_EV_ROW) && ev.element == t->list)
+        {
+            choose(t, ev.value);
+        }
+        else if (ev.kind == SX_WIN_EV_ENTER && ev.element == t->pages)
+        {
+            act(t, SX_USERS_GIVE);
+        }
+        for (size_t i = 0; ev.kind == SX_WIN_EV_CLICK && i < BUTTON_COUNT; i++)
+        {
+            if (ev.element == t->button[i])
+            {
+                act(t, BUTTONS[i].action);
+            }
+        }
+    }
+    sx_calls_close(&t->c, t->window);
+}
+
+static void tool_destroy(void *program)
+{
+    Tool *t = program;
+    if (t != NULL)
+    {
+        sx_users_door_close(t->door);
+        SDL_free(t);
+    }
+}
+
+static void *tool_create(SxProgram *p, void *host)
+{
+    SxRunner *r = host;
+    Tool *t = (r != NULL) ? SDL_calloc(1, sizeof *t) : NULL;
+    if (t == NULL)
+    {
+        return NULL;
+    }
+    t->runner = r;
+    t->door = sx_users_door_open(r, p->user, p->session);
+    if (t->door == NULL)
+    {
+        tool_destroy(t);
+        return NULL;
+    }
+    return t;
+}
+
+static void tool_run(void *program, SxProgram *p)
+{
+    Tool *t = program;
+    t->c.w = sx_procs_win(p->procs);
+    t->c.number = p->number;
+    t->c.mem = sx_proc_memory(p->procs, p->number, &t->c.memory);
+    t->c.who = "Users";
+    t->c.box_flags = SX_WIN_FLAG_SYSTEM; /* its question in the system's box, with its band */
+    tool_loop(t);
+}
+
+const SxNativeProgram *sx_users_tool_program(void)
+{
+    static const SxNativeProgram ROW = {.name = "Users",
+                                        .what = "native program, MON 175B",
+                                        .memory_size = SX_CALLS_MEMORY,
+                                        .most = 1,
+                                        .system = true, /* it changes the whole system */
+                                        .create = tool_create,
+                                        .run = tool_run,
+                                        .destroy = tool_destroy};
+    return &ROW;
+}

@@ -29,6 +29,7 @@
 #include "files.h"
 #include "service_file.h"
 #include "services_tool.h"
+#include "users_tool.h"
 #include "wincall.h"
 #include "windemo.h"
 #include "drawdemo.h"
@@ -2562,7 +2563,8 @@ static bool subsystems_up(void)
            sx_native_add(s_subsystems, sx_logout_question_program(), &s_logout.answer) == 0 &&
            sx_native_add(s_subsystems, sx_shutdown_question_program(), &s_shutdown.answer) == 0 &&
            sx_native_add(s_subsystems, sx_service_question_program(), &s_svc_ask.answer) == 0 &&
-           sx_native_add(s_subsystems, sx_services_tool_program(), &s_svc_host) == 0;
+           sx_native_add(s_subsystems, sx_services_tool_program(), &s_svc_host) == 0 &&
+           sx_native_add(s_subsystems, sx_users_tool_program(), s_runner) == 0;
 }
 
 /* The task lines of the machines: one a subsystem that has any. */
@@ -2637,6 +2639,15 @@ static void menu_services(SxWm *wm, int *next_number)
     (void)start_native(sx_services_tool_program(), "");
 }
 
+/* Users, SYSTEM's tool for the users (users_tool.h): CREATE-USER, DELETE-USER and
+ * GIVE-USER-SPACE as typed at the @ prompt; its menu row is SYSTEM's only. */
+static void menu_users(SxWm *wm, int *next_number)
+{
+    (void)wm;
+    (void)next_number;
+    (void)start_native(sx_users_tool_program(), "");
+}
+
 /* The rows for the log-in session. */
 static void menu_lock(SxWm *wm, int *next_number)
 {
@@ -2683,6 +2694,7 @@ static const MenuEntry MENU[] = {
     {"Drawing demo", menu_drawing_demo, false, false},
     {"Task manager", menu_task_manager, false, false},
     {"Services", menu_services, false, true},
+    {"Users", menu_users, false, true},
     {"Change password", menu_change_password, true, false},
     {"Lock", menu_lock, false, false},
     {"Logout", menu_logout, false, false},
