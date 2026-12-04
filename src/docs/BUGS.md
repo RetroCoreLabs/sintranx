@@ -700,3 +700,10 @@ prompt after the line is done, which wakes the wait. Test: `test_nd100_reads_key
 after, and the five ssh tests passed in later runs. The failing run was made without
 `--output-on-failure`, so its message was not kept; the cause is not known. The next time it fails,
 keep the output (`ctest -R ssh_app --output-on-failure`) and read what the test was waiting for.
+
+Seen again in CI run 47431170134 (commit 2193586, 2026-12-04), output kept: test_ssh_app.py
+`shut_down`, the check `the line ends in order: 255`. Both ssh users had got the text `sintranx is
+shutting down.`, but one ssh client then exited with code 255 (the connection dropped without an
+orderly close) instead of 0. So the race is in how the shutdown closes an ssh channel, not in the
+login. Not yet found: whether the server closes the socket before it sends the channel's exit status
+and close.
