@@ -1,0 +1,58 @@
+#!/bin/sh
+# init - first and only program of the test image. Loads the drivers, brings up the network
+# for QEMU's user networking, then runs sintranx on /sxroot as the only program. When sintranx
+# ends with exit 0 (Shutdown) the machine powers off; any other end (a crash, a signal) is
+# written to the serial port and sintranx is started again. With sxtest=input on the kernel
+# command line it runs inputtest once instead.
+mount -t proc proc /proc
+mount -t sysfs sys /sys
+mount -t devtmpfs dev /dev
+mkdir -p /dev/pts /run/udev
+echo "INIT: loading drivers"
+for m in virtio_gpu psmouse virtio_net usbhid hid_generic; do
+    modprobe "$m" 2>&1 | head -2
+done
+sleep 2
+# Norwegian keyboard layout for the console (made by build-image.sh).
+loadkmap < /no.bmap 2>&1 && echo "INIT: keymap no-latin1"
+echo "INIT: /dev/dri:"
+ls /dev/dri 2>&1
+
+# QEMU user networking: the guest is 10.0.2.15, the gateway 10.0.2.2. The host reaches the
+# MCP server through a port forward (hostfwd) to guest port 5800.
+ip link set lo up
+if ip link set eth0 up 2>/dev/null; then
+    ip addr add 10.0.2.15/24 dev eth0
+    ip route add default via 10.0.2.2
+    echo "INIT: network eth0 10.0.2.15"
+else
+    echo "INIT: no network card"
+fi
+
+export SDL_VIDEO_DRIVER=kmsdrm
+export LD_LIBRARY_PATH=/usr/lib/x86_64-linux-gnu
+if grep -q "sxtest=input" /proc/cmdline; then
+    echo "INIT: starting inputtest (60 s; type keys and move the mouse in the QEMU window)"
+    /inputtest
+    echo "INIT: inputtest ended (exit $?), powering off"
+    poweroff -f
+fi
+
+cd /sxroot || poweroff -f
+start=0
+while :; do
+    start=$((start + 1))
+    echo "INIT: starting sintranx on /sxroot (start $start)"
+    # The MCP server listens on all addresses here: this machine is closed, and the only way
+    # in is the host's port forward.
+    /sintranx --root /sxroot --mcp-address 0.0.0.0
+    code=$?
+    if [ "$code" -eq 0 ]; then
+        echo "INIT: sintranx ended normally (exit 0), powering off"
+        break
+    fi
+    echo "INIT: sintranx stopped with exit $code, restart $start in 2 s"
+    sleep 2
+done
+sync
+poweroff -f

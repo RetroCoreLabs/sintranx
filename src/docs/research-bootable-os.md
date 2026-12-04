@@ -52,6 +52,24 @@ The PC boots a small Linux kernel; its first and only program is sintranx. No de
 
 Limits: none of note. Linux supports almost every graphics card, disc and network card.
 
+### Result, 2026-12-04 (QEMU, test image in `research/bootable-linux/`)
+
+- A boot image of Ubuntu's kernel, busybox, sintranx and a copy of the SINTRAN root starts
+  sintranx as the only program, about 10 s after power-on, on KMSDRM with QEMU's virtio-gpu.
+  The start script restarts sintranx when it stops with an error and powers the machine off when
+  it ends normally.
+- Proved without a window, through the MCP server (forwarded from host port 5880): log-in as
+  SYSTEM, a terminal, `WHO-IS-ON` answered with the two SYSTEM sessions, `tasks_list` showed the
+  SINTRAN core, both machines and the MCP server; `shutdown` powered the virtual machine off and
+  QEMU ended by itself.
+- **The input risk above did not show up**: keys typed through QEMU's own monitor (`sendkey`)
+  reached the sintranx terminal (`LIST-FILES` and its `FILE NAME:` prompt on the screen read
+  through MCP); the mouse had already worked in an earlier test.
+- For this, sintranx gained `--mcp-address A` (the MCP server on another address than
+  127.0.0.1; used as 0.0.0.0 only inside the closed virtual machine).
+- Still open: a crash restart has not been seen; files written live in memory and are lost at
+  power-off (no disc yet); real hardware not tried.
+
 ## Way B: a unikernel
 
 A unikernel is a kernel built as a library: the program and the kernel become one bootable image,
