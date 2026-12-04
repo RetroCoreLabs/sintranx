@@ -1,2 +1,10 @@
-CREATE-USER
-USER NAME: 
+TERMINAL
+    INDEX   START-CODE    PROGRAM    VERSION
+      0B       2B         NKSERV     C02 September 26, 1988
+      1B       0B         NKNAME     C02 September 22, 1988
+      2B       2B         PROMAN     C02 September 26, 1988
+      3B       0B         EVMESG     ?
+      4B       2B         BOPCOM     VERSION C02 SEPTEMBER 22, 1988
+      5B       2B         MTSERV     MTAD-SERVER. B03 September 28, 1988 
+
+@

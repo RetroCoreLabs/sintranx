@@ -114,3 +114,43 @@ The echo of each line is always exactly as typed (lower case stays lower case in
   CREATE-USER's refusal is a separate check after `USER NAME:`, with its own text.
 - **S35:** the word given to `mon_command_program`'s `"NAME"` message, and every name that the commands
   pass to the file layer, would be the capitals form; the echo stays as typed.
+
+## 4. File numbering (the FILE number of a new file; S40 item 5)
+
+Measured 2026-12-04 on lane 2 the same way (`tools/bak_compare.py lane2`), user LANE2 with one start
+file A:SYMB. The corpus was a measurement only and is not kept in `tests/bak-corpus`; its lines and
+what LIST-FILES ,TERMINAL printed after them, in order:
+
+| Lines typed | FILE numbers listed after |
+|-------------|---------------------------|
+| CR-FI B:SYMB,0; CR-FI C:SYMB,0; CR-FI D:SYMB,0 | 0 A, 1 B, 2 C, 3 D |
+| DEL-FI C:SYMB | 0 A, 1 B, 3 D |
+| CR-FI E:SYMB,0 | 0 A, 1 B, 2 E, 3 D |
+| DEL-FI B:SYMB; DEL-FI D:SYMB | 0 A, 2 E |
+| CR-FI F:SYMB,0 | 0 A, 1 F, 2 E |
+| CR-FI G:SYMB,0 | 0 A, 1 F, 2 E, 3 G |
+| DEL-FI G:SYMB; CR-FI H:SYMB,0 | 0 A, 1 F, 2 E, 3 H |
+| COPY-FILE I:SYMB,A:SYMB | no change: COPY-FILE printed `"I:SYMB"` and `NO SUCH FILE NAME` (the copy does not make its destination) |
+| CR-FI J:DATA,0; CR-FI E:DATA,0 | 0 A, 1 F, 2 E, 3 H, 4 J:DATA, 5 E:DATA |
+| DEL-FI A:SYMB; CR-FI K:SYMB,0 | 0 K, 1 F, 2 E, 3 H, 4 J:DATA, 5 E:DATA |
+
+### 4.1 Conclusions
+
+- **Proven:** a new file gets the LOWEST free FILE number in the user's directory, also 0 and also a
+  number freed by a delete just before.
+- **Proven:** a delete frees its number and changes no other file's number; SINTRAN does not renumber.
+- **Proven:** LIST-FILES lists in FILE-number order, not in name order and not in the order the files
+  were made.
+- **Proven:** the same name with another type (E:SYMB, E:DATA) is a file of its own with its own number.
+- **Proven:** COPY-FILE to a name that does not exist is refused with `NO SUCH FILE NAME` and makes nothing.
+- seventh.corpus lines 10 and 18 follow from this: `copy-file lowc:symb,a:symb` made nothing, so MIXED
+  (made second) is 2 and QANS 3; after QANS is deleted MIXED keeps 2. Lane 2 did NOT renumber there.
+- **Open:** numbers above 5, and whether the rule holds when a directory's file table spans more than
+  one block. Not measured.
+
+### 4.2 What this means for ndmonlib (not changed in this task)
+
+ndmonlib must keep each file's FILE number with its directory entry (the `.xat` record) from the
+moment the file is made, give a new file the lowest free number of that user, and list in number
+order. sintranx today lists seventh's files as QANS 2, MIXED 3 and keeps MIXED at 3 after the delete,
+so its number does not follow this rule.

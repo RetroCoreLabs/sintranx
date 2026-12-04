@@ -509,10 +509,23 @@ pass. What still differs, each a separate cause:
 2. **Commands not carried out**: LIST-RT-DESCRIPTION (all users, lane 2 `ILLEGAL PARAMETER`), and for
    RT/SYSTEM, who pass the class: RT, LIST-RT-PROGRAMS, LIST-RT-ACCOUNT, LIST-INITIAL-COMMANDS,
    GET-ERROR-DEVICE, LIST-SERVERS print `not in sintranx yet`.
-3. **fourth.corpus fault** (lines 03, 05, 07): the line after an `OUTPUT FILE:` question is the answer on
-   lane 2 (`NO SUCH FILE NAME`), so those expected outputs are not command outputs; WHO-IS-ON as SYSTEM
-   prints the list in sintranx. The corpus needs those questions answered (ESC) before the next command.
-4. **fourth: extra file `SSH.SRVC`** in SYSTEM's folder after the run (sintranx's own file, not on lane 2).
-5. **seventh lines 10, 18 - object index order**: lane 2 gave MIXED:SYMB index 2, QANS:SYMB 3 (QANS made
-   later via the question); sintranx gives QANS 2, MIXED 3. And after QANS was deleted, lane 2 renumbers
-   (MIXED shown as FILE 2), sintranx keeps FILE 3. Which numbering rule SINTRAN uses is not measured.
+3. **fourth.corpus fault** - FIXED 2026-12-04: each OUTPUT FILE: question (LIST-RT-PROGRAMS,
+   LIST-INITIAL-COMMANDS, LIST-SERVERS) is now answered on purpose with a `LINE TERMINAL` right after
+   it, and `fourth.expected` was recorded again on lane 2 (13 lines). What is left in fourth is item 2
+   (the commands not carried out, now with their real lane-2 output: the RT program list, the initial
+   commands, the server list, ERROR DEVICE: 1, the RT-ACCOUNT file error), item 1 (WHO-IS-ON, line 10)
+   and item 4. `fifth.corpus` (user RT) has the same unanswered-question fault (the line after
+   LIST-RT-PROGRAMS) and was not changed.
+4. **fourth: extra file `SSH.SRVC`** in SYSTEM's folder after the run. Cause found: sintranx itself
+   makes `(SYSTEM)SSH:SRVC` at every boot on a root that has none (`net/ssh_begin.c`
+   `service_record`, called through `sx_ssh_service_add` in `app/main.c`), so the harness's fresh
+   root has it before the first line is typed. Lane 2's pack has no such file. Not fixed: no sintranx
+   option or harness step exists that starts the app without making it; an equal start state needs
+   either a way to start sintranx without writing its service records, or the record kept outside
+   SYSTEM's user folder. That is a choice for the owner.
+5. **seventh lines 10, 18 - FILE numbers**: lane 2 gave MIXED:SYMB 2, QANS:SYMB 3, and MIXED kept 2
+   after QANS was deleted; sintranx gives QANS 2, MIXED 3 and keeps 3. Measured on lane 2
+   (measurements-command-class-and-case.md section 4): a new file gets the lowest free FILE number of
+   the user, a delete frees its number and renumbers nothing, LIST-FILES lists in number order. (The
+   earlier note here that lane 2 renumbers was wrong.) The fix belongs in ndmonlib: keep the number
+   with the file's entry, lowest free number at create. ndmonlib was not changed.
