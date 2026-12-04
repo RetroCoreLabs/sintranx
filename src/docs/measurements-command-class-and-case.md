@@ -115,7 +115,7 @@ The echo of each line is always exactly as typed (lower case stays lower case in
 - **S35:** the word given to `mon_command_program`'s `"NAME"` message, and every name that the commands
   pass to the file layer, would be the capitals form; the echo stays as typed.
 
-## 4. File numbering (the FILE number of a new file; S40 item 5)
+## 4. File numbering (the FILE number of a new file; S41 item 5)
 
 Measured 2026-12-04 on lane 2 the same way (`tools/bak_compare.py lane2`), user LANE2 with one start
 file A:SYMB. The corpus was a measurement only and is not kept in `tests/bak-corpus`; its lines and
