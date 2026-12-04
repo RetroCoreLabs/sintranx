@@ -220,12 +220,12 @@ static void test_keyboard_user_text(void)
     SxKeyboardUser u;
     sx_keyboard_user_defaults(&u);
     CHECK(!u.has_language && u.language == SX_KEYBOARD_DEFAULT);
-    CHECK(u.keys.alt[0] == RT_KEYMAP_DEFAULT && u.keys.alt[RT_KEYMAP_SLOTS - 1] == RT_KEYMAP_DEFAULT);
+    CHECK(u.keys.key[0] == RT_KEYMAP_DEFAULT && u.keys.key[RT_KEYMAP_SLOTS - 1] == RT_KEYMAP_DEFAULT);
     static const char TEXT[] = "LANGUAGE=sv\r\nalt.H = G54\r\nALT.S=none\r\n";
     CHECK(sx_keyboard_user_text(TEXT, strlen(TEXT), &u, why, sizeof why) == 0);
     CHECK(u.has_language && u.language == RT_LANG_SWEDISH);
-    CHECK(u.keys.alt[0] == rt_keys_find_name("SLUTT") && u.keys.alt[1] == RT_KEYMAP_NONE);
-    CHECK(u.keys.alt[2] == RT_KEYMAP_DEFAULT);
+    CHECK(u.keys.key[0] == rt_keys_find_name("SLUTT") && u.keys.key[1] == RT_KEYMAP_NONE);
+    CHECK(u.keys.key[2] == RT_KEYMAP_DEFAULT);
     RtLanguage l = RT_LANG_NORWEGIAN;
     CHECK(sx_keyboard_setting_text(TEXT, strlen(TEXT), &l, why, sizeof why) == 0 &&
           l == RT_LANG_SWEDISH);
@@ -236,7 +236,7 @@ static void test_keyboard_user_text(void)
         sx_keyboard_user_defaults(&v);
         why[0] = '\0';
         CHECK(sx_keyboard_user_text(BAD[i], strlen(BAD[i]), &v, why, sizeof why) == -1);
-        CHECK(why[0] != '\0' && v.keys.alt[0] == RT_KEYMAP_DEFAULT);
+        CHECK(why[0] != '\0' && v.keys.key[0] == RT_KEYMAP_DEFAULT);
     }
     /* Written back: LANGUAGE= when set, then only the slots that differ from the library. */
     char out[SX_KEYBOARD_SETTING_MAX];
@@ -246,7 +246,7 @@ static void test_keyboard_user_text(void)
     sx_keyboard_user_defaults(&back);
     CHECK(sx_keyboard_user_text(out, (size_t)n, &back, why, sizeof why) == 0);
     CHECK(back.has_language == u.has_language && back.language == u.language);
-    CHECK(memcmp(back.keys.alt, u.keys.alt, sizeof u.keys.alt) == 0); /* not the padding */
+    CHECK(memcmp(back.keys.key, u.keys.key, sizeof u.keys.key) == 0); /* not the padding */
     sx_keyboard_user_defaults(&u);
     CHECK(sx_keyboard_user_format(&u, out, sizeof out) == 0 && out[0] == '\0');
     CHECK(sx_keyboard_user_format(&back, out, 4) == -1);
@@ -262,11 +262,11 @@ static void test_keyboard_user_file(void)
     SxKeyboardUser u;
     sx_keyboard_user_defaults(&u);
     CHECK(sx_keyboard_user_load(w.k, "GUEST", &u, why, sizeof why) == 0); /* none */
-    CHECK(u.keys.alt[0] == RT_KEYMAP_DEFAULT && !u.has_language);
+    CHECK(u.keys.key[0] == RT_KEYMAP_DEFAULT && !u.has_language);
     SxConsole *con = sx_console_create();
     SxSession *s = sx_session_create_plain(w.r, con, "GUEST", 0);
     CHECK(s != NULL);
-    u.keys.alt[0] = rt_keys_find_name("SLUTT");
+    u.keys.key[0] = rt_keys_find_name("SLUTT");
     CHECK(sx_keyboard_user_save(w.r, s, "GUEST", &u, why, sizeof why) == 0);
     if (why[0] != '\0')
     {
@@ -275,17 +275,17 @@ static void test_keyboard_user_file(void)
     SxKeyboardUser back;
     sx_keyboard_user_defaults(&back);
     CHECK(sx_keyboard_user_load(w.k, "GUEST", &back, why, sizeof why) == 0);
-    CHECK(back.keys.alt[0] == rt_keys_find_name("SLUTT"));
-    u.keys.alt[0] = RT_KEYMAP_DEFAULT;
-    u.keys.alt[3] = RT_KEYMAP_NONE;
+    CHECK(back.keys.key[0] == rt_keys_find_name("SLUTT"));
+    u.keys.key[0] = RT_KEYMAP_DEFAULT;
+    u.keys.key[3] = RT_KEYMAP_NONE;
     CHECK(sx_keyboard_user_save(w.r, s, "GUEST", &u, why, sizeof why) == 0);
     sx_keyboard_user_defaults(&back);
     CHECK(sx_keyboard_user_load(w.k, "GUEST", &back, why, sizeof why) == 0);
-    CHECK(back.keys.alt[0] == RT_KEYMAP_DEFAULT && back.keys.alt[3] == RT_KEYMAP_NONE);
+    CHECK(back.keys.key[0] == RT_KEYMAP_DEFAULT && back.keys.key[3] == RT_KEYMAP_NONE);
     put(&w, "GUEST/KEYBOARD.SXCF.xat", "{\"rights\": 3103}\n"); /* public write: refused */
     sx_keyboard_user_defaults(&back);
     CHECK(sx_keyboard_user_load(w.k, "GUEST", &back, why, sizeof why) == -1);
-    CHECK(strstr(why, "may change it") != NULL && back.keys.alt[3] == RT_KEYMAP_DEFAULT);
+    CHECK(strstr(why, "may change it") != NULL && back.keys.key[3] == RT_KEYMAP_DEFAULT);
     CHECK(sx_keyboard_user_load(w.k, NULL, &back, why, sizeof why) == -1);
     sx_session_destroy(w.r, s);
     sx_console_destroy(con);

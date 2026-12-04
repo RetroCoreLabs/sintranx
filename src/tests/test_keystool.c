@@ -28,11 +28,28 @@ static void test_slot_rows(void)
     CHECK(sx_keys_slot_rows(&map, s_rows, 512) == RT_KEYMAP_SLOTS);
     CHECK(strncmp(s_rows[0], "Alt+H ", 6) == 0 && strstr(s_rows[0], "HJELP") != NULL);
     CHECK(strstr(s_rows[0], "(changed)") == NULL);
-    map.alt[0] = rt_keys_find_name("SLUTT");
-    map.alt[1] = RT_KEYMAP_NONE;
+    map.key[0] = rt_keys_find_name("SLUTT");
+    map.key[1] = RT_KEYMAP_NONE;
     CHECK(sx_keys_slot_rows(&map, s_rows, 512) == RT_KEYMAP_SLOTS);
     CHECK(strstr(s_rows[0], "SLUTT") != NULL && strstr(s_rows[0], "(changed)") != NULL);
     CHECK(strstr(s_rows[1], "none") != NULL && strstr(s_rows[1], "(changed)") != NULL);
+    /* The plain slots after the ALT slots (rt_keymap_slots): "Home" alone sends a key at the
+     * start; set to SLUTT it says so and is marked changed. */
+    int count = 0;
+    const RtKeymapSlot *slots = rt_keymap_slots(&count);
+    int home = -1;
+    for (int i = 0; i < count; i++)
+    {
+        if (slots[i].mods == 0u && strcmp(slots[i].name, "Home") == 0)
+        {
+            home = i;
+        }
+    }
+    CHECK(home > 1 && strncmp(s_rows[home], "Home ", 5) == 0);
+    CHECK(strstr(s_rows[home], "(changed)") == NULL && strstr(s_rows[home], "none") == NULL);
+    map.key[home] = rt_keys_find_name("SLUTT");
+    (void)sx_keys_slot_rows(&map, s_rows, 512);
+    CHECK(strstr(s_rows[home], "SLUTT") != NULL && strstr(s_rows[home], "(changed)") != NULL);
     CHECK(sx_keys_slot_rows(&map, s_rows, 3) == 3);
     CHECK(sx_keys_slot_rows(NULL, s_rows, 512) == 0);
 }
@@ -51,11 +68,11 @@ static void test_choices(void)
     rt_keymap_defaults(&map);
     const int slutt = rt_keys_find_name("SLUTT");
     CHECK(sx_keys_choose(&map, 0, (size_t)slutt + SX_KEYS_CHOICE_FIRST_KEY) == 0);
-    CHECK(map.alt[0] == slutt && map.alt[1] == RT_KEYMAP_DEFAULT);
-    CHECK(sx_keys_choose(&map, 0, 1) == 0 && map.alt[0] == RT_KEYMAP_NONE);
-    CHECK(sx_keys_choose(&map, 0, 0) == 0 && map.alt[0] == RT_KEYMAP_DEFAULT);
+    CHECK(map.key[0] == slutt && map.key[1] == RT_KEYMAP_DEFAULT);
+    CHECK(sx_keys_choose(&map, 0, 1) == 0 && map.key[0] == RT_KEYMAP_NONE);
+    CHECK(sx_keys_choose(&map, 0, 0) == 0 && map.key[0] == RT_KEYMAP_DEFAULT);
     CHECK(sx_keys_choose(&map, RT_KEYMAP_SLOTS, 0) == -1);
-    CHECK(sx_keys_choose(&map, 0, n) == -1 && map.alt[0] == RT_KEYMAP_DEFAULT);
+    CHECK(sx_keys_choose(&map, 0, n) == -1 && map.key[0] == RT_KEYMAP_DEFAULT);
     CHECK(sx_keys_choose(NULL, 0, 0) == -1);
 }
 
@@ -70,7 +87,7 @@ static void test_help_rows(void)
     const int slutt = rt_keys_find_name("SLUTT");
     CHECK(slutt >= 0 && strstr(s_rows[slutt], "SLUTT") != NULL);
     CHECK(strstr(s_rows[slutt], "Alt+S") != NULL);
-    map.alt[1] = RT_KEYMAP_NONE; /* Alt+S */
+    map.key[1] = RT_KEYMAP_NONE; /* Alt+S */
     (void)sx_keys_help_rows(&map, RT_LANG_NORWEGIAN, s_rows, 512);
     CHECK(strstr(s_rows[slutt], "Alt+S") == NULL);
     CHECK(sx_keys_help_rows(&map, RT_LANG_NORWEGIAN, s_rows, 2) == 2);

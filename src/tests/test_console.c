@@ -500,8 +500,8 @@ static void test_console_keymap(void)
     CHECK(n > 0 && got == (size_t)n);
     RtKeymap map;
     rt_keymap_defaults(&map);
-    map.alt[0] = slutt;          /* slot 0 is Alt+H (rt_keymap_slots) */
-    map.alt[1] = RT_KEYMAP_NONE; /* slot 1 is Alt+S */
+    map.key[0] = slutt;          /* slot 0 is Alt+H (rt_keymap_slots) */
+    map.key[1] = RT_KEYMAP_NONE; /* slot 1 is Alt+S */
     CHECK(rt_keymap_slots(NULL)[0].host == 'H' && rt_keymap_slots(NULL)[1].host == 'S');
     sx_console_set_keymap(c, &map);
     n = tdv_code_bytes(slutt, want, sizeof want);
@@ -515,6 +515,65 @@ static void test_console_keymap(void)
     sx_console_set_keymap(c, NULL);
     n = tdv_code_bytes(rt_keymap_alt(NULL, 'S', false), want, sizeof want);
     CHECK(n > 0 && alt_bytes(c, 'S', keys, 16) == (size_t)n);
+    sx_console_destroy(c);
+}
+
+/* The bytes a host key alone (or with SHIFT) sends while a program runs. */
+static size_t plain_bytes(SxConsole *c, int host, unsigned mods, uint16_t *keys, size_t cap)
+{
+    while (sx_console_poll_key(c) >= 0)
+    {
+    }
+    (void)sx_console_host_key(c, host, mods, -1);
+    return sx_console_peek_keys(c, keys, cap);
+}
+
+/* The bytes of a TDV key pressed alone in the console's modes (rt_keys_tdv_press). */
+static int tdv_press_bytes(int key, uint8_t *out, size_t cap)
+{
+    RtState st;
+    RtTerm *ref = reference_term(RT_MODEL_TDV2200, "", 0);
+    rt_term_state(ref, &st);
+    const RtKeyModes modes = rt_keys_modes(&st, RT_LANG_NORWEGIAN);
+    const int n = rt_keys_tdv_press(key, 0u, &modes, out, cap);
+    rt_term_destroy(ref);
+    return n;
+}
+
+/* The plain slots of the user's map (rt_keymap_plain): Home set to SLUTT sends SLUTT's bytes,
+ * Shift+F1 set to none sends nothing, an unchanged Home sends what the library gives it. */
+static void test_console_plain_keymap(void)
+{
+    SxConsole *c = sx_console_create();
+    sx_console_set_bytes_only(c, true);
+    uint16_t keys[16];
+    uint8_t want[RT_KEYS_MAX];
+    uint8_t lib[RT_KEYS_MAX];
+    RtState st;
+    RtTerm *ref = reference_term(RT_MODEL_TDV2200, "", 0);
+    rt_term_state(ref, &st);
+    const RtKeyModes modes = rt_keys_modes(&st, RT_LANG_NORWEGIAN);
+    const RtKeyPress home = rt_keys_tdv_host(RT_HOST_HOME, 0u, &modes, lib, sizeof lib);
+    const RtKeyPress f1 = rt_keys_tdv_host(RT_HOST_F1, RT_MOD_SHIFT, &modes, want, sizeof want);
+    rt_term_destroy(ref);
+    CHECK(home.bytes > 0 && plain_bytes(c, RT_HOST_HOME, 0u, keys, 16) == (size_t)home.bytes);
+    CHECK(f1.bytes > 0 && plain_bytes(c, RT_HOST_F1, RT_MOD_SHIFT, keys, 16) == (size_t)f1.bytes);
+    RtKeymap map;
+    rt_keymap_defaults(&map);
+    const int slutt = rt_keys_find_name("SLUTT");
+    CHECK(rt_keymap_take(&map, "key.Home", "SLUTT") == 0);
+    CHECK(rt_keymap_take(&map, "key.Shift+F1", "none") == 0);
+    sx_console_set_keymap(c, &map);
+    const int n = tdv_press_bytes(slutt, want, sizeof want);
+    const size_t got = plain_bytes(c, RT_HOST_HOME, 0u, keys, 16);
+    CHECK(n > 0 && got == (size_t)n);
+    for (size_t i = 0; n > 0 && i < got && i < (size_t)n; i++)
+    {
+        CHECK(keys[i] == want[i]);
+    }
+    CHECK(plain_bytes(c, RT_HOST_F1, RT_MOD_SHIFT, keys, 16) == 0);
+    sx_console_set_keymap(c, NULL);
+    CHECK(plain_bytes(c, RT_HOST_HOME, 0u, keys, 16) == (size_t)home.bytes);
     sx_console_destroy(c);
 }
 
@@ -620,6 +679,7 @@ const TestCase console_tests[] = {
     {"console_vk_at_prompt", test_console_vk_at_prompt},
     {"console_language", test_console_language},
     {"console_keymap", test_console_keymap},
+    {"console_plain_keymap", test_console_plain_keymap},
     {"console_selection", test_console_selection},
     {"console_paste", test_console_paste},
     {"console_pixels", test_console_pixels},

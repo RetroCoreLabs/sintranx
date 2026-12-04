@@ -44,11 +44,24 @@ size_t sx_keys_slot_rows(const RtKeymap *map, char rows[][SX_KEYS_ROW_MAX], size
     for (int i = 0; i < count && n < max; i++)
     {
         char key[96];
-        char name[24];
-        key_text(rt_keymap_alt(map, slots[i].host, false), RT_LANG_NORWEGIAN, key, sizeof key);
-        (void)snprintf(name, sizeof name, "Alt+%s", slots[i].name);
-        (void)snprintf(rows[n], SX_KEYS_ROW_MAX, "%-14s %s%s", name, key,
-                       (map->alt[i] != RT_KEYMAP_DEFAULT) ? "  (changed)" : "");
+        /* An ALT slot: the key rt_keymap_alt gives. A plain slot (Home, F1, Shift+F1 ...): the
+         * user's key, or when unchanged the key it has at the start (rt_keymap_first). */
+        int sent = 0;
+        if ((slots[i].mods & RT_MOD_ALT) != 0u)
+        {
+            sent = rt_keymap_alt(map, slots[i].host, false);
+        }
+        else
+        {
+            sent = rt_keymap_plain(map, slots[i].host, slots[i].mods);
+            if (sent == RT_KEYMAP_DEFAULT)
+            {
+                sent = rt_keymap_first(i);
+            }
+        }
+        key_text(sent, RT_LANG_NORWEGIAN, key, sizeof key);
+        (void)snprintf(rows[n], SX_KEYS_ROW_MAX, "%-14s %s%s", slots[i].name, key,
+                       (map->key[i] != RT_KEYMAP_DEFAULT) ? "  (changed)" : "");
         n++;
     }
     return n;
@@ -86,15 +99,15 @@ int sx_keys_choose(RtKeymap *map, int slot, size_t choice)
     }
     if (choice == SX_KEYS_CHOICE_DEFAULT)
     {
-        map->alt[slot] = RT_KEYMAP_DEFAULT;
+        map->key[slot] = RT_KEYMAP_DEFAULT;
     }
     else if (choice == SX_KEYS_CHOICE_NONE)
     {
-        map->alt[slot] = RT_KEYMAP_NONE;
+        map->key[slot] = RT_KEYMAP_NONE;
     }
     else
     {
-        map->alt[slot] = (int)(choice - SX_KEYS_CHOICE_FIRST_KEY);
+        map->key[slot] = (int)(choice - SX_KEYS_CHOICE_FIRST_KEY);
     }
     return 0;
 }

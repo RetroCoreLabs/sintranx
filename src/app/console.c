@@ -262,6 +262,19 @@ static int host_key_bytes(SxConsole *c, int host, unsigned mods, uint8_t *out, s
         press.bytes = rt_keys_tdv_code(key, mods, &modes, out, cap);
         press.push = (press.bytes == RT_KEYS_E_PUSH) ? rt_keys_push_number(key, mods) : 0;
     }
+    else if ((held == 0u || held == RT_MOD_SHIFT) &&
+             rt_keymap_plain(&c->keymap, host, held) != RT_KEYMAP_DEFAULT)
+    {
+        /* A plain slot the user changed (Home, F1, Shift+F1 ...); as plain_key in session.c of
+         * RetroTermWeb: the TDV key alone, SHIFT only picked the slot. */
+        const int key = rt_keymap_plain(&c->keymap, host, held);
+        if (key < 0)
+        {
+            return RT_KEYS_E_NOTHING; /* the user set the slot to none */
+        }
+        press.bytes = rt_keys_tdv_press(key, 0u, &modes, out, cap);
+        press.push = (press.bytes == RT_KEYS_E_PUSH) ? rt_keys_push_number(key, 0u) : 0;
+    }
     else
     {
         press = rt_keys_tdv_host(host, mods, &modes, out, cap);
