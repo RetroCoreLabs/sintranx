@@ -329,7 +329,13 @@ def shutdown_tests():
         check(ends(proc) == 0, f"exit code {proc.returncode}")
 
         # The start menu's row, by both.
-        proc, sx = begin(root, "--user", "SYSTEM", "--password", "TIGER42", "--open", "Shutdown")
+        # Nobody else is logged in, so it shuts down at once: no MCP client, which could still be
+        # in its first request when the program ends (CI run 47442178155, BUGS S54).
+        proc = subprocess.Popen([sys.argv[1], "--root", root, "--exit-after", "60000", "--mcp-port", "0",
+                                 "--user", "SYSTEM", "--password", "TIGER42", "--open", "Shutdown"],
+                                env=ENV, text=True, stdout=subprocess.DEVNULL,
+                                stderr=subprocess.DEVNULL)
+        procs.append(proc)
         check(ends(proc) == 0, f"menu, SYSTEM: exit code {proc.returncode}")
         os.unlink(os.path.join(root, "SYSTEM", "GROUPS.SXGR"))
         proc, sx = begin(root, "--user", "GUEST", "--password", "LION42", "--open", "Shutdown")

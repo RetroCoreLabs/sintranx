@@ -743,3 +743,11 @@ its question as `except` (`src/app/main.c`, `shutdown_asking`).
 **Fix:** the test waits for the question program's end (`sx_program_running`) before its last checks.
 The failure did not show locally before the fix (it needs the slower timing); after it, the logout
 suite passed 20 of 20 in the plain build and 20 of 20 in the sanitizer build.
+
+## S54 - mcp_app: the client of a program that shuts down at once - FIXED 2026-12-05
+
+CI run 47442178155: `shutdown_tests` started sintranx with `--open Shutdown` as SYSTEM, nobody else
+logged in, and connected an MCP client to it. That shutdown asks nothing and ends the program at once,
+so the client's first request (`notifications/initialized`) could find the server gone:
+`RemoteDisconnected`. The case only checks the exit code; the test now starts that program with no
+MCP client. The program is right to end there.
