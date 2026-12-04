@@ -134,6 +134,20 @@ SYSTEM only) that types the same commands, no second way. Left:
 - The question box (Delete / Cancel) is not clicked by a test, and the window is not drawn in a test;
   the tool's actions (`sx_users_act`) and its list are tested.
 
+## SINTRAN command parsing at 100% (owner, 2026-12-04)
+
+Analysis: [analysis-bak-100.md](analysis-bak-100.md). Decided: the @ prompt gets SINTRAN's exact
+parsing as a step-by-step port of the carved command processor code (segment S3CP, no source
+exists), commands still carried out through ndmonlib on sintranx's files; one prompt, no separate
+BAK program. Commands that need what sintranx lacks (RT programs, segments, accounting, devices)
+parse and ask exactly as SINTRAN, then refuse plainly; each refusal is listed and tested. Batch
+processors as on SINTRAN, inside sintranx, measured on lane 2 first. Proof: one corpus of command
+lines and MODE files run on lane 2 and on sintranx, compared byte for byte, no allowed differences.
+Order: finish the carve (main loop, name compare, ILLEGAL COMMAND, errors 341B/342B, MODE, BATCH,
+APPEND-BATCH, program start); the comparison harness and first corpus; the command table as data;
+lookup and dispatcher; the MODE engine; parameter reading command by command, most used first;
+batch.
+
 ## Reentrant programs and RT programs (owner, 2026-12-03)
 
 Now (quick): programs always run emulated on nd100x; around them a name table (name, program, start,
