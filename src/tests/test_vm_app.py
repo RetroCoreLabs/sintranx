@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 # test_vm_app.py - the VM manager in the real program, through its MCP server on a free port:
-# the vm_* tools are SYSTEM's only and make, show, edit and delete definition files in
-# SINTRANX/vms, and start and stop are refused because the VM engine is not built
+# the start menu row "Virtual machines" opens the window for SYSTEM only, the vm_* tools are
+# SYSTEM's only and make, show, edit and delete the JSON definition files in SINTRANX/vms, and
+# start and stop are refused because the VM engine is not built
 # (src/docs/plan-virtual-machines.md).
 #
 # SPDX-License-Identifier: GPL-2.0-only
@@ -15,6 +16,7 @@ import subprocess
 import sys
 import tempfile
 import threading
+import time
 
 sys.path.insert(0, sys.argv[2])
 from sintranx_mcp import Sintranx, SintranxError  # noqa: E402
@@ -44,6 +46,16 @@ def drain(stream):
         pass
 
 
+def wait_window(sx, title, seconds=20):
+    """The window list once title is in it: the program makes the window on its own thread."""
+    deadline = time.monotonic() + seconds
+    windows = sx.windows()
+    while title not in windows and time.monotonic() < deadline:
+        time.sleep(0.1)
+        windows = sx.windows()
+    return windows
+
+
 def main():
     root = tempfile.mkdtemp(prefix="sxvmapp")
     proc = None
@@ -70,27 +82,47 @@ def main():
         sx.login("GUEST")
         why = refused(sx.call, "vm_list")
         check(why is not None and "only SYSTEM" in why, f"GUEST is refused the list: {why}")
+        why = refused(sx.menu_open, "Virtual machines")
+        check(why is not None, f"GUEST is refused the menu row: {why}")
         sx.logout("anyway")
 
         sx.login("SYSTEM")
-        text = ("NAME=LAB1\nKIND=SINTRAN-ND100\nCPU-NUMBER=102\nMEMORY=1024\n"
-                "DISK=SMD.0.0,lab1.img\nBOOT=SMD.0.0\nTERMINAL=0,TDV2200\nHDLC=0,VM:LAB2.0\n")
-        check("LAB1 created" in sx.call("vm_create", text=text), "vm_create LAB1")
-        path = os.path.join(root, "SINTRANX", "vms", "LAB1.VM")
-        check(os.path.exists(path), "the file SINTRANX/vms/LAB1.VM is there")
+        machine = {"name": "LAB1", "kind": "SINTRAN-ND100", "cpu_number": 102, "memory_kw": 1024,
+                   "disks": [{"unit": "SMD.0.0", "image": "lab1.img"}], "boot": "SMD.0.0",
+                   "terminals": [{"line": 0, "type": "TDV2200"}],
+                   "hdlc": [{"line": 0, "cable": "VM", "machine": "LAB2", "machine_line": 0}]}
+        check("LAB1 created" in sx.call("vm_create", text=json.dumps(machine)), "vm_create LAB1")
+        path = os.path.join(root, "SINTRANX", "vms", "LAB1.json")
+        check(os.path.exists(path), "the file SINTRANX/vms/LAB1.json is there")
+        with open(path, encoding="ascii") as f:
+            stored = json.load(f)
+        check(stored["hdlc"][0]["machine"] == "LAB2" and stored["cpu_number"] == 102,
+              "the file is JSON with arrays and numbers")
         listed = sx.call("vm_list")
         check("LAB1" in listed and "off" in listed and "CPU 102" in listed, f"listed: {listed!r}")
-        check("HDLC=0,VM:LAB2.0" in sx.call("vm_show", name="LAB1"), "vm_show")
-        before = open(path, "rb").read()
+        check(json.loads(sx.call("vm_show", name="LAB1"))["boot"] == "SMD.0.0", "vm_show")
+        with open(path, "rb") as f:
+            before = f.read()
         why = refused(sx.call, "vm_start", name="LAB1")
         check(why == NO_ENGINE, f"vm_start refused: {why}")
         why = refused(sx.call, "vm_stop", name="LAB1")
         check(why == NO_ENGINE, f"vm_stop refused: {why}")
-        check(open(path, "rb").read() == before, "start and stop changed nothing")
-        why = refused(sx.call, "vm_edit", name="LAB1", text="NAME=LAB1\nKIND=VAX\n")
-        check(why is not None and "KIND=VAX" in why, f"a bad edit is refused: {why}")
-        sx.call("vm_edit", name="LAB1", text="NAME=LAB1\nKIND=NDIX-ND500\n")
-        check("KIND=NDIX-ND500" in sx.call("vm_show", name="LAB1"), "vm_edit")
+        with open(path, "rb") as f:
+            check(f.read() == before, "start and stop changed nothing")
+        why = refused(sx.call, "vm_edit", name="LAB1", text='{"name":"LAB1","kind":"VAX"}')
+        check(why is not None and 'kind: a bad value "VAX"' in why, f"a bad edit is refused: {why}")
+        sx.call("vm_edit", name="LAB1", text='{"name":"LAB1","kind":"NDIX-ND500"}')
+        check(json.loads(sx.call("vm_show", name="LAB1"))["kind"] == "NDIX-ND500", "vm_edit")
+
+        opened = sx.menu_open("Virtual machines")
+        check("opened" in opened, f"menu row for SYSTEM: {opened}")
+        windows = wait_window(sx, "Virtual machines")
+        check("Virtual machines" in windows, f"the window is shown: {windows!r}")
+        shot = os.path.join(root, "vm.png")
+        made = sx.screenshot(shot, "Virtual machines")
+        check(os.path.getsize(shot) > 0, f"a picture of the window: {made}")
+        if os.environ.get("SX_VM_SHOT"):
+            shutil.copy(shot, os.environ["SX_VM_SHOT"])
 
         check("LAB1 deleted" in sx.call("vm_delete", name="LAB1"), "vm_delete")
         check(not os.path.exists(path), "the file is gone")

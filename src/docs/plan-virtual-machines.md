@@ -186,10 +186,11 @@ The owner, 2026-12-04: "we should early make the vm manager window so we can sta
 ui and config even if the vm engine is not in place."
 
 Built:
-- **The definition file**, one text file a machine: `SINTRANX/vms/NAME.VM` in the SINTRAN root,
-  beside `SINTRANX/services` (a host folder, not a SINTRAN user's folder: no SINTRAN program sees
-  it). Reader, writer and checks in `vm/vm_file.c`; a bad file is refused whole, with the line and
-  what is wrong. Reference below.
+- **The definition file**, one JSON file a machine: `SINTRANX/vms/NAME.json` in the SINTRAN
+  root, beside `SINTRANX/services` (a host folder, not a SINTRAN user's folder: no SINTRAN program
+  sees it). The owner, 2026-12-04: one shared folder, and structured files, JSON. Read with cJSON
+  from ndmonlib's submodule (the copy the MCP server uses), written by `vm/vm_file.c` in one fixed
+  layout; a bad file is refused whole, with where in it and what is wrong. Reference below.
 - **The VM manager's actions** (`vm/vm_manager.c`, `sx_vm_act`): list, show, create, edit
   (another NAME renames), delete (the disk images stay), start, stop. SYSTEM only.
 - **The window** "Virtual machines" (`apps/vm_tool.c`), a start menu row for SYSTEM only, as Users
@@ -200,7 +201,8 @@ Built:
 - **MCP tools** `vm_list`, `vm_show`, `vm_create`, `vm_edit`, `vm_delete`, `vm_start`, `vm_stop`,
   as the desktop's user. They call `sx_vm_act`, the same call the window makes.
 - Tests: suite `vm` (`tests/test_vm.c`: the file, the refusals, the form, the files, the actions,
-  the MCP tools) and `vm_app` (`tests/test_vm_app.py`: the real program through MCP).
+  the window's helpers, the MCP tools) and `vm_app` (`tests/test_vm_app.py`: the real program
+  through MCP, the window opened from the start menu and pictured).
 
 Not built:
 - **The VM engine.** Start and Stop, in the window and over MCP, answer
@@ -209,56 +211,70 @@ Not built:
 - The console window kind, the virtual cables and switches, the serial port server, import and
   export, the switch editor, checkpoints. The cable and switch names in a file are only checked for
   their form; nothing makes the cable or switch.
-- Whether the definition should live in each VM's own folder next to its disk images (section 2)
-  instead of one `SINTRANX/vms` folder is still open; today a relative image path is taken from
-  `SINTRANX/vms`.
+- One shared folder `SINTRANX/vms` (owner, 2026-12-04), not a folder per VM next to its disk
+  images (section 2); a relative image path is taken from `SINTRANX/vms`.
 
 ### The definition file reference
 
-One `KEY=VALUE` line a field, as a service record. Keys and values in any case; kept as typed only
-in IMAGE, HOST, DEVICE and COMMENT; empty lines passed over; parity bits left out; at most 4096
-bytes. Written back with CR LF, in this order:
+One JSON object a machine, in `SINTRANX/vms/NAME.json`, at most 8192 bytes of ASCII. Words
+(kind, type, cable, start, stop) are taken in any case and written in capitals. Written back
+with two-space indents, members in this order, members not set left out:
 
-| Key | Required | Value | Missing means |
+| Member | Required | JSON type and value | Missing means |
 |---|---|---|---|
-| NAME | yes | 1 to 16 letters, digits or `-`; the file is `NAME.VM` and must say the same NAME | - |
-| KIND | yes | `SINTRAN-ND100` (SINTRAN III on nd100x), `SINTRAN-ND100-ND500` (with an ND-500 on nd500x), `NDIX-ND500` (NDIX on nd500x) | - |
-| CPU-NUMBER | no | 0..65535, decimal: what SINTRAN prints as CPU NUMBER (section "CPU number") | not set |
-| MEMORY | no | K words (1024 16-bit words), 1..65536; the range is the file's own limit, not a measured hardware limit | not set |
-| DISK | no, up to 8 | `UNIT,IMAGE`: UNIT is `CONTROLLER.N.N` as nd100x names a boot device (`SMD.0.0`); IMAGE relative to `SINTRANX/vms` unless it starts with `/`; no unit twice | no disks |
-| BOOT | no | one of the DISK units | not set |
-| TERMINAL | no, up to 16 | `LINE,TYPE`: LINE 0..63, no line twice; TYPE `TDV2200` or `VT100`; the first is the console | no terminals |
-| HDLC | no, up to 4 | `LINE,CABLE`: LINE 0..3, no line twice; CABLE `NONE`, `VM:NAME.LINE`, `TCP-CLIENT:HOST:PORT`, `TCP-SERVER:PORT`, `SERIAL:DEVICE` (section 4) | no HDLC lines |
-| ETHERNET | no | `NONE` or `SWITCH:NAME` (section 5) | NONE |
-| START | no | `MANUAL`, or `AUTOMATIC` (started with sintranx) | MANUAL |
-| STOP | no | `ASK` or `POWER-OFF`: what happens to a running machine when sintranx quits | ASK |
-| COMMENT | no | free text, at most 120 characters | none |
+| `name` | yes | string, 1 to 16 letters, digits or `-`; the file is `NAME.json` and must say the same name | - |
+| `kind` | yes | string: `SINTRAN-ND100` (SINTRAN III on nd100x), `SINTRAN-ND100-ND500` (with an ND-500 on nd500x), `NDIX-ND500` (NDIX on nd500x) | - |
+| `cpu_number` | no | whole number 0..65535: what SINTRAN prints as CPU NUMBER (section "CPU number") | not set |
+| `memory_kw` | no | whole number of K words (1024 16-bit words), 1..65536; the range is the file's own limit, not a measured hardware limit | not set |
+| `disks` | no | array, at most 8, of `{ "unit", "image" }`: unit `CONTROLLER.N.N` as nd100x names a boot device (`SMD.0.0`), no unit twice; image relative to `SINTRANX/vms` unless it starts with `/` | no disks |
+| `boot` | no | string: the unit of one of the disks | not set |
+| `terminals` | no | array, at most 16, of `{ "line": 0..63, "type": "TDV2200" or "VT100" }`, no line twice; the first is the console | no terminals |
+| `hdlc` | no | array, at most 4, of `{ "line": 0..3, "cable", ... }`, no line twice. cable `NONE`; `VM` with `machine` (a machine name) and `machine_line` (0..3); `TCP-CLIENT` with `host` and `port` (1..65535); `TCP-SERVER` with `port`; `SERIAL` with `device` (section 4) | no HDLC lines |
+| `ethernet` | no | array, at most 4 (the file's own limit), of `{ "switch": NAME }` (section 5) | no ethernet card |
+| `start` | no | `MANUAL`, or `AUTOMATIC` (started with sintranx) | MANUAL |
+| `stop` | no | `ASK` or `POWER-OFF`: what happens to a running machine when sintranx quits (open: question Q2) | ASK |
+| `comment` | no | string, at most 120 characters | none |
 
-Refusals say what is wrong and the line: `a bad value: KIND=VAX`, `an unknown key: COLOUR=RED`,
-`a key twice: NAME=B`, `the unit twice: DISK=...`, `the line twice: TERMINAL=...`,
-`more than 8 DISK lines: ...`, `NAME is missing`, `BOOT=SMD.0.1 is not one of the DISK units`.
+A member not in this table, one given twice, a value of the wrong JSON type or out of range, or a
+file that is not one JSON object refuses the whole file. The reason says where and what:
+`kind: a bad value "VAX"`, `colour: not a member of a machine`, `hdlc[1].port: not a whole number
+from 1 to 65535`, `disks[1].unit: the unit twice "SMD.0.0"`, `terminals[0].type is missing`,
+`boot: "SMD.0.1" is not the unit of one of the disks`, `not JSON: it goes wrong near byte 17`.
+Loading a file puts its name in front: `LAB1.json is refused: ...`.
 
 Example:
 
-```
-NAME=LAB1
-KIND=SINTRAN-ND100
-CPU-NUMBER=102
-MEMORY=1024
-DISK=SMD.0.0,lab1-smd0.img
-BOOT=SMD.0.0
-TERMINAL=0,TDV2200
-TERMINAL=1,VT100
-HDLC=0,VM:LAB2.0
-HDLC=1,TCP-CLIENT:localhost:5001
-ETHERNET=SWITCH:LABNET
-START=MANUAL
-STOP=ASK
-COMMENT=the first test machine
+```json
+{
+  "name": "LAB1",
+  "kind": "SINTRAN-ND100",
+  "cpu_number": 102,
+  "memory_kw": 1024,
+  "disks": [
+    { "unit": "SMD.0.0", "image": "lab1-smd0.img" }
+  ],
+  "boot": "SMD.0.0",
+  "terminals": [
+    { "line": 0, "type": "TDV2200" },
+    { "line": 1, "type": "VT100" }
+  ],
+  "hdlc": [
+    { "line": 0, "cable": "VM", "machine": "LAB2", "machine_line": 0 },
+    { "line": 1, "cable": "TCP-CLIENT", "host": "localhost", "port": 5001 }
+  ],
+  "ethernet": [
+    { "switch": "LABNET" }
+  ],
+  "start": "MANUAL",
+  "stop": "ASK",
+  "comment": "the first test machine"
+}
 ```
 
-In the window's form the repeated keys are one field each, entries with `;` between:
-`SMD.0.0,a.img; FLOPPY.0.1,b.img`.
+In the window's form each array is one field, entries with `;` between: disks
+`SMD.0.0,a.img; FLOPPY.0.1,b.img`, terminals `0,TDV2200; 1,VT100`, HDLC `0,VM:LAB2.0;
+1,TCP-CLIENT:localhost:5001; 2,TCP-SERVER:5002; 3,SERIAL:ttyS0`, ethernet `LABNET`. Save
+turns the form into the JSON object and the same checks judge it.
 
 ## What the early work must keep open (now)
 

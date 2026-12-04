@@ -300,18 +300,19 @@ static const ToolInfo TOOLS[] = {
      "The virtual machines, one a line: name, kind, state, CPU number and memory when set. Every "
      "machine is off: the VM engine is not built yet. The desktop's user must be SYSTEM.",
      "{\"type\":\"object\",\"properties\":{}}"},
-    {"vm_show", "A virtual machine's definition file SINTRANX/vms/NAME.VM, as its text. The "
-     "desktop's user must be SYSTEM.",
+    {"vm_show", "A virtual machine's definition file SINTRANX/vms/NAME.json, as its JSON text. "
+     "The desktop's user must be SYSTEM.",
      "{\"type\":\"object\",\"properties\":{\"name\":{\"type\":\"string\"}},\"required\":[\"name\"]}"},
     {"vm_create",
-     "Make a virtual machine from the whole text of a definition file (KEY=VALUE lines: NAME, "
-     "KIND, CPU-NUMBER, MEMORY, DISK, BOOT, TERMINAL, HDLC, ETHERNET, START, STOP, COMMENT; "
-     "src/docs/plan-virtual-machines.md). A bad file is refused with the line and why. The "
+     "Make a virtual machine from the whole text of a definition file: one JSON object with "
+     "name, kind, cpu_number, memory_kw, disks [{unit, image}], boot, terminals [{line, type}], "
+     "hdlc [{line, cable, ...}], ethernet [{switch}], start, stop, comment "
+     "(src/docs/plan-virtual-machines.md). A bad file is refused with where in it and why. The "
      "desktop's user must be SYSTEM.",
      "{\"type\":\"object\",\"properties\":{\"text\":{\"type\":\"string\"}},"
      "\"required\":[\"text\"]}"},
     {"vm_edit",
-     "Replace a virtual machine's definition with the whole text of a file; another NAME in "
+     "Replace a virtual machine's definition with the whole JSON text of a file; another name in "
      "the text renames it. The desktop's user must be SYSTEM.",
      "{\"type\":\"object\",\"properties\":{\"name\":{\"type\":\"string\"},"
      "\"text\":{\"type\":\"string\"}},\"required\":[\"name\",\"text\"]}"},

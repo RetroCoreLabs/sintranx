@@ -178,7 +178,7 @@ target_link_libraries(sxlogin PUBLIC sxui sxdesktop sxwin sxproc sxsubsys SDL3::
 # The virtual machine definitions and the VM manager's actions (vm/vm_file.h, vm/vm_manager.h).
 add_library(sxvm STATIC vm/vm_file.c vm/vm_manager.c)
 target_include_directories(sxvm PUBLIC vm)
-target_link_libraries(sxvm PRIVATE house_warnings)
+target_link_libraries(sxvm PRIVATE cjson_objects house_warnings)
 
 add_library(sxmcp STATIC mcp/mcp.c)
 target_include_directories(sxmcp PUBLIC mcp)

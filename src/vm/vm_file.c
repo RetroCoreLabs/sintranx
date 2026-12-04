@@ -1,5 +1,5 @@
 /*
- * vm_file.c - the virtual machine definition file (vm_file.h).
+ * vm_file.c - the virtual machine definition file, JSON (vm_file.h).
  *
  * SPDX-License-Identifier: GPL-2.0-only
  * Copyright (C) 2026 RetroCore Labs
@@ -7,12 +7,16 @@
  * This program is free software; you can redistribute it and/or modify it under the terms of
  * the GNU General Public License version 2 as published by the Free Software Foundation.
  * See the LICENSE file in the repository root.
+ *
+ * Reading uses cJSON from ndmonlib's submodule (target cjson_objects, as the MCP server does).
+ * Writing is done here, so the file keeps one fixed layout (vm_file.h).
  */
 #include "vm_file.h"
 
 #include <ctype.h>
 #include <dirent.h>
 #include <errno.h>
+#include <math.h>
 #include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -20,37 +24,9 @@
 #include <strings.h>
 #include <sys/stat.h>
 
-#define LINE 256 /* one line of a file; KEY= plus a 120-character value fits */
-
-/* The keys, as bits for "seen"; DISK, TERMINAL and HDLC may repeat. */
-enum
-{
-    K_NAME = 1u << 0,
-    K_KIND = 1u << 1,
-    K_CPU = 1u << 2,
-    K_MEMORY = 1u << 3,
-    K_DISK = 1u << 4,
-    K_BOOT = 1u << 5,
-    K_TERMINAL = 1u << 6,
-    K_HDLC = 1u << 7,
-    K_ETHERNET = 1u << 8,
-    K_START = 1u << 9,
-    K_STOP = 1u << 10,
-    K_COMMENT = 1u << 11,
-    K_REPEATS = K_DISK | K_TERMINAL | K_HDLC
-};
-
-static const struct
-{
-    const char *key;
-    unsigned bit;
-} KEYS[] = {{"NAME", K_NAME},         {"KIND", K_KIND},         {"CPU-NUMBER", K_CPU},
-            {"MEMORY", K_MEMORY},     {"DISK", K_DISK},         {"BOOT", K_BOOT},
-            {"TERMINAL", K_TERMINAL}, {"HDLC", K_HDLC},         {"ETHERNET", K_ETHERNET},
-            {"START", K_START},       {"STOP", K_STOP},         {"COMMENT", K_COMMENT}};
+#include "cJSON.h"
 
 static const char *const KIND_NAMES[] = {"SINTRAN-ND100", "SINTRAN-ND100-ND500", "NDIX-ND500"};
-
 static const char *const CABLE_NAMES[] = {"NONE", "VM", "TCP-CLIENT", "TCP-SERVER", "SERIAL"};
 
 const char *sx_vm_kind_name(SxVmKind k)
@@ -84,26 +60,10 @@ static void upper(char *s)
     }
 }
 
-/* A whole decimal number in [lo, hi] into out. */
-static bool number(const char *s, long lo, long hi, long *out)
-{
-    if (s == NULL || !isdigit((unsigned char)s[0]) || strlen(s) > 9)
-    {
-        return false;
-    }
-    char *end = NULL;
-    const long v = strtol(s, &end, 10);
-    if (*end != '\0' || v < lo || v > hi)
-    {
-        return false;
-    }
-    *out = v;
-    return true;
-}
-
 /* CONTROLLER.N.N: letters, a dot, digits, a dot, digits. Into out in capitals. */
-static bool unit_ok(const char *s, size_t len, char *out)
+static bool unit_ok(const char *s, char *out)
 {
+    const size_t len = strlen(s);
     if (len == 0 || len > SX_VM_UNIT_MAX)
     {
         return false;
@@ -133,303 +93,496 @@ static bool unit_ok(const char *s, size_t len, char *out)
     {
         return false;
     }
-    memcpy(out, s, len);
-    out[len] = '\0';
+    (void)snprintf(out, SX_VM_UNIT_MAX + 1, "%s", s);
     upper(out);
     return true;
 }
 
-/* Printable text with no comma at all, not empty, at most SX_VM_TEXT_MAX. */
-static bool plain(const char *s)
+/* Printable ASCII only (a space included). */
+static bool printable(const char *s)
 {
-    return s[0] != '\0' && strlen(s) <= SX_VM_TEXT_MAX && strchr(s, ',') == NULL;
-}
-
-/* "LINE,REST": the line number into line (0..max-1), rest after the comma. */
-static const char *line_and(const char *v, unsigned max, unsigned *line)
-{
-    const char *comma = strchr(v, ',');
-    if (comma == NULL || comma == v || (size_t)(comma - v) > 2)
+    for (; *s != '\0'; s++)
     {
-        return NULL;
-    }
-    char digits[3] = {0};
-    memcpy(digits, v, (size_t)(comma - v));
-    long n = 0;
-    if (!number(digits, 0, (long)max - 1, &n))
-    {
-        return NULL;
-    }
-    *line = (unsigned)n;
-    return comma + 1;
-}
-
-/* A cable as the file writes it into h. */
-static bool cable(const char *c, SxVmHdlc *h)
-{
-    h->where[0] = '\0';
-    if (strcasecmp(c, "NONE") == 0)
-    {
-        h->cable = SX_VM_CABLE_NONE;
-        return true;
-    }
-    const char *colon = strchr(c, ':');
-    if (colon == NULL || !plain(colon + 1))
-    {
-        return false;
-    }
-    const size_t klen = (size_t)(colon - c);
-    const char *w = colon + 1;
-    long port = 0;
-    for (unsigned k = SX_VM_CABLE_VM; k <= SX_VM_CABLE_SERIAL; k++)
-    {
-        if (strlen(CABLE_NAMES[k]) != klen || strncasecmp(c, CABLE_NAMES[k], klen) != 0)
-        {
-            continue;
-        }
-        bool ok = false;
-        if (k == SX_VM_CABLE_VM)
-        {
-            /* NAME.LINE, the line 0..3 */
-            const char *dot = strrchr(w, '.');
-            char name[SX_VM_NAME_MAX + 1];
-            const size_t nlen = (dot != NULL) ? (size_t)(dot - w) : 0;
-            ok = dot != NULL && nlen > 0 && nlen <= SX_VM_NAME_MAX &&
-                 number(dot + 1, 0, SX_VM_HDLC_MAX - 1, &port);
-            if (ok)
-            {
-                memcpy(name, w, nlen);
-                name[nlen] = '\0';
-                ok = sx_vm_name_ok(name);
-            }
-        }
-        else if (k == SX_VM_CABLE_TCP_CLIENT)
-        {
-            const char *pc = strrchr(w, ':');
-            ok = pc != NULL && pc != w && number(pc + 1, 1, 65535, &port);
-        }
-        else if (k == SX_VM_CABLE_TCP_SERVER)
-        {
-            ok = number(w, 1, 65535, &port);
-        }
-        else
-        {
-            ok = true; /* SERIAL: a device name as the host knows it */
-        }
-        if (!ok)
+        if ((unsigned char)*s < 0x20u || (unsigned char)*s > 0x7Eu)
         {
             return false;
         }
-        h->cable = (SxVmCable)k;
-        (void)snprintf(h->where, sizeof h->where, "%s", w);
-        if (k == SX_VM_CABLE_VM)
-        {
-            upper(h->where);
-        }
-        return true;
     }
+    return true;
+}
+
+/* ---- reading: a walk over the object with a path for every refusal ---- */
+
+typedef struct
+{
+    char *why;
+    size_t whyn;
+    bool failed;
+} Judge;
+
+/* Refuse: "<path>: <what>". The first refusal is kept. */
+static void say(Judge *j, const char *path, const char *fmt, ...) __attribute__((format(printf, 3, 4)));
+static void say(Judge *j, const char *path, const char *fmt, ...)
+{
+    if (j->failed)
+    {
+        return;
+    }
+    j->failed = true;
+    char what[200];
+    va_list ap;
+    va_start(ap, fmt);
+    (void)vsnprintf(what, sizeof what, fmt, ap);
+    va_end(ap);
+    (void)snprintf(j->why, j->whyn, "%s%s%s", path, (path[0] != '\0') ? ": " : "", what);
+}
+
+static void say_missing(Judge *j, const char *path)
+{
+    if (!j->failed)
+    {
+        j->failed = true;
+        (void)snprintf(j->why, j->whyn, "%s is missing", path);
+    }
+}
+
+/* "<base>.<key>" or "<key>" into out. */
+static void path_of(const char *base, const char *key, char *out, size_t n)
+{
+    (void)snprintf(out, n, "%s%s%s", base, (base[0] != '\0') ? "." : "", key);
+}
+
+/* Every member of o must be one of keys, and none twice. */
+static void only(Judge *j, const cJSON *o, const char *base, const char *const keys[],
+                 const char *what)
+{
+    for (const cJSON *c = o->child; c != NULL && !j->failed; c = c->next)
+    {
+        char path[96];
+        path_of(base, (c->string != NULL) ? c->string : "?", path, sizeof path);
+        bool known = false;
+        for (size_t k = 0; keys[k] != NULL; k++)
+        {
+            known = known || (c->string != NULL && strcmp(c->string, keys[k]) == 0);
+        }
+        if (!known)
+        {
+            say(j, path, "not a member of %s", what);
+        }
+        for (const cJSON *d = o->child; d != c && !j->failed; d = d->next)
+        {
+            if (d->string != NULL && c->string != NULL && strcmp(d->string, c->string) == 0)
+            {
+                say(j, path, "given twice");
+            }
+        }
+    }
+}
+
+/* A string member: NULL when missing (required: refused). Refused when not a string, not
+ * printable or longer than max. */
+static const char *str(Judge *j, const cJSON *o, const char *base, const char *key, size_t max,
+                       bool required)
+{
+    char path[96];
+    path_of(base, key, path, sizeof path);
+    const cJSON *v = cJSON_GetObjectItemCaseSensitive(o, key);
+    if (v == NULL)
+    {
+        if (required)
+        {
+            say_missing(j, path);
+        }
+        return NULL;
+    }
+    if (!cJSON_IsString(v) || v->valuestring == NULL)
+    {
+        say(j, path, "not a string");
+        return NULL;
+    }
+    if (!printable(v->valuestring))
+    {
+        say(j, path, "not printable ASCII");
+        return NULL;
+    }
+    if (strlen(v->valuestring) > max)
+    {
+        say(j, path, "longer than %zu characters", max);
+        return NULL;
+    }
+    return v->valuestring;
+}
+
+/* A whole-number member in [lo, hi] into *out. false when missing or refused. */
+static bool num(Judge *j, const cJSON *o, const char *base, const char *key, long lo, long hi,
+                bool required, long *out)
+{
+    char path[96];
+    path_of(base, key, path, sizeof path);
+    const cJSON *v = cJSON_GetObjectItemCaseSensitive(o, key);
+    if (v == NULL)
+    {
+        if (required)
+        {
+            say_missing(j, path);
+        }
+        return false;
+    }
+    const double d = cJSON_IsNumber(v) ? v->valuedouble : -1e300;
+    if (!cJSON_IsNumber(v) || d != floor(d) || d < (double)lo || d > (double)hi)
+    {
+        say(j, path, "not a whole number from %ld to %ld", lo, hi);
+        return false;
+    }
+    *out = (long)d;
+    return true;
+}
+
+/* A word member out of words (any case) into *out (its index). false when missing or refused. */
+static bool word(Judge *j, const cJSON *o, const char *base, const char *key,
+                 const char *const words[], size_t count, bool required, unsigned *out)
+{
+    char path[96];
+    path_of(base, key, path, sizeof path);
+    const char *s = str(j, o, base, key, SX_VM_TEXT_MAX, required);
+    if (s == NULL)
+    {
+        return false;
+    }
+    for (size_t i = 0; i < count; i++)
+    {
+        if (strcasecmp(s, words[i]) == 0)
+        {
+            *out = (unsigned)i;
+            return true;
+        }
+    }
+    say(j, path, "a bad value \"%s\"", s);
     return false;
 }
 
-void sx_vm_cable_text(const SxVmHdlc *h, char *out, size_t n)
+/* An array member: NULL when missing; refused when not an array or longer than max. */
+static const cJSON *array(Judge *j, const cJSON *o, const char *key, int max)
 {
-    if (h == NULL || out == NULL || n == 0)
+    const cJSON *a = cJSON_GetObjectItemCaseSensitive(o, key);
+    if (a == NULL)
     {
-        return;
+        return NULL;
     }
-    if (h->cable == SX_VM_CABLE_NONE || (unsigned)h->cable > SX_VM_CABLE_SERIAL)
+    if (!cJSON_IsArray(a))
     {
-        (void)snprintf(out, n, "NONE");
-        return;
+        say(j, key, "not an array");
+        return NULL;
     }
-    (void)snprintf(out, n, "%s:%s", CABLE_NAMES[h->cable], h->where);
+    if (cJSON_GetArraySize(a) > max)
+    {
+        say(j, key, "more than %d", max);
+        return NULL;
+    }
+    return a;
 }
 
-/* ---- reading ---- */
-
-typedef enum
+/* Element i of an array must be an object; its path "key[i]" into path. */
+static bool element(Judge *j, const cJSON *e, const char *key, int i, char *path, size_t n)
 {
-    BAD_VALUE = 0,
-    BAD_TWICE,     /* a key that may not repeat */
-    BAD_UNKNOWN,
-    BAD_UNIT_TWICE,
-    BAD_LINE_TWICE,
-    BAD_TOO_MANY
-} Bad;
+    (void)snprintf(path, n, "%s[%d]", key, i);
+    if (!cJSON_IsObject(e))
+    {
+        say(j, path, "not an object");
+        return false;
+    }
+    return true;
+}
 
-/* One line KEY=VALUE into d. 0, or -1 with why. */
-static int take_line(const char *line, SxVmDef *d, unsigned *seen, char *why, size_t whyn)
+static void take_disks(Judge *j, const cJSON *o, SxVmDef *d)
 {
-    const char *eq = strchr(line, '=');
-    unsigned bit = 0;
-    const char *key = "";
-    for (size_t i = 0; eq != NULL && i < sizeof KEYS / sizeof KEYS[0]; i++)
+    static const char *const KEYS[] = {"unit", "image", NULL};
+    const cJSON *a = array(j, o, "disks", SX_VM_DISKS_MAX);
+    int i = 0;
+    for (const cJSON *e = (a != NULL) ? a->child : NULL; e != NULL && !j->failed; e = e->next, i++)
     {
-        const size_t n = strlen(KEYS[i].key);
-        if ((size_t)(eq - line) == n && strncasecmp(line, KEYS[i].key, n) == 0)
+        char path[48];
+        if (!element(j, e, "disks", i, path, sizeof path))
         {
-            bit = KEYS[i].bit;
-            key = KEYS[i].key;
+            return;
         }
-    }
-    const char *v = (eq != NULL) ? eq + 1 : "";
-    Bad bad = BAD_VALUE;
-    bool ok = false;
-    long n = 0;
-    if (bit == 0)
-    {
-        bad = BAD_UNKNOWN;
-    }
-    else if ((*seen & bit) != 0u && (bit & K_REPEATS) == 0u)
-    {
-        bad = BAD_TWICE;
-    }
-    else if (bit == K_NAME)
-    {
-        ok = sx_vm_name_ok(v);
-        if (ok)
+        only(j, e, path, KEYS, "a disk");
+        const char *unit = str(j, e, path, "unit", SX_VM_UNIT_MAX + 8, true);
+        const char *image = str(j, e, path, "image", SX_VM_TEXT_MAX, true);
+        if (j->failed)
         {
-            (void)snprintf(d->name, sizeof d->name, "%s", v);
-            upper(d->name);
+            return;
         }
-    }
-    else if (bit == K_KIND)
-    {
-        for (size_t k = 0; k < sizeof KIND_NAMES / sizeof KIND_NAMES[0]; k++)
-        {
-            if (strcasecmp(v, KIND_NAMES[k]) == 0)
-            {
-                d->kind = (SxVmKind)k;
-                ok = true;
-            }
-        }
-    }
-    else if (bit == K_CPU)
-    {
-        ok = number(v, 0, 65535, &n);
-        d->cpu_number = ok ? n : -1;
-    }
-    else if (bit == K_MEMORY)
-    {
-        ok = number(v, 1, SX_VM_MEMORY_MAX, &n);
-        d->memory = ok ? (unsigned)n : 0u;
-    }
-    else if (bit == K_DISK)
-    {
-        const char *comma = strchr(v, ',');
         SxVmDisk disk;
-        ok = comma != NULL && unit_ok(v, (size_t)(comma - v), disk.unit) && plain(comma + 1);
-        if (ok && d->disk_count >= SX_VM_DISKS_MAX)
+        char up[96];
+        path_of(path, "unit", up, sizeof up);
+        if (!unit_ok(unit, disk.unit))
         {
-            ok = false;
-            bad = BAD_TOO_MANY;
+            say(j, up, "a bad value \"%s\" (CONTROLLER.N.N, as SMD.0.0)", unit);
+            return;
         }
-        for (size_t i = 0; ok && i < d->disk_count; i++)
+        for (size_t k = 0; k < d->disk_count; k++)
         {
-            if (strcmp(d->disks[i].unit, disk.unit) == 0)
+            if (strcmp(d->disks[k].unit, disk.unit) == 0)
             {
-                ok = false;
-                bad = BAD_UNIT_TWICE;
+                say(j, up, "the unit twice \"%s\"", disk.unit);
+                return;
             }
         }
-        if (ok)
+        if (image[0] == '\0')
         {
-            (void)snprintf(disk.image, sizeof disk.image, "%s", comma + 1);
-            d->disks[d->disk_count++] = disk;
+            say(j, path, "image is empty");
+            return;
         }
+        (void)snprintf(disk.image, sizeof disk.image, "%s", image);
+        d->disks[d->disk_count++] = disk;
     }
-    else if (bit == K_BOOT)
+}
+
+static void take_terminals(Judge *j, const cJSON *o, SxVmDef *d)
+{
+    static const char *const KEYS[] = {"line", "type", NULL};
+    static const char *const TYPES[] = {"TDV2200", "VT100"};
+    const cJSON *a = array(j, o, "terminals", SX_VM_TERMINALS_MAX);
+    int i = 0;
+    for (const cJSON *e = (a != NULL) ? a->child : NULL; e != NULL && !j->failed; e = e->next, i++)
     {
-        ok = unit_ok(v, strlen(v), d->boot);
-    }
-    else if (bit == K_TERMINAL)
-    {
-        SxVmTerminal t = {0};
-        const char *type = line_and(v, SX_VM_LINES_MAX, &t.line);
-        ok = type != NULL && (strcasecmp(type, "TDV2200") == 0 || strcasecmp(type, "VT100") == 0);
-        t.vt100 = ok && strcasecmp(type, "VT100") == 0;
-        if (ok && d->terminal_count >= SX_VM_TERMINALS_MAX)
+        char path[48];
+        if (!element(j, e, "terminals", i, path, sizeof path))
         {
-            ok = false;
-            bad = BAD_TOO_MANY;
+            return;
         }
-        for (size_t i = 0; ok && i < d->terminal_count; i++)
+        only(j, e, path, KEYS, "a terminal");
+        long line = 0;
+        unsigned type = 0;
+        (void)num(j, e, path, "line", 0, SX_VM_LINES_MAX - 1, true, &line);
+        (void)word(j, e, path, "type", TYPES, 2, true, &type);
+        for (size_t k = 0; k < d->terminal_count && !j->failed; k++)
         {
-            if (d->terminals[i].line == t.line)
+            if (d->terminals[k].line == (unsigned)line)
             {
-                ok = false;
-                bad = BAD_LINE_TWICE;
+                char lp[96];
+                path_of(path, "line", lp, sizeof lp);
+                say(j, lp, "the line twice (%ld)", line);
             }
         }
-        if (ok)
+        if (j->failed)
         {
-            d->terminals[d->terminal_count++] = t;
+            return;
         }
+        d->terminals[d->terminal_count].line = (unsigned)line;
+        d->terminals[d->terminal_count].vt100 = type == 1u;
+        d->terminal_count++;
     }
-    else if (bit == K_HDLC)
+}
+
+static void take_hdlc(Judge *j, const cJSON *o, SxVmDef *d)
+{
+    /* The members each cable takes, after line and cable. */
+    static const char *const KEYS[5][5] = {
+        {"line", "cable", NULL},
+        {"line", "cable", "machine", "machine_line", NULL},
+        {"line", "cable", "host", "port", NULL},
+        {"line", "cable", "port", NULL},
+        {"line", "cable", "device", NULL}};
+    const cJSON *a = array(j, o, "hdlc", SX_VM_HDLC_MAX);
+    int i = 0;
+    for (const cJSON *e = (a != NULL) ? a->child : NULL; e != NULL && !j->failed; e = e->next, i++)
     {
-        SxVmHdlc h = {0};
-        const char *c = line_and(v, SX_VM_HDLC_MAX, &h.line);
-        ok = c != NULL && cable(c, &h);
-        for (size_t i = 0; ok && i < d->hdlc_count; i++)
+        char path[48];
+        if (!element(j, e, "hdlc", i, path, sizeof path))
         {
-            if (d->hdlc[i].line == h.line)
+            return;
+        }
+        SxVmHdlc h;
+        memset(&h, 0, sizeof h);
+        long line = 0;
+        unsigned cable = 0;
+        (void)num(j, e, path, "line", 0, SX_VM_HDLC_MAX - 1, true, &line);
+        (void)word(j, e, path, "cable", CABLE_NAMES, 5, true, &cable);
+        if (j->failed)
+        {
+            return;
+        }
+        char what[40];
+        (void)snprintf(what, sizeof what, "a %s cable", CABLE_NAMES[cable]);
+        only(j, e, path, KEYS[cable], what);
+        h.line = (unsigned)line;
+        h.cable = (SxVmCable)cable;
+        long v = 0;
+        const char *s = NULL;
+        switch (h.cable)
+        {
+        case SX_VM_CABLE_VM:
+            s = str(j, e, path, "machine", SX_VM_TEXT_MAX, true);
+            if (s != NULL && !sx_vm_name_ok(s))
             {
-                ok = false;
-                bad = BAD_LINE_TWICE;
+                char mp[96];
+                path_of(path, "machine", mp, sizeof mp);
+                say(j, mp, "a bad value \"%s\"", s);
+            }
+            if (s != NULL && !j->failed)
+            {
+                (void)snprintf(h.machine, sizeof h.machine, "%s", s);
+                upper(h.machine);
+            }
+            if (num(j, e, path, "machine_line", 0, SX_VM_HDLC_MAX - 1, true, &v))
+            {
+                h.machine_line = (unsigned)v;
+            }
+            break;
+        case SX_VM_CABLE_TCP_CLIENT:
+            s = str(j, e, path, "host", SX_VM_TEXT_MAX, true);
+            if (s != NULL && s[0] == '\0')
+            {
+                say(j, path, "host is empty");
+            }
+            if (s != NULL)
+            {
+                (void)snprintf(h.host, sizeof h.host, "%s", s);
+            }
+            if (num(j, e, path, "port", 1, 65535, true, &v))
+            {
+                h.port = (unsigned)v;
+            }
+            break;
+        case SX_VM_CABLE_TCP_SERVER:
+            if (num(j, e, path, "port", 1, 65535, true, &v))
+            {
+                h.port = (unsigned)v;
+            }
+            break;
+        case SX_VM_CABLE_SERIAL:
+            s = str(j, e, path, "device", SX_VM_TEXT_MAX, true);
+            if (s != NULL && s[0] == '\0')
+            {
+                say(j, path, "device is empty");
+            }
+            if (s != NULL)
+            {
+                (void)snprintf(h.device, sizeof h.device, "%s", s);
+            }
+            break;
+        default:
+            break;
+        }
+        for (size_t k = 0; k < d->hdlc_count && !j->failed; k++)
+        {
+            if (d->hdlc[k].line == h.line)
+            {
+                char lp[96];
+                path_of(path, "line", lp, sizeof lp);
+                say(j, lp, "the line twice (%u)", h.line);
             }
         }
-        if (ok) /* lines 0..3, none twice: never more than SX_VM_HDLC_MAX */
+        if (j->failed)
         {
-            d->hdlc[d->hdlc_count++] = h;
+            return;
         }
+        d->hdlc[d->hdlc_count++] = h;
     }
-    else if (bit == K_ETHERNET)
+}
+
+static void take_ethernet(Judge *j, const cJSON *o, SxVmDef *d)
+{
+    static const char *const KEYS[] = {"switch", NULL};
+    const cJSON *a = array(j, o, "ethernet", SX_VM_ETHERNET_MAX);
+    int i = 0;
+    for (const cJSON *e = (a != NULL) ? a->child : NULL; e != NULL && !j->failed; e = e->next, i++)
     {
-        if (strcasecmp(v, "NONE") == 0)
+        char path[48];
+        if (!element(j, e, "ethernet", i, path, sizeof path))
         {
-            d->ethernet[0] = '\0';
-            ok = true;
+            return;
         }
-        else if (strncasecmp(v, "SWITCH:", 7) == 0 && sx_vm_name_ok(v + 7))
+        only(j, e, path, KEYS, "an ethernet card");
+        const char *s = str(j, e, path, "switch", SX_VM_TEXT_MAX, true);
+        if (s != NULL && !sx_vm_name_ok(s))
         {
-            (void)snprintf(d->ethernet, sizeof d->ethernet, "%s", v + 7);
-            upper(d->ethernet);
-            ok = true;
+            char sp[96];
+            path_of(path, "switch", sp, sizeof sp);
+            say(j, sp, "a bad value \"%s\" (1 to 16 letters, digits or -)", s);
         }
-    }
-    else if (bit == K_START)
-    {
-        ok = strcasecmp(v, "MANUAL") == 0 || strcasecmp(v, "AUTOMATIC") == 0;
-        d->start = (strcasecmp(v, "AUTOMATIC") == 0) ? SX_VM_START_AUTOMATIC : SX_VM_START_MANUAL;
-    }
-    else if (bit == K_STOP)
-    {
-        ok = strcasecmp(v, "ASK") == 0 || strcasecmp(v, "POWER-OFF") == 0;
-        d->stop = (strcasecmp(v, "POWER-OFF") == 0) ? SX_VM_STOP_POWER_OFF : SX_VM_STOP_ASK;
-    }
-    else /* K_COMMENT */
-    {
-        ok = strlen(v) <= SX_VM_TEXT_MAX;
-        (void)snprintf(d->comment, sizeof d->comment, "%s", ok ? v : "");
-    }
-    if (!ok)
-    {
-        static const char *const SAY[] = {"a bad value",      "a key twice",     "an unknown key",
-                                          "the unit twice",   "the line twice",  ""};
-        if (bad == BAD_TOO_MANY)
+        if (j->failed)
         {
-            (void)snprintf(why, whyn, "more than %d %s lines: %s",
-                           (bit == K_DISK) ? SX_VM_DISKS_MAX : SX_VM_TERMINALS_MAX, key, line);
+            return;
+        }
+        (void)snprintf(d->ethernet[d->ethernet_count], SX_VM_NAME_MAX + 1, "%s", s);
+        upper(d->ethernet[d->ethernet_count]);
+        d->ethernet_count++;
+    }
+}
+
+/* The whole object into d. */
+static void take_machine(Judge *j, const cJSON *o, SxVmDef *d)
+{
+    static const char *const KEYS[] = {"name",  "kind",      "cpu_number", "memory_kw",
+                                       "disks", "boot",      "terminals",  "hdlc",
+                                       "ethernet", "start",  "stop",       "comment", NULL};
+    static const char *const STARTS[] = {"MANUAL", "AUTOMATIC"};
+    static const char *const STOPS[] = {"ASK", "POWER-OFF"};
+    only(j, o, "", KEYS, "a machine");
+    const char *name = str(j, o, "", "name", SX_VM_TEXT_MAX, true);
+    if (name != NULL && !sx_vm_name_ok(name))
+    {
+        say(j, "name", "a bad value \"%s\" (1 to 16 letters, digits or -)", name);
+    }
+    if (j->failed)
+    {
+        return;
+    }
+    (void)snprintf(d->name, sizeof d->name, "%s", name);
+    upper(d->name);
+    unsigned w = 0;
+    if (word(j, o, "", "kind", KIND_NAMES, 3, true, &w))
+    {
+        d->kind = (SxVmKind)w;
+    }
+    long v = 0;
+    if (num(j, o, "", "cpu_number", 0, 65535, false, &v))
+    {
+        d->cpu_number = v;
+    }
+    if (num(j, o, "", "memory_kw", 1, SX_VM_MEMORY_MAX, false, &v))
+    {
+        d->memory = (unsigned)v;
+    }
+    take_disks(j, o, d);
+    const char *boot = str(j, o, "", "boot", SX_VM_UNIT_MAX + 8, false);
+    if (boot != NULL && !j->failed)
+    {
+        char unit[SX_VM_UNIT_MAX + 1];
+        bool found = unit_ok(boot, unit);
+        bool listed = false;
+        for (size_t k = 0; found && k < d->disk_count; k++)
+        {
+            listed = listed || strcmp(d->disks[k].unit, unit) == 0;
+        }
+        if (!listed)
+        {
+            say(j, "boot", "\"%s\" is not the unit of one of the disks", boot);
         }
         else
         {
-            (void)snprintf(why, whyn, "%s: %s", SAY[bad], line);
+            (void)snprintf(d->boot, sizeof d->boot, "%s", unit);
         }
-        return -1;
     }
-    *seen |= bit;
-    return 0;
+    take_terminals(j, o, d);
+    take_hdlc(j, o, d);
+    take_ethernet(j, o, d);
+    if (word(j, o, "", "start", STARTS, 2, false, &w))
+    {
+        d->start = (SxVmStart)w;
+    }
+    if (word(j, o, "", "stop", STOPS, 2, false, &w))
+    {
+        d->stop = (SxVmStop)w;
+    }
+    const char *comment = str(j, o, "", "comment", SX_VM_TEXT_MAX, false);
+    if (comment != NULL)
+    {
+        (void)snprintf(d->comment, sizeof d->comment, "%s", comment);
+    }
 }
 
 int sx_vm_text(const char *text, size_t n, SxVmDef *out, char *why, size_t whyn)
@@ -438,86 +591,127 @@ int sx_vm_text(const char *text, size_t n, SxVmDef *out, char *why, size_t whyn)
     {
         return -1;
     }
+    why[0] = '\0';
     if (n > SX_VM_FILE_MAX)
     {
         (void)snprintf(why, whyn, "the file is longer than %d bytes", SX_VM_FILE_MAX);
         return -1;
     }
-    SxVmDef *dp = calloc(1, sizeof *dp); /* large for a stack; out only changes when taken */
-    if (dp == NULL)
+    const char *end = NULL;
+    cJSON *root = cJSON_ParseWithLengthOpts(text, n, &end, false);
+    if (root == NULL)
     {
+        const size_t at = (end != NULL && end >= text) ? (size_t)(end - text) : 0;
+        (void)snprintf(why, whyn, "not JSON: it goes wrong near byte %zu", at);
+        return -1;
+    }
+    /* Only white space may follow the object. */
+    const size_t used = (end != NULL) ? (size_t)(end - text) : n;
+    for (size_t i = used; i < n; i++)
+    {
+        if (!isspace((unsigned char)text[i]) && text[i] != '\0')
+        {
+            (void)snprintf(why, whyn, "not JSON: more after the object, at byte %zu", i);
+            cJSON_Delete(root);
+            return -1;
+        }
+    }
+    if (!cJSON_IsObject(root))
+    {
+        (void)snprintf(why, whyn, "not one JSON object");
+        cJSON_Delete(root);
+        return -1;
+    }
+    SxVmDef *d = calloc(1, sizeof *d); /* large for a stack; out only changes when taken */
+    if (d == NULL)
+    {
+        cJSON_Delete(root);
         (void)snprintf(why, whyn, "out of memory");
         return -1;
     }
-    dp->cpu_number = -1;
-    unsigned seen = 0;
-    char line[LINE];
-    size_t len = 0;
-    int rc = 0;
-    for (size_t i = 0; i <= n && rc == 0; i++)
+    d->cpu_number = -1;
+    Judge j = {why, whyn, false};
+    take_machine(&j, root, d);
+    if (!j.failed && cJSON_GetObjectItemCaseSensitive(root, "kind") == NULL)
     {
-        const char c = (i < n) ? (char)((unsigned char)text[i] & 0x7Fu) : '\n'; /* parity off */
-        if (c != '\r' && c != '\n')
-        {
-            if (c < ' ' || c > '~' || len + 1 >= sizeof line)
-            {
-                (void)snprintf(why, whyn, "a line is too long or not text");
-                rc = -1;
-            }
-            line[len++] = c;
-            continue;
-        }
-        line[len] = '\0';
-        if (len != 0 && take_line(line, dp, &seen, why, whyn) != 0)
-        {
-            rc = -1;
-        }
-        len = 0;
+        say_missing(&j, "kind");
     }
-    if (rc == 0 && (seen & (K_NAME | K_KIND)) != (K_NAME | K_KIND))
+    cJSON_Delete(root);
+    if (!j.failed)
     {
-        (void)snprintf(why, whyn, "%s is missing", ((seen & K_NAME) == 0u) ? "NAME" : "KIND");
-        rc = -1;
+        *out = *d;
     }
-    if (rc == 0 && dp->boot[0] != '\0')
-    {
-        bool found = false;
-        for (size_t i = 0; i < dp->disk_count; i++)
-        {
-            found = found || strcmp(dp->disks[i].unit, dp->boot) == 0;
-        }
-        if (!found)
-        {
-            (void)snprintf(why, whyn, "BOOT=%s is not one of the DISK units", dp->boot);
-            rc = -1;
-        }
-    }
-    if (rc == 0)
-    {
-        *out = *dp;
-    }
-    free(dp);
-    return rc;
+    free(d);
+    return j.failed ? -1 : 0;
 }
 
 /* ---- writing ---- */
 
-/* Add printf text at *used; false when it does not fit. */
-static bool add(char *text, size_t n, size_t *used, const char *fmt, ...)
-    __attribute__((format(printf, 4, 5)));
-
-static bool add(char *text, size_t n, size_t *used, const char *fmt, ...)
+typedef struct
 {
+    char *text;
+    size_t n;
+    size_t used;
+    bool ok;
+} Out;
+
+static void put(Out *o, const char *fmt, ...) __attribute__((format(printf, 2, 3)));
+static void put(Out *o, const char *fmt, ...)
+{
+    if (!o->ok)
+    {
+        return;
+    }
     va_list ap;
     va_start(ap, fmt);
-    const int w = vsnprintf(text + *used, n - *used, fmt, ap);
+    const int w = vsnprintf(o->text + o->used, o->n - o->used, fmt, ap);
     va_end(ap);
-    if (w < 0 || (size_t)w >= n - *used)
+    if (w < 0 || (size_t)w >= o->n - o->used)
     {
-        return false;
+        o->ok = false;
+        return;
     }
-    *used += (size_t)w;
-    return true;
+    o->used += (size_t)w;
+}
+
+/* A JSON string: quotes, with " and \ escaped (the text is printable ASCII). */
+static void put_str(Out *o, const char *s)
+{
+    put(o, "\"");
+    for (; *s != '\0' && o->ok; s++)
+    {
+        put(o, (*s == '"' || *s == '\\') ? "\\%c" : "%c", *s);
+    }
+    put(o, "\"");
+}
+
+static void put_cable(Out *o, const SxVmHdlc *h)
+{
+    put(o, "{ \"line\": %u, \"cable\": \"%s\"", h->line,
+        ((unsigned)h->cable <= SX_VM_CABLE_SERIAL) ? CABLE_NAMES[h->cable] : "NONE");
+    switch (h->cable)
+    {
+    case SX_VM_CABLE_VM:
+        put(o, ", \"machine\": ");
+        put_str(o, h->machine);
+        put(o, ", \"machine_line\": %u", h->machine_line);
+        break;
+    case SX_VM_CABLE_TCP_CLIENT:
+        put(o, ", \"host\": ");
+        put_str(o, h->host);
+        put(o, ", \"port\": %u", h->port);
+        break;
+    case SX_VM_CABLE_TCP_SERVER:
+        put(o, ", \"port\": %u", h->port);
+        break;
+    case SX_VM_CABLE_SERIAL:
+        put(o, ", \"device\": ");
+        put_str(o, h->device);
+        break;
+    default:
+        break;
+    }
+    put(o, " }");
 }
 
 int sx_vm_format(const SxVmDef *d, char *text, size_t n)
@@ -526,68 +720,119 @@ int sx_vm_format(const SxVmDef *d, char *text, size_t n)
     {
         return -1;
     }
-    size_t u = 0;
-    bool ok = add(text, n, &u, "NAME=%s\r\nKIND=%s\r\n", d->name, sx_vm_kind_name(d->kind));
-    if (ok && d->cpu_number >= 0)
+    Out o = {text, n, 0, true};
+    put(&o, "{\n  \"name\": ");
+    put_str(&o, d->name);
+    put(&o, ",\n  \"kind\": \"%s\"", sx_vm_kind_name(d->kind));
+    if (d->cpu_number >= 0)
     {
-        ok = add(text, n, &u, "CPU-NUMBER=%ld\r\n", d->cpu_number);
+        put(&o, ",\n  \"cpu_number\": %ld", d->cpu_number);
     }
-    if (ok && d->memory != 0u)
+    if (d->memory != 0u)
     {
-        ok = add(text, n, &u, "MEMORY=%u\r\n", d->memory);
+        put(&o, ",\n  \"memory_kw\": %u", d->memory);
     }
-    for (size_t i = 0; ok && i < d->disk_count && i < SX_VM_DISKS_MAX; i++)
+    if (d->disk_count > 0)
     {
-        ok = add(text, n, &u, "DISK=%s,%s\r\n", d->disks[i].unit, d->disks[i].image);
+        put(&o, ",\n  \"disks\": [\n");
+        for (size_t i = 0; i < d->disk_count && i < SX_VM_DISKS_MAX; i++)
+        {
+            put(&o, "%s    { \"unit\": ", (i > 0) ? ",\n" : "");
+            put_str(&o, d->disks[i].unit);
+            put(&o, ", \"image\": ");
+            put_str(&o, d->disks[i].image);
+            put(&o, " }");
+        }
+        put(&o, "\n  ]");
     }
-    if (ok && d->boot[0] != '\0')
+    if (d->boot[0] != '\0')
     {
-        ok = add(text, n, &u, "BOOT=%s\r\n", d->boot);
+        put(&o, ",\n  \"boot\": ");
+        put_str(&o, d->boot);
     }
-    for (size_t i = 0; ok && i < d->terminal_count && i < SX_VM_TERMINALS_MAX; i++)
+    if (d->terminal_count > 0)
     {
-        ok = add(text, n, &u, "TERMINAL=%u,%s\r\n", d->terminals[i].line,
-                 d->terminals[i].vt100 ? "VT100" : "TDV2200");
+        put(&o, ",\n  \"terminals\": [\n");
+        for (size_t i = 0; i < d->terminal_count && i < SX_VM_TERMINALS_MAX; i++)
+        {
+            put(&o, "%s    { \"line\": %u, \"type\": \"%s\" }", (i > 0) ? ",\n" : "",
+                d->terminals[i].line, d->terminals[i].vt100 ? "VT100" : "TDV2200");
+        }
+        put(&o, "\n  ]");
     }
-    for (size_t i = 0; ok && i < d->hdlc_count && i < SX_VM_HDLC_MAX; i++)
+    if (d->hdlc_count > 0)
     {
-        char c[SX_VM_TEXT_MAX + 16];
-        sx_vm_cable_text(&d->hdlc[i], c, sizeof c);
-        ok = add(text, n, &u, "HDLC=%u,%s\r\n", d->hdlc[i].line, c);
+        put(&o, ",\n  \"hdlc\": [\n");
+        for (size_t i = 0; i < d->hdlc_count && i < SX_VM_HDLC_MAX; i++)
+        {
+            put(&o, "%s    ", (i > 0) ? ",\n" : "");
+            put_cable(&o, &d->hdlc[i]);
+        }
+        put(&o, "\n  ]");
     }
-    if (ok)
+    if (d->ethernet_count > 0)
     {
-        ok = (d->ethernet[0] != '\0') ? add(text, n, &u, "ETHERNET=SWITCH:%s\r\n", d->ethernet)
-                                      : add(text, n, &u, "ETHERNET=NONE\r\n");
+        put(&o, ",\n  \"ethernet\": [\n");
+        for (size_t i = 0; i < d->ethernet_count && i < SX_VM_ETHERNET_MAX; i++)
+        {
+            put(&o, "%s    { \"switch\": ", (i > 0) ? ",\n" : "");
+            put_str(&o, d->ethernet[i]);
+            put(&o, " }");
+        }
+        put(&o, "\n  ]");
     }
-    if (ok)
+    put(&o, ",\n  \"start\": \"%s\",\n  \"stop\": \"%s\"",
+        (d->start == SX_VM_START_AUTOMATIC) ? "AUTOMATIC" : "MANUAL",
+        (d->stop == SX_VM_STOP_POWER_OFF) ? "POWER-OFF" : "ASK");
+    if (d->comment[0] != '\0')
     {
-        ok = add(text, n, &u, "START=%s\r\nSTOP=%s\r\n",
-                 (d->start == SX_VM_START_AUTOMATIC) ? "AUTOMATIC" : "MANUAL",
-                 (d->stop == SX_VM_STOP_POWER_OFF) ? "POWER-OFF" : "ASK");
+        put(&o, ",\n  \"comment\": ");
+        put_str(&o, d->comment);
     }
-    if (ok && d->comment[0] != '\0')
-    {
-        ok = add(text, n, &u, "COMMENT=%s\r\n", d->comment);
-    }
-    if (!ok)
+    put(&o, "\n}\n");
+    if (!o.ok)
     {
         text[0] = '\0';
         return -1;
     }
-    return (int)u;
+    return (int)o.used;
+}
+
+void sx_vm_cable_text(const SxVmHdlc *h, char *out, size_t n)
+{
+    if (h == NULL || out == NULL || n == 0)
+    {
+        return;
+    }
+    switch (h->cable)
+    {
+    case SX_VM_CABLE_VM:
+        (void)snprintf(out, n, "VM %s.%u", h->machine, h->machine_line);
+        break;
+    case SX_VM_CABLE_TCP_CLIENT:
+        (void)snprintf(out, n, "TCP-CLIENT %s:%u", h->host, h->port);
+        break;
+    case SX_VM_CABLE_TCP_SERVER:
+        (void)snprintf(out, n, "TCP-SERVER %u", h->port);
+        break;
+    case SX_VM_CABLE_SERIAL:
+        (void)snprintf(out, n, "SERIAL %s", h->device);
+        break;
+    default:
+        (void)snprintf(out, n, "NONE");
+        break;
+    }
 }
 
 /* ---- the files ---- */
 
-/* "<root>/SINTRANX/vms" into out; 0, or -1 when it does not fit. */
 static int dir_path(const char *root, char *out, size_t n)
 {
     const int w = snprintf(out, n, "%s/%s", root, SX_VM_DIR);
     return (w < 0 || (size_t)w >= n) ? -1 : 0;
 }
 
-/* "<root>/SINTRANX/vms/NAME.VM" with NAME in capitals; 0, or -1. */
+/* "<root>/SINTRANX/vms/NAME.json" with NAME in capitals; 0, or -1. */
 static int file_path(const char *root, const char *name, char *out, size_t n)
 {
     char up[SX_VM_NAME_MAX + 1];
@@ -603,13 +848,16 @@ int sx_vm_load(const char *root, const char *name, SxVmDef *out, char *why, size
     {
         return -1;
     }
-    char path[1100];
     if (!sx_vm_name_ok(name))
     {
         (void)snprintf(why, whyn, "%s is not a machine name (1 to 16 letters, digits or -)",
                        (name != NULL) ? name : "");
         return -1;
     }
+    char up[SX_VM_NAME_MAX + 1];
+    (void)snprintf(up, sizeof up, "%s", name);
+    upper(up);
+    char path[1100];
     if (file_path(root, name, path, sizeof path) != 0)
     {
         (void)snprintf(why, whyn, "the path is too long");
@@ -618,16 +866,11 @@ int sx_vm_load(const char *root, const char *name, SxVmDef *out, char *why, size
     FILE *fp = fopen(path, "rb");
     if (fp == NULL)
     {
-        (void)snprintf(why, whyn, (errno == ENOENT) ? "no machine %s" : "%s cannot be read",
-                       name);
+        (void)snprintf(why, whyn, (errno == ENOENT) ? "no machine %s" : "%s cannot be read", up);
         return -1;
     }
     char *b = malloc(SX_VM_FILE_MAX + 1); /* one byte more than a file may hold: too long */
-    size_t got = 0;
-    if (b != NULL)
-    {
-        got = fread(b, 1, SX_VM_FILE_MAX + 1, fp);
-    }
+    const size_t got = (b != NULL) ? fread(b, 1, SX_VM_FILE_MAX + 1, fp) : 0;
     (void)fclose(fp);
     if (b == NULL)
     {
@@ -636,16 +879,17 @@ int sx_vm_load(const char *root, const char *name, SxVmDef *out, char *why, size
     }
     SxVmDef d;
     char fault[256] = "";
-    int rc = sx_vm_text(b, got, &d, fault, sizeof fault);
+    const int rc = sx_vm_text(b, got, &d, fault, sizeof fault);
     free(b);
     if (rc != 0)
     {
-        (void)snprintf(why, whyn, "%.16s.VM is refused: %s", name, fault);
+        (void)snprintf(why, whyn, "%s.%s is refused: %s", up, SX_VM_FILE_TYPE, fault);
         return -1;
     }
-    if (strcasecmp(d.name, name) != 0)
+    if (strcmp(d.name, up) != 0)
     {
-        (void)snprintf(why, whyn, "%.16s.VM is refused: it says NAME=%s", name, d.name);
+        (void)snprintf(why, whyn, "%s.%s is refused: its name is \"%s\"", up, SX_VM_FILE_TYPE,
+                       d.name);
         return -1;
     }
     *out = d;
@@ -675,25 +919,22 @@ int sx_vm_save(const char *root, const SxVmDef *d, char *why, size_t whyn)
         (void)snprintf(why, whyn, "the folder %s cannot be made", SX_VM_DIR);
         return -1;
     }
-    char text[SX_VM_FILE_MAX];
-    const int n = sx_vm_format(d, text, sizeof text);
+    char *text = malloc(SX_VM_FILE_MAX);
+    const int n = (text != NULL) ? sx_vm_format(d, text, SX_VM_FILE_MAX) : -1;
     if (n < 0)
     {
+        free(text);
         (void)snprintf(why, whyn, "the definition does not fit in %d bytes", SX_VM_FILE_MAX);
         return -1;
     }
     FILE *fp = fopen(tmp, "wb");
-    if (fp == NULL)
-    {
-        (void)snprintf(why, whyn, "%s.VM cannot be written", d->name);
-        return -1;
-    }
-    const size_t put = fwrite(text, 1, (size_t)n, fp);
-    const int closed = fclose(fp);
-    if (put != (size_t)n || closed != 0 || rename(tmp, path) != 0)
+    const size_t put_n = (fp != NULL) ? fwrite(text, 1, (size_t)n, fp) : 0;
+    const int closed = (fp != NULL) ? fclose(fp) : -1;
+    free(text);
+    if (fp == NULL || put_n != (size_t)n || closed != 0 || rename(tmp, path) != 0)
     {
         (void)remove(tmp);
-        (void)snprintf(why, whyn, "%s.VM cannot be written", d->name);
+        (void)snprintf(why, whyn, "%s.%s cannot be written", d->name, SX_VM_FILE_TYPE);
         return -1;
     }
     return 0;
@@ -711,10 +952,13 @@ int sx_vm_remove(const char *root, const char *name, char *why, size_t whyn)
         (void)snprintf(why, whyn, "%s is not a machine name", (name != NULL) ? name : "");
         return -1;
     }
+    char up[SX_VM_NAME_MAX + 1];
+    (void)snprintf(up, sizeof up, "%s", name);
+    upper(up);
     if (remove(path) != 0)
     {
         (void)snprintf(why, whyn, (errno == ENOENT) ? "no machine %s" : "%s cannot be deleted",
-                       name);
+                       up);
         return -1;
     }
     return 0;
@@ -746,7 +990,7 @@ size_t sx_vm_names(const char *root, char names[][SX_VM_NAME_MAX + 1], size_t ma
         if (dot == NULL || len == 0 || len > SX_VM_NAME_MAX ||
             strcmp(dot + 1, SX_VM_FILE_TYPE) != 0)
         {
-            continue; /* not NAME.VM (NAME.VM.new has more after the type) */
+            continue; /* not NAME.json (NAME.json.new ends in .new) */
         }
         memcpy(names[count], e->d_name, len);
         names[count][len] = '\0';
@@ -766,9 +1010,23 @@ size_t sx_vm_names(const char *root, char names[][SX_VM_NAME_MAX + 1], size_t ma
 const char *sx_vm_field_key(SxVmField f)
 {
     static const char *const K[SX_VM_F_COUNT] = {
-        "NAME", "KIND",     "CPU-NUMBER", "MEMORY", "DISK",  "BOOT",
-        "TERMINAL", "HDLC", "ETHERNET",   "START",  "STOP",  "COMMENT"};
+        "name",      "kind", "cpu_number", "memory_kw", "disks", "boot",
+        "terminals", "hdlc", "ethernet",   "start",     "stop",  "comment"};
     return ((unsigned)f < SX_VM_F_COUNT) ? K[f] : "";
+}
+
+/* Add printf text to a form field at *used. */
+static void add(char *field, size_t *used, const char *fmt, ...) __attribute__((format(printf, 3, 4)));
+static void add(char *field, size_t *used, const char *fmt, ...)
+{
+    va_list ap;
+    va_start(ap, fmt);
+    const int w = vsnprintf(field + *used, SX_VM_FIELD_MAX - *used, fmt, ap);
+    va_end(ap);
+    if (w > 0 && (size_t)w < SX_VM_FIELD_MAX - *used)
+    {
+        *used += (size_t)w;
+    }
 }
 
 void sx_vm_fields(const SxVmDef *d, char values[SX_VM_F_COUNT][SX_VM_FIELD_MAX])
@@ -781,50 +1039,70 @@ void sx_vm_fields(const SxVmDef *d, char values[SX_VM_F_COUNT][SX_VM_FIELD_MAX])
     {
         values[f][0] = '\0';
     }
-    (void)snprintf(values[SX_VM_F_NAME], SX_VM_FIELD_MAX, "%s", d->name);
-    (void)snprintf(values[SX_VM_F_KIND], SX_VM_FIELD_MAX, "%s", sx_vm_kind_name(d->kind));
+    size_t u = 0;
+    add(values[SX_VM_F_NAME], &u, "%s", d->name);
+    u = 0;
+    add(values[SX_VM_F_KIND], &u, "%s", sx_vm_kind_name(d->kind));
     if (d->cpu_number >= 0)
     {
-        (void)snprintf(values[SX_VM_F_CPU_NUMBER], SX_VM_FIELD_MAX, "%ld", d->cpu_number);
+        u = 0;
+        add(values[SX_VM_F_CPU_NUMBER], &u, "%ld", d->cpu_number);
     }
     if (d->memory != 0u)
     {
-        (void)snprintf(values[SX_VM_F_MEMORY], SX_VM_FIELD_MAX, "%u", d->memory);
+        u = 0;
+        add(values[SX_VM_F_MEMORY], &u, "%u", d->memory);
     }
-    size_t u = 0;
+    u = 0;
     for (size_t i = 0; i < d->disk_count; i++)
     {
-        (void)add(values[SX_VM_F_DISKS], SX_VM_FIELD_MAX, &u, "%s%s,%s", (i > 0) ? "; " : "",
-                  d->disks[i].unit, d->disks[i].image);
+        add(values[SX_VM_F_DISKS], &u, "%s%s,%s", (i > 0) ? "; " : "", d->disks[i].unit,
+            d->disks[i].image);
     }
-    (void)snprintf(values[SX_VM_F_BOOT], SX_VM_FIELD_MAX, "%s", d->boot);
+    u = 0;
+    add(values[SX_VM_F_BOOT], &u, "%s", d->boot);
     u = 0;
     for (size_t i = 0; i < d->terminal_count; i++)
     {
-        (void)add(values[SX_VM_F_TERMINALS], SX_VM_FIELD_MAX, &u, "%s%u,%s", (i > 0) ? "; " : "",
-                  d->terminals[i].line, d->terminals[i].vt100 ? "VT100" : "TDV2200");
+        add(values[SX_VM_F_TERMINALS], &u, "%s%u,%s", (i > 0) ? "; " : "", d->terminals[i].line,
+            d->terminals[i].vt100 ? "VT100" : "TDV2200");
     }
     u = 0;
     for (size_t i = 0; i < d->hdlc_count; i++)
     {
-        char c[SX_VM_TEXT_MAX + 16];
-        sx_vm_cable_text(&d->hdlc[i], c, sizeof c);
-        (void)add(values[SX_VM_F_HDLC], SX_VM_FIELD_MAX, &u, "%s%u,%s", (i > 0) ? "; " : "",
-                  d->hdlc[i].line, c);
+        const SxVmHdlc *h = &d->hdlc[i];
+        add(values[SX_VM_F_HDLC], &u, "%s%u,", (i > 0) ? "; " : "", h->line);
+        switch (h->cable)
+        {
+        case SX_VM_CABLE_VM:
+            add(values[SX_VM_F_HDLC], &u, "VM:%s.%u", h->machine, h->machine_line);
+            break;
+        case SX_VM_CABLE_TCP_CLIENT:
+            add(values[SX_VM_F_HDLC], &u, "TCP-CLIENT:%s:%u", h->host, h->port);
+            break;
+        case SX_VM_CABLE_TCP_SERVER:
+            add(values[SX_VM_F_HDLC], &u, "TCP-SERVER:%u", h->port);
+            break;
+        case SX_VM_CABLE_SERIAL:
+            add(values[SX_VM_F_HDLC], &u, "SERIAL:%s", h->device);
+            break;
+        default:
+            add(values[SX_VM_F_HDLC], &u, "NONE");
+            break;
+        }
     }
-    if (d->ethernet[0] != '\0')
+    u = 0;
+    for (size_t i = 0; i < d->ethernet_count; i++)
     {
-        (void)snprintf(values[SX_VM_F_ETHERNET], SX_VM_FIELD_MAX, "SWITCH:%s", d->ethernet);
+        add(values[SX_VM_F_ETHERNET], &u, "%s%s", (i > 0) ? "; " : "", d->ethernet[i]);
     }
-    else
-    {
-        (void)snprintf(values[SX_VM_F_ETHERNET], SX_VM_FIELD_MAX, "NONE");
-    }
-    (void)snprintf(values[SX_VM_F_START], SX_VM_FIELD_MAX, "%s",
-                   (d->start == SX_VM_START_AUTOMATIC) ? "AUTOMATIC" : "MANUAL");
-    (void)snprintf(values[SX_VM_F_STOP], SX_VM_FIELD_MAX, "%s",
-                   (d->stop == SX_VM_STOP_POWER_OFF) ? "POWER-OFF" : "ASK");
-    (void)snprintf(values[SX_VM_F_COMMENT], SX_VM_FIELD_MAX, "%s", d->comment);
+    u = 0;
+    add(values[SX_VM_F_START], &u, "%s",
+        (d->start == SX_VM_START_AUTOMATIC) ? "AUTOMATIC" : "MANUAL");
+    u = 0;
+    add(values[SX_VM_F_STOP], &u, "%s", (d->stop == SX_VM_STOP_POWER_OFF) ? "POWER-OFF" : "ASK");
+    u = 0;
+    add(values[SX_VM_F_COMMENT], &u, "%s", d->comment);
 }
 
 /* The text between from and to without the blanks at both ends, into out. */
@@ -842,46 +1120,188 @@ static void trimmed(const char *from, const char *to, char *out, size_t n)
     (void)snprintf(out, n, "%.*s", (int)((len < n) ? len : n - 1), from);
 }
 
+/* A number when the text is digits only (at most 9), else the text: sx_vm_text then refuses
+ * it with its place. */
+static cJSON *number_or_text(const char *s)
+{
+    const size_t len = strlen(s);
+    bool digits = len > 0 && len <= 9;
+    for (size_t i = 0; digits && i < len; i++)
+    {
+        digits = isdigit((unsigned char)s[i]) != 0;
+    }
+    return digits ? cJSON_CreateNumber((double)strtol(s, NULL, 10)) : cJSON_CreateString(s);
+}
+
+/* "A,B" split at the first comma (b NULL when there is none). */
+static void split(char *s, char sep, char **a, char **b)
+{
+    char *c = strchr(s, sep);
+    *a = s;
+    *b = NULL;
+    if (c != NULL)
+    {
+        *c = '\0';
+        *b = c + 1;
+    }
+}
+
+/* One form entry of an array field as its JSON object. */
+static cJSON *entry(SxVmField f, char *one)
+{
+    cJSON *o = cJSON_CreateObject();
+    char *a = NULL;
+    char *b = NULL;
+    if (f == SX_VM_F_ETHERNET)
+    {
+        cJSON_AddStringToObject(o, "switch", one);
+        return o;
+    }
+    split(one, ',', &a, &b);
+    if (f == SX_VM_F_DISKS)
+    {
+        cJSON_AddStringToObject(o, "unit", a);
+        if (b != NULL)
+        {
+            cJSON_AddStringToObject(o, "image", b);
+        }
+        return o;
+    }
+    cJSON_AddItemToObject(o, "line", number_or_text(a));
+    if (b == NULL)
+    {
+        return o; /* the missing member is refused with its place */
+    }
+    if (f == SX_VM_F_TERMINALS)
+    {
+        cJSON_AddStringToObject(o, "type", b);
+        return o;
+    }
+    /* HDLC: KIND:REST */
+    char *kind = NULL;
+    char *rest = NULL;
+    split(b, ':', &kind, &rest);
+    cJSON_AddStringToObject(o, "cable", kind);
+    if (rest == NULL)
+    {
+        return o;
+    }
+    if (strcasecmp(kind, "VM") == 0)
+    {
+        char *m = NULL;
+        char *ml = NULL;
+        char *dot = strrchr(rest, '.');
+        m = rest;
+        if (dot != NULL)
+        {
+            *dot = '\0';
+            ml = dot + 1;
+        }
+        cJSON_AddStringToObject(o, "machine", m);
+        if (ml != NULL)
+        {
+            cJSON_AddItemToObject(o, "machine_line", number_or_text(ml));
+        }
+    }
+    else if (strcasecmp(kind, "TCP-CLIENT") == 0)
+    {
+        char *colon = strrchr(rest, ':');
+        if (colon != NULL)
+        {
+            *colon = '\0';
+            cJSON_AddItemToObject(o, "port", number_or_text(colon + 1));
+        }
+        cJSON_AddStringToObject(o, "host", rest);
+    }
+    else if (strcasecmp(kind, "TCP-SERVER") == 0)
+    {
+        cJSON_AddItemToObject(o, "port", number_or_text(rest));
+    }
+    else if (strcasecmp(kind, "SERIAL") == 0)
+    {
+        cJSON_AddStringToObject(o, "device", rest);
+    }
+    else
+    {
+        cJSON_AddStringToObject(o, "where", rest); /* a bad cable is refused first */
+    }
+    return o;
+}
+
 int sx_vm_form_text(const char values[SX_VM_F_COUNT][SX_VM_FIELD_MAX], char *text, size_t n)
 {
     if (values == NULL || text == NULL || n == 0)
     {
         return -1;
     }
-    size_t u = 0;
-    text[0] = '\0';
-    for (int f = 0; f < SX_VM_F_COUNT; f++)
+    cJSON *root = cJSON_CreateObject();
+    if (root == NULL)
+    {
+        return -1;
+    }
+    bool ok = true;
+    for (int f = 0; f < SX_VM_F_COUNT && ok; f++)
     {
         const char *v = values[f];
         if (memchr(v, '\0', SX_VM_FIELD_MAX) == NULL || strpbrk(v, "\r\n") != NULL)
         {
-            return -1;
+            ok = false;
+            break;
         }
-        const bool repeats = f == SX_VM_F_DISKS || f == SX_VM_F_TERMINALS || f == SX_VM_F_HDLC;
-        const char *p = v;
-        do
+        const char *key = sx_vm_field_key((SxVmField)f);
+        const bool many = f == SX_VM_F_DISKS || f == SX_VM_F_TERMINALS || f == SX_VM_F_HDLC ||
+                          f == SX_VM_F_ETHERNET;
+        char one[SX_VM_FIELD_MAX];
+        if (!many)
         {
-            const char *end = repeats ? strchr(p, ';') : NULL;
-            if (end == NULL)
-            {
-                end = p + strlen(p);
-            }
-            char one[SX_VM_FIELD_MAX];
             if (f == SX_VM_F_COMMENT)
             {
-                (void)snprintf(one, sizeof one, "%s", p); /* kept as typed */
+                (void)snprintf(one, sizeof one, "%s", v); /* kept as typed */
             }
             else
             {
-                trimmed(p, end, one, sizeof one);
+                trimmed(v, v + strlen(v), one, sizeof one);
             }
-            if (one[0] != '\0' &&
-                !add(text, n, &u, "%s=%s\r\n", sx_vm_field_key((SxVmField)f), one))
+            if (one[0] == '\0')
             {
-                return -1;
+                continue;
+            }
+            const bool numeric = f == SX_VM_F_CPU_NUMBER || f == SX_VM_F_MEMORY;
+            cJSON_AddItemToObject(root, key,
+                                  numeric ? number_or_text(one) : cJSON_CreateString(one));
+            continue;
+        }
+        cJSON *arr = NULL;
+        const char *p = v;
+        while (*p != '\0')
+        {
+            const char *end = strchr(p, ';');
+            end = (end != NULL) ? end : p + strlen(p);
+            trimmed(p, end, one, sizeof one);
+            if (one[0] != '\0' && !(f == SX_VM_F_ETHERNET && strcasecmp(one, "NONE") == 0))
+            {
+                if (arr == NULL)
+                {
+                    arr = cJSON_AddArrayToObject(root, key);
+                }
+                cJSON_AddItemToArray(arr, entry((SxVmField)f, one));
             }
             p = (*end == ';') ? end + 1 : end;
-        } while (*p != '\0');
+        }
     }
-    return (int)u;
+    char *printed = ok ? cJSON_Print(root) : NULL;
+    cJSON_Delete(root);
+    if (printed == NULL)
+    {
+        return -1;
+    }
+    const size_t len = strlen(printed);
+    if (len + 1 > n)
+    {
+        cJSON_free(printed);
+        return -1;
+    }
+    memcpy(text, printed, len + 1);
+    cJSON_free(printed);
+    return (int)len;
 }

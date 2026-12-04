@@ -41,10 +41,14 @@ size_t sx_vm_line_rows(const SxVmDef *d, char rows[][SX_VM_LINE_ROW_MAX], size_t
         (void)snprintf(rows[n], SX_VM_LINE_ROW_MAX, "HDLC line %u      cable %.70s",
                        d->hdlc[i].line, c);
     }
-    if (n < max)
+    for (size_t i = 0; i < d->ethernet_count && n < max; i++, n++)
     {
-        (void)snprintf(rows[n++], SX_VM_LINE_ROW_MAX, "Ethernet         %s%s",
-                       (d->ethernet[0] != '\0') ? "switch " : "none", d->ethernet);
+        (void)snprintf(rows[n], SX_VM_LINE_ROW_MAX, "Ethernet card %u  switch %s", (unsigned)i,
+                       d->ethernet[i]);
+    }
+    if (d->ethernet_count == 0 && n < max)
+    {
+        (void)snprintf(rows[n++], SX_VM_LINE_ROW_MAX, "Ethernet         none");
     }
     return n;
 }
