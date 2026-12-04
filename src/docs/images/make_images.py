@@ -119,7 +119,7 @@ def box(s, x, y, w, h, key, title, body, files=None, tsize=20, bsize=14.5, dash=
 # Picture 1: the whole system, top to bottom
 # ---------------------------------------------------------------------------------------------
 def system():
-    s = Svg(1360, 1230)
+    s = Svg(1360, 1270)
     s.card("sintranx — the whole system, top to bottom",
            "One host program that is a SINTRAN III: windows on top, one SINTRAN core in the middle, "
            "ND programs on emulated CPUs, files on the host disk. MCP reaches all of it.")
@@ -185,31 +185,38 @@ def system():
     # Kernel thread
     y4 = 790
     fill, stroke, dark = C["kern"]
-    s.rect(40, y4, 1120, 112, fill, None, r=16)
-    s.text(60, y4 + 34, "Kernel thread — the one SINTRAN core", 21, "#fbbf24", 800)
+    s.rect(40, y4, 1120, 322, fill, None, r=16)
+    s.text(60, y4 + 34, "Kernel thread — the one SINTRAN core runs here", 21, "#fbbf24", 800)
     s.text(1140, y4 + 33, "src/kernel  src/core", 12.5, "#94a3b8", 400, "end", mono=True)
-    s.lines(60, y4 + 62, ["Every monitor call from every program, every machine and every terminal goes into ONE queue.",
-                          "This thread runs them one at a time, in order, and hands each answer back to the thread that asked."],
-            14.5, "#e2e8f0", gap=21)
+    s.text(60, y4 + 62, "Every call into SINTRAN goes into ONE queue; this thread runs them one at a time and hands each answer back.",
+           14.5, "#e2e8f0")
     for i in range(4):
         cx = 40 + i * (kw + kg) + kw / 2
         s.arrow([(cx, y3 + 198), (cx, y4 - 4)], C[kinds[i][0]][1], both=True,
                 label="monitor call" if i < 3 else "same core", lx=cx, ly=y3 + 238)
 
-    # ndmonlib
-    y5 = 950
-    box(s, 40, y5, 1120, 120, "mon", "ndmonlib — SINTRAN III's monitor calls and records",
-        ["MonSystem: users, program table, terminals, clock, reservations.   MonSession: one terminal.   MonProgram: one running program.",
-         "One shared file layer for every call: open files, SINTRAN path names, file rights checked on every open.",
-         "A library shared with nd100x and nd500x; linked once into sintranx, touched only by the kernel thread."],
-        "src/external/ndmonlib", gap=21)
-    s.arrow([(600, y4 + 114), (600, y5 - 4)], "#0f172a")
-
+    # ndmonlib, inside the kernel thread
+    y5 = y4 + 82
+    box(s, 60, y5, 1080, 124, "mon", "ndmonlib — SINTRAN III's monitor calls and records",
+        ["MonSystem: users, program table, terminals, clock, reservations.  MonSession: one terminal.  MonProgram: one program.",
+         "One shared file layer for every call: open files, SINTRAN path names, USERS.JSON, .xat rights checked on every open.",
+         "A library shared with nd100x and nd500x; linked once into sintranx and used only on this thread."],
+        "src/external/ndmonlib", gap=21, bsize=14)
+    s.text(60, y4 + 236, "ALSO RUN ON THIS THREAD — each is handed over with sx_kernel_call", 12.5, "#94a3b8", 800)
+    chips = [("SINTRAN core", "start, stop (core.c)"), ("shell commands", "and program start (run.c)"),
+             ("monitor calls", "nd100, nd500, snx"), ("Users tool, log-in", "admin.c, password.c"),
+             ("settings", "keyboard, ssh")]
+    for i, (a1, b1) in enumerate(chips):
+        cx0 = 60 + i * 218
+        s.rect(cx0, y4 + 250, 208, 52, "#334155", "#64748b", r=8, sw=1.2)
+        s.text(cx0 + 12, y4 + 272, a1, 14, "#ffffff", 800)
+        s.text(cx0 + 12, y4 + 292, b1, 12.5, "#cbd5e1")
     # Disk
-    y6 = 1110
+    y6 = 1150
     fill, stroke, dark = C["disk"]
     s.rect(40, y6, 1120, 86, fill, stroke, r=16, sw=2, dash="7 5")
-    s.text(60, y6 + 32, "The SINTRAN root — a plain folder on the host disk", 19, dark, 800)
+    s.text(60, y6 + 32, "The SINTRAN root — a plain host folder, the main directory", 19, dark, 800)
+    s.pill(1144, y6 + 28, "+ mounted .IMG directories: PLANNED", 12.5, "#dc2626", "end", fill="#fef2f2")
     items = ["USERS.JSON", "SYSTEM/", "GUEST/  and one folder per user", "SCRATCH/", "NAME.TYPE.xat (rights)"]
     xx = 60
     for it in items:
@@ -217,7 +224,7 @@ def system():
         s.rect(xx, y6 + 46, w, 26, "#ffffff", stroke, r=6, sw=1.2)
         s.text(xx + 10, y6 + 64, it, 12.5, dark, 700, mono=True)
         xx += w + 12
-    s.arrow([(600, y5 + 122), (600, y6 - 4)], C["mon"][1])
+    s.arrow([(600, y4 + 324), (600, y6 - 4)], C["mon"][1])
 
     # MCP: one door into every layer
     bx, bw = 1190, 130
@@ -309,7 +316,7 @@ def moncall():
     s.text(40, sy - 20, "ONE CALL, STEP BY STEP", 13, SUB, 800)
     lanes = [("Program thread", "nd100x / nd500x CPU, or libwasmvm", 150, "nd100"),
              ("Kernel thread", "src/kernel", 450, "kern"),
-             ("ndmonlib", "MonSystem, file layer", 750, "mon"),
+             ("ndmonlib", "runs ON the kernel thread", 750, "mon"),
              ("SINTRAN root", "files on the host disk", 1040, "disk")]
     for t, d, x, k in lanes:
         fill, stroke, dark = C[k]
@@ -349,7 +356,7 @@ def moncall():
 # Picture 3: the SINTRAN root on disk
 # ---------------------------------------------------------------------------------------------
 def disk():
-    s = Svg(1200, 700)
+    s = Svg(1200, 1150)
     s.card("What lives where on disk",
            "The SINTRAN root is a plain host folder. ndmonlib maps SINTRAN users, files and rights onto it.")
     fill, stroke, dark = C["disk"]
@@ -376,8 +383,37 @@ def disk():
         s.text(tx + 300, ry - 2, a, 15, INK)
         if b:
             s.text(tx + 300, ry + 20, b, 15, INK)
-    s.text(48, 650, "Only the kernel thread opens these files, through ndmonlib's file layer. "
+    s.text(48, 640, "Built today. Only the kernel thread opens these files, through ndmonlib's file layer. "
            "make run makes a fresh root in build/root.", 14, SUB, 400, italic=True)
+
+    # Planned: several SINTRAN directories (src/docs/plan-directories.md)
+    py = 690
+    s.rect(40, py, 1120, 420, "#ffffff", C["plan"][1], r=16, sw=2, dash="8 6")
+    s.text(60, py + 34, "Several SINTRAN directories", 21, INK, 800)
+    s.pill(1140, py + 30, "PLANNED", 12, "#dc2626", "end", fill="#fef2f2")
+    s.text(60, py + 60, "A SINTRAN directory is one named disc with its users and files. Nothing here is built; "
+           "today there is only the host folder.", 14.5, INK)
+    # router
+    s.rect(60, py + 80, 1080, 60, C["mon"][0], C["mon"][1], r=12, sw=1.8, dash="6 4")
+    s.text(80, py + 106, "(DIRECTORY:USER)NAME:TYPE", 15, C["mon"][2], 800, mono=True)
+    s.text(80, py + 128, "ndmonlib routes each file name to its directory; a name with no directory goes to the main one.",
+           13.5, INK)
+    dirs = [("PACK-ONE", "main directory", "nd100", None,
+             ["The host folder above. Its name", "is a setting; PACK-ONE by default.", "The folder works today;", "the name does not yet."]),
+            ("FLOPPY", "alias, chosen when mounting", "snx", "6 4",
+             ["A floppy .IMG (NDFS), mounted", "through the norskdata-ndfs", "C library, read and write."]),
+            ("BIGDISC", "alias, chosen when mounting", "snx", "6 4",
+             ["A hard disc .IMG (NDFS). The", "alias is used, not the name", "stored in the image. Zero or", "more images can be mounted."])]
+    for i, (n, sub, k, dash, body) in enumerate(dirs):
+        fill, stroke, dark = C[k]
+        bx = 60 + i * 370
+        s.rect(bx, py + 180, 340, 170, fill, stroke, r=12, sw=1.8, dash=dash)
+        s.text(bx + 16, py + 208, n, 17, dark, 800, mono=True)
+        s.text(bx + 324, py + 207, sub, 12.5, stroke, 700, "end")
+        s.lines(bx + 16, py + 236, body, 14, INK, gap=20)
+        s.arrow([(bx + 170, py + 142), (bx + 170, py + 176)], C["mon"][1], dash="5 4")
+    s.lines(60, py + 380, ["Users are matched by NAME across directories, never by user number.",
+                           "The file manager will be able to switch directory."], 14.5, INK, gap=20)
     s.save("sintranx-disk")
 
 

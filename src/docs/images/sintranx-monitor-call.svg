@@ -66,7 +66,7 @@
 <line x1="450" y1="684" x2="450" y2="995" stroke="#cbd5e1" stroke-width="2" stroke-dasharray="5 5"/>
 <rect x="630" y="630" width="240" height="52" rx="10" fill="#dcfce7" stroke="#16a34a" stroke-width="1.6" fill-opacity="1.0"/>
 <text x="750" y="652" font-family="Lato, 'Segoe UI', 'Helvetica Neue', Arial, sans-serif" font-size="16" font-weight="800" fill="#14532d" text-anchor="middle">ndmonlib</text>
-<text x="750" y="671" font-family="Lato, 'Segoe UI', 'Helvetica Neue', Arial, sans-serif" font-size="12.5" font-weight="400" fill="#0f172a" text-anchor="middle">MonSystem, file layer</text>
+<text x="750" y="671" font-family="Lato, 'Segoe UI', 'Helvetica Neue', Arial, sans-serif" font-size="12.5" font-weight="400" fill="#0f172a" text-anchor="middle">runs ON the kernel thread</text>
 <line x1="750" y1="684" x2="750" y2="995" stroke="#cbd5e1" stroke-width="2" stroke-dasharray="5 5"/>
 <rect x="920" y="630" width="240" height="52" rx="10" fill="#f1f5f9" stroke="#64748b" stroke-width="1.6" fill-opacity="1.0"/>
 <text x="1040" y="652" font-family="Lato, 'Segoe UI', 'Helvetica Neue', Arial, sans-serif" font-size="16" font-weight="800" fill="#334155" text-anchor="middle">SINTRAN root</text>
