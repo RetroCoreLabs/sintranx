@@ -491,8 +491,28 @@ a setting SYSTEM can change, which is not built.
 
 ## S40 - .snx: a call that answers in W1 is stopped, so 1B INBT cannot be used - FIXED 2026-12-04
 
-The door takes a call record (owner decision 2026-12-04, snxwasm `src/docs/snx-format.md` B.3):
+The door takes a call record (owner decision 2026-12-04, libwasmvm `src/docs/snx-format.md` B.3):
 `snx.mon_call (i32 base, i32 record) -> i32`; the record holds header size, call number, W1 (given
 to ndmonlib as `get_i1` before the call, the final W1 written back after it) and the flags word
 (bit 0 = K), then the unchanged ND-500 CALL block. Tests `snx_k_and_w1`, `snx_long_header`,
 `snx_door_stops` (header size below 16) and `snx_read_device0`.
+
+## S39 - Lane-2 corpora third..seventh: differences left after ndmonlib 7e3318d (open, 2026-12-04)
+
+PROTECTED COMMAND (S37) and capitals (S35) now match lane 2 in every line (ndmonlib BUGS M61: the class
+is decided by the user's name, settled on lane 2 with renamed user entries). bak_first and bak_second
+pass. What still differs, each a separate cause:
+1. **WHO-IS-ON** (third, fifth, sixth line 07): lane 2 also lists `670  SYSTEM` (the SYSTEM log-in at
+   terminal 670 that the lane-2 script makes to start the swapper). sintranx has no such second session.
+   This comes from how the corpus was run, not from a fault in WHO-IS-ON; settled by a corpus/run that has
+   no second log-in, or by modelling it.
+2. **Commands not carried out**: LIST-RT-DESCRIPTION (all users, lane 2 `ILLEGAL PARAMETER`), and for
+   RT/SYSTEM, who pass the class: RT, LIST-RT-PROGRAMS, LIST-RT-ACCOUNT, LIST-INITIAL-COMMANDS,
+   GET-ERROR-DEVICE, LIST-SERVERS print `not in sintranx yet`.
+3. **fourth.corpus fault** (lines 03, 05, 07): the line after an `OUTPUT FILE:` question is the answer on
+   lane 2 (`NO SUCH FILE NAME`), so those expected outputs are not command outputs; WHO-IS-ON as SYSTEM
+   prints the list in sintranx. The corpus needs those questions answered (ESC) before the next command.
+4. **fourth: extra file `SSH.SRVC`** in SYSTEM's folder after the run (sintranx's own file, not on lane 2).
+5. **seventh lines 10, 18 - object index order**: lane 2 gave MIXED:SYMB index 2, QANS:SYMB 3 (QANS made
+   later via the question); sintranx gives QANS 2, MIXED 3. And after QANS was deleted, lane 2 renumbers
+   (MIXED shown as FILE 2), sintranx keeps FILE 3. Which numbering rule SINTRAN uses is not measured.

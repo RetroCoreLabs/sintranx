@@ -104,12 +104,13 @@ add_library(sxnd500 STATIC subsys/nd500/nd500.c subsys/nd500/nd500_window.c)
 target_include_directories(sxnd500 PUBLIC subsys/nd500)
 target_link_libraries(sxnd500 PUBLIC sxsubsys PRIVATE nd500_run mon house_warnings)
 
-# The .snx subsystem: WebAssembly modules on snxwasm (submodule external/snxwasm, the library
-# only; subsys/snx/snx.h).
-add_subdirectory(external/snxwasm/src ${CMAKE_BINARY_DIR}/snxwasm EXCLUDE_FROM_ALL)
+# The .snx subsystem: WebAssembly modules on libwasmvm (submodule external/libwasmvm, the
+# libraries only: the engine, target wasmvm, and its .snx add-on, target wasmvm_snx;
+# subsys/snx/snx.h).
+add_subdirectory(external/libwasmvm/src ${CMAKE_BINARY_DIR}/libwasmvm EXCLUDE_FROM_ALL)
 add_library(sxsnx STATIC subsys/snx/snx.c)
 target_include_directories(sxsnx PUBLIC subsys/snx)
-target_link_libraries(sxsnx PUBLIC sxsubsys PRIVATE snxwasm mon house_warnings)
+target_link_libraries(sxsnx PUBLIC sxsubsys PRIVATE wasmvm wasmvm_snx mon house_warnings)
 
 # The native subsystem (subsys/native/native_programs.h); the programs are given to it.
 add_library(sxnativesub STATIC subsys/native/native_programs.c)
@@ -323,7 +324,7 @@ if(Python3_Interpreter_FOUND)
                                            ${CMAKE_CURRENT_SOURCE_DIR}/tests/test_bak_compare.py
                                            ${CMAKE_CURRENT_SOURCE_DIR}/tools)
     set_tests_properties(bak_compare_tool PROPERTIES TIMEOUT 30 ENVIRONMENT PYTHONDONTWRITEBYTECODE=1)
-    foreach(corpus first second)
+    foreach(corpus first second third fourth fifth sixth seventh)
         add_test(NAME bak_${corpus} COMMAND ${Python3_EXECUTABLE}
                  ${CMAKE_CURRENT_SOURCE_DIR}/tools/bak_compare.py test $<TARGET_FILE:sintranx>
                  ${CMAKE_CURRENT_SOURCE_DIR}/tests/bak-corpus/${corpus}.corpus
