@@ -266,10 +266,11 @@ foreach(suite IN LISTS SX_SUITES)
 endforeach()
 
 # SINTRAN III's real command processor code (carved segments 003-S3CP and 041-S3IMED) run on
-# nd100x (tests/test_s3cp_real.c). The segments are Norsk Data files, never in the repository:
+# nd100x (subsys/nd100/tests/test_s3cp_real.c). The segments are Norsk Data files, never in the repository:
 # SX_S3CP_BIN and SX_S3IMED_BIN name them; without them the test exits 77 and ctest reports it
 # as not run, never as passed. Label "real".
-add_executable(s3cp_real_tests tests/test_s3cp_real.c)
+# The test lives under subsys/nd100/: only that folder may include nd100x headers (test_subsys).
+add_executable(s3cp_real_tests subsys/nd100/tests/test_s3cp_real.c)
 # cpu, machine and devices call each other (static libraries): machine is named again after them.
 target_link_libraries(s3cp_real_tests PRIVATE nd100_run cpu machine devices machine house_warnings)
 add_test(NAME real_s3cp_comab COMMAND s3cp_real_tests)

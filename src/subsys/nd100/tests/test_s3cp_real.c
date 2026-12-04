@@ -60,7 +60,6 @@
 #include <string.h>
 
 #include "cpu_types.h"
-#include "cpu_protos.h"
 #include "nd100_run.h"
 
 /* Where the segments go [byte: the carve's load addresses]. */
