@@ -14,7 +14,7 @@
  * file (program.h). It has no machine, so it never waits for one.
  *
  * A file of type .snx (a WebAssembly module, plan-native-apps.md step 6) is claimed and refused by
- * name: running one through snxwasm is not built yet.
+ * name: running one through libwasmvm is not built yet.
  */
 #ifndef SX_NATIVE_PROGRAMS_H
 #define SX_NATIVE_PROGRAMS_H

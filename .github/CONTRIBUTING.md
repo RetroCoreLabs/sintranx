@@ -10,7 +10,7 @@ like, and what will get a change sent back.
 | 1 | Linux or WSL, gcc | `gcc --version` |
 | 2 | CMake 3.16 or newer, Ninja | `cmake --version`, `ninja --version` |
 | 3 | python3 (the docs checker and the tests that drive the real program) | `python3 --version` |
-| 4 | The submodules under `src/external` (nd100x, ndmonlib, SDL3, libssh, Mbed TLS, RetroTermWeb, snxwasm) | `git submodule update --init --recursive` |
+| 4 | The submodules under `src/external` (nd100x, ndmonlib, SDL3, libssh, Mbed TLS, RetroTermWeb, libwasmvm) | `git submodule update --init --recursive` |
 
 ```bash
 # from the repository root

@@ -50,7 +50,7 @@ static Row *find_row(Native *n, const char *name)
     return NULL;
 }
 
-/* A file of the native kind: a WebAssembly module run by snxwasm (plan-native-apps.md, step 6),
+/* A file of the native kind: a WebAssembly module run by libwasmvm (plan-native-apps.md, step 6),
  * not run yet. */
 static bool is_native_file(const char *path)
 {

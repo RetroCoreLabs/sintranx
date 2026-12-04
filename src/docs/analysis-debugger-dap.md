@@ -137,7 +137,7 @@ debuggee - the design should be made here and then given back to libdap.
   client: `src/tools/sintranx_mcp.py` (class with `call`, `send`, `waitfor`, `screen`, `tasks`,
   `login`, ...; `:27-116`).
 
-### 2.5 The WebAssembly engine (`~/repos/snxwasm`)
+### 2.5 The WebAssembly engine (`~/repos/libwasmvm`)
 
 From `src/docs/debugging.md` section 6 and `src/include/snxw/snxw_engine.h`: `snxw_run(inst,
 budget)` (`:215`) runs at most `budget` instructions and returns `SNXW_RUN_BUDGET` (`:56`), so
@@ -263,8 +263,8 @@ bound to that one target. Each child is a normal one-debuggee libdap session.
 
 ### Option D - gdb-remote / lldb for `.snx` only
 
-As snxwasm's own option (c). Gives lldb's DWARF for free but a second debugger, hex, no ND
-view. Not recommended (agrees with `snxwasm/src/docs/debugging.md` section 6).
+As libwasmvm's own option (c). Gives lldb's DWARF for free but a second debugger, hex, no ND
+view. Not recommended (agrees with `libwasmvm/src/docs/debugging.md` section 6).
 
 ## 6. One core, two front ends: DAP and MCP
 
@@ -310,7 +310,7 @@ From the tool list in `src/mcp/mcp.c:207-299` against the source folders `src/ap
 |---|---|---|
 | Debugger | nothing | section 6 tools |
 | Programs on machines: which of the 16 ND-100 / 16 ND-500 / `.snx` slots are busy, by whom, state | only `tasks_list` text | `machine_list` with kind, slot, program, user, state, MON calls made |
-| `.snx` runs: trap text and place, door calls | nothing; snx.c prints no per-call line (snxwasm `debugging.md` section 5) | `snx_last_trap` (text + pc + source line), door-call log behind `log_*` |
+| `.snx` runs: trap text and place, door calls | nothing; snx.c prints no per-call line (libwasmvm `debugging.md` section 5) | `snx_last_trap` (text + pc + source line), door-call log behind `log_*` |
 | MON-call log (ndmonlib `mon_log_enable`, never turned on in sintranx per debugging.md section 5) | nothing | `log_enable(level, filter)`, `log_read(start)` |
 | Kernel thread: queue, calls run (`sx_kernel_calls_run`, kernel.h:70) | nothing | `kernel_status` |
 | Windows other than terminals: editor, files, users tool, services tool, keys tool, notice, wincall windows (`src/apps/*.c`, `src/win/wincall.c`) | only terminal_* | `window_list` (id, kind, title, owner), `window_read` (the text/rows it shows), `window_command` (named UI commands, the same ones a menu or key runs - never mouse coordinates), `window_close` |
@@ -343,8 +343,8 @@ UI uses (as `CliMcpBridge`'s marshaller does), so MCP and a person always do the
 
 ## 9. Recommendation and phases
 
-1. **Engine inspect API** in snxwasm (frames, function index, pc in DWARF numbering, locals,
-   value stack, pc breakpoints) - small, needed by every option (snxwasm's own plan item a).
+1. **Engine inspect API** in libwasmvm (frames, function index, pc in DWARF numbering, locals,
+   value stack, pc breakpoints) - small, needed by every option (libwasmvm's own plan item a).
 2. **`sx_debug` core + MCP tools first**, with the ND-100 and ND-500 backends. MCP first because
    it needs no libdap change and gives an AI-testable debugger at once.
 3. **libdap thread table** (option B changes, backward compatible, tests) and the DAP front end

@@ -26,7 +26,7 @@ Yes. There are three ways; they differ by a factor of about a hundred in work.
 Taken from what sintranx uses today [knowledge of the code, not re-checked for this document]:
 
 - **Threads and locks**: the kernel thread, one thread per terminal and program, the ND-100 and
-  ND-500 CPUs, later the snxwasm worker pool. Several CPU cores help.
+  ND-500 CPUs, later the libwasmvm worker pool. Several CPU cores help.
 - **Memory**: plain allocation; no special needs.
 - **A clock and timers**.
 - **Graphics, keyboard, mouse**: all through SDL3.
@@ -161,10 +161,10 @@ lessons from sintranx, with SINTRAN's monitor calls as its outer surface.
   boot loader (UEFI) ; PC hardware or a virtual machine
 ```
 
-- **Subsystems**: nd100x (ND-100 programs), nd500x (ND-500 programs), snxwasm (.snx), and a
+- **Subsystems**: nd100x (ND-100 programs), nd500x (ND-500 programs), libwasmvm (.snx), and a
   full virtual ND-100 machine (nd100x with its own devices, booting a real SINTRAN). All reach
   the kernel only through MON, as in sintranx today [design idea].
-- **What carries over from sintranx**: ndmonlib (the MON surface), the emulators, snxwasm, the
+- **What carries over from sintranx**: ndmonlib (the MON surface), the emulators, libwasmvm, the
   window call MON 175B, the services model, the desktop code (through an SDL3 port).
 - **What is new**: everything below the MON surface - that is way C's kernel and drivers, so the
   phases 3-6 estimates apply, plus the work of making ndmonlib run on our kernel instead of host
@@ -236,7 +236,7 @@ SDL3 can stay in all three ways [knowledge; to be confirmed by reading SDL3's so
 
 ## How it fits sintranx
 
-- sintranx, ndmonlib, nd100x, nd500x and snxwasm are plain C; most host access sits in SDL3, the
+- sintranx, ndmonlib, nd100x, nd500x and libwasmvm are plain C; most host access sits in SDL3, the
   file layer and sockets [knowledge]. Those three are what a new base must supply.
 - Way A changes almost nothing in sintranx; it is a build and image task.
 - Way C would make the "virtual machines" ideas in `plan-virtual-machines.md` possible the other

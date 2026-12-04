@@ -1,5 +1,5 @@
 /*
- * snx.c - the .snx subsystem (see snx.h): a WebAssembly module on snxwasm, its monitor calls
+ * snx.c - the .snx subsystem (see snx.h): a WebAssembly module on libwasmvm, its monitor calls
  * carried out by ndmonlib's ND-500 path.
  *
  * SPDX-License-Identifier: GPL-2.0-only
@@ -10,7 +10,7 @@
  * See the LICENSE file in the repository root.
  *
  * The engine runs on the program's thread in slices of SX_SNX_SLICE instructions. The door's
- * host function only notes its arguments and PARKS the engine (snxw_host_resume); the program's
+ * host function only notes its arguments and PARKS the engine (wasmvm_host_resume); the program's
  * thread then hands the call to the kernel thread (sx_kernel_call), which builds an ND-500
  * MonContext whose memory callbacks read the module's memory at base + address, big-endian,
  * and calls mon_dispatch - the same entry the nd500x glue (nd500_mon_glue.c) uses for a :DOM.
@@ -35,9 +35,9 @@
 #include "mon_session.h"
 #include "mon_wait.h"
 #include "program.h"
-#include "snxw/snxw_engine.h"
-#include "snxw/snxw_module.h"
-#include "snxw/snxw_snx.h"
+#include "wasmvm/wasmvm_engine.h"
+#include "wasmvm/wasmvm_module.h"
+#include "wasmvm/wasmvm_snx.h"
 
 /* What the door's host function noted for the program's thread (base, record), and what the
  * kernel thread read from the call record (snx-format.md B.3: 32-bit big-endian words, 0 header
@@ -68,11 +68,11 @@ typedef enum
 typedef struct
 {
     SxProgram *program;
-    SnxwModule module;
+    WasmvmModule module;
     bool module_decoded;
-    SnxwInstance *inst;
+    WasmvmInstance *inst;
     SnxDoorCall door;   /* the call the engine is parked on */
-    SnxwHostFunc door_fn; /* the door as the instance imports it: the engine keeps a pointer
+    WasmvmHostFunc door_fn; /* the door as the instance imports it: the engine keeps a pointer
                            * to it, so it lives as long as the instance */
     uint8_t *mem;       /* the module's memory while a call is carried out */
     uint64_t mem_size;
@@ -277,7 +277,7 @@ static int step_call(void *arg)
     r->result = 0;
     r->outside = 0;
     r->base = d->base;
-    r->mem = snxw_instance_memory(r->inst, &r->mem_size);
+    r->mem = wasmvm_instance_memory(r->inst, &r->mem_size);
 
     if ((uint64_t)d->base > r->mem_size)
     {
@@ -429,7 +429,7 @@ static int step_call(void *arg)
 
 /* ---- The door ------------------------------------------------------------------------- */
 
-static int door_mon_call(void *user, SnxwInstance *inst, const uint64_t *args, uint64_t *results)
+static int door_mon_call(void *user, WasmvmInstance *inst, const uint64_t *args, uint64_t *results)
 {
     SnxRun *r = user;
     (void)inst;
@@ -438,11 +438,11 @@ static int door_mon_call(void *user, SnxwInstance *inst, const uint64_t *args, u
     r->door.record = (uint32_t)args[1];
     r->door.number = 0;
     r->door.block = 0;
-    return SNXW_HOST_PARK;
+    return WASMVM_HOST_PARK;
 }
 
-static const uint8_t DOOR_PARAMS[2] = {SNXW_I32, SNXW_I32};
-static const uint8_t DOOR_RESULTS[1] = {SNXW_I32};
+static const uint8_t DOOR_PARAMS[2] = {WASMVM_I32, WASMVM_I32};
+static const uint8_t DOOR_RESULTS[1] = {WASMVM_I32};
 
 /* ---- The run, on the program's thread ------------------------------------------------- */
 
@@ -472,33 +472,33 @@ static int load(SnxRun *r, char *msg, size_t msgn)
         (void)snprintf(msg, msgn, "%s: not read: %s", r->program->path, SDL_GetError());
         return -1;
     }
-    SnxwError err;
+    WasmvmError err;
     memset(&err, 0, sizeof err);
-    int rc = snxw_module_decode(bytes, size, &r->module, &err);
+    int rc = wasmvm_module_decode(bytes, size, &r->module, &err);
     /* The module keeps spans into the bytes: they stay until the run's end (run_snx frees). */
     r->module_decoded = true;
     r->program->instance = bytes;
-    if (rc == SNXW_OK)
+    if (rc == WASMVM_OK)
     {
-        rc = snxw_module_validate(&r->module, &err);
+        rc = wasmvm_module_validate(&r->module, &err);
     }
-    if (rc != SNXW_OK)
+    if (rc != WASMVM_OK)
     {
         (void)snprintf(msg, msgn, "%s: not a valid WebAssembly module: %s at byte %zu",
-                       r->program->path, snxw_result_text(rc), err.offset);
+                       r->program->path, wasmvm_result_text(rc), err.offset);
         return -1;
     }
     /* snx-format.md B.2: the version section is required; B.3, B.4: the door and the entry. */
-    SnxwSnxInfo info;
-    rc = snxw_snx_info(&r->module, &info);
-    if (rc != SNXW_OK)
+    WasmvmSnxInfo info;
+    rc = wasmvm_snx_info(&r->module, &info);
+    if (rc != WASMVM_OK)
     {
         (void)snprintf(msg, msgn, "%s: not a .snx program: %s", r->program->path,
-                       snxw_result_text(rc));
+                       wasmvm_snx_result_text(rc));
         return -1;
     }
-    SnxwSnxEntry entry;
-    if (snxw_snx_check_entry(&r->module, &entry) != SNXW_OK || !entry.has_start ||
+    WasmvmSnxEntry entry;
+    if (wasmvm_snx_check_entry(&r->module, &entry) != WASMVM_OK || !entry.has_start ||
         !entry.has_memory || entry.other_import_count != 0 || entry.mon_call_wrong_type)
     {
         (void)snprintf(msg, msgn,
@@ -507,7 +507,7 @@ static int load(SnxRun *r, char *msg, size_t msgn)
                        r->program->path);
         return -1;
     }
-    r->door_fn = (SnxwHostFunc){.module = "snx",
+    r->door_fn = (WasmvmHostFunc){.module = "snx",
                                .field = "mon_call",
                                .params = DOOR_PARAMS,
                                .param_count = 2,
@@ -515,23 +515,23 @@ static int load(SnxRun *r, char *msg, size_t msgn)
                                .result_count = 1,
                                .fn = door_mon_call,
                                .user = r};
-    SnxwHostTable host;
+    WasmvmHostTable host;
     memset(&host, 0, sizeof host);
     host.funcs = &r->door_fn;
     host.func_count = 1;
-    SnxwConfig cfg;
-    snxw_config_default(&cfg);
+    WasmvmConfig cfg;
+    wasmvm_config_default(&cfg);
     cfg.max_memory_pages = SX_SNX_MEMORY_DEFAULT / 65536u;
-    rc = snxw_instance_new(&r->module, &host, &cfg, &r->inst, &err);
-    if (rc != SNXW_OK)
+    rc = wasmvm_instance_new(&r->module, &host, &cfg, &r->inst, &err);
+    if (rc != WASMVM_OK)
     {
         (void)snprintf(msg, msgn, "%s: not started: %s%s", r->program->path,
-                       snxw_result_text(rc),
-                       (rc == SNXW_ERR_IMPORT) ? " (a .snx module imports only snx.mon_call)" : "");
+                       wasmvm_result_text(rc),
+                       (rc == WASMVM_ERR_IMPORT) ? " (a .snx module imports only snx.mon_call)" : "");
         return -1;
     }
     uint32_t mem_index = 0;
-    if (snxw_instance_find_export(r->inst, "memory", 6, SNXW_KIND_MEMORY, &mem_index) != SNXW_OK)
+    if (wasmvm_instance_find_export(r->inst, "memory", 6, WASMVM_KIND_MEMORY, &mem_index) != WASMVM_OK)
     {
         (void)snprintf(msg, msgn, "%s: exports no memory named \"memory\"", r->program->path);
         return -1;
@@ -588,15 +588,15 @@ static SxProgramEnd drive(SnxRun *r, char *msg, size_t msgn)
 {
     for (;;)
     {
-        const int st = snxw_run(r->inst, SX_SNX_SLICE);
-        if (st == SNXW_RUN_DONE || st == SNXW_RUN_IDLE)
+        const int st = wasmvm_run(r->inst, SX_SNX_SLICE);
+        if (st == WASMVM_RUN_DONE || st == WASMVM_RUN_IDLE)
         {
             return SX_END_ENDED;
         }
-        if (st == SNXW_RUN_TRAP)
+        if (st == WASMVM_RUN_TRAP)
         {
             (void)snprintf(msg, msgn, "the program trapped: %s",
-                           snxw_trap_text(snxw_trap_code(r->inst)));
+                           wasmvm_trap_text(wasmvm_trap_code(r->inst)));
             return SX_END_FAULT;
         }
         if (stop_asked(r->program))
@@ -604,7 +604,7 @@ static SxProgramEnd drive(SnxRun *r, char *msg, size_t msgn)
             (void)snprintf(msg, msgn, "aborted");
             return SX_END_ABORTED;
         }
-        if (st == SNXW_RUN_BUDGET)
+        if (st == WASMVM_RUN_BUDGET)
         {
             const int brk = kernel(r, step_poll_break, msg, msgn);
             if (brk != 0)
@@ -617,7 +617,7 @@ static SxProgramEnd drive(SnxRun *r, char *msg, size_t msgn)
             }
             continue;
         }
-        /* SNXW_RUN_PARKED: the door. */
+        /* WASMVM_RUN_PARKED: the door. */
         for (;;)
         {
             if (r->program->room != NULL)
@@ -666,11 +666,11 @@ static SxProgramEnd drive(SnxRun *r, char *msg, size_t msgn)
         if (r->end == SNX_CALL_STOP)
         {
             (void)snprintf(msg, msgn, "%s", r->text);
-            snxw_host_trap(r->inst);
+            wasmvm_host_trap(r->inst);
             return SX_END_MON_STOP;
         }
         const uint64_t res = (uint32_t)r->result;
-        if (snxw_host_resume(r->inst, &res, 1) != SNXW_OK)
+        if (wasmvm_host_resume(r->inst, &res, 1) != WASMVM_OK)
         {
             (void)snprintf(msg, msgn, "the engine did not take the door's answer");
             return SX_END_FAULT;
@@ -718,18 +718,18 @@ static SxProgramEnd run_snx(void *state, SxProgram *p, char *msg, size_t msgn)
     SxProgramEnd end = SX_END_NOT_LOADED;
     if (load(r, msg, msgn) == 0 && kernel(r, step_begin, msg, msgn) == 0)
     {
-        /* snxw_instance_new prepared the module's start function, if it has one, as the first
+        /* wasmvm_instance_new prepared the module's start function, if it has one, as the first
          * call; it runs before _start (spec 4.5.4). */
         end = drive(r, msg, msgn);
         if (end == SX_END_ENDED && r->end != SNX_CALL_ENDED)
         {
-            const int64_t start = snxw_instance_find_func(r->inst, "_start");
+            const int64_t start = wasmvm_instance_find_func(r->inst, "_start");
             if (start < 0)
             {
                 (void)snprintf(msg, msgn, "%s: exports no function _start", p->path);
                 end = SX_END_NOT_LOADED;
             }
-            else if (snxw_call(r->inst, (uint32_t)start, NULL, 0) != SNXW_OK)
+            else if (wasmvm_call(r->inst, (uint32_t)start, NULL, 0) != WASMVM_OK)
             {
                 (void)snprintf(msg, msgn, "%s: _start is not a function () -> ()", p->path);
                 end = SX_END_NOT_LOADED;
@@ -745,10 +745,10 @@ static SxProgramEnd run_snx(void *state, SxProgram *p, char *msg, size_t msgn)
         }
         (void)kernel(r, step_release, msg, msgn);
     }
-    snxw_instance_free(r->inst);
+    wasmvm_instance_free(r->inst);
     if (r->module_decoded)
     {
-        snxw_module_free(&r->module);
+        wasmvm_module_free(&r->module);
     }
     SDL_free(p->instance);
     p->instance = NULL;
@@ -778,7 +778,7 @@ static void snx_take_down(void *state)
 }
 
 static const SxSubsystem SUBSYSTEM = {.name = ".snx",
-                                      .engine = "snxwasm",
+                                      .engine = "libwasmvm",
                                       .machine = SX_MACHINE_SNX,
                                       .places = SX_SNX_PLACES,
                                       .claims = snx_claims,

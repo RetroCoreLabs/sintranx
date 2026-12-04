@@ -48,8 +48,8 @@ Version 0.1.0 (the CMake project version; no tagged release yet).
 
 SDL3 itself is a git submodule and is built with the program; it does not have to be installed.
 
-The WebAssembly engine for .snx programs, snxwasm, is a git submodule too (`src/external/snxwasm`).
-Its repository is github.com/RetroCoreLabs/snxwasm (public). libssh and Mbed TLS, for the ssh
+The WebAssembly engine for .snx programs, libwasmvm, is a git submodule too (`src/external/libwasmvm`).
+Its repository is github.com/RetroCoreLabs/libwasmvm (public). libssh and Mbed TLS, for the ssh
 server, are submodules too and are built with the program.
 
 ## Quick start

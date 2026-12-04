@@ -1,7 +1,7 @@
 #!/bin/bash
 # make-test-snx.sh - makes the hand-made .snx test modules of this folder from their .wat source
 # (written here too): wat2wasm of wabt, then the snx.version section (format version 1) put right
-# after the 8-byte header (snxwasm src/docs/snx-format.md B.1, B.2).
+# after the 8-byte header (libwasmvm src/docs/snx-format.md B.1, B.2).
 #   WAT2WASM=<path of wat2wasm> bash make-test-snx.sh
 #
 # The door (snx-format.md B.3, owner 2026-12-04): snx.mon_call (i32 base, i32 record) -> i32.

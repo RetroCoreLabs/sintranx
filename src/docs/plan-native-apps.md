@@ -127,12 +127,12 @@ Decided by the owner, 2026-12-04 (question 1 below is answered):
 - **The file**: a `.snx` is a standard WebAssembly module, plus custom sections of our own that are
   written down (the mark and version, what the program needs from the kernel, and the like). The
   name is `.snx`.
-- **The engine**: our own clean-room C engine for WebAssembly, in a repository of its own, `snxwasm`
+- **The engine**: our own clean-room C engine for WebAssembly, in a repository of its own, `libwasmvm`
   (MIT licence, local for now). It can stop a program in the middle and go on later (resumable). A
   small pool of worker threads runs the programs, each a time slice at a time; a program that waits
   (for a key, a file, a letter) is parked and holds no thread.
 - **The way to the kernel**: one checked call door, a MON number and an argument block, as an ND
-  program calls a monitor call. Its exact form is still open: snxwasm `src/docs/snx-format.md`,
+  program calls a monitor call. Its exact form is still open: libwasmvm `src/docs/snx-format.md`,
   points C1 to C16.
 - **Windows and screen elements**: MON 175B, the same window call ND-100 and ND-500 programs use.
 - **Services** may be `.snx` programs.
@@ -143,7 +143,7 @@ Decided by the owner, 2026-12-04 (question 1 below is answered):
 - ND-100 and ND-500 programs keep running on the emulated CPUs, as now.
 
 Still to do here: the loader step (5) for the WebAssembly mark, the native subsystem running a `.snx`
-through snxwasm instead of refusing it by name, and the SDK (the library, a build template, a test
+through libwasmvm instead of refusing it by name, and the SDK (the library, a build template, a test
 kernel).
 
 ### 8. System settings
@@ -155,7 +155,7 @@ when its program ends, the default user.
 ## Open questions for the owner (to be asked when the step is reached)
 
 1. **How a .snx program runs** - answered 2026-12-04: a standard WebAssembly module with
-   documented custom sections, run by our own engine (snxwasm); see step 6.
+   documented custom sections, run by our own engine (libwasmvm); see step 6.
 2. The name and suffix for native programs - answered 2026-12-04: `.snx`.
 
 ## OS parts not asked for yet (planner, 2026-12-02)

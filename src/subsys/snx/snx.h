@@ -1,5 +1,5 @@
 /*
- * snx.h - the .snx subsystem: WebAssembly programs (:SNX) on the snxwasm engine.
+ * snx.h - the .snx subsystem: WebAssembly programs (:SNX) on the libwasmvm engine.
  *
  * SPDX-License-Identifier: GPL-2.0-only
  * Copyright (C) 2026 RetroCore Labs
@@ -8,7 +8,7 @@
  * the GNU General Public License version 2 as published by the Free Software Foundation.
  * See the LICENSE file in the repository root.
  *
- * The format and the door are in snxwasm src/docs/snx-format.md, Part B (owner decisions
+ * The format and the door are in libwasmvm src/docs/snx-format.md, Part B (owner decisions
  * 2026-12-04): the module imports only snx.mon_call (i32 number, i32 base, i32 block) -> i32,
  * exports "memory" and "_start". `block` is the program address of an ND-500 CALL block (word 0
  * the operand count, then one 32-bit big-endian operand address each, at most 16), all addresses

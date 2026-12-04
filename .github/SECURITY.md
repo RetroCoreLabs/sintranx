@@ -25,7 +25,7 @@ same advisory.
 sintranx is one host process that runs untrusted programs for several users at once. In scope:
 
  - **Programs it runs.** ND-100 programs (:PROG, :BPUN) on nd100x, ND-500 programs (:DOM) on
-   nd500x, and .snx WebAssembly programs on snxwasm. A program reaching memory, files, devices
+   nd500x, and .snx WebAssembly programs on libwasmvm. A program reaching memory, files, devices
    or another user's state that SINTRAN III would refuse it (the protection model is in
    `src/docs/os-design.md`), or reaching the host outside the SINTRAN root folder, is a defect.
    So is a crash or memory fault in sintranx caused by a program file or by the arguments of a
