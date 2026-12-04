@@ -82,3 +82,21 @@ small fixed header, followed directly by the unchanged ND-500 CALL block.
 D. It is what the newer kernels converged on (status in the answer, a sized record in memory),
 it keeps the ND-500 CALL block the owner chose untouched, it takes W1 both ways, and it leaves
 room for batching. Cost now: one routine at nd-lang and one in sintranx, both written today.
+
+## 5. Debugging a .snx program (summary; the full guide is in snxwasm)
+
+The guide is snxwasm's `src/docs/debugging.md`. Key points, checked 2026-12-04:
+
+- Look inside a module with wabt (`wasm-objdump -h/-x/-d`, `wasm2wat`) and wasi-sdk's
+  `llvm-dwarfdump` (`--debug-line`, `--lookup=ADDR` gives the PLANC file and line).
+- PLANC lines in DWARF need `planc -g` and clang `-g`; nd-lang's `tools/snx/build-snx.sh`
+  does not pass `-g` to clang yet, so its modules carry DWARF for wasi-libc only.
+- Source-level stepping today runs OUTSIDE sintranx: wasmtime `-D debug-info` under gdb, with
+  a stub module named `snx` for the door. Breakpoints, `next`, `bt` work on PLANC lines; the
+  stub door stops the program at its first monitor call.
+- In sintranx there is no per-call log yet: ndmonlib's `mon_log` is never turned on by
+  sintranx, and snx.c prints nothing per door call. A switch for it is a small change here.
+- snxwasm has no API to read pc, frames, locals or the value stack, so a program on
+  snxwasm cannot be stepped. Recommended order: a small inspection API in the engine, then a
+  DAP server through libdap like nd100x/nd500x (VS Code, the dap-debugger MCP, octal by
+  default with B suffix, radix selectable); lldb's gdb-remote wasm protocol only if needed.
