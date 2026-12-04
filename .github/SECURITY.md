@@ -22,7 +22,26 @@ same advisory.
 
 ## What is in scope
 
-sintranx runs programs written for SINTRAN III and answers their monitor calls. In scope: a guest program reaching memory, files, devices or another user's state that SINTRAN III would refuse it (the protection model is in `src/docs/os-design.md`); a crash or memory fault in sintranx caused by a program file (:PROG, :BPUN, :DOM) or by the arguments of a monitor call; and, once they exist, the TCP terminal logins and the MCP port.
+sintranx is one host process that runs untrusted programs for several users at once. In scope:
+
+ - **Programs it runs.** ND-100 programs (:PROG, :BPUN) on nd100x, ND-500 programs (:DOM) on
+   nd500x, and .snx WebAssembly programs on snxwasm. A program reaching memory, files, devices
+   or another user's state that SINTRAN III would refuse it (the protection model is in
+   `src/docs/os-design.md`), or reaching the host outside the SINTRAN root folder, is a defect.
+   So is a crash or memory fault in sintranx caused by a program file or by the arguments of a
+   monitor call.
+ - **The ssh server** (`--ssh`, `src/docs/ssh-server.md`): on 127.0.0.1:2222 unless told
+   otherwise, passwords only. Logging in without the right password, telling a wrong user name
+   apart from a wrong password, or a crash or memory fault caused by a client before or after
+   log-in.
+ - **The MCP server** inside the program, on 127.0.0.1:5800 (MCP over HTTP at `/mcp`). It has
+   no log-in of its own: anyone who can open a connection to that port on the machine can type
+   into every terminal. Reaching it from another machine, or a request that crashes sintranx,
+   is in scope; a local user on the same machine using it as designed is not.
+ - **The user list** `USERS.JSON` in the SINTRAN root, which holds the users' password hashes (and, for a user who has not chosen a new password
+   yet, SINTRAN's 16-bit password word).
+   A password or a hash leaking into a log, a screen or a file another user can read, or a
+   malformed `USERS.JSON` that crashes sintranx or lets someone in, is in scope.
 
 Also in scope: anything in this repository that handles a file or a stream it did not create - a
 disk image, a configuration file, a capture, a saved session.
