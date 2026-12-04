@@ -1,7 +1,8 @@
 # Plan: XMSG in sintranx's kernel
 
-Next: XFSND with option bits in ndmonlib's register door (NOTIS-DS-NO-D04's fifth XMSG call,
-T=023014B A=0 D=132B X=1: a send to port 1), measured on lane 2 first.
+Next: XFRCV with XFWAK (NOTIS-DS-NO-D04's sixth XMSG call, T=040015B A=1 D=1777B X=1), measured on
+lane 2 first; its A (the sender's hashed magic number) needs the seed of the random part (ndmonlib
+BUGS M58).
 
 The owner, 2026-12-04: "start XMSG in the kernel now". NOTIS-DS-NO-D04, the chat server, server
 monitor and chat client, and TADADM / CONNECT-TO all wait on it ([PLAN.md](PLAN.md)). This plan holds
@@ -45,11 +46,21 @@ nd-lang `docs/measurements/xmsg-first-functions-2026-12-04.md`. Every call came 
 | XFSND (T 12, AD magic, X port) | T 1 (to its own port) |
 | XFRCV (T 13, A port) | T 1 (XMTNO), A 021666B (the hashed magic), D the message id, X the length |
 | XFDCT (T 1) | T 1, A 0 |
+| XFSND with XFSEC + XFROU + XFRRO (T 023014B), A 0, X the own port | T 1, A 1, D kept, X not fixed (0 once, kept once); the letter goes to the local XROUT (probe MONXE) |
+| XFRCV of XROUT's answer | T 2 (XMROU), A 020000B \| port << 7 \| random part (the sender's own port), D the letter's own id, X its length; there at the next call (MONXE) |
+
+XROUT's answer to XSLET for a name nobody holds: the same buffer, byte 1 = 2 (XRUNN). Lane 2's names
+(XMSG-COMMAND `LIST-NAMES,,`): port 3 `*XM-FIDO`, 4 `*BOPCOM-CONTROL`, 5 `*BOPCOM-DATA`; ports 1, 2, 6
+have none. nd-lang `docs/measurements/xmsg-xroute-letter-2026-12-04.md`.
 
 ## 3. What sintranx has today
 
-- ndmonlib's MON 200B register door for ND-100 programs: XFDUM, XFGET, XFREL as measured; every
-  other function stops by name (ndmonlib `src/handlers/mon_200B_XMSGFunction.c`, BUGS M59).
+- ndmonlib's MON 200B register door for ND-100 programs: XFDUM, XFGET, XFREL, XFOPN, XFWRI, XFREA,
+  XFRHD, XFMST, and XFSND to XROUT (T 023014B, A 0) as measured; every other function stops by name
+  (ndmonlib `src/handlers/mon_200B_XMSGFunction.c`, BUGS M59).
+- XROUT as an XMSG task of its own in ndmonlib (`src/support/mon_xrout.c`, owner 2026-12-03 "own
+  task, real hooks"), run on the kernel thread right after a letter is sent to it: XSLET to a name
+  nobody holds is answered XRUNN, as lane 2 answers. Its name table is empty: XSNAM is not built.
 - The XMSG tables are in ndmonlib's MonSystem (`MonSystem.xmsg`), owned by the kernel thread.
 - `sx_core_start` starts XMSG (`mon_xmsg_system_start`), as the lane-2 pack does at boot.
 - When a program is back at the @ prompt, sintranx disconnects its XMSG task on the kernel thread
@@ -68,7 +79,10 @@ XMSG-COMMAND (NDInsight `SINTRAN/XMSG/DOC/XMSG-COMMAND-MON200-CARVE-2026-07-27.m
 |---|---|---|
 | 21 | T 0, A D X 0 | XFDUM |
 | 22 | T 2, A 2000B, D 070672B, X 063170B | XFGET 1024 bytes; gets 161610B |
-| 23 | T 12B, A 161610B, D X as before | XFOPN - the next to build |
+| 23 | T 12B, A 161610B, D X as before | XFOPN; gets port 1 |
+| 24 | T 7, A 61770B, D 132B, X 0 | XFWRI the 90-byte letter: XSLET (101B) to the name `*UEXPM`, user parameters 8, -9, -10 (`USERNAME AUTHORIZ LANGUAGE`), -11 to -13 |
+| 25 | T 023014B, A 0, D 132B, X 1 | XFSND with XFSEC + XFROU + XFRRO: the letter to the local XROUT, from its own port 1; XROUT answers XRUNN, as lane 2 does (no `*UEXPM` there either) |
+| 26 | T 040015B, A 1, D 1777B, X 1 | XFRCV with XFWAK on port 1 - not measured, stops by name |
 
 DS2D (segment 133B) holds 15 more MON 200 instructions (words 26566B-62550B of `SEGMENTS/133.SEG`);
 what they do is seen as the run gets further.
@@ -91,10 +105,9 @@ One machine first: ports and messages between programs on sintranx's kernel thre
 (HDLC, serial, TCP) comes after, as ndmonlib's plan steps 7 and 8.
 
 1. NOTIS-DS-NO-D04: build each XMSG function it calls, in order, each measured on lane 2 where the
-   register answer is not already known (section 2). Calls 21 to 24 (XFDUM, XFGET, XFOPN, XFWRI) run;
-   call 25, XFSND with option bits 023000B to port 1, stops by name. Port 1 on lane 2 belongs to one
-   of its own XMSG programs (the first free port there is 7, nd-lang probe MONXC); which program
-   NOTIS-DS expects there is not known yet: measure it before building it.
+   register answer is not already known (section 2). Calls 21 to 25 run; call 26, XFRCV with XFWAK
+   on its port, stops by name: measure it on lane 2 (MONXE with T 040015B after the send), and settle
+   the random part (M58) so the hashed magic number in A can be given.
 2. XFWTF and XFWAK: a program that waits on a message (section 7).
 3. XROUT as its own task in sintranx (owner, 2026-12-03, "own task, real hooks"): XSNAM, XSCNM,
    XSLET, XSGIN, XSCRS, XSNSP; the port-close kick (5PKOC).
@@ -123,8 +136,10 @@ One machine first: ports and messages between programs on sintranx's kernel thre
 
 ## 8. Open questions (not measured)
 
-- Which port numbers belong to lane 2's own XMSG users (a fresh program got 7): LIST-PORTS and
-  LIST-TASKS in XMSG-COMMAND on lane 2.
+- Which programs hold lane 2's ports 1, 2 and 6 (no name; LIST-PORTS and LIST-TASKS do not exist
+  in XMSG 210373M). Port 3 is `*XM-FIDO`, 4 and 5 `*BOPCOM-CONTROL` and `*BOPCOM-DATA`.
+- Which program serves `*UEXPM` on a system that has one (the COSMOS Network Monitor guide shows it
+  beside `*DSSERV`); lane 2 has none.
 - The first seed of the random part (ndmonlib BUGS M58) and the local system number sintranx
   should have (lane 2: 100); until both are settled, no function that makes a magic number is open.
 - What MON 200B answers with XMSG not started.

@@ -674,8 +674,11 @@ calls and stops at MON 200B XMSGFunction (P=153431B). Open: that call, and plan 
 XMSG (plan-xmsg.md): the core starts XMSG at its start (test `core_starts_xmsg`), a program's end
 disconnects it (run.c `xmsg_end_call`), and ndmonlib b55a1a8 answers XFDUM, XFGET, XFREL, XFOPN,
 XFWRI, XFREA, XFRHD and XFMST as measured on lane 2 (nd-lang
-`docs/measurements/xmsg-first-functions-2026-12-04.md`). NOTIS-DS-NO-D04 now runs its XMSG calls 21 to
-24 and stops at call 25, XFSND with option bits (T=023014B A=0 D=132B X=1), not built (ndmonlib M59).
+`docs/measurements/xmsg-first-functions-2026-12-04.md`). Call 25 (T=023014B A=0 D=132B X=1) is a
+letter to XROUT, XSLET to the server name `*UEXPM`, sent from NOTIS-DS's own port 1; on lane 2 XROUT
+answers it XRUNN, unknown name (nd-lang `docs/measurements/xmsg-xroute-letter-2026-12-04.md`). With
+ndmonlib c7a50f7 (XROUT as a task of its own) NOTIS-DS-NO-D04 runs calls 21 to 25 and stops at call 26,
+XFRCV with XFWAK (T=040015B A=1 D=1777B X=1), not measured (plan-xmsg.md, Next).
 
 ## S51 - test_mcp_app.py "after cancel" can read the end of the program instead of WHO-IS-ON (fixed, 2026-12-04)
 
