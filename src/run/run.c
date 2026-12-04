@@ -33,6 +33,7 @@
 #include "mon_password.h"
 #include "mon_session.h"
 #include "mon_terminal_state.h"
+#include "mon_xmsg.h"
 #include "mon175.h"
 #include "nd100.h"
 #include "native_programs.h"
@@ -881,6 +882,18 @@ static int start_and_wait(SxRunner *r, SxSession *s, const char *path, const cha
     return rc;
 }
 
+/* On the kernel thread: the program of session s is back at the command processor, so XMSG
+ * releases its ports and messages, as SINTRAN III disconnects a user task there (COSMOS
+ * Programmer Guide ND-60.164.3 appendix A section 3.1.5). */
+static int xmsg_end_call(void *arg)
+{
+    SxSession *s = arg;
+    MonSession *before = mon_session_serve(&s->mon);
+    mon_xmsg_session_end(&s->mon);
+    (void)mon_session_serve(before);
+    return 0;
+}
+
 static int start_and_wait_plain(SxRunner *r, SxSession *s, const char *path, const char *args,
                                  char *msg, size_t msgn, const WhoJob *wj)
 {
@@ -900,7 +913,10 @@ static int start_and_wait_plain(SxRunner *r, SxSession *s, const char *path, con
     {
         return -1;
     }
-    return (sx_program_wait(r->subsystems, number, msg, msgn) == SX_END_ENDED) ? 0 : -1;
+    const int rc = (sx_program_wait(r->subsystems, number, msg, msgn) == SX_END_ENDED) ? 0 : -1;
+    /* Back to the command processor: XMSG disconnects the program (ndmonlib mon_xmsg.h). */
+    (void)sx_kernel_call(r->kernel, xmsg_end_call, s, NULL);
+    return rc;
 }
 
 int sx_run_program(SxRunner *r, SxSession *s, const char *path, const char *args, char *msg,

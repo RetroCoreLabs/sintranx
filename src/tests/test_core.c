@@ -16,6 +16,7 @@
 
 #include "core.h"
 #include "mon_config.h"
+#include "mon_xmsg.h"
 #include "test.h"
 
 static char g_root_seen[256];
@@ -51,6 +52,32 @@ static void test_core_start_stop(void)
     CHECK(sx_core_stop(k) == -1);
     sx_kernel_stop(k);
     CHECK(sx_core_start(NULL, NULL) == -1);
+    char cmd[64];
+    (void)snprintf(cmd, sizeof cmd, "rm -rf %s", dir);
+    CHECK(system(cmd) == 0);
+}
+
+/* Runs on the kernel thread: is XMSG started, and how often? */
+static int read_xmsg(void *arg)
+{
+    (void)arg;
+    return mon_xmsg_system() != NULL ? (int)mon_xmsg_system_starts() : 0;
+}
+
+/* XMSG runs from the core's start, started once (XFDUM's X is 1 on lane 2, nd-lang probe MONXA),
+ * and the core's stop ends it (ndmonlib mon_shutdown). */
+static void test_core_starts_xmsg(void)
+{
+    SxKernel *k = sx_kernel_start();
+    CHECK(k != NULL);
+    char dir[] = "/tmp/sxcoreXXXXXX";
+    CHECK(mkdtemp(dir) != NULL);
+    CHECK(sx_core_start(k, dir) == 0);
+    int res = -1;
+    CHECK(sx_kernel_call(k, read_xmsg, NULL, &res) == 0 && res == 1);
+    CHECK(sx_core_stop(k) == 0);
+    CHECK(sx_kernel_call(k, read_xmsg, NULL, &res) == 0 && res == 0);
+    sx_kernel_stop(k);
     char cmd[64];
     (void)snprintf(cmd, sizeof cmd, "rm -rf %s", dir);
     CHECK(system(cmd) == 0);
@@ -102,6 +129,7 @@ static void test_core_refuses_forbidden_root(void)
 
 const TestCase core_tests[] = {
     {"core_start_stop", test_core_start_stop},
+    {"core_starts_xmsg", test_core_starts_xmsg},
     {"core_refuses_forbidden_root", test_core_refuses_forbidden_root},
     {NULL, NULL},
 };

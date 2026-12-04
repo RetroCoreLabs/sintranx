@@ -20,6 +20,7 @@
 #include "mon.h"
 #include "mon_config.h"
 #include "mon_session.h"
+#include "mon_xmsg.h"
 
 /* Read and written on the kernel thread only. */
 static bool s_started;
@@ -112,6 +113,9 @@ static int core_start_call(void *arg)
      * system's list, BAK01 and SCRATCH01) is free for the first window (mon_session.h,
      * mon_session_remove). */
     mon_session_remove(NULL);
+    /* XMSG runs from the start, as on the lane-2 pack, which starts it at boot: XFDUM there gives
+     * X 1, one start (ndmonlib mon_xmsg.h, nd-lang probe MONXA). */
+    mon_xmsg_system_start();
     s_started = true;
     return 0;
 }

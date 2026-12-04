@@ -671,6 +671,12 @@ holds them, and 323B points the program's area pages at them, read-only, and giv
 the swap copy, as measured on lane 2 (probe MONSO2). NOTIS-DS-NO-D04 now gets through its three 323B
 calls and stops at MON 200B XMSGFunction (P=153431B). Open: that call, and plan steps 4 and 5.
 
+XMSG (plan-xmsg.md): the core starts XMSG at its start (test `core_starts_xmsg`), a program's end
+disconnects it (run.c `xmsg_end_call`), and ndmonlib b55a1a8 answers XFDUM, XFGET, XFREL, XFOPN,
+XFWRI, XFREA, XFRHD and XFMST as measured on lane 2 (nd-lang
+`docs/measurements/xmsg-first-functions-2026-12-04.md`). NOTIS-DS-NO-D04 now runs its XMSG calls 21 to
+24 and stops at call 25, XFSND with option bits (T=023014B A=0 D=132B X=1), not built (ndmonlib M59).
+
 ## S51 - test_mcp_app.py "after cancel" can read the end of the program instead of WHO-IS-ON (fixed, 2026-12-04)
 
 CI run 47387275245 (commit d19feba) failed only in mcp_app: `shutdown_tests: after cancel`. Three local

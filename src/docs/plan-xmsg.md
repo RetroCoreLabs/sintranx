@@ -1,0 +1,130 @@
+# Plan: XMSG in sintranx's kernel
+
+Next: XFSND with option bits in ndmonlib's register door (NOTIS-DS-NO-D04's fifth XMSG call,
+T=023014B A=0 D=132B X=1: a send to port 1), measured on lane 2 first.
+
+The owner, 2026-12-04: "start XMSG in the kernel now". NOTIS-DS-NO-D04, the chat server, server
+monitor and chat client, and TADADM / CONNECT-TO all wait on it ([PLAN.md](PLAN.md)). This plan holds
+outstanding work only; what is built is said once, in the section it belongs to.
+
+The XMSG code itself lives in ndmonlib (owner, 2026-12-03: full XMSG in ndmonlib, serial and TCP,
+tested with CONNECT-TO and TADADM). ndmonlib's own plan, `docs/plan-xmsg.md` there, holds the
+kernel model, the network layer and its step list; this file says what sintranx needs, in which
+order, and how it fits sintranx's threads.
+
+## 1. What XMSG is inside SINTRAN III (every fact with its source)
+
+| Fact | Source |
+|---|---|
+| XMSG is SINTRAN III's message system: a program opens a **port**, takes a **message buffer** from XMSG's memory, writes bytes into it and **sends** it to another port; the receiver reads it and may send the same buffer back. The two programs may be on one machine or on two | COSMOS Programmer Guide ND-60.164.3 (NDInsight `Operations/Cosmos/`), appendix A sections 1-2 |
+| Every program reaches XMSG through one monitor call, MON 200B: T = the function (XF*) with option bits in its high byte, A, D, X the parameters; status back in T: >0 done, 0 not finished, <0 an XE error; A, D, X not kept | guide appendix A section 2; NDInsight `SINTRAN/XMSG/DOC/XMSG-API.md` section 1 |
+| The function numbers: XFDUM 0, XFDCT 1, XFGET 2, XFREL 3, XFRHD 4, XFWHD 5, XFREA 6, XFWRI 7, XFSCM 8, XFMST 9, XFOPN 10, XFCLS 11, XFSND 12, XFRCV 13, XFPST 14, XFGST 15, XFSIN 16 ... XFP2M 23, XFPRV 30, XFRTN 31, XFRRH 32, XFSMC 36, XFALM 38, XFFRM 39, XFRRE 41, XFCPV 42, XFWRT 43, up to XFGSM 47 (decimal) | ND's own `XMSG-VALUES-L.SYMB` (NDInsight `SINTRAN/XMSG/`), version L, 87.01.05 |
+| Option bits (bit numbers): XFSYS 7, XFTCM 8, XFSEC 9, XFROU/XFRDI 10, XFFWD 11, XFBNC/XFRES/XFRMR 12, XFHIP/XFRRO/XFEXC 13, XFWAK 14, XFWTF 15 (wait); the function decides what a shared bit means | same file |
+| The ND-500 reaches XMSG through 512B and 513B, which re-issue 200B for its shadow task on the ND-100 | ndmonlib `docs/plan-xmsg.md` section 3 (carve folders `512B-XMSGCallA`, `513B-XMSGCallB`) |
+| A port is known outside by a 32-bit **magic number**: A = system number, D = (port << 7) \| a 7-bit random part 1..126 drawn from an LCG | carved, XMSG kernel L03 `ZCRMG` 131055B, `ZRAND` 131152B (NDInsight `SINTRAN/XMSG/DOC/XMSG-MAGIC-NUMBER-LAYOUT-CARVED-2026-07-26.md`) |
+| A port can get a **name** (`*TADADM`); names belong to **XROUT**, itself an XMSG program; a program that knows only a name sends a **letter** to XROUT, which forwards it. Letters: 4-byte header (serial, service, length), then parameter blocks | guide appendix B; `XMSG-API.md` section 4 |
+| The kernel tables: a task block (XT) per user, a port block (XP, 7 words), a message element (3 words: XMCHN chain, XMHAB bank, XMHAW header address) pointing at a message header (XM block: status, size, length, current port) in the buffer space; table starts X8TSK, X8PRT, X8MES in XMSG's base field | ND's own `XMSG-POFTABS-L03.SYMB` (NDInsight `SINTRAN/XMSG/`), lines 130-200 and 400-430 |
+| Sizes on a VSX L system: 200B ports, 400B messages, 120B tasks, the largest message 4704B (2500) bytes | release notes ND-210373L section 1 (NDInsight `Installation/Installation-Description/ND-210373L-EN.md`) |
+| A user task is disconnected (its ports closed, its messages freed) when it returns to the command processor and at log-out; an RT program at its end | guide appendix A section 3.1.5 |
+| A program that waits (XFWTF) is suspended until a message arrives; a "wake up" bit (XFWAK) lets a program wait for one of several ports | guide appendix A sections 3.1.3, 3.1.4 |
+| On the lane-2 pack XMSG is running after the boot: XFDUM gives X 1 (one start) | nd-lang probe MONXA, `docs/measurements/xmsg-first-functions-2026-12-04.md` |
+
+## 2. What is measured on lane 2 (SINTRAN III VSX/500 L, XMSG M00, nd100x)
+
+nd-lang probes `tools/image/nd100-probes/MONXA.MAC`, `MONXB.MAC`, `MONXC.MAC`; the numbers are in
+nd-lang `docs/measurements/xmsg-first-functions-2026-12-04.md`. Every call came back at P+1.
+
+| Function | Answer |
+|---|---|
+| XFDUM (T 0) | T 1, A 010214B (the password), D 006707B (the configuration mask), X 1; inputs do not matter |
+| XFGET (T 2, A bytes) | T 1, A the message id, D X kept. Ids 161610B, 161613B, 161616B, ... (3-word elements); a released id comes back; over 4704B: XEILM (-21), A kept |
+| XFREL (T 3, A id) | T 1, A kept; A 0: XEIBP (-6) |
+| XFOPN (T 10) | T 1, A the port: 7, then 10B, on a fresh boot |
+| XFP2M (T 23, A port) | T 1, A 144B (the system number, 100), D (port << 7) \| random; A 0: XEIPN (-22) |
+| XFCLS (T 11, A port) | T 1, A kept; a closed port: XEIPN (-22) |
+| XFSND (T 12, AD magic, X port) | T 1 (to its own port) |
+| XFRCV (T 13, A port) | T 1 (XMTNO), A 021666B (the hashed magic), D the message id, X the length |
+| XFDCT (T 1) | T 1, A 0 |
+
+## 3. What sintranx has today
+
+- ndmonlib's MON 200B register door for ND-100 programs: XFDUM, XFGET, XFREL as measured; every
+  other function stops by name (ndmonlib `src/handlers/mon_200B_XMSGFunction.c`, BUGS M59).
+- The XMSG tables are in ndmonlib's MonSystem (`MonSystem.xmsg`), owned by the kernel thread.
+- `sx_core_start` starts XMSG (`mon_xmsg_system_start`), as the lane-2 pack does at boot.
+- When a program is back at the @ prompt, sintranx disconnects its XMSG task on the kernel thread
+  (`run.c`, `xmsg_end_call` -> `mon_xmsg_session_end`), as SINTRAN III does (section 1).
+
+## 4. Which functions NOTIS-DS-NO-D04 calls first
+
+From the monitor-call log of a headless sintranx run (MON-LOG), root of its own, the three installer
+commands typed as SYSTEM first (`LOAD-REENTRANT-SEGMENT (SYSTEM)DS-SEG1-D04 DS1D`, the same for
+DS2D, `DUMP-PROGRAM-REENTRANT NOTIS-DS (SYSTEM)NOTIS-DS-NO-D04 DSD`), then `NOTIS-DS-NO-D04`.
+All XMSG calls go through one wrapper in segment DS1D (132B), at 153424B-153434B: `LDF ,B -172`
+(T A D), `LDX ,B -167`, `MON 200`, `STF`, `STX` - the function comes from its caller, as in
+XMSG-COMMAND (NDInsight `SINTRAN/XMSG/DOC/XMSG-COMMAND-MON200-CARVE-2026-07-27.md`).
+
+| Call (log no.) | Registers in | What |
+|---|---|---|
+| 21 | T 0, A D X 0 | XFDUM |
+| 22 | T 2, A 2000B, D 070672B, X 063170B | XFGET 1024 bytes; gets 161610B |
+| 23 | T 12B, A 161610B, D X as before | XFOPN - the next to build |
+
+DS2D (segment 133B) holds 15 more MON 200 instructions (words 26566B-62550B of `SEGMENTS/133.SEG`);
+what they do is seen as the run gets further.
+
+## 5. What the chat programs and TADADM need
+
+| Program | Source | What it uses |
+|---|---|---|
+| chat client `CHAT`, server `CHATSV`, control `CHATMON` (PLANC, ND-100 and ND-500 builds) | nd-lang `tests/corpus/ndinsight/CHAT*.PLNC`, `docs/chat/status.md` | the XMP library: XMPFRCV, XMPFWRI, XMPFGET, XMPFREA, XMPFSND, XMPFREL, XMPFOPN, XMPFMST, XMPFCLS, XMPFFRE, XMPFWDF (each one XF function), XMPOPNM (open + XROUT XSNAM), XMPOPCN (XROUT XSCRS, a connection port with seats), XMPINFC (XSNSP, a seat back), XMPROUT and XMPSEND (letters through XROUT), XMPBLET (builds a letter, no call). The server runs as an RT program (`@RT CHATSER`) |
+| On the ND-500 | nd-lang `docs/chat/status.md` | the same through MON 513B: all six domains stop at their first 513B under nd500x today |
+| CONNECT-TO | NDInsight `SINTRAN/XMSG/COS-CONN-TO-E02.PROG` | a letter to `*TADADM` on the named system (the name in the letter body, measured on the wire, `XMSG-API.md` section 5); its MON 200B list is not carved |
+| TADADM | NDInsight `SINTRAN/XMSG/COS-TADADM.BPUN` | the TAD server, an RT program; wire side measured (libxmsg `tad/`); its MON 200B list and its other calls are not carved |
+
+To learn the exact lists: run each one in sintranx with MON-LOG, as NOTIS-DS above, and on lane 2
+where sintranx stops on an unmeasured case.
+
+## 6. Order of work
+
+One machine first: ports and messages between programs on sintranx's kernel thread. The network
+(HDLC, serial, TCP) comes after, as ndmonlib's plan steps 7 and 8.
+
+1. NOTIS-DS-NO-D04: build each XMSG function it calls, in order, each measured on lane 2 where the
+   register answer is not already known (section 2). Calls 21 to 24 (XFDUM, XFGET, XFOPN, XFWRI) run;
+   call 25, XFSND with option bits 023000B to port 1, stops by name. Port 1 on lane 2 belongs to one
+   of its own XMSG programs (the first free port there is 7, nd-lang probe MONXC); which program
+   NOTIS-DS expects there is not known yet: measure it before building it.
+2. XFWTF and XFWAK: a program that waits on a message (section 7).
+3. XROUT as its own task in sintranx (owner, 2026-12-03, "own task, real hooks"): XSNAM, XSCNM,
+   XSLET, XSGIN, XSCRS, XSNSP; the port-close kick (5PKOC).
+4. The chat server (RT program) and client on ND-100 in sintranx, then the ND-500 builds through
+   512B/513B, then the .snx builds.
+5. TADADM as an RT service and CONNECT-TO to the local machine ([PLAN.md](PLAN.md), TADADM and
+   CONNECT-TO); a TAD with a log-in session of its own ([plan-sessions.md](plan-sessions.md)).
+6. The network layer (ndmonlib with libxmsg), then CONNECT-TO to another machine.
+
+## 7. How it fits sintranx's threads
+
+- The XMSG tables are part of MonSystem and belong to the kernel thread, like every other ndmonlib
+  record (skill `sintranx`, kernel thread). Every MON 200B is run there by `sx_kernel_call`, as
+  every other monitor call is.
+- A call that must wait (XFRCV with XFWTF and nothing queued) must not hold the kernel thread. The
+  way already built for a terminal read (BUGS S6: ndmonlib sets `ctx->wait_requested`, the call
+  returns on the kernel thread, the wait is made on the program's thread, then the call is made
+  again) is the one to use: the program's thread waits on a wake that the kernel thread gives when
+  a message is queued on one of the program's ports (XFSND to it, a port close for secure
+  messages). Not built; plan step 2.
+- An RT program (the chat server, TADADM) is a program with no terminal; it needs an XMSG task of
+  its own (today a program's task is its session's background program, BAKnn) - with
+  [plan-rt-services.md](plan-rt-services.md).
+- Native programs (`subsys/native`) reach the same tables through the same door, on the kernel
+  thread ([plan-native-apps.md](plan-native-apps.md)).
+
+## 8. Open questions (not measured)
+
+- Which port numbers belong to lane 2's own XMSG users (a fresh program got 7): LIST-PORTS and
+  LIST-TASKS in XMSG-COMMAND on lane 2.
+- The first seed of the random part (ndmonlib BUGS M58) and the local system number sintranx
+  should have (lane 2: 100); until both are settled, no function that makes a magic number is open.
+- What MON 200B answers with XMSG not started.
