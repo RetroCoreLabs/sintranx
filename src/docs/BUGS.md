@@ -548,3 +548,49 @@ an MCP tool on the same live state. The user guide's tour (`src/tools/docs_tour.
 - MCP tool needed: `menu_show` - the start menu drawn open.
 
 The tools that exist since this entry: `screenshot`, `menu_open`, `window_list`.
+
+## S43 - The terminal scratch file is not open as file 100B in a program (open, 2026-12-04)
+
+Seen running PED-ENG-J, LED-NEW and LED-FORTRAN-A01 (`measurements-programs-ped-led-s3config.md`).
+At core start ndmonlib opens `(SCRATCH)SCRATCH01:DATA` as file 64 (100B), `mode=2, scratch`. At each
+program's start the open of the same file is refused: `MON OPEN: '.../SCRATCH01.DATA' is open
+(1 opens, state 2), access 2 -> -2109` (ndmonlib `mon_file_table.c`, share_answer). The program then
+finds no file 100B: PED's 76B SETBS says `File 100 not open` and PED prints `No scratch file opened,
+PED terminated`; LED's 412B FSCNT on file 100B fails, LED-NEW traps (44B protect violation, segment 0),
+LED-FORTRAN prints `No file open with this number`. The same refused open shows before every program
+measured (ND-100 and ND-500). Not traced: which session holds the first open, and whether the fix is
+in sintranx (which session opens it) or in ndmonlib (the scratch file's share rule). Settled by: a
+test that runs a program and finds file 100B open as the scratch file, then PED and LED again.
+
+## S44 - MON 214B GetUserName has no ND-100 entry; the stop text gives the wrong reason (open, 2026-12-04)
+
+S3-CONFIG-E01 and S3-CONFIGURATION stop at P=000246: `[STOP] MON 214B: no ND-100 calling form (no
+calling.nd100 block in its YAML)`. The YAML (ndmonlib 5c60814 `metadata/calls/214B_GetUserName.yaml`)
+has a `calling.nd100` block; the handler has no `mon_work_214B`, and ndmonlib's generator makes an
+entry only for a handler with one. Needs (ndmonlib, nd-lang): the work part and its ND-100 entry,
+measured on lane 2; and a stop text that says which of the two is missing.
+
+## S45 - MON 322B GetSegmentNo is not built (open, 2026-12-04)
+
+NOTIS-DS-NO-D04 stops at its first call, P=000376: `[STOP] MON 322B: no ND-100 calling form`. The YAML
+has no `calling:` block and the handler is an empty stub that sets -1. Needs (ndmonlib, nd-lang): the
+call's ND-100 form from the manual, measured on lane 2, then the handler.
+
+## S46 - Stop and dump texts end their lines with LF alone (open, 2026-12-04)
+
+After `[STOP] MON 214B: ...` the next lines (`[STOP] at P=...`, `-- dump ...`) start at column 77, the
+column where the first line ended, and run into column 80 (picture in
+`measurements-programs-ped-led-s3config.md`). The texts use bare `\n`: nd100x `src/ndmon/nd100x_ndmon.c`
+(ndmon_stop) and sintranx `src/subsys/nd100/nd100.c` (tell_end, `"\n-- dump "`). The terminal is right:
+a TDV 2200 LF moves down only, in sintranx and in the C# RetroTerm (`TDV2115CompatibilityHandler.cs`).
+Settled by: CR LF at the end of each line where the text reaches the console, with a test on the
+screen after a stop.
+
+## S47 - `set_k_flag callback is NULL!` logged as an error on every ND-100 call (open, 2026-12-04)
+
+With `--mon-log`, every successful monitor call of an ND-100 program logs `[MON:ERROR]
+mon_set_success: set_k_flag callback is NULL!` (39 times in PED's short run). ndmonlib
+`mon_params.c` (mon_set_success) expects the glue's `set_k_flag`; the nd500x glue gives one, the
+nd100x glue none. Not known: whether an ND-100 program needs anything there (on the ND-100 the call's
+answer is the skip return). Needs (nd-lang): either the nd100x glue's answer or no error line for an
+ND-100 call.
