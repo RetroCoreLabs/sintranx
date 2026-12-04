@@ -27,6 +27,20 @@ Planned for the first phase; see [Status](#status) for what works today.
 - **Use the SINTRAN file commands** (LIST-FILES, DELETE-FILE) on a host folder mapped as a SINTRAN directory.
 - **Later:** several windows and users at once, logins over TCP, RT programs as services.
 
+## How it is built
+
+![sintranx: desktop, shell, programs on emulated CPUs, the kernel thread, ndmonlib and the SINTRAN root](src/docs/images/sintranx-system.png)
+
+Every monitor call from every program goes through one kernel thread:
+
+![How one monitor call travels from a program thread through the kernel thread to ndmonlib and back](src/docs/images/sintranx-monitor-call.png)
+
+![What lives where in the SINTRAN root folder](src/docs/images/sintranx-disk.png)
+
+Planned, not built yet:
+
+![Planned: virtual ND machines (SINTRAN and NDIX) and one debugger](src/docs/images/sintranx-planned.png)
+
 ## Status
 
 Version 0.1.0 (the CMake project version; no tagged release yet).
