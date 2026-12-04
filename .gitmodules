@@ -20,4 +20,4 @@
 	url = git@github.com:RetroCoreLabs/RetroTermWeb.git
 [submodule "src/external/snxwasm"]
 	path = src/external/snxwasm
-	url = ../snxwasm
+	url = https://github.com/RetroCoreLabs/snxwasm.git

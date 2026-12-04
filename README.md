@@ -48,9 +48,7 @@ Version 0.1.0 (the CMake project version; no tagged release yet).
 SDL3 itself is a git submodule and is built with the program; it does not have to be installed.
 
 The WebAssembly engine for .snx programs, snxwasm, is a git submodule too (`src/external/snxwasm`).
-It has no repository on GitHub yet: `.gitmodules` names it by a local path on the machine where
-sintranx is developed, so a clone elsewhere cannot fetch it until snxwasm is published and the
-URL is changed.
+Its repository is github.com/RetroCoreLabs/snxwasm (private for now, like sintranx).
 
 ## Quick start
 
