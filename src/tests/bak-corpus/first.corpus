@@ -1,0 +1,29 @@
+# first.corpus - the first command-line corpus for the comparison of sintranx's @ prompt with
+# lane 2 (real SINTRAN III VSX/500 L on nd100x). Format (tools/bak_compare.py):
+#   USER <name>                 the user both sides log in as
+#   FILE <USER/NAME:TYPE> <text> a start file; <text> with \r \n escapes, written as it is
+#   LINE <text>                 a line typed at @ (or as the answer to a question), RETURN after
+# Lines run in order; console bytes after each LINE and every file of the user at the end are
+# compared byte for byte, with no allowed differences.
+USER LANE2
+FILE LANE2/A:SYMB HELLO\r\n
+LINE LIST-FILES
+LINE LI-FI
+LINE LIST-F
+LINE L-F
+LINE LIST
+LINE LI
+LINE XYZZY
+LINE list-files
+LINE  LIST-FILES
+LINE LI-FI,,
+LINE L*ST-FILES
+LINE LI-FI-X
+LINE CC HELLO
+LINE CO-F
+LINE COP
+LINE DEL-FI NOSUCH
+LINE DELETE-FILE
+LINE NOSUCH
+LINE CR-FI NEW1:SYMB,0
+LINE RT XYZ
