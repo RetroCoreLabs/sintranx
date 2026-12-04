@@ -75,6 +75,8 @@ typedef struct
     MonWaitState wait;  /* a call's own wait (ndmonlib mon_wait.h) */
     MonInputWait input; /* a typed-input wait */
     uint32_t wait_device;
+    MonTypedLine line;  /* a device-0 read: the typed line so far (mon_feed_typed_line) */
+    int got;            /* what the wait before the feed step gave */
     int32_t result;     /* SNX_CALL_DONE: the door's answer */
     SnxCallEnd end;
     char text[512];     /* SNX_CALL_STOP: why */
@@ -233,6 +235,22 @@ static int step_wait_begin(void *arg)
     mon_console_wait_begin(&r->input);
     (void)mon_session_serve(before);
     return 0;
+}
+
+/* A device-0 read after a wait (nd500_run.c run_mon_feed): take what has come of the typed
+ * line; ndmonlib loads a whole line as the command buffer. When the line is not whole, note what
+ * to wait for next. Answers MON_FEED_*. */
+static int step_feed(void *arg)
+{
+    SnxRun *r = arg;
+    MonSession *before = mon_session_serve(r->program->mon);
+    const int f = mon_feed_typed_line(&r->line, r->got);
+    if (f == MON_FEED_MORE)
+    {
+        mon_console_wait_begin(&r->input);
+    }
+    (void)mon_session_serve(before);
+    return f;
 }
 
 static void stop_text(SnxRun *r, const char *fmt, ...) __attribute__((format(printf, 2, 3)));
@@ -495,25 +513,44 @@ static int load(SnxRun *r, char *msg, size_t msgn)
  * 1 make the call again, 0 no input can come, -1 stopped. */
 static int wait_input(SnxRun *r, char *msg, size_t msgn)
 {
-    if (r->wait_device == 0)
-    {
-        /* nd500_run.c refills the command buffer from the terminal for a device-0 read; that
-         * step is not in ndmonlib for other callers yet (BUGS.md S38). */
-        (void)snprintf(msg, msgn, "MON %oB: a read of device 0 that waits for a typed line is "
-                                  "not built for .snx programs yet",
-                       (unsigned)r->door.number);
-        return -1;
-    }
     if (kernel(r, step_wait_begin, msg, msgn) < 0)
     {
         return -1;
     }
-    const int got = mon_console_wait_block(&r->input);
-    if (stop_asked(r->program))
+    if (r->wait_device != 0)
     {
-        return -1;
+        const int got = mon_console_wait_block(&r->input);
+        if (stop_asked(r->program))
+        {
+            return -1;
+        }
+        return got ? 1 : 0;
     }
-    return got ? 1 : 0;
+    /* Device 0, the command buffer, used up: the next typed line becomes the command buffer and
+     * the read is made again, as for a :DOM (nd500_run.c run_wait_input; ndmonlib
+     * mon_feed_typed_line, echo and ESCAPE included). */
+    memset(&r->line, 0, sizeof r->line);
+    for (;;)
+    {
+        r->got = mon_console_wait_block(&r->input);
+        if (stop_asked(r->program))
+        {
+            return -1;
+        }
+        const int f = kernel(r, step_feed, msg, msgn);
+        if (f == MON_FEED_LINE)
+        {
+            return 1;
+        }
+        if (f == MON_FEED_ENDED)
+        {
+            return 0;
+        }
+        if (f != MON_FEED_MORE)
+        {
+            return -1; /* ESCAPE: aborted, msg left empty */
+        }
+    }
 }
 
 /* Run until DONE, a trap or a stop, carrying out each door call. */
