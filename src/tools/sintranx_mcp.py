@@ -70,6 +70,13 @@ class Sintranx:
         return self.call("terminal_waitfor", terminal=terminal, text=text,
                          timeout_ms=timeout_ms).split("\n", 1)[1]
 
+    def settle(self, terminal, quiet_ms=500, timeout_ms=30000):
+        """Wait until the screen has had no change for quiet_ms; returns the screen. Raises
+        SintranxError (with the screen) when it does not settle in time. Take a program's picture
+        after this, not after a fixed delay."""
+        return self.call("terminal_settle", terminal=terminal, quiet_ms=quiet_ms,
+                         timeout_ms=timeout_ms).split("\n", 1)[1]
+
     def screen(self, terminal):
         return self.call("terminal_readscreen", terminal=terminal)
 

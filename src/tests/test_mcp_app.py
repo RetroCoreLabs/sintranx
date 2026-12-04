@@ -627,6 +627,25 @@ def main():
         if not out.startswith("command\n") or out.count("===>") < 2:
             print("run gave:\n" + out)
             failures += 1
+        # terminal_settle: returns once the screen has had no change for quiet_ms, with the screen
+        # (pictures of a program are taken when it has finished drawing, not after a fixed time).
+        sx.send(1, "who-is-on\r")
+        t0 = time.monotonic()
+        try:
+            out = sx.call("terminal_settle", terminal=1, quiet_ms=400, timeout_ms=10000)
+        except SintranxError as e:
+            out = "error: " + str(e)
+        took = time.monotonic() - t0
+        rows = [r for r in out.split("\n") if r.strip()]
+        if not out.startswith("settled\n") or rows[-1].strip() != "@" or took < 0.4:
+            print(f"terminal_settle after {took:.2f} s gave:\n" + out)
+            failures += 1
+        try:
+            sx.call("terminal_settle", terminal=1, quiet_ms=2000, timeout_ms=100)
+            print("terminal_settle with a time shorter than the quiet time gave no error")
+            failures += 1
+        except SintranxError:
+            pass
         # mon_log: nothing to read before a logged run; on, a run writes <root>/MON-LOG/...,
         # read gives its path and the calls (2B twice, then 0B); off again.
         try:

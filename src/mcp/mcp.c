@@ -35,6 +35,7 @@
 #define MAX_TERMINALS 64
 #define MAX_REQUEST (1024 * 1024) /* largest request body taken */
 #define WAIT_DEFAULT_MS 30000u
+#define SETTLE_DEFAULT_MS 500u /* terminal_settle: the quiet time when none is given */
 
 typedef struct
 {
@@ -224,6 +225,13 @@ static const ToolInfo TOOLS[] = {
      "{\"type\":\"object\",\"properties\":{\"terminal\":{\"type\":\"integer\"},"
      "\"text\":{\"type\":\"string\"},\"keys\":{\"type\":\"array\",\"items\":{\"type\":"
      "\"string\"}}},\"required\":[\"terminal\"]}"},
+    {"terminal_settle",
+     "Wait until a terminal's screen has had no change for quiet_ms milliseconds (default 500), "
+     "or the time runs out. Returns settled and the screen. For pictures of a program: take "
+     "them when it has finished drawing.",
+     "{\"type\":\"object\",\"properties\":{\"terminal\":{\"type\":\"integer\"},"
+     "\"quiet_ms\":{\"type\":\"integer\"},\"timeout_ms\":{\"type\":\"integer\"}},"
+     "\"required\":[\"terminal\"]}"},
     {"terminal_waitfor",
      "Wait until text is on a terminal's screen (or the time runs out). Returns whether it "
      "was found and the screen.",
@@ -493,6 +501,47 @@ static cJSON *tool_send(SxConsole *con, const cJSON *args)
 }
 
 /* Called with call_lock held; lets go of it while waiting for the screen. */
+/* terminal_settle: wait until the screen has had no change for quiet_ms (default
+ * SETTLE_DEFAULT_MS), woken by the console's change signal, never by a sleep. For pictures of a
+ * program: taken when it has finished drawing, not after a fixed time. */
+static cJSON *tool_settle(SxMcp *m, SxConsole *con, const cJSON *args)
+{
+    const cJSON *q = cJSON_GetObjectItemCaseSensitive(args, "quiet_ms");
+    const uint32_t quiet = cJSON_IsNumber(q) && q->valuedouble >= 1 ? (uint32_t)q->valuedouble
+                                                                    : SETTLE_DEFAULT_MS;
+    const cJSON *t = cJSON_GetObjectItemCaseSensitive(args, "timeout_ms");
+    const uint32_t timeout = cJSON_IsNumber(t) && t->valuedouble >= 0
+                                 ? (uint32_t)t->valuedouble
+                                 : WAIT_DEFAULT_MS;
+    const uint64_t deadline = SDL_GetTicks() + timeout;
+    char screen[SCREEN_BYTES];
+    for (;;)
+    {
+        const uint64_t gen = screen_text(con, screen, NULL, NULL);
+        const uint64_t ticks = SDL_GetTicks();
+        if (ticks + quiet > deadline)
+        {
+            char out[SCREEN_BYTES + 64];
+            (void)snprintf(out, sizeof out, "not settled in time\n%s", screen);
+            return text_result(out, true);
+        }
+        SDL_UnlockMutex(m->call_lock);
+        const int rc = sx_console_wait_change(con, gen, quiet);
+        SDL_LockMutex(m->call_lock);
+        if (rc < 0)
+        {
+            return text_result("the terminal closed", true);
+        }
+        if (rc == 1) /* no change for the whole quiet time */
+        {
+            static char out[SCREEN_BYTES + 16];
+            (void)screen_text(con, screen, NULL, NULL);
+            (void)snprintf(out, sizeof out, "settled\n%s", screen);
+            return text_result(out, false);
+        }
+    }
+}
+
 static cJSON *tool_waitfor(SxMcp *m, SxConsole *con, const cJSON *args)
 {
     const cJSON *want = cJSON_GetObjectItemCaseSensitive(args, "text");
@@ -952,7 +1001,8 @@ static cJSON *call_tool(SxMcp *m, const cJSON *params)
         }
     }
     else if (strcmp(n, "terminal_readscreen") == 0 || strcmp(n, "terminal_send") == 0 ||
-             strcmp(n, "terminal_waitfor") == 0 || strcmp(n, "terminal_output") == 0)
+             strcmp(n, "terminal_waitfor") == 0 || strcmp(n, "terminal_output") == 0 ||
+             strcmp(n, "terminal_settle") == 0)
     {
         const cJSON *tn = cJSON_GetObjectItemCaseSensitive(args, "terminal");
         const int number = cJSON_IsNumber(tn) ? tn->valueint : 0;
@@ -970,6 +1020,10 @@ static cJSON *call_tool(SxMcp *m, const cJSON *params)
             else if (n[9] == 'o')
             {
                 res = tool_output(con, args);
+            }
+            else if (strcmp(n, "terminal_settle") == 0)
+            {
+                res = tool_settle(m, con, args);
             }
             else if (n[9] == 's')
             {

@@ -195,6 +195,25 @@ static void test_mcp_terminal_tools(void)
                out, sizeof out) == 200);
     CHECK(strstr(out, "not found") != NULL && strstr(out, "\"isError\":true") != NULL);
 
+    /* Nothing is written any more: the screen settles after the quiet time, with the screen. */
+    memset(out, 0, sizeof out);
+    const uint64_t settle_from = SDL_GetTicks();
+    CHECK(post(fd, "/mcp",
+               "{\"jsonrpc\":\"2.0\",\"id\":41,\"method\":\"tools/call\",\"params\":{\"name\":"
+               "\"terminal_settle\",\"arguments\":{\"terminal\":3,\"quiet_ms\":100,"
+               "\"timeout_ms\":10000}}}",
+               out, sizeof out) == 200);
+    CHECK(strstr(out, "\"text\":\"settled\\nHELLO\\n") != NULL);
+    CHECK(SDL_GetTicks() - settle_from >= 100u);
+    /* A time shorter than the quiet time: an error, at once. */
+    memset(out, 0, sizeof out);
+    CHECK(post(fd, "/mcp",
+               "{\"jsonrpc\":\"2.0\",\"id\":42,\"method\":\"tools/call\",\"params\":{\"name\":"
+               "\"terminal_settle\",\"arguments\":{\"terminal\":3,\"quiet_ms\":500,"
+               "\"timeout_ms\":10}}}",
+               out, sizeof out) == 200);
+    CHECK(strstr(out, "not settled in time") != NULL && strstr(out, "\"isError\":true") != NULL);
+
     /* The bytes written since a count, in hex after the new count: HELLO as the echo wrote it. */
     memset(out, 0, sizeof out);
     CHECK(post(fd, "/mcp",

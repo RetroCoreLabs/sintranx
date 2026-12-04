@@ -10,7 +10,7 @@ The tools, by group:
 
 | Group | Tools |
 |---|---|
-| Consoles | `terminal_list`, `terminal_open`, `terminal_close`, `terminal_readscreen`, `terminal_send`, `terminal_waitfor`, `terminal_output`, `run` |
+| Consoles | `terminal_list`, `terminal_open`, `terminal_close`, `terminal_readscreen`, `terminal_send`, `terminal_waitfor`, `terminal_settle` (waits until the screen has had no change for a quiet time), `terminal_output`, `run` |
 | Desktop | `menu_open`, `window_list`, `screenshot`, `tasks_list`, `quit` |
 | Sessions | `session_list`, `login`, `lock`, `logout`, `shutdown` |
 | Services | `service_list`, `service_start`, `service_stop`, `service_set_mode`, `service_depends` |
