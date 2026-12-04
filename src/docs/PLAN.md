@@ -126,8 +126,14 @@ CREATE-USER, DELETE-USER, LIST-USERS and GIVE-USER-SPACE are ndmonlib's commands
 out at @ and over ssh, and SYSTEM has the tool "Users" (`src/apps/users_tool.c`, a start menu row for
 SYSTEM only) that types the same commands, no second way. Left:
 
-- Set password and TAKE-USER-SPACE are not in the window (today a password is changed from the start
-  menu, CHANGE-PASSWORD; TAKE-USER-SPACE is measured in one form only).
+- **Soon (owner, 2026-12-04): password reset in the Users tool.** SYSTEM sets a new password for any
+  user, or clears it, without knowing the old one; it asks first in a system question box naming
+  the user. It goes through ndmonlib like the other actions, not a second way; if ndmonlib has no
+  command for a reset by SYSTEM, measure SINTRAN's own way on lane 2 first and add it to ndmonlib.
+- TAKE-USER-SPACE is not in the window (measured in one form only).
+- No test may change the make-run root (`build/root`): on 2026-12-03 SYSTEM's password there was
+  set by something unknown, which locked the owner out (log-in, shutdown and close all ask for it).
+  Find what set it and make tests use their own root.
 - The question box (Delete / Cancel) is not clicked by a test, and the window is not drawn in a test;
   the tool's actions (`sx_users_act`) and its list are tested.
 
