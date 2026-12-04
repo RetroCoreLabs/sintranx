@@ -243,6 +243,59 @@ static const char *grid_row(SxConsole *c, int row)
     return line;
 }
 
+/* Type keys into a fresh console, run the shell with no session until the keys are used up, and
+ * give back every byte written with CR taken out (as tools/bak_compare.py keeps lane 2's bytes). */
+static const char *shell_bytes(const char *keys)
+{
+    static char got[4096];
+    static char raw[4096];
+    SxConsole *c = sx_console_create();
+    for (const char *k = keys; *k != '\0'; k++)
+    {
+        (void)sx_console_put_key(c, (uint8_t)*k);
+    }
+    sx_console_close(c);
+    (void)sx_shell_run(c, NULL, NULL);
+    const size_t n = sx_console_output_since(c, 0, raw, sizeof raw - 1, NULL);
+    size_t m = 0;
+    for (size_t i = 0; i < n; i++)
+    {
+        if (raw[i] != '\r')
+        {
+            got[m++] = raw[i];
+        }
+    }
+    got[m] = '\0';
+    sx_console_destroy(c);
+    return got;
+}
+
+/* S32: a key typed at the end of the line is echoed once, as lane 2 shows (bak-corpus
+ * second.expected/01.out: the typed line, then the line end); BS at the end takes the last
+ * character off with BS, blank, BS. */
+static void test_shell_echo_once(void)
+{
+    const char *got = shell_bytes("LI\r");
+    CHECK(strcmp(got, "@LI\nAMBIGUOUS COMMAND\n@") == 0);
+    got = shell_bytes("FOX\bO\r");
+    CHECK(strcmp(got, "@FOX\b \bO\nFOO: no such command or program\n@") == 0);
+}
+
+/* S36: a bare RETURN prints the echo's line end and the command loop's line end before the
+ * prompt (lane 2, bak-corpus second.expected/24.out; S3CP OPCOM 050346 calls CRLF before every
+ * prompt). */
+static void test_shell_bare_return(void)
+{
+    CHECK(strcmp(shell_bytes("\r"), "@\n\n@") == 0);
+}
+
+/* S33: a line whose first character is a blank is an empty line: nothing runs (lane 2,
+ * bak-corpus second.expected/07.out). */
+static void test_shell_leading_blank(void)
+{
+    CHECK(strcmp(shell_bytes(" LI\r"), "@ LI\n\n@") == 0);
+}
+
 static void test_shell_session(void)
 {
     SxConsole *c = sx_console_create();
@@ -264,8 +317,9 @@ static void test_shell_session(void)
     CHECK(strcmp(grid_row(c, 4), "@FOO,1") == 0);
     CHECK(strcmp(grid_row(c, 5), "FOO: no such command or program") ==
           0);
-    CHECK(strcmp(grid_row(c, 6), "@") == 0); /* empty line: just a new prompt */
-    CHECK(strcmp(grid_row(c, 7), "@") == 0);
+    CHECK(strcmp(grid_row(c, 6), "@") == 0); /* empty line: an empty row, then the prompt */
+    CHECK(strcmp(grid_row(c, 7), "") == 0);
+    CHECK(strcmp(grid_row(c, 8), "@") == 0);
     sx_console_destroy(c);
 }
 
@@ -319,5 +373,8 @@ const TestCase shell_tests[] = {
     {"editor_tab_later_word", test_editor_tab_later_word},
     {"shell_history_and_edit", test_shell_history_and_edit},
     {"shell_session", test_shell_session},
+    {"shell_echo_once", test_shell_echo_once},
+    {"shell_bare_return", test_shell_bare_return},
+    {"shell_leading_blank", test_shell_leading_blank},
     {NULL, NULL},
 };

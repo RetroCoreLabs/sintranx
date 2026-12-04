@@ -360,7 +360,7 @@ Fixed so a test can never reach the make-run root, whatever the cause was:
   test, and `root_hash_after` checks them after all others (a ctest fixture, so any filtered run gets
   both): a run that changes one byte there fails (`tests/root-hash.sh`).
 
-## S32 - The @ prompt writes the whole line again after every key; SINTRAN echoes each key once
+## S32 - The @ prompt writes the whole line again after every key; SINTRAN echoes each key once - FIXED 2026-12-04
 
 Found by the command-line comparison with lane 2 (ctest `bak_first`, `bak_second`;
 `tools/bak_compare.py`, `tests/bak-corpus/`). Typing `LI` and RETURN at the @ prompt, lane 2's
@@ -371,11 +371,24 @@ of its 40 lines (every line typed at @), in `bak_first` all lines typed at @. An
 (FILE NAME: and others) are echoed once and are equal. Settled by: the port of SINTRAN's line
 reading (S3IMED, PLAN "SINTRAN command parsing at 100%"), which echoes what it reads.
 
-## S33 - A line starting with a blank runs the command; SINTRAN takes it as an empty line
+Fixed in `shell/shell.c` (`echo_key`): a key that adds a character at the end of the line writes that
+character once; BS at the end writes BS, blank, BS. Other edits of the modern line (cursor keys,
+history, TAB, a change inside the line; owner decision 2026-12-01, `line_editor.h`) still draw the line
+again; SINTRAN III has no such keys, so the corpus does not use them. Test: `unit_shell`
+`shell_echo_once` (failed before the fix).
+
+## S33 - A line starting with a blank runs the command; SINTRAN takes it as an empty line - FIXED 2026-12-04
 
 `bak_second` line 7, ` LIST-FILES A,TERMINAL` (one blank first): lane 2 printed only the line end, an
 empty line and `@`, and listed nothing; sintranx listed A:SYMB. Settled by: the port of the command
 reader (S3CP), which reads the command word at the first character.
+
+Fixed in `shell/shell.c` (`command_word`): a line whose first character is a blank has no command word
+and is an empty line (S36's path). This follows lane 2. It does NOT follow the carve as read so far:
+the carve's terminal path (S3CP GCOM `035567` passes leading blanks over, SINCO `051611` skips blanks
+with SCAB) would run the command; the carve itself lists this as an open conflict between lane 2 and
+the bytes (NDInsight `re/command-processor/ITEM1-MAIN-COMMAND-LOOP.md` section 7). Which code path
+lane 2's typed lines take is not settled. Test: `unit_shell` `shell_leading_blank` (failed before).
 
 ## S34 - `*` in a command name is refused; SINTRAN matches it
 
@@ -385,16 +398,35 @@ file name (not measured)`. Same in `bak_first` line 11 (`L*ST-FILES`, where lane
 and because sintranx asked nothing there, `bak_first` lines 12 and 13 were answers on lane 2 and commands
 on sintranx. Settled by: the port of COMAB, the name lookup, with its handling of `*`.
 
+Open, belongs in ndmonlib (2026-12-04): the command lookup at the @ prompt is ndmonlib's
+`mon_command_find` / `mon_command_fits` (`src/support/mon_command.c`), called from
+`mon_command_begin`; sintranx does not look the word up itself and does not edit ndmonlib. The rule to
+build there is byte-proven (S3CP ABL1 `035457`, NDInsight `re/command-processor/ITEM2-NAME-COMPARE-COMAB.md`
+section 3): a typed `*` matches any one letter or digit of the name. The same file's section 4 also
+shows that the first exact match wins and that two shortenings are ambiguous. Reported to nd-lang.
+
 ## S35 - An unknown word in lower case is quoted in lower case; SINTRAN quotes it in capitals
 
 `bak_second` line 19, `xyzzy`: lane 2 printed `"XYZZY"` and `NO SUCH FILE NAME`; sintranx printed
 `"xyzzy"`. Settled by: the port of the command reader, which turns the word into capitals before the
 lookup and the message.
 
-## S36 - A bare RETURN at @ gives one line end too few
+Open, belongs in ndmonlib (2026-12-04): the quoted name and NO SUCH FILE NAME are printed by ndmonlib's
+`mon_command_program` (`src/support/mon_command.c`, `mon_command_put_text(name)` with the name as
+typed); its command lookup already turns the word into capitals. Where SINTRAN III turns lower case
+into capitals is not found in the carve (S3CP CLASS `035434` accepts only `A`-`Z`; ITEM1 section 7), so
+sintranx does not upcase the line on a guess (that would also change parameters). Reported to nd-lang.
+
+## S36 - A bare RETURN at @ gives one line end too few - FIXED 2026-12-04
 
 `bak_second` line 24 (an empty line): lane 2 printed two line ends and `@`; sintranx printed one line
 end and `@` (with CR taken out). Settled by: the port of the command reader's empty-line path.
+
+Fixed in `shell/shell.c` (`run_line`): an empty line writes the command loop's CRLF (S3CP OPCOM
+`050346` calls S3IMED CRLF `026750` before every prompt) after the echo's line end. After a command
+that ran, that line end is inside the texts ndmonlib prints (their framing was measured whole on lane
+2), so the shell writes it only on this path. What CRLF `026750` does inside (always a line end, or only
+when not at the start of a line) is not decoded. Test: `unit_shell` `shell_bare_return` (failed before).
 
 ## S37 - RT as a normal user says "not in sintranx yet"; SINTRAN says PROTECTED COMMAND
 
@@ -403,3 +435,17 @@ end and `@` (with CR taken out). Settled by: the port of the command reader's em
 (SINCO's error 342B, analysis-bak-100.md section 1.3) comes before the command is carried out.
 Settled by: the port of the dispatcher with the command table's class word, so a command sintranx
 cannot carry out is still refused by class as on SINTRAN.
+
+Open (2026-12-04), two things missing:
+1. **The user's class.** SINCO `051646`-`051651` refuses with 342B when B-141 is lower than the
+   command's class (signed); B-141 is copied from B-140 before each command (OPCFI `050466`). Who
+   writes B-140 at log-in, and which value a normal user and SYSTEM get, is not known (NDInsight
+   `re/command-processor/ITEM3-ILLEGAL-COMMAND-AND-ERRORS-341-342.md` section 3). Lane 2 shows only
+   that LANE2's value is below 1 (RT's class); that is not the value itself.
+2. **Where the check goes.** The command classes are byte data (3COMT word 3, `cmdtable-L07.generated.md`
+   in the same folder: RT 1, STOP-SYSTEM 2, LIST-RT-DESCRIPTION 0, ...), but 3COMT has 256 records
+   and the command list sintranx and ndmonlib use is the 252 names of HELP,,, (S1); the two are not
+   matched up yet. The lookup and the refusal are ndmonlib's (`mon_command_begin`), and the 342B
+   text (PROTECTED COMMAND) is ndmonlib's error text; the text index in S3ERRP is not decoded either.
+A hand-made class list in sintranx is not allowed (no second command processor), so nothing changed
+here. Reported to nd-lang.

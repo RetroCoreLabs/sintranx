@@ -8,9 +8,12 @@
  * the GNU General Public License version 2 as published by the Free Software Foundation.
  * See the LICENSE file in the repository root.
  *
- * The line is edited by line_editor.c and drawn here after every key: CR, the prompt, the
- * line, blanks over what is left of a longer line drawn before, then BS back to the cursor.
- * BS moves the console cursor left without erasing (console.h).
+ * The line is edited by line_editor.c. A key that adds a character at the end of the line is
+ * echoed once, and BS at the end is echoed as BS, blank, BS: SINTRAN III echoes each key it
+ * reads and nothing more (lane 2, the .expected folders in src/tests/bak-corpus;
+ * src/docs/BUGS.md S32). Any other edit (cursor keys, history, TAB, a change inside the line)
+ * draws the line again: CR, the prompt, the line, blanks over what is left of a longer line
+ * drawn before, then BS back to the cursor. BS moves the console cursor left without erasing (console.h).
  *
  * Texts that are sintranx's own, not SINTRAN III's, and are to be replaced by what lane 2
  * prints (src/docs/BUGS.md S4): the answer for a command not built yet, and the answer for a
@@ -68,6 +71,42 @@ static void redraw(SxConsole *con, const SxEditor *ed, size_t *drawn_len)
     put_n(con, ' ', blanks);
     put_n(con, '\b', blanks + (ed->len - ed->pos));
     *drawn_len = ed->len;
+}
+
+static void show_candidates(SxConsole *con, const SxEditor *ed);
+
+/* Show what one key did to the line (S32). before, before_len and before_pos are the line and
+ * cursor before the key; drawn_len is as for redraw. */
+static void echo_key(SxConsole *con, const SxEditor *ed, SxEditResult res, const char *before,
+                     size_t before_len, size_t before_pos, size_t *drawn_len)
+{
+    const bool was_at_end = (before_pos == before_len);
+    const bool same_start = (memcmp(before, ed->text,
+                                    (before_len < ed->len) ? before_len : ed->len) == 0);
+    if (res == SX_EDIT_LIST)
+    {
+        show_candidates(con, ed);
+        *drawn_len = 0;
+        redraw(con, ed, drawn_len);
+    }
+    else if (ed->len == before_len && ed->pos == before_pos && same_start)
+    {
+        /* nothing changed (RETURN, or a key that was not taken): nothing to echo */
+    }
+    else if (was_at_end && ed->len == before_len + 1 && ed->pos == ed->len && same_start)
+    {
+        (void)sx_console_write(con, &ed->text[before_len], 1); /* one key, echoed once */
+        *drawn_len = ed->len;
+    }
+    else if (was_at_end && ed->len + 1 == before_len && ed->pos == ed->len && same_start)
+    {
+        put_text(con, "\b \b"); /* the last character taken off */
+        *drawn_len = ed->len;
+    }
+    else
+    {
+        redraw(con, ed, drawn_len);
+    }
 }
 
 /* The candidates of a double TAB, in columns. */
@@ -133,10 +172,18 @@ static size_t complete_commands(void *ctx, const char *word, bool first, const c
     return n;
 }
 
-/* Copy the command word of line into word: leading '@' and blanks are skipped, the word ends
- * at a blank or a comma (the parameter separators of the SINTRAN III Users Guide). */
+/* Copy the command word of line into word: a leading '@' and blanks after it are skipped, the
+ * word ends at a blank or a comma (the parameter separators of the SINTRAN III Users Guide).
+ * A line whose first character is a blank has no command word: lane 2 prints the line end and
+ * an empty line for " LIST-FILES A,TERMINAL" and runs nothing (src/tests/bak-corpus
+ * second.expected/07.out, src/docs/BUGS.md S33). */
 static void command_word(const char *line, char *word, size_t size)
 {
+    word[0] = '\0';
+    if (*line == ' ')
+    {
+        return;
+    }
     while (*line == ' ' || *line == '@')
     {
         line++;
@@ -299,6 +346,12 @@ static bool run_line(SxConsole *con, SxRunner *runner, SxSession *session, const
     command_word(line, word, sizeof word);
     if (word[0] == '\0')
     {
+        /* Nothing runs; the command loop's CRLF before the next prompt still comes, so a bare
+         * RETURN gives the echo's line end and then this one (S3CP OPCOM 050346 calls S3IMED
+         * CRLF 026750 before every prompt; lane 2 src/tests/bak-corpus second.expected/24.out,
+         * src/docs/BUGS.md S36). After a command that ran, that line end is part of the texts
+         * ndmonlib prints (their framing was measured on lane 2 as a whole). */
+        say(con, runner, session, "\r\n");
         return false;
     }
     if (runner == NULL || session == NULL)
@@ -400,13 +453,12 @@ int sx_shell_run(SxConsole *con, SxRunner *runner, SxSession *session)
             {
                 return 0; /* the window closed */
             }
+            char before[SX_EDIT_MAX + 1];
+            const size_t before_len = ed.len;
+            const size_t before_pos = ed.pos;
+            memcpy(before, ed.text, before_len + 1);
             res = sx_editor_key(&ed, key);
-            if (res == SX_EDIT_LIST)
-            {
-                show_candidates(con, &ed);
-                drawn = 0;
-            }
-            redraw(con, &ed, &drawn);
+            echo_key(con, &ed, res, before, before_len, before_pos, &drawn);
         }
         put_text(con, "\r\n");
         char word[SX_EDIT_MAX + 1];
