@@ -48,6 +48,7 @@
 #include "notice.h"
 #include "page.h"
 #include "password.h"
+#include "pointer.h"
 #include "proc.h"
 #include "reaper.h"
 #include "run.h"
@@ -700,11 +701,27 @@ static void draw_taskbar(SDL_Renderer *r, SxWm *wm)
     }
 }
 
+/* True when the frame carries our own pointer (pointer.h); set once at start. */
+static bool s_own_pointer;
+
+/* Our own pointer at the mouse, the last thing in the frame; nothing with the system one. */
+static void draw_pointer(SDL_Renderer *r)
+{
+    if (s_own_pointer)
+    {
+        float x = 0.0f;
+        float y = 0.0f;
+        (void)SDL_GetMouseState(&x, &y);
+        sx_pointer_draw(r, x, y);
+    }
+}
+
 static void draw(SDL_Renderer *r, SxWm *wm, bool blink)
 {
     if (page_is_shown())
     {
         sx_page_draw(r, &s_page, wm->desk_w, wm->desk_h, blink);
+        draw_pointer(r);
         SDL_RenderPresent(r);
         return;
     }
@@ -737,6 +754,7 @@ static void draw(SDL_Renderer *r, SxWm *wm, bool blink)
             }
         }
     }
+    draw_pointer(r);
     SDL_RenderPresent(r);
 }
 
@@ -3460,7 +3478,11 @@ static void print_help(void)
                 "  --mcp-port N          the MCP server on port N (0: any free one)\n"
                 "  --mcp-address A       the MCP server on IPv4 address A (else 127.0.0.1;\n"
                 "                        0.0.0.0 only in a closed virtual machine: no log-in)\n"
-                "  --exit-after MS       end by itself after MS milliseconds\n",
+                "  --exit-after MS       end by itself after MS milliseconds\n"
+                "  --pointer MODE        the mouse pointer: auto (the system one, but our own\n"
+                "                        when SDL makes no cursors or the video driver is\n"
+                "                        kmsdrm), own (always our own), system (always the\n"
+                "                        system one)\n",
                 stdout);
     (void)fputs(sx_services_options_help(), stdout);
     (void)fputs("  --help, -h            this text\n", stdout);
@@ -3495,6 +3517,14 @@ int main(int argc, char *argv[])
         {
             print_help();
             return 0;
+        }
+        /* --pointer with a word that is not a mode: refused before anything starts */
+        SxPointerMode checked = SX_POINTER_AUTO;
+        if (SDL_strcmp(argv[i], "--pointer") == 0 &&
+            (i + 1 >= argc || !sx_pointer_mode_parse(argv[i + 1], &checked)))
+        {
+            (void)fprintf(stderr, "sintranx: --pointer needs auto, own or system\n");
+            return 2;
         }
     }
     (void)signal(SIGINT, on_signal); /* before SDL, which would make them the close box */
@@ -3549,6 +3579,7 @@ int main(int argc, char *argv[])
      * reached through its host's port forward; the server has no password). */
     const char *mcp_address = "127.0.0.1";
     Uint64 exit_after_ms = 0; /* --exit-after MS: end by itself (the ctest run checks) */
+    SxPointerMode pointer_mode = SX_POINTER_AUTO; /* --pointer MODE (pointer.h) */
     for (int i = 1; i + 1 < argc; i++)
     {
         if (SDL_strcmp(argv[i], "--root") == 0)
@@ -3579,7 +3610,26 @@ int main(int argc, char *argv[])
         {
             exit_after_ms = SDL_strtoull(argv[i + 1], NULL, 10);
         }
+        else if (SDL_strcmp(argv[i], "--pointer") == 0)
+        {
+            (void)sx_pointer_mode_parse(argv[i + 1], &pointer_mode); /* checked in main's start */
+        }
     }
+    /* The pointer: the system cursor where it shows, else our own drawn into each frame,
+     * with the system one hidden so two never show (pointer.h). */
+    const char *video_driver = SDL_GetCurrentVideoDriver();
+    s_own_pointer = sx_pointer_own(pointer_mode, video_driver, SDL_GetDefaultCursor() != NULL);
+    if (s_own_pointer)
+    {
+        (void)SDL_HideCursor();
+    }
+    char pointer_what[96];
+    (void)snprintf(pointer_what, sizeof pointer_what, "UI thread; pointer: %s (video driver %s)",
+                   s_own_pointer ? "own" : "system",
+                   (video_driver != NULL) ? video_driver : "none");
+    SDL_Log("pointer: %s (video driver %s)", s_own_pointer ? "own" : "system",
+            (video_driver != NULL) ? video_driver : "none");
+    (void)sx_tasks_set_what(s_tasks, ui_task, pointer_what);
     /* A test run pointed at the make-run root (SX_FORBIDDEN_ROOT, set by ctest) ends here,
      * loudly, before anything can be written there (BUGS S31). */
     char forbid_why[4352];

@@ -216,10 +216,15 @@ add_library(sxdesktop STATIC desktop/wm.c)
 target_include_directories(sxdesktop PUBLIC desktop)
 target_link_libraries(sxdesktop PRIVATE house_warnings)
 
+# The mouse pointer sintranx draws itself where the system one does not show (app/pointer.h).
+add_library(sxpointer STATIC app/pointer.c)
+target_include_directories(sxpointer PUBLIC app)
+target_link_libraries(sxpointer PUBLIC SDL3::SDL3-static PRIVATE house_warnings)
+
 add_executable(sintranx app/main.c)
 target_link_libraries(sintranx PRIVATE sxnet sxproc sxwin sxapps sxui sxnative sxmcp sxcore sxkernel sxsystem sxdesktop sxshell sxconsole
                       SDL3::SDL3-static ${SX_PLATFORM_LIBS} house_warnings)
-target_link_libraries(sintranx PRIVATE sxlogin sxservices sxservicefile)
+target_link_libraries(sintranx PRIVATE sxlogin sxservices sxservicefile sxpointer)
 
 enable_testing()
 add_executable(sintranx_unit_tests tests/test_main.c tests/test_console.c tests/test_shell.c tests/test_wm.c tests/test_tasks.c tests/test_kernel.c tests/test_core.c tests/test_run.c tests/test_mcp.c tests/test_native.c tests/test_files.c tests/test_wincall.c tests/test_proc.c tests/test_tek.c tests/test_editor.c tests/test_subsys.c tests/test_session.c tests/test_page.c tests/test_logout.c tests/test_password.c tests/test_services.c)
@@ -244,9 +249,9 @@ set(SX_TEST_ENV "SX_TEST_SRC=${CMAKE_CURRENT_SOURCE_DIR}"
     "SX_TEST_DOM=${CMAKE_CURRENT_SOURCE_DIR}/tests/data/TRAP2.DOM"
     "SX_TEST_WINDOW_DOM=${CMAKE_CURRENT_SOURCE_DIR}/tests/data/WINDOW.DOM")
 
-list(APPEND SX_SUITES gfx draw admin svcadmin usertool keystool)
-target_sources(sintranx_unit_tests PRIVATE tests/test_gfx.c tests/test_draw.c tests/test_admin.c tests/test_svcadmin.c tests/test_usertool.c tests/test_keystool.c)
-target_link_libraries(sintranx_unit_tests PRIVATE sxgfx)
+list(APPEND SX_SUITES gfx draw admin svcadmin usertool keystool pointer)
+target_sources(sintranx_unit_tests PRIVATE tests/test_gfx.c tests/test_draw.c tests/test_admin.c tests/test_svcadmin.c tests/test_usertool.c tests/test_keystool.c tests/test_pointer.c)
+target_link_libraries(sintranx_unit_tests PRIVATE sxgfx sxpointer)
 
 foreach(suite IN LISTS SX_SUITES)
     add_test(NAME unit_${suite} COMMAND sintranx_unit_tests --suite ${suite})
@@ -268,6 +273,14 @@ set_tests_properties(run_app PROPERTIES LABELS run ENVIRONMENT "${SX_RUN_ENV}" T
 add_test(NAME help_app COMMAND sintranx --help)
 set_tests_properties(help_app PROPERTIES LABELS run ENVIRONMENT "${SX_RUN_ENV}" TIMEOUT 20
                      PASS_REGULAR_EXPRESSION "--start-service=NAME.*--ssh ")
+# --pointer own: the real program says it draws its own pointer (app/pointer.h); a word that is
+# not a mode is refused before anything starts.
+add_test(NAME pointer_own_app COMMAND ${SX_TEMP_ROOT} $<TARGET_FILE:sintranx> --user SYSTEM
+                                      --exit-after 1500 --mcp-port 0 --pointer own)
+set_tests_properties(pointer_own_app PROPERTIES LABELS run ENVIRONMENT "${SX_RUN_ENV}" TIMEOUT 60
+                     RUN_SERIAL TRUE PASS_REGULAR_EXPRESSION "pointer: own \\(video driver dummy\\)")
+add_test(NAME pointer_refused_app COMMAND sintranx --pointer sometimes)
+set_tests_properties(pointer_refused_app PROPERTIES LABELS run TIMEOUT 20 WILL_FAIL TRUE)
 # --start-service of a service that is not there is refused by name; sintranx goes on.
 add_test(NAME start_service_app COMMAND ${SX_TEMP_ROOT} $<TARGET_FILE:sintranx> --user SYSTEM
                                         --exit-after 1500 --mcp-port 0 --start-service=nope)
