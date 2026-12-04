@@ -1,0 +1,137 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="1230" viewBox="0 0 1200 1230"><defs><marker id="ah0d9488" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" fill="#0d9488"/></marker><marker id="ah0f172a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" fill="#0f172a"/></marker><marker id="ah16a34a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" fill="#16a34a"/></marker><marker id="ah2563eb" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" fill="#2563eb"/></marker><marker id="ah4f46e5" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" fill="#4f46e5"/></marker><marker id="ah7c3aed" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" fill="#7c3aed"/></marker><marker id="ahca8a04" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" fill="#ca8a04"/></marker><marker id="ahdb2777" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" fill="#db2777"/></marker><marker id="ahea580c" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" fill="#ea580c"/></marker></defs><rect x="4" y="4" width="1192" height="1222" rx="26" fill="#ffffff" stroke="#cbd5e1" stroke-width="2" fill-opacity="1.0"/>
+<text x="48" y="62" font-family="Lato, 'Segoe UI', 'Helvetica Neue', Arial, sans-serif" font-size="30" font-weight="800" fill="#0f172a" text-anchor="start">sintranx — the whole system, top to bottom</text>
+<text x="48" y="94" font-family="Lato, 'Segoe UI', 'Helvetica Neue', Arial, sans-serif" font-size="17" font-weight="400" fill="#475569" text-anchor="start">One host program that is a SINTRAN III: windows on top, one SINTRAN core in the middle, real ND programs on emulated CPUs, files on the host disk.</text>
+<rect x="40" y="130" width="800" height="170" rx="16" fill="#dbeafe" stroke="#2563eb" stroke-width="2" fill-opacity="1.0"/>
+<text x="58" y="162" font-family="Lato, 'Segoe UI', 'Helvetica Neue', Arial, sans-serif" font-size="21" font-weight="800" fill="#1e3a8a" text-anchor="start">Desktop</text>
+<text x="824" y="161" font-family="'DejaVu Sans Mono', Consolas, 'Courier New', monospace" font-size="12.5" font-weight="400" fill="#2563eb" text-anchor="end">src/app  src/desktop  src/apps  SDL3</text>
+<text x="58" y="186" font-family="Lato, 'Segoe UI', 'Helvetica Neue', Arial, sans-serif" font-size="14.5" font-weight="400" fill="#0f172a" text-anchor="start">One SDL3 host window. The window manager keeps where each window is; main.c draws it.</text>
+<rect x="58" y="202" width="178" height="84" rx="8" fill="#ffffff" stroke="#2563eb" stroke-width="1.4" fill-opacity="1.0"/>
+<rect x="58" y="202" width="178" height="20" rx="8" fill="#2563eb" fill-opacity="1.0"/>
+<rect x="58" y="212" width="178" height="10" rx="0" fill="#2563eb" fill-opacity="1.0"/>
+<text x="68" y="217" font-family="Lato, 'Segoe UI', 'Helvetica Neue', Arial, sans-serif" font-size="12.5" font-weight="800" fill="#ffffff" text-anchor="start">Terminal</text>
+<text x="68" y="238" font-family="Lato, 'Segoe UI', 'Helvetica Neue', Arial, sans-serif" font-size="12.5" font-weight="400" fill="#0f172a" text-anchor="start">TDV 2200, 80 x 25,</text>
+<text x="68" y="254" font-family="Lato, 'Segoe UI', 'Helvetica Neue', Arial, sans-serif" font-size="12.5" font-weight="400" fill="#0f172a" text-anchor="start">or VT100</text>
+<text x="68" y="270" font-family="Lato, 'Segoe UI', 'Helvetica Neue', Arial, sans-serif" font-size="12.5" font-weight="400" fill="#0f172a" text-anchor="start">(RetroTermWeb C)</text>
+<rect x="250" y="202" width="178" height="84" rx="8" fill="#ffffff" stroke="#2563eb" stroke-width="1.4" fill-opacity="1.0"/>
+<rect x="250" y="202" width="178" height="20" rx="8" fill="#2563eb" fill-opacity="1.0"/>
+<rect x="250" y="212" width="178" height="10" rx="0" fill="#2563eb" fill-opacity="1.0"/>
+<text x="260" y="217" font-family="Lato, 'Segoe UI', 'Helvetica Neue', Arial, sans-serif" font-size="12.5" font-weight="800" fill="#ffffff" text-anchor="start">Terminal</text>
+<text x="260" y="238" font-family="Lato, 'Segoe UI', 'Helvetica Neue', Arial, sans-serif" font-size="12.5" font-weight="400" fill="#0f172a" text-anchor="start">one per console,</text>
+<text x="260" y="254" font-family="Lato, 'Segoe UI', 'Helvetica Neue', Arial, sans-serif" font-size="12.5" font-weight="400" fill="#0f172a" text-anchor="start">each a SINTRAN</text>
+<text x="260" y="270" font-family="Lato, 'Segoe UI', 'Helvetica Neue', Arial, sans-serif" font-size="12.5" font-weight="400" fill="#0f172a" text-anchor="start">terminal of its own</text>
+<rect x="442" y="202" width="178" height="84" rx="8" fill="#ffffff" stroke="#2563eb" stroke-width="1.4" fill-opacity="1.0"/>
+<rect x="442" y="202" width="178" height="20" rx="8" fill="#2563eb" fill-opacity="1.0"/>
+<rect x="442" y="212" width="178" height="10" rx="0" fill="#2563eb" fill-opacity="1.0"/>
+<text x="452" y="217" font-family="Lato, 'Segoe UI', 'Helvetica Neue', Arial, sans-serif" font-size="12.5" font-weight="800" fill="#ffffff" text-anchor="start">Tool windows</text>
+<text x="452" y="238" font-family="Lato, 'Segoe UI', 'Helvetica Neue', Arial, sans-serif" font-size="12.5" font-weight="400" fill="#0f172a" text-anchor="start">Files, Users, Keys,</text>
+<text x="452" y="254" font-family="Lato, 'Segoe UI', 'Helvetica Neue', Arial, sans-serif" font-size="12.5" font-weight="400" fill="#0f172a" text-anchor="start">Services, task list,</text>
+<text x="452" y="270" font-family="Lato, 'Segoe UI', 'Helvetica Neue', Arial, sans-serif" font-size="12.5" font-weight="400" fill="#0f172a" text-anchor="start">editor</text>
+<rect x="634" y="202" width="178" height="84" rx="8" fill="#ffffff" stroke="#2563eb" stroke-width="1.4" fill-opacity="1.0"/>
+<rect x="634" y="202" width="178" height="20" rx="8" fill="#2563eb" fill-opacity="1.0"/>
+<rect x="634" y="212" width="178" height="10" rx="0" fill="#2563eb" fill-opacity="1.0"/>
+<text x="644" y="217" font-family="Lato, 'Segoe UI', 'Helvetica Neue', Arial, sans-serif" font-size="12.5" font-weight="800" fill="#ffffff" text-anchor="start">Program windows</text>
+<text x="644" y="238" font-family="Lato, 'Segoe UI', 'Helvetica Neue', Arial, sans-serif" font-size="12.5" font-weight="400" fill="#0f172a" text-anchor="start">drawn by a program</text>
+<text x="644" y="254" font-family="Lato, 'Segoe UI', 'Helvetica Neue', Arial, sans-serif" font-size="12.5" font-weight="400" fill="#0f172a" text-anchor="start">through the window</text>
+<text x="644" y="270" font-family="Lato, 'Segoe UI', 'Helvetica Neue', Arial, sans-serif" font-size="12.5" font-weight="400" fill="#0f172a" text-anchor="start">monitor call</text>
+<rect x="40" y="340" width="800" height="112" rx="16" fill="#ede9fe" stroke="#7c3aed" stroke-width="2" fill-opacity="1.0"/>
+<text x="58" y="372" font-family="Lato, 'Segoe UI', 'Helvetica Neue', Arial, sans-serif" font-size="20" font-weight="800" fill="#4c1d95" text-anchor="start">Shell — the @ prompt, one per terminal</text>
+<text x="58" y="398" font-family="Lato, 'Segoe UI', 'Helvetica Neue', Arial, sans-serif" font-size="14.5" font-weight="400" fill="#0f172a" text-anchor="start">Reads SINTRAN commands; ndmonlib carries most of them out. To run a program it picks</text>
+<text x="58" y="418" font-family="Lato, 'Segoe UI', 'Helvetica Neue', Arial, sans-serif" font-size="14.5" font-weight="400" fill="#0f172a" text-anchor="start">the machine from the file type. Each terminal belongs to a log-in: the desktop's or an ssh one.</text>
+<text x="824" y="371" font-family="'DejaVu Sans Mono', Consolas, 'Courier New', monospace" font-size="12.5" font-weight="400" fill="#7c3aed" text-anchor="end">src/shell  src/run  src/session</text>
+<path d="M 440 302 L 440 336" fill="none" stroke="#2563eb" stroke-width="2.2" stroke-linejoin="round" marker-end="url(#ah2563eb)"/>
+<rect x="369.12" y="309.65" width="141.76" height="18.849999999999998" rx="9.36" fill="#ffffff" stroke="#2563eb" stroke-width="1.2" fill-opacity="1.0"/>
+<text x="440.0" y="322.65" font-family="Lato, 'Segoe UI', 'Helvetica Neue', Arial, sans-serif" font-size="13" font-weight="700" fill="#2563eb" text-anchor="middle">keys in, text out</text>
+<rect x="870" y="130" width="290" height="170" rx="16" fill="#e0e7ff" stroke="#4f46e5" stroke-width="2" fill-opacity="1.0"/>
+<text x="888" y="162" font-family="Lato, 'Segoe UI', 'Helvetica Neue', Arial, sans-serif" font-size="19" font-weight="800" fill="#312e81" text-anchor="start">MCP server</text>
+<text x="888" y="188" font-family="Lato, 'Segoe UI', 'Helvetica Neue', Arial, sans-serif" font-size="14" font-weight="400" fill="#0f172a" text-anchor="start">Inside the app, on</text>
+<text x="888" y="207" font-family="Lato, 'Segoe UI', 'Helvetica Neue', Arial, sans-serif" font-size="14" font-weight="400" fill="#0f172a" text-anchor="start">127.0.0.1:5800. Scripts,</text>
+<text x="888" y="226" font-family="Lato, 'Segoe UI', 'Helvetica Neue', Arial, sans-serif" font-size="14" font-weight="400" fill="#0f172a" text-anchor="start">tests and AI clients open</text>
+<text x="888" y="245" font-family="Lato, 'Segoe UI', 'Helvetica Neue', Arial, sans-serif" font-size="14" font-weight="400" fill="#0f172a" text-anchor="start">terminals and type; they see</text>
+<text x="888" y="264" font-family="Lato, 'Segoe UI', 'Helvetica Neue', Arial, sans-serif" font-size="14" font-weight="400" fill="#0f172a" text-anchor="start">the same screens as the desk.</text>
+<text x="1144" y="161" font-family="'DejaVu Sans Mono', Consolas, 'Courier New', monospace" font-size="12.5" font-weight="400" fill="#4f46e5" text-anchor="end">src/mcp</text>
+<rect x="870" y="340" width="290" height="112" rx="16" fill="#e0e7ff" stroke="#4f46e5" stroke-width="2" fill-opacity="1.0"/>
+<text x="888" y="372" font-family="Lato, 'Segoe UI', 'Helvetica Neue', Arial, sans-serif" font-size="19" font-weight="800" fill="#312e81" text-anchor="start">ssh server</text>
+<text x="888" y="398" font-family="Lato, 'Segoe UI', 'Helvetica Neue', Arial, sans-serif" font-size="14" font-weight="400" fill="#0f172a" text-anchor="start">Off unless switched on.</text>
+<text x="888" y="417" font-family="Lato, 'Segoe UI', 'Helvetica Neue', Arial, sans-serif" font-size="14" font-weight="400" fill="#0f172a" text-anchor="start">ssh USER@host -p 2222 gives</text>
+<text x="888" y="436" font-family="Lato, 'Segoe UI', 'Helvetica Neue', Arial, sans-serif" font-size="14" font-weight="400" fill="#0f172a" text-anchor="start">one SINTRAN terminal.</text>
+<text x="1144" y="371" font-family="'DejaVu Sans Mono', Consolas, 'Courier New', monospace" font-size="12.5" font-weight="400" fill="#4f46e5" text-anchor="end">src/net</text>
+<path d="M 868 230 L 842 230" fill="none" stroke="#4f46e5" stroke-width="2.2" stroke-linejoin="round" marker-end="url(#ah4f46e5)"/>
+<path d="M 868 400 L 842 400" fill="none" stroke="#4f46e5" stroke-width="2.2" stroke-linejoin="round" marker-end="url(#ah4f46e5)"/>
+<text x="870" y="120" font-family="Lato, 'Segoe UI', 'Helvetica Neue', Arial, sans-serif" font-size="13" font-weight="800" fill="#475569" text-anchor="start">SIDE DOORS</text>
+<text x="40" y="506" font-family="Lato, 'Segoe UI', 'Helvetica Neue', Arial, sans-serif" font-size="13" font-weight="800" fill="#475569" text-anchor="start">PROGRAMS — each on a thread of its own; the shell of its terminal waits</text>
+<rect x="40" y="520" width="266" height="196" rx="16" fill="#ffedd5" stroke="#ea580c" stroke-width="2" fill-opacity="1.0"/>
+<text x="56" y="552" font-family="Lato, 'Segoe UI', 'Helvetica Neue', Arial, sans-serif" font-size="19" font-weight="800" fill="#7c2d12" text-anchor="start">ND-100 programs</text>
+<rect x="56" y="567.65" width="105.36000000000001" height="18.849999999999998" rx="9.36" fill="#ffffff" stroke="#ea580c" stroke-width="1.2" fill-opacity="1.0"/>
+<text x="108.68" y="580.65" font-family="Lato, 'Segoe UI', 'Helvetica Neue', Arial, sans-serif" font-size="13" font-weight="700" fill="#ea580c" text-anchor="middle">:PROG  :BPUN</text>
+<text x="56" y="616" font-family="Lato, 'Segoe UI', 'Helvetica Neue', Arial, sans-serif" font-size="14.5" font-weight="400" fill="#0f172a" text-anchor="start">Run on an emulated</text>
+<text x="56" y="636" font-family="Lato, 'Segoe UI', 'Helvetica Neue', Arial, sans-serif" font-size="14.5" font-weight="400" fill="#0f172a" text-anchor="start">ND-100 CPU: the</text>
+<text x="56" y="656" font-family="Lato, 'Segoe UI', 'Helvetica Neue', Arial, sans-serif" font-size="14.5" font-weight="400" fill="#0f172a" text-anchor="start">nd100x library</text>
+<text x="56" y="676" font-family="Lato, 'Segoe UI', 'Helvetica Neue', Arial, sans-serif" font-size="14.5" font-weight="400" fill="#0f172a" text-anchor="start">(nd100_run).</text>
+<text x="56" y="702" font-family="'DejaVu Sans Mono', Consolas, 'Courier New', monospace" font-size="12.5" font-weight="400" fill="#7c2d12" text-anchor="start">subsys/nd100</text>
+<rect x="324" y="520" width="266" height="196" rx="16" fill="#fef9c3" stroke="#ca8a04" stroke-width="2" fill-opacity="1.0"/>
+<text x="340" y="552" font-family="Lato, 'Segoe UI', 'Helvetica Neue', Arial, sans-serif" font-size="19" font-weight="800" fill="#713f12" text-anchor="start">ND-500 programs</text>
+<rect x="340" y="567.65" width="47.120000000000005" height="18.849999999999998" rx="9.36" fill="#ffffff" stroke="#ca8a04" stroke-width="1.2" fill-opacity="1.0"/>
+<text x="363.56" y="580.65" font-family="Lato, 'Segoe UI', 'Helvetica Neue', Arial, sans-serif" font-size="13" font-weight="700" fill="#ca8a04" text-anchor="middle">:DOM</text>
+<text x="340" y="616" font-family="Lato, 'Segoe UI', 'Helvetica Neue', Arial, sans-serif" font-size="14.5" font-weight="400" fill="#0f172a" text-anchor="start">Run on an emulated</text>
+<text x="340" y="636" font-family="Lato, 'Segoe UI', 'Helvetica Neue', Arial, sans-serif" font-size="14.5" font-weight="400" fill="#0f172a" text-anchor="start">ND-500 CPU: the</text>
+<text x="340" y="656" font-family="Lato, 'Segoe UI', 'Helvetica Neue', Arial, sans-serif" font-size="14.5" font-weight="400" fill="#0f172a" text-anchor="start">nd500x library</text>
+<text x="340" y="676" font-family="Lato, 'Segoe UI', 'Helvetica Neue', Arial, sans-serif" font-size="14.5" font-weight="400" fill="#0f172a" text-anchor="start">(nd500_run).</text>
+<text x="340" y="702" font-family="'DejaVu Sans Mono', Consolas, 'Courier New', monospace" font-size="12.5" font-weight="400" fill="#713f12" text-anchor="start">subsys/nd500</text>
+<rect x="608" y="520" width="266" height="196" rx="16" fill="#fce7f3" stroke="#db2777" stroke-width="2" fill-opacity="1.0"/>
+<text x="624" y="552" font-family="Lato, 'Segoe UI', 'Helvetica Neue', Arial, sans-serif" font-size="19" font-weight="800" fill="#831843" text-anchor="start">.snx programs</text>
+<rect x="624" y="567.65" width="47.120000000000005" height="18.849999999999998" rx="9.36" fill="#ffffff" stroke="#db2777" stroke-width="1.2" fill-opacity="1.0"/>
+<text x="647.56" y="580.65" font-family="Lato, 'Segoe UI', 'Helvetica Neue', Arial, sans-serif" font-size="13" font-weight="700" fill="#db2777" text-anchor="middle">:SNX</text>
+<text x="624" y="616" font-family="Lato, 'Segoe UI', 'Helvetica Neue', Arial, sans-serif" font-size="14.5" font-weight="400" fill="#0f172a" text-anchor="start">WebAssembly, run by</text>
+<text x="624" y="636" font-family="Lato, 'Segoe UI', 'Helvetica Neue', Arial, sans-serif" font-size="14.5" font-weight="400" fill="#0f172a" text-anchor="start">the libwasmvm engine.</text>
+<text x="624" y="656" font-family="Lato, 'Segoe UI', 'Helvetica Neue', Arial, sans-serif" font-size="14.5" font-weight="400" fill="#0f172a" text-anchor="start">One door out:</text>
+<text x="624" y="676" font-family="Lato, 'Segoe UI', 'Helvetica Neue', Arial, sans-serif" font-size="14.5" font-weight="400" fill="#0f172a" text-anchor="start">snx.mon_call.</text>
+<text x="624" y="702" font-family="'DejaVu Sans Mono', Consolas, 'Courier New', monospace" font-size="12.5" font-weight="400" fill="#831843" text-anchor="start">subsys/snx</text>
+<rect x="892" y="520" width="266" height="196" rx="16" fill="#ccfbf1" stroke="#0d9488" stroke-width="2" fill-opacity="1.0"/>
+<text x="908" y="552" font-family="Lato, 'Segoe UI', 'Helvetica Neue', Arial, sans-serif" font-size="19" font-weight="800" fill="#134e4a" text-anchor="start">Built-in programs</text>
+<rect x="908" y="567.65" width="68.96000000000001" height="18.849999999999998" rx="9.36" fill="#ffffff" stroke="#0d9488" stroke-width="1.2" fill-opacity="1.0"/>
+<text x="942.48" y="580.65" font-family="Lato, 'Segoe UI', 'Helvetica Neue', Arial, sans-serif" font-size="13" font-weight="700" fill="#0d9488" text-anchor="middle">no file</text>
+<text x="908" y="616" font-family="Lato, 'Segoe UI', 'Helvetica Neue', Arial, sans-serif" font-size="14.5" font-weight="400" fill="#0f172a" text-anchor="start">Programs compiled into</text>
+<text x="908" y="636" font-family="Lato, 'Segoe UI', 'Helvetica Neue', Arial, sans-serif" font-size="14.5" font-weight="400" fill="#0f172a" text-anchor="start">sintranx itself. They</text>
+<text x="908" y="656" font-family="Lato, 'Segoe UI', 'Helvetica Neue', Arial, sans-serif" font-size="14.5" font-weight="400" fill="#0f172a" text-anchor="start">need no machine and</text>
+<text x="908" y="676" font-family="Lato, 'Segoe UI', 'Helvetica Neue', Arial, sans-serif" font-size="14.5" font-weight="400" fill="#0f172a" text-anchor="start">never wait for one.</text>
+<text x="908" y="702" font-family="'DejaVu Sans Mono', Consolas, 'Courier New', monospace" font-size="12.5" font-weight="400" fill="#134e4a" text-anchor="start">subsys/native</text>
+<path d="M 440 452 L 440 488" fill="none" stroke="#7c3aed" stroke-width="2.2" stroke-linejoin="round" marker-end="url(#ah7c3aed)"/>
+<rect x="307.24" y="462.65" width="265.52" height="18.849999999999998" rx="9.36" fill="#ffffff" stroke="#7c3aed" stroke-width="1.2" fill-opacity="1.0"/>
+<text x="440.0" y="475.65" font-family="Lato, 'Segoe UI', 'Helvetica Neue', Arial, sans-serif" font-size="13" font-weight="700" fill="#7c3aed" text-anchor="middle">run a program: picked by file type</text>
+<rect x="40" y="790" width="1120" height="112" rx="16" fill="#1e293b" fill-opacity="1.0"/>
+<text x="60" y="824" font-family="Lato, 'Segoe UI', 'Helvetica Neue', Arial, sans-serif" font-size="21" font-weight="800" fill="#fbbf24" text-anchor="start">Kernel thread — the one SINTRAN core</text>
+<text x="1140" y="823" font-family="'DejaVu Sans Mono', Consolas, 'Courier New', monospace" font-size="12.5" font-weight="400" fill="#94a3b8" text-anchor="end">src/kernel  src/core</text>
+<text x="60" y="852" font-family="Lato, 'Segoe UI', 'Helvetica Neue', Arial, sans-serif" font-size="14.5" font-weight="400" fill="#e2e8f0" text-anchor="start">Every monitor call from every program, every machine and every terminal goes into ONE queue.</text>
+<text x="60" y="873" font-family="Lato, 'Segoe UI', 'Helvetica Neue', Arial, sans-serif" font-size="14.5" font-weight="400" fill="#e2e8f0" text-anchor="start">This thread runs them one at a time, in order, and hands each answer back to the thread that asked.</text>
+<path d="M 173.0 718 L 173.0 786" fill="none" stroke="#ea580c" stroke-width="2.2" stroke-linejoin="round" marker-end="url(#ahea580c)" marker-start="url(#ahea580c)"/>
+<rect x="120.32" y="745.65" width="105.36000000000001" height="18.849999999999998" rx="9.36" fill="#ffffff" stroke="#ea580c" stroke-width="1.2" fill-opacity="1.0"/>
+<text x="173.0" y="758.65" font-family="Lato, 'Segoe UI', 'Helvetica Neue', Arial, sans-serif" font-size="13" font-weight="700" fill="#ea580c" text-anchor="middle">monitor call</text>
+<path d="M 457.0 718 L 457.0 786" fill="none" stroke="#ca8a04" stroke-width="2.2" stroke-linejoin="round" marker-end="url(#ahca8a04)" marker-start="url(#ahca8a04)"/>
+<rect x="404.32" y="745.65" width="105.36000000000001" height="18.849999999999998" rx="9.36" fill="#ffffff" stroke="#ca8a04" stroke-width="1.2" fill-opacity="1.0"/>
+<text x="457.0" y="758.65" font-family="Lato, 'Segoe UI', 'Helvetica Neue', Arial, sans-serif" font-size="13" font-weight="700" fill="#ca8a04" text-anchor="middle">monitor call</text>
+<path d="M 741.0 718 L 741.0 786" fill="none" stroke="#db2777" stroke-width="2.2" stroke-linejoin="round" marker-end="url(#ahdb2777)" marker-start="url(#ahdb2777)"/>
+<rect x="688.3199999999999" y="745.65" width="105.36000000000001" height="18.849999999999998" rx="9.36" fill="#ffffff" stroke="#db2777" stroke-width="1.2" fill-opacity="1.0"/>
+<text x="741.0" y="758.65" font-family="Lato, 'Segoe UI', 'Helvetica Neue', Arial, sans-serif" font-size="13" font-weight="700" fill="#db2777" text-anchor="middle">monitor call</text>
+<path d="M 1025.0 718 L 1025.0 786" fill="none" stroke="#0d9488" stroke-width="2.2" stroke-linejoin="round" marker-end="url(#ah0d9488)" marker-start="url(#ah0d9488)"/>
+<rect x="983.24" y="745.65" width="83.52000000000001" height="18.849999999999998" rx="9.36" fill="#ffffff" stroke="#0d9488" stroke-width="1.2" fill-opacity="1.0"/>
+<text x="1025.0" y="758.65" font-family="Lato, 'Segoe UI', 'Helvetica Neue', Arial, sans-serif" font-size="13" font-weight="700" fill="#0d9488" text-anchor="middle">same core</text>
+<rect x="40" y="950" width="1120" height="120" rx="16" fill="#dcfce7" stroke="#16a34a" stroke-width="2" fill-opacity="1.0"/>
+<text x="58" y="982" font-family="Lato, 'Segoe UI', 'Helvetica Neue', Arial, sans-serif" font-size="20" font-weight="800" fill="#14532d" text-anchor="start">ndmonlib — SINTRAN III's monitor calls and records</text>
+<text x="58" y="1008" font-family="Lato, 'Segoe UI', 'Helvetica Neue', Arial, sans-serif" font-size="14.5" font-weight="400" fill="#0f172a" text-anchor="start">MonSystem: users, program table, terminals, clock, reservations.   MonSession: one terminal.   MonProgram: one running program.</text>
+<text x="58" y="1029" font-family="Lato, 'Segoe UI', 'Helvetica Neue', Arial, sans-serif" font-size="14.5" font-weight="400" fill="#0f172a" text-anchor="start">One shared file layer for every call: open files, SINTRAN path names, file rights checked on every open.</text>
+<text x="58" y="1050" font-family="Lato, 'Segoe UI', 'Helvetica Neue', Arial, sans-serif" font-size="14.5" font-weight="400" fill="#0f172a" text-anchor="start">A library shared with nd100x and nd500x; linked once into sintranx, touched only by the kernel thread.</text>
+<text x="1144" y="981" font-family="'DejaVu Sans Mono', Consolas, 'Courier New', monospace" font-size="12.5" font-weight="400" fill="#16a34a" text-anchor="end">src/external/ndmonlib</text>
+<path d="M 600 904 L 600 946" fill="none" stroke="#0f172a" stroke-width="2.2" stroke-linejoin="round" marker-end="url(#ah0f172a)"/>
+<rect x="40" y="1110" width="1120" height="86" rx="16" fill="#f1f5f9" stroke="#64748b" stroke-width="2" stroke-dasharray="7 5" fill-opacity="1.0"/>
+<text x="60" y="1142" font-family="Lato, 'Segoe UI', 'Helvetica Neue', Arial, sans-serif" font-size="19" font-weight="800" fill="#334155" text-anchor="start">The SINTRAN root — a plain folder on the host disk</text>
+<rect x="60" y="1156" width="97.5" height="26" rx="6" fill="#ffffff" stroke="#64748b" stroke-width="1.2" fill-opacity="1.0"/>
+<text x="70" y="1174" font-family="'DejaVu Sans Mono', Consolas, 'Courier New', monospace" font-size="12.5" font-weight="700" fill="#334155" text-anchor="start">USERS.JSON</text>
+<rect x="169.5" y="1156" width="74.25" height="26" rx="6" fill="#ffffff" stroke="#64748b" stroke-width="1.2" fill-opacity="1.0"/>
+<text x="179.5" y="1174" font-family="'DejaVu Sans Mono', Consolas, 'Courier New', monospace" font-size="12.5" font-weight="700" fill="#334155" text-anchor="start">SYSTEM/</text>
+<rect x="255.75" y="1156" width="260.25" height="26" rx="6" fill="#ffffff" stroke="#64748b" stroke-width="1.2" fill-opacity="1.0"/>
+<text x="265.75" y="1174" font-family="'DejaVu Sans Mono', Consolas, 'Courier New', monospace" font-size="12.5" font-weight="700" fill="#334155" text-anchor="start">GUEST/  and one folder per user</text>
+<rect x="528.0" y="1156" width="82.0" height="26" rx="6" fill="#ffffff" stroke="#64748b" stroke-width="1.2" fill-opacity="1.0"/>
+<text x="538.0" y="1174" font-family="'DejaVu Sans Mono', Consolas, 'Courier New', monospace" font-size="12.5" font-weight="700" fill="#334155" text-anchor="start">SCRATCH/</text>
+<rect x="622.0" y="1156" width="190.5" height="26" rx="6" fill="#ffffff" stroke="#64748b" stroke-width="1.2" fill-opacity="1.0"/>
+<text x="632.0" y="1174" font-family="'DejaVu Sans Mono', Consolas, 'Courier New', monospace" font-size="12.5" font-weight="700" fill="#334155" text-anchor="start">NAME.TYPE.xat (rights)</text>
+<path d="M 600 1072 L 600 1106" fill="none" stroke="#16a34a" stroke-width="2.2" stroke-linejoin="round" marker-end="url(#ah16a34a)"/></svg>

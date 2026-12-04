@@ -1,0 +1,102 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="1010" viewBox="0 0 1200 1010"><defs><marker id="ah16a34a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" fill="#16a34a"/></marker><marker id="ah334155" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" fill="#334155"/></marker><marker id="ah7c3aed" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" fill="#7c3aed"/></marker><marker id="ahca8a04" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" fill="#ca8a04"/></marker><marker id="ahdb2777" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" fill="#db2777"/></marker><marker id="ahea580c" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" fill="#ea580c"/></marker></defs><rect x="4" y="4" width="1192" height="1002" rx="26" fill="#ffffff" stroke="#cbd5e1" stroke-width="2" fill-opacity="1.0"/>
+<text x="48" y="62" font-family="Lato, 'Segoe UI', 'Helvetica Neue', Arial, sans-serif" font-size="30" font-weight="800" fill="#0f172a" text-anchor="start">How one monitor call travels</text>
+<text x="48" y="94" font-family="Lato, 'Segoe UI', 'Helvetica Neue', Arial, sans-serif" font-size="17" font-weight="400" fill="#475569" text-anchor="start">A program never runs a monitor call itself. Its thread queues the call and waits; the one kernel thread runs it and wakes it.</text>
+<text x="40" y="140" font-family="Lato, 'Segoe UI', 'Helvetica Neue', Arial, sans-serif" font-size="13" font-weight="800" fill="#475569" text-anchor="start">THREADS</text>
+<rect x="40" y="158" width="230" height="52" rx="10" fill="#ffedd5" stroke="#ea580c" stroke-width="1.6" fill-opacity="1.0"/>
+<text x="56" y="180" font-family="Lato, 'Segoe UI', 'Helvetica Neue', Arial, sans-serif" font-size="15.5" font-weight="800" fill="#7c2d12" text-anchor="start">ND-100 program</text>
+<text x="56" y="199" font-family="Lato, 'Segoe UI', 'Helvetica Neue', Arial, sans-serif" font-size="13" font-weight="400" fill="#0f172a" text-anchor="start">its own thread</text>
+<rect x="40" y="222" width="230" height="52" rx="10" fill="#fef9c3" stroke="#ca8a04" stroke-width="1.6" fill-opacity="1.0"/>
+<text x="56" y="244" font-family="Lato, 'Segoe UI', 'Helvetica Neue', Arial, sans-serif" font-size="15.5" font-weight="800" fill="#713f12" text-anchor="start">ND-500 program</text>
+<text x="56" y="263" font-family="Lato, 'Segoe UI', 'Helvetica Neue', Arial, sans-serif" font-size="13" font-weight="400" fill="#0f172a" text-anchor="start">its own thread</text>
+<rect x="40" y="286" width="230" height="52" rx="10" fill="#fce7f3" stroke="#db2777" stroke-width="1.6" fill-opacity="1.0"/>
+<text x="56" y="308" font-family="Lato, 'Segoe UI', 'Helvetica Neue', Arial, sans-serif" font-size="15.5" font-weight="800" fill="#831843" text-anchor="start">.snx program</text>
+<text x="56" y="327" font-family="Lato, 'Segoe UI', 'Helvetica Neue', Arial, sans-serif" font-size="13" font-weight="400" fill="#0f172a" text-anchor="start">its own thread</text>
+<rect x="40" y="350" width="230" height="52" rx="10" fill="#dbeafe" stroke="#2563eb" stroke-width="1.6" fill-opacity="1.0"/>
+<text x="56" y="372" font-family="Lato, 'Segoe UI', 'Helvetica Neue', Arial, sans-serif" font-size="15.5" font-weight="800" fill="#1e3a8a" text-anchor="start">UI thread</text>
+<text x="56" y="391" font-family="Lato, 'Segoe UI', 'Helvetica Neue', Arial, sans-serif" font-size="13" font-weight="400" fill="#0f172a" text-anchor="start">SDL3: draws, takes keys</text>
+<rect x="40" y="414" width="230" height="52" rx="10" fill="#e0e7ff" stroke="#4f46e5" stroke-width="1.6" fill-opacity="1.0"/>
+<text x="56" y="436" font-family="Lato, 'Segoe UI', 'Helvetica Neue', Arial, sans-serif" font-size="15.5" font-weight="800" fill="#312e81" text-anchor="start">ssh, MCP</text>
+<text x="56" y="455" font-family="Lato, 'Segoe UI', 'Helvetica Neue', Arial, sans-serif" font-size="13" font-weight="400" fill="#0f172a" text-anchor="start">one thread a connection</text>
+<rect x="40" y="478" width="230" height="52" rx="10" fill="#ede9fe" stroke="#7c3aed" stroke-width="1.6" fill-opacity="1.0"/>
+<text x="56" y="500" font-family="Lato, 'Segoe UI', 'Helvetica Neue', Arial, sans-serif" font-size="15.5" font-weight="800" fill="#4c1d95" text-anchor="start">shells</text>
+<text x="56" y="519" font-family="Lato, 'Segoe UI', 'Helvetica Neue', Arial, sans-serif" font-size="13" font-weight="400" fill="#0f172a" text-anchor="start">one per terminal</text>
+<text x="330" y="214" font-family="Lato, 'Segoe UI', 'Helvetica Neue', Arial, sans-serif" font-size="14" font-weight="800" fill="#0f172a" text-anchor="start">one queue</text>
+<rect x="330" y="230" width="28" height="60" rx="4" fill="#ffffff" stroke="#334155" stroke-width="1.4" fill-opacity="1.0"/>
+<rect x="364" y="230" width="28" height="60" rx="4" fill="#ffffff" stroke="#334155" stroke-width="1.4" fill-opacity="1.0"/>
+<rect x="398" y="230" width="28" height="60" rx="4" fill="#ffffff" stroke="#334155" stroke-width="1.4" fill-opacity="1.0"/>
+<rect x="432" y="230" width="28" height="60" rx="4" fill="#ffffff" stroke="#334155" stroke-width="1.4" fill-opacity="1.0"/>
+<rect x="466" y="230" width="28" height="60" rx="4" fill="#ffffff" stroke="#334155" stroke-width="1.4" fill-opacity="1.0"/>
+<text x="415" y="316" font-family="Lato, 'Segoe UI', 'Helvetica Neue', Arial, sans-serif" font-size="12.5" font-weight="400" fill="#475569" text-anchor="middle" font-style="italic">first in, first out</text>
+<path d="M 272 184 L 300 184 L 300 260 L 326 260" fill="none" stroke="#ea580c" stroke-width="1.6" stroke-linejoin="round" marker-end="url(#ahea580c)"/>
+<path d="M 272 248 L 300 248 L 300 260 L 326 260" fill="none" stroke="#ca8a04" stroke-width="1.6" stroke-linejoin="round" marker-end="url(#ahca8a04)"/>
+<path d="M 272 312 L 300 312 L 300 260 L 326 260" fill="none" stroke="#db2777" stroke-width="1.6" stroke-linejoin="round" marker-end="url(#ahdb2777)"/>
+<path d="M 272 504 L 300 504 L 300 260 L 326 260" fill="none" stroke="#7c3aed" stroke-width="1.6" stroke-linejoin="round" marker-end="url(#ah7c3aed)"/>
+<text x="285" y="381" font-family="Lato, 'Segoe UI', 'Helvetica Neue', Arial, sans-serif" font-size="1" font-weight="400" fill="#0f172a" text-anchor="start"></text>
+<rect x="560" y="200" width="200" height="120" rx="14" fill="#1e293b" fill-opacity="1.0"/>
+<text x="660" y="234" font-family="Lato, 'Segoe UI', 'Helvetica Neue', Arial, sans-serif" font-size="18" font-weight="800" fill="#fbbf24" text-anchor="middle">Kernel thread</text>
+<text x="660" y="260" font-family="Lato, 'Segoe UI', 'Helvetica Neue', Arial, sans-serif" font-size="13.5" font-weight="400" fill="#e2e8f0" text-anchor="middle">one call at a time,</text>
+<text x="660" y="278" font-family="Lato, 'Segoe UI', 'Helvetica Neue', Arial, sans-serif" font-size="13.5" font-weight="400" fill="#e2e8f0" text-anchor="middle">against the one</text>
+<text x="660" y="296" font-family="Lato, 'Segoe UI', 'Helvetica Neue', Arial, sans-serif" font-size="13.5" font-weight="400" fill="#e2e8f0" text-anchor="middle">SINTRAN core</text>
+<path d="M 502 260 L 556 260" fill="none" stroke="#334155" stroke-width="2.2" stroke-linejoin="round" marker-end="url(#ah334155)"/>
+<text x="40" y="558" font-family="Lato, 'Segoe UI', 'Helvetica Neue', Arial, sans-serif" font-size="13" font-weight="400" fill="#475569" text-anchor="start" font-style="italic">The UI, ssh and MCP threads reach SINTRAN only through the same queue.</text>
+<rect x="800" y="124" width="360" height="326" rx="16" fill="#f8fafc" stroke="#cbd5e1" stroke-width="1.5" fill-opacity="1.0"/>
+<text x="820" y="156" font-family="Lato, 'Segoe UI', 'Helvetica Neue', Arial, sans-serif" font-size="19" font-weight="800" fill="#0f172a" text-anchor="start">Why one kernel thread</text>
+<circle cx="828" cy="185" r="5" fill="#16a34a"/>
+<text x="842" y="190" font-family="Lato, 'Segoe UI', 'Helvetica Neue', Arial, sans-serif" font-size="15.5" font-weight="800" fill="#14532d" text-anchor="start">One owner</text>
+<text x="842" y="212" font-family="Lato, 'Segoe UI', 'Helvetica Neue', Arial, sans-serif" font-size="14" font-weight="400" fill="#0f172a" text-anchor="start">Only this thread touches ndmonlib's</text>
+<text x="842" y="231" font-family="Lato, 'Segoe UI', 'Helvetica Neue', Arial, sans-serif" font-size="14" font-weight="400" fill="#0f172a" text-anchor="start">records and files, so the monitor</text>
+<text x="842" y="250" font-family="Lato, 'Segoe UI', 'Helvetica Neue', Arial, sans-serif" font-size="14" font-weight="400" fill="#0f172a" text-anchor="start">call code needs no locks of its own.</text>
+<circle cx="828" cy="278" r="5" fill="#16a34a"/>
+<text x="842" y="283" font-family="Lato, 'Segoe UI', 'Helvetica Neue', Arial, sans-serif" font-size="15.5" font-weight="800" fill="#14532d" text-anchor="start">One order</text>
+<text x="842" y="305" font-family="Lato, 'Segoe UI', 'Helvetica Neue', Arial, sans-serif" font-size="14" font-weight="400" fill="#0f172a" text-anchor="start">Calls run in the order queued, as</text>
+<text x="842" y="324" font-family="Lato, 'Segoe UI', 'Helvetica Neue', Arial, sans-serif" font-size="14" font-weight="400" fill="#0f172a" text-anchor="start">one SINTRAN would run them.</text>
+<circle cx="828" cy="352" r="5" fill="#16a34a"/>
+<text x="842" y="357" font-family="Lato, 'Segoe UI', 'Helvetica Neue', Arial, sans-serif" font-size="15.5" font-weight="800" fill="#14532d" text-anchor="start">One SINTRAN</text>
+<text x="842" y="379" font-family="Lato, 'Segoe UI', 'Helvetica Neue', Arial, sans-serif" font-size="14" font-weight="400" fill="#0f172a" text-anchor="start">ND-100, ND-500 and .snx programs</text>
+<text x="842" y="398" font-family="Lato, 'Segoe UI', 'Helvetica Neue', Arial, sans-serif" font-size="14" font-weight="400" fill="#0f172a" text-anchor="start">see the same users, files, clock</text>
+<text x="842" y="417" font-family="Lato, 'Segoe UI', 'Helvetica Neue', Arial, sans-serif" font-size="14" font-weight="400" fill="#0f172a" text-anchor="start">and reservations.</text>
+<text x="40" y="610" font-family="Lato, 'Segoe UI', 'Helvetica Neue', Arial, sans-serif" font-size="13" font-weight="800" fill="#475569" text-anchor="start">ONE CALL, STEP BY STEP</text>
+<rect x="30" y="630" width="240" height="52" rx="10" fill="#ffedd5" stroke="#ea580c" stroke-width="1.6" fill-opacity="1.0"/>
+<text x="150" y="652" font-family="Lato, 'Segoe UI', 'Helvetica Neue', Arial, sans-serif" font-size="16" font-weight="800" fill="#7c2d12" text-anchor="middle">Program thread</text>
+<text x="150" y="671" font-family="Lato, 'Segoe UI', 'Helvetica Neue', Arial, sans-serif" font-size="12.5" font-weight="400" fill="#0f172a" text-anchor="middle">nd100x / nd500x CPU, or libwasmvm</text>
+<line x1="150" y1="684" x2="150" y2="995" stroke="#cbd5e1" stroke-width="2" stroke-dasharray="5 5"/>
+<rect x="330" y="630" width="240" height="52" rx="10" fill="#1e293b" fill-opacity="1.0"/>
+<text x="450" y="652" font-family="Lato, 'Segoe UI', 'Helvetica Neue', Arial, sans-serif" font-size="16" font-weight="800" fill="#fbbf24" text-anchor="middle">Kernel thread</text>
+<text x="450" y="671" font-family="Lato, 'Segoe UI', 'Helvetica Neue', Arial, sans-serif" font-size="12.5" font-weight="400" fill="#e2e8f0" text-anchor="middle">src/kernel</text>
+<line x1="450" y1="684" x2="450" y2="995" stroke="#cbd5e1" stroke-width="2" stroke-dasharray="5 5"/>
+<rect x="630" y="630" width="240" height="52" rx="10" fill="#dcfce7" stroke="#16a34a" stroke-width="1.6" fill-opacity="1.0"/>
+<text x="750" y="652" font-family="Lato, 'Segoe UI', 'Helvetica Neue', Arial, sans-serif" font-size="16" font-weight="800" fill="#14532d" text-anchor="middle">ndmonlib</text>
+<text x="750" y="671" font-family="Lato, 'Segoe UI', 'Helvetica Neue', Arial, sans-serif" font-size="12.5" font-weight="400" fill="#0f172a" text-anchor="middle">MonSystem, file layer</text>
+<line x1="750" y1="684" x2="750" y2="995" stroke="#cbd5e1" stroke-width="2" stroke-dasharray="5 5"/>
+<rect x="920" y="630" width="240" height="52" rx="10" fill="#f1f5f9" stroke="#64748b" stroke-width="1.6" fill-opacity="1.0"/>
+<text x="1040" y="652" font-family="Lato, 'Segoe UI', 'Helvetica Neue', Arial, sans-serif" font-size="16" font-weight="800" fill="#334155" text-anchor="middle">SINTRAN root</text>
+<text x="1040" y="671" font-family="Lato, 'Segoe UI', 'Helvetica Neue', Arial, sans-serif" font-size="12.5" font-weight="400" fill="#0f172a" text-anchor="middle">files on the host disk</text>
+<line x1="1040" y1="684" x2="1040" y2="995" stroke="#cbd5e1" stroke-width="2" stroke-dasharray="5 5"/>
+<path d="M 150 730 L 444 730" fill="none" stroke="#ea580c" stroke-width="2.2" stroke-linejoin="round" marker-end="url(#ahea580c)"/>
+<rect x="149.04" y="705.65" width="301.92" height="18.849999999999998" rx="9.36" fill="#ffffff" stroke="#ea580c" stroke-width="1.2" fill-opacity="1.0"/>
+<text x="300.0" y="718.65" font-family="Lato, 'Segoe UI', 'Helvetica Neue', Arial, sans-serif" font-size="13" font-weight="700" fill="#ea580c" text-anchor="middle">guest code does MON: the call is queued</text>
+<circle cx="172" cy="748" r="12" fill="#ea580c"/>
+<text x="172" y="753" font-family="Lato, 'Segoe UI', 'Helvetica Neue', Arial, sans-serif" font-size="13" font-weight="800" fill="#ffffff" text-anchor="middle">1</text>
+<rect x="132" y="736" width="36" height="214" rx="6" fill="#fed7aa" stroke="#ea580c" stroke-width="1.2" fill-opacity="1.0"/>
+<text x="178" y="850" font-family="Lato, 'Segoe UI', 'Helvetica Neue', Arial, sans-serif" font-size="13" font-weight="700" fill="#7c2d12" text-anchor="start" font-style="italic">waits</text>
+<path d="M 450 800 L 744 800" fill="none" stroke="#334155" stroke-width="2.2" stroke-linejoin="round" marker-end="url(#ah334155)"/>
+<rect x="492.71999999999997" y="775.65" width="214.56000000000003" height="18.849999999999998" rx="9.36" fill="#ffffff" stroke="#334155" stroke-width="1.2" fill-opacity="1.0"/>
+<text x="600.0" y="788.65" font-family="Lato, 'Segoe UI', 'Helvetica Neue', Arial, sans-serif" font-size="13" font-weight="700" fill="#334155" text-anchor="middle">next in queue: run the call</text>
+<circle cx="472" cy="818" r="12" fill="#334155"/>
+<text x="472" y="823" font-family="Lato, 'Segoe UI', 'Helvetica Neue', Arial, sans-serif" font-size="13" font-weight="800" fill="#ffffff" text-anchor="middle">2</text>
+<path d="M 750 860 L 1034 860" fill="none" stroke="#16a34a" stroke-width="2.2" stroke-linejoin="round" marker-end="url(#ah16a34a)"/>
+<rect x="805.92" y="835.65" width="178.16000000000003" height="18.849999999999998" rx="9.36" fill="#ffffff" stroke="#16a34a" stroke-width="1.2" fill-opacity="1.0"/>
+<text x="895.0" y="848.65" font-family="Lato, 'Segoe UI', 'Helvetica Neue', Arial, sans-serif" font-size="13" font-weight="700" fill="#16a34a" text-anchor="middle">read or write the file</text>
+<circle cx="772" cy="878" r="12" fill="#16a34a"/>
+<text x="772" y="883" font-family="Lato, 'Segoe UI', 'Helvetica Neue', Arial, sans-serif" font-size="13" font-weight="800" fill="#ffffff" text-anchor="middle">3</text>
+<text x="766" y="906" font-family="Lato, 'Segoe UI', 'Helvetica Neue', Arial, sans-serif" font-size="12.5" font-weight="400" fill="#475569" text-anchor="start" font-style="italic">checks the user and the file rights first</text>
+<path d="M 750 928 L 456 928" fill="none" stroke="#16a34a" stroke-width="2.2" stroke-linejoin="round" stroke-dasharray="6 4" marker-end="url(#ah16a34a)"/>
+<rect x="569.16" y="903.65" width="61.68000000000001" height="18.849999999999998" rx="9.36" fill="#ffffff" stroke="#16a34a" stroke-width="1.2" fill-opacity="1.0"/>
+<text x="600.0" y="916.65" font-family="Lato, 'Segoe UI', 'Helvetica Neue', Arial, sans-serif" font-size="13" font-weight="700" fill="#16a34a" text-anchor="middle">answer</text>
+<circle cx="472" cy="946" r="12" fill="#16a34a"/>
+<text x="472" y="951" font-family="Lato, 'Segoe UI', 'Helvetica Neue', Arial, sans-serif" font-size="13" font-weight="800" fill="#ffffff" text-anchor="middle">4</text>
+<path d="M 450 964 L 156 964" fill="none" stroke="#334155" stroke-width="2.2" stroke-linejoin="round" stroke-dasharray="6 4" marker-end="url(#ah334155)"/>
+<rect x="192.71999999999997" y="939.65" width="214.56000000000003" height="18.849999999999998" rx="9.36" fill="#ffffff" stroke="#334155" stroke-width="1.2" fill-opacity="1.0"/>
+<text x="300.0" y="952.65" font-family="Lato, 'Segoe UI', 'Helvetica Neue', Arial, sans-serif" font-size="13" font-weight="700" fill="#334155" text-anchor="middle">registers set, thread woken</text>
+<circle cx="172" cy="982" r="12" fill="#334155"/>
+<text x="172" y="987" font-family="Lato, 'Segoe UI', 'Helvetica Neue', Arial, sans-serif" font-size="13" font-weight="800" fill="#ffffff" text-anchor="middle">5</text></svg>

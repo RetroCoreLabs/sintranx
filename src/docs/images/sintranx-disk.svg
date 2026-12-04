@@ -1,0 +1,32 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="700" viewBox="0 0 1200 700"><defs></defs><rect x="4" y="4" width="1192" height="692" rx="26" fill="#ffffff" stroke="#cbd5e1" stroke-width="2" fill-opacity="1.0"/>
+<text x="48" y="62" font-family="Lato, 'Segoe UI', 'Helvetica Neue', Arial, sans-serif" font-size="30" font-weight="800" fill="#0f172a" text-anchor="start">What lives where on disk</text>
+<text x="48" y="94" font-family="Lato, 'Segoe UI', 'Helvetica Neue', Arial, sans-serif" font-size="17" font-weight="400" fill="#475569" text-anchor="start">The SINTRAN root is a plain host folder. ndmonlib maps SINTRAN users, files and rights onto it.</text>
+<path d="M 82 170 L 82 578" stroke="#64748b" stroke-width="2" fill="none"/>
+<rect x="48" y="134" width="200" height="38" rx="8" fill="#ffffff" stroke="#64748b" stroke-width="1.6" fill-opacity="1.0"/>
+<text x="62" y="159" font-family="'DejaVu Sans Mono', Consolas, 'Courier New', monospace" font-size="16" font-weight="800" fill="#334155" text-anchor="start">&lt;SINTRAN root&gt;/</text>
+<path d="M 82 200 L 112 200" stroke="#64748b" stroke-width="2" fill="none"/>
+<rect x="114" y="178" width="230" height="44" rx="10" fill="#dcfce7" stroke="#16a34a" stroke-width="1.8" fill-opacity="1.0"/>
+<text x="130" y="206" font-family="'DejaVu Sans Mono', Consolas, 'Courier New', monospace" font-size="16" font-weight="800" fill="#14532d" text-anchor="start">USERS.JSON</text>
+<text x="370" y="198" font-family="Lato, 'Segoe UI', 'Helvetica Neue', Arial, sans-serif" font-size="15" font-weight="400" fill="#0f172a" text-anchor="start">The user list: every user, its directory and user slots, and the slot of</text>
+<text x="370" y="220" font-family="Lato, 'Segoe UI', 'Helvetica Neue', Arial, sans-serif" font-size="15" font-weight="400" fill="#0f172a" text-anchor="start">each of its files, as on a real SINTRAN pack.</text>
+<path d="M 82 286 L 112 286" stroke="#64748b" stroke-width="2" fill="none"/>
+<rect x="114" y="264" width="230" height="44" rx="10" fill="#ffedd5" stroke="#ea580c" stroke-width="1.8" fill-opacity="1.0"/>
+<text x="130" y="292" font-family="'DejaVu Sans Mono', Consolas, 'Courier New', monospace" font-size="16" font-weight="800" fill="#7c2d12" text-anchor="start">SYSTEM/</text>
+<text x="370" y="284" font-family="Lato, 'Segoe UI', 'Helvetica Neue', Arial, sans-serif" font-size="15" font-weight="400" fill="#0f172a" text-anchor="start">User SYSTEM's files: the programs (:PROG and :BPUN for the ND-100, :DOM for</text>
+<text x="370" y="306" font-family="Lato, 'Segoe UI', 'Helvetica Neue', Arial, sans-serif" font-size="15" font-weight="400" fill="#0f172a" text-anchor="start">the ND-500) and the service records (:SRVC). .snx programs are files too.</text>
+<path d="M 82 372 L 112 372" stroke="#64748b" stroke-width="2" fill="none"/>
+<rect x="114" y="350" width="230" height="44" rx="10" fill="#ede9fe" stroke="#7c3aed" stroke-width="1.8" fill-opacity="1.0"/>
+<text x="130" y="378" font-family="'DejaVu Sans Mono', Consolas, 'Courier New', monospace" font-size="16" font-weight="800" fill="#4c1d95" text-anchor="start">GUEST/  ...</text>
+<text x="370" y="370" font-family="Lato, 'Segoe UI', 'Helvetica Neue', Arial, sans-serif" font-size="15" font-weight="400" fill="#0f172a" text-anchor="start">One folder per user. A SINTRAN file NAME:TYPE is the host file NAME.TYPE</text>
+<text x="370" y="392" font-family="Lato, 'Segoe UI', 'Helvetica Neue', Arial, sans-serif" font-size="15" font-weight="400" fill="#0f172a" text-anchor="start">in its owner's folder.</text>
+<path d="M 82 458 L 112 458" stroke="#64748b" stroke-width="2" fill="none"/>
+<rect x="114" y="436" width="230" height="44" rx="10" fill="#dbeafe" stroke="#2563eb" stroke-width="1.8" fill-opacity="1.0"/>
+<text x="130" y="464" font-family="'DejaVu Sans Mono', Consolas, 'Courier New', monospace" font-size="16" font-weight="800" fill="#1e3a8a" text-anchor="start">SCRATCH/</text>
+<text x="370" y="456" font-family="Lato, 'Segoe UI', 'Helvetica Neue', Arial, sans-serif" font-size="15" font-weight="400" fill="#0f172a" text-anchor="start">The terminal scratch files: SINTRAN's scratch file of each terminal,</text>
+<text x="370" y="478" font-family="Lato, 'Segoe UI', 'Helvetica Neue', Arial, sans-serif" font-size="15" font-weight="400" fill="#0f172a" text-anchor="start">kept as host files.</text>
+<path d="M 82 544 L 112 544" stroke="#64748b" stroke-width="2" fill="none"/>
+<rect x="114" y="522" width="230" height="44" rx="10" fill="#fce7f3" stroke="#db2777" stroke-width="1.8" fill-opacity="1.0"/>
+<text x="130" y="550" font-family="'DejaVu Sans Mono', Consolas, 'Courier New', monospace" font-size="16" font-weight="800" fill="#831843" text-anchor="start">NAME.TYPE.xat</text>
+<text x="370" y="542" font-family="Lato, 'Segoe UI', 'Helvetica Neue', Arial, sans-serif" font-size="15" font-weight="400" fill="#0f172a" text-anchor="start">A small side file next to a file: its SINTRAN rights and owner</text>
+<text x="370" y="564" font-family="Lato, 'Segoe UI', 'Helvetica Neue', Arial, sans-serif" font-size="15" font-weight="400" fill="#0f172a" text-anchor="start">(JSON). ndmonlib checks them on every open.</text>
+<text x="48" y="650" font-family="Lato, 'Segoe UI', 'Helvetica Neue', Arial, sans-serif" font-size="14" font-weight="400" fill="#475569" text-anchor="start" font-style="italic">Only the kernel thread opens these files, through ndmonlib's file layer. make run makes a fresh root in build/root.</text></svg>
