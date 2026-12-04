@@ -258,6 +258,16 @@ foreach(suite IN LISTS SX_SUITES)
     set_tests_properties(unit_${suite} PROPERTIES LABELS unit ENVIRONMENT "${SX_TEST_ENV}")
 endforeach()
 
+# SINTRAN III's real command processor code (carved segments 003-S3CP and 041-S3IMED) run on
+# nd100x (tests/test_s3cp_real.c). The segments are Norsk Data files, never in the repository:
+# SX_S3CP_BIN and SX_S3IMED_BIN name them; without them the test exits 77 and ctest reports it
+# as not run, never as passed. Label "real".
+add_executable(s3cp_real_tests tests/test_s3cp_real.c)
+# cpu, machine and devices call each other (static libraries): machine is named again after them.
+target_link_libraries(s3cp_real_tests PRIVATE nd100_run cpu machine devices machine house_warnings)
+add_test(NAME real_s3cp_comab COMMAND s3cp_real_tests)
+set_tests_properties(real_s3cp_comab PROPERTIES LABELS real SKIP_RETURN_CODE 77 TIMEOUT 120)
+
 # A real run of the program: start it with SDL's dummy video driver (no display needed), with
 # a SINTRAN root, and let it end by itself after 2 seconds. Label "run". In a sanitizer build
 # this is the run the sanitizers check; with valgrind below it is checked again under memcheck.
