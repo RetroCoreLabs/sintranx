@@ -385,7 +385,7 @@ def disk():
 # Picture 4: what is planned (nothing of this is built)
 # ---------------------------------------------------------------------------------------------
 def planned():
-    s = Svg(1200, 820)
+    s = Svg(1200, 900)
     s.card("Planned: virtual machines and one debugger",
            "Nothing in the dashed boxes is built. Solid boxes exist today. "
            "Plans: plan-virtual-machines.md, analysis-debugger-dap.md.")
@@ -396,7 +396,7 @@ def planned():
     # Today strip
     y = 136
     s.text(40, y, "TODAY", 13, SUB, 800)
-    s.rect(40, y + 12, 1120, 66, "#f8fafc", "#cbd5e1", r=14, sw=1.5)
+    s.rect(40, y + 12, 1120, 166, "#f8fafc", "#cbd5e1", r=14, sw=1.5)
     for i, (k, t) in enumerate([("nd100", "ND-100 programs"), ("nd500", "ND-500 programs"),
                                 ("snx", ".snx programs"), ("kern", "sintranx app + kernel")]):
         fill, stroke, dark = C[k]
@@ -404,8 +404,16 @@ def planned():
         s.rect(bx, y + 24, 256, 42, fill, stroke if k != "kern" else None, r=10, sw=1.6)
         s.text(bx + 128, y + 51, t, 15.5, dark if k != "kern" else "#fbbf24", 800, "middle")
 
+    # MCP: part of sintranx today, under the app
+    fill, stroke, dark = C["door"]
+    s.rect(740, y + 100, 402, 64, fill, stroke, r=10, sw=1.8)
+    s.text(758, y + 126, "MCP server — part of sintranx, built", 15.5, dark, 800)
+    s.text(758, y + 149, "every function the UI has; 127.0.0.1:5800", 13, INK)
+    s.arrow([(1010, y + 98), (1010, y + 68)], stroke, both=True)
+    s.pill(1000, y + 85, "controls all of sintranx", 12.5, stroke, "end")
+
     # VMs
-    vy = 260
+    vy = 340
     s.rect(40, vy, 650, 520, "#ffffff", C["plan"][1], r=16, sw=2, dash="8 6")
     s.text(60, vy + 34, "Virtual ND machines", 21, INK, 800)
     tag(672, vy + 30)
@@ -442,20 +450,15 @@ def planned():
     s.lines(dx + 20, vy + 62, ["One debug core in sintranx. Each running", "program is a thread in one DAP session;",
                                "stopping one leaves the rest running."], 14.5, INK, gap=20)
     fy = vy + 140
-    s.rect(dx + 20, fy, 190, 62, C["desk"][0], C["desk"][1], r=10, sw=1.8, dash="6 4")
-    s.text(dx + 115, fy + 26, "DAP", 16, C["desk"][2], 800, "middle")
-    s.text(dx + 115, fy + 47, "VS Code, debug GUIs", 13, INK, 400, "middle")
-    s.rect(dx + 230, fy, 190, 62, C["door"][0], C["door"][1], r=10, sw=1.8)
-    s.text(dx + 325, fy + 26, "MCP server", 16, C["door"][2], 800, "middle")
-    s.text(dx + 325, fy + 47, "part of sintranx, built", 12.5, INK, 400, "middle")
-    s.arrow([(dx + 400, fy - 2), (dx + 400, 216)], C["door"][1], both=True)
-    s.pill(dx + 390, 240, "drives the whole app: terminals, desktop, programs", 12.5, C["door"][1], "end")
+    s.rect(dx + 20, fy, 260, 62, C["desk"][0], C["desk"][1], r=10, sw=1.8, dash="6 4")
+    s.text(dx + 150, fy + 26, "DAP", 16, C["desk"][2], 800, "middle")
+    s.text(dx + 150, fy + 47, "VS Code, debug GUIs", 13, INK, 400, "middle")
     cy2 = fy + 110
     s.rect(dx + 20, cy2, 400, 70, C["kern"][0], None, r=12)
     s.text(dx + 220, cy2 + 30, "Debug core", 17, "#fbbf24", 800, "middle")
     s.text(dx + 220, cy2 + 53, "DAP first; MCP calls the same functions", 13, "#e2e8f0", 400, "middle")
-    s.arrow([(dx + 115, fy + 64), (dx + 115, cy2 - 4)], C["desk"][1], dash="5 4")
-    s.arrow([(dx + 325, fy + 64), (dx + 325, cy2 - 4)], C["door"][1], dash="5 4", label="+ debug tools", lx=dx + 325, ly=fy + 88, lsize=12)
+    s.arrow([(dx + 150, fy + 64), (dx + 150, cy2 - 4)], C["desk"][1], dash="5 4")
+    s.arrow([(dx + 400, y + 166), (dx + 400, cy2 - 4)], C["door"][1], dash="5 4", label="+ debug tools", lx=dx + 430, ly=fy + 36, lsize=12, lanchor="end")
     ty = cy2 + 120
     tg = [("nd100", "ND-100"), ("nd500", "ND-500"), (".snx" and "snx", ".snx"), ("mon", "kernel")]
     for i, (k, t) in enumerate(tg):

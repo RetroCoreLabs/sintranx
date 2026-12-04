@@ -1,8 +1,8 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="820" viewBox="0 0 1200 820"><defs><marker id="ah2563eb" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" fill="#2563eb"/></marker><marker id="ah4f46e5" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" fill="#4f46e5"/></marker><marker id="ah64748b" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" fill="#64748b"/></marker></defs><rect x="4" y="4" width="1192" height="812" rx="26" fill="#ffffff" stroke="#cbd5e1" stroke-width="2" fill-opacity="1.0"/>
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="900" viewBox="0 0 1200 900"><defs><marker id="ah2563eb" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" fill="#2563eb"/></marker><marker id="ah4f46e5" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" fill="#4f46e5"/></marker><marker id="ah64748b" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" fill="#64748b"/></marker></defs><rect x="4" y="4" width="1192" height="892" rx="26" fill="#ffffff" stroke="#cbd5e1" stroke-width="2" fill-opacity="1.0"/>
 <text x="48" y="62" font-family="Lato, 'Segoe UI', 'Helvetica Neue', Arial, sans-serif" font-size="30" font-weight="800" fill="#0f172a" text-anchor="start">Planned: virtual machines and one debugger</text>
 <text x="48" y="94" font-family="Lato, 'Segoe UI', 'Helvetica Neue', Arial, sans-serif" font-size="17" font-weight="400" fill="#475569" text-anchor="start">Nothing in the dashed boxes is built. Solid boxes exist today. Plans: plan-virtual-machines.md, analysis-debugger-dap.md.</text>
 <text x="40" y="136" font-family="Lato, 'Segoe UI', 'Helvetica Neue', Arial, sans-serif" font-size="13" font-weight="800" fill="#475569" text-anchor="start">TODAY</text>
-<rect x="40" y="148" width="1120" height="66" rx="14" fill="#f8fafc" stroke="#cbd5e1" stroke-width="1.5" fill-opacity="1.0"/>
+<rect x="40" y="148" width="1120" height="166" rx="14" fill="#f8fafc" stroke="#cbd5e1" stroke-width="1.5" fill-opacity="1.0"/>
 <rect x="58" y="160" width="256" height="42" rx="10" fill="#ffedd5" stroke="#ea580c" stroke-width="1.6" fill-opacity="1.0"/>
 <text x="186" y="187" font-family="Lato, 'Segoe UI', 'Helvetica Neue', Arial, sans-serif" font-size="15.5" font-weight="800" fill="#7c2d12" text-anchor="middle">ND-100 programs</text>
 <rect x="332" y="160" width="256" height="42" rx="10" fill="#fef9c3" stroke="#ca8a04" stroke-width="1.6" fill-opacity="1.0"/>
@@ -11,72 +11,72 @@
 <text x="734" y="187" font-family="Lato, 'Segoe UI', 'Helvetica Neue', Arial, sans-serif" font-size="15.5" font-weight="800" fill="#831843" text-anchor="middle">.snx programs</text>
 <rect x="880" y="160" width="256" height="42" rx="10" fill="#1e293b" fill-opacity="1.0"/>
 <text x="1008" y="187" font-family="Lato, 'Segoe UI', 'Helvetica Neue', Arial, sans-serif" font-size="15.5" font-weight="800" fill="#fbbf24" text-anchor="middle">sintranx app + kernel</text>
-<rect x="40" y="260" width="650" height="520" rx="16" fill="#ffffff" stroke="#94a3b8" stroke-width="2" stroke-dasharray="8 6" fill-opacity="1.0"/>
-<text x="60" y="294" font-family="Lato, 'Segoe UI', 'Helvetica Neue', Arial, sans-serif" font-size="21" font-weight="800" fill="#0f172a" text-anchor="start">Virtual ND machines</text>
-<rect x="606.96" y="278.6" width="65.04" height="17.4" rx="8.64" fill="#fef2f2" stroke="#dc2626" stroke-width="1.2" fill-opacity="1.0"/>
-<text x="639.48" y="290.6" font-family="Lato, 'Segoe UI', 'Helvetica Neue', Arial, sans-serif" font-size="12" font-weight="700" fill="#dc2626" text-anchor="middle">PLANNED</text>
-<text x="60" y="322" font-family="Lato, 'Segoe UI', 'Helvetica Neue', Arial, sans-serif" font-size="14.5" font-weight="400" fill="#0f172a" text-anchor="start">Whole machines booted inside sintranx, each a machine object in the</text>
-<text x="60" y="342" font-family="Lato, 'Segoe UI', 'Helvetica Neue', Arial, sans-serif" font-size="14.5" font-weight="400" fill="#0f172a" text-anchor="start">same process, with a console window and terminal windows.</text>
-<rect x="60" y="370" width="192" height="128" rx="12" fill="#ffedd5" stroke="#ea580c" stroke-width="1.8" stroke-dasharray="6 4" fill-opacity="1.0"/>
-<text x="74" y="398" font-family="Lato, 'Segoe UI', 'Helvetica Neue', Arial, sans-serif" font-size="16.5" font-weight="800" fill="#7c2d12" text-anchor="start">SINTRAN VM</text>
-<text x="74" y="424" font-family="Lato, 'Segoe UI', 'Helvetica Neue', Arial, sans-serif" font-size="13.5" font-weight="400" fill="#0f172a" text-anchor="start">a full SINTRAN III</text>
-<text x="74" y="443" font-family="Lato, 'Segoe UI', 'Helvetica Neue', Arial, sans-serif" font-size="13.5" font-weight="400" fill="#0f172a" text-anchor="start">booted on nd100x</text>
-<rect x="266" y="370" width="192" height="128" rx="12" fill="#ffedd5" stroke="#ea580c" stroke-width="1.8" stroke-dasharray="6 4" fill-opacity="1.0"/>
-<text x="280" y="398" font-family="Lato, 'Segoe UI', 'Helvetica Neue', Arial, sans-serif" font-size="16.5" font-weight="800" fill="#7c2d12" text-anchor="start">SINTRAN VM</text>
-<text x="280" y="424" font-family="Lato, 'Segoe UI', 'Helvetica Neue', Arial, sans-serif" font-size="13.5" font-weight="400" fill="#0f172a" text-anchor="start">another machine,</text>
-<text x="280" y="443" font-family="Lato, 'Segoe UI', 'Helvetica Neue', Arial, sans-serif" font-size="13.5" font-weight="400" fill="#0f172a" text-anchor="start">its own CPU number</text>
-<rect x="472" y="370" width="192" height="128" rx="12" fill="#fef9c3" stroke="#ca8a04" stroke-width="1.8" stroke-dasharray="6 4" fill-opacity="1.0"/>
-<text x="486" y="398" font-family="Lato, 'Segoe UI', 'Helvetica Neue', Arial, sans-serif" font-size="16.5" font-weight="800" fill="#713f12" text-anchor="start">NDIX VM</text>
-<text x="486" y="424" font-family="Lato, 'Segoe UI', 'Helvetica Neue', Arial, sans-serif" font-size="13.5" font-weight="400" fill="#0f172a" text-anchor="start">ND's Unix on nd500x;</text>
-<text x="486" y="443" font-family="Lato, 'Segoe UI', 'Helvetica Neue', Arial, sans-serif" font-size="13.5" font-weight="400" fill="#0f172a" text-anchor="start">today it boots to login</text>
-<text x="486" y="462" font-family="Lato, 'Segoe UI', 'Helvetica Neue', Arial, sans-serif" font-size="13.5" font-weight="400" fill="#0f172a" text-anchor="start">on plain nd500x</text>
-<rect x="60" y="560" width="300" height="70" rx="12" fill="#e0e7ff" stroke="#4f46e5" stroke-width="1.8" stroke-dasharray="6 4" fill-opacity="1.0"/>
-<text x="76" y="588" font-family="Lato, 'Segoe UI', 'Helvetica Neue', Arial, sans-serif" font-size="16" font-weight="800" fill="#312e81" text-anchor="start">Virtual cables</text>
-<text x="76" y="612" font-family="Lato, 'Segoe UI', 'Helvetica Neue', Arial, sans-serif" font-size="13.5" font-weight="400" fill="#0f172a" text-anchor="start">HDLC lines between VMs, for XMSG</text>
-<rect x="380" y="560" width="290" height="70" rx="12" fill="#e0e7ff" stroke="#4f46e5" stroke-width="1.8" stroke-dasharray="6 4" fill-opacity="1.0"/>
-<text x="396" y="588" font-family="Lato, 'Segoe UI', 'Helvetica Neue', Arial, sans-serif" font-size="16" font-weight="800" fill="#312e81" text-anchor="start">Virtual switches</text>
-<text x="396" y="612" font-family="Lato, 'Segoe UI', 'Helvetica Neue', Arial, sans-serif" font-size="13.5" font-weight="400" fill="#0f172a" text-anchor="start">ethernet, like Hyper-V switches</text>
-<path d="M 156 500 L 156 556" fill="none" stroke="#4f46e5" stroke-width="1.6" stroke-linejoin="round" stroke-dasharray="5 4"/>
-<path d="M 330 500 L 330 556" fill="none" stroke="#4f46e5" stroke-width="1.6" stroke-linejoin="round" stroke-dasharray="5 4"/>
-<path d="M 548 500 L 548 556" fill="none" stroke="#4f46e5" stroke-width="1.6" stroke-linejoin="round" stroke-dasharray="5 4"/>
-<rect x="60" y="656" width="610" height="90" rx="12" fill="#ffffff" stroke="#94a3b8" stroke-width="1.8" stroke-dasharray="6 4" fill-opacity="1.0"/>
-<text x="76" y="684" font-family="Lato, 'Segoe UI', 'Helvetica Neue', Arial, sans-serif" font-size="16" font-weight="800" fill="#0f172a" text-anchor="start">VM manager window</text>
-<text x="76" y="708" font-family="Lato, 'Segoe UI', 'Helvetica Neue', Arial, sans-serif" font-size="13.5" font-weight="400" fill="#0f172a" text-anchor="start">One text file per VM defines it; the manager starts, stops</text>
-<text x="76" y="727" font-family="Lato, 'Segoe UI', 'Helvetica Neue', Arial, sans-serif" font-size="13.5" font-weight="400" fill="#0f172a" text-anchor="start">and lists the machines.</text>
-<rect x="720" y="260" width="440" height="520" rx="16" fill="#ffffff" stroke="#94a3b8" stroke-width="2" stroke-dasharray="8 6" fill-opacity="1.0"/>
-<text x="740" y="294" font-family="Lato, 'Segoe UI', 'Helvetica Neue', Arial, sans-serif" font-size="21" font-weight="800" fill="#0f172a" text-anchor="start">One debugger</text>
-<rect x="954.96" y="278.6" width="65.04" height="17.4" rx="8.64" fill="#fef2f2" stroke="#dc2626" stroke-width="1.2" fill-opacity="1.0"/>
-<text x="987.48" y="290.6" font-family="Lato, 'Segoe UI', 'Helvetica Neue', Arial, sans-serif" font-size="12" font-weight="700" fill="#dc2626" text-anchor="middle">PLANNED</text>
-<text x="740" y="322" font-family="Lato, 'Segoe UI', 'Helvetica Neue', Arial, sans-serif" font-size="14.5" font-weight="400" fill="#0f172a" text-anchor="start">One debug core in sintranx. Each running</text>
-<text x="740" y="342" font-family="Lato, 'Segoe UI', 'Helvetica Neue', Arial, sans-serif" font-size="14.5" font-weight="400" fill="#0f172a" text-anchor="start">program is a thread in one DAP session;</text>
-<text x="740" y="362" font-family="Lato, 'Segoe UI', 'Helvetica Neue', Arial, sans-serif" font-size="14.5" font-weight="400" fill="#0f172a" text-anchor="start">stopping one leaves the rest running.</text>
-<rect x="740" y="400" width="190" height="62" rx="10" fill="#dbeafe" stroke="#2563eb" stroke-width="1.8" stroke-dasharray="6 4" fill-opacity="1.0"/>
-<text x="835" y="426" font-family="Lato, 'Segoe UI', 'Helvetica Neue', Arial, sans-serif" font-size="16" font-weight="800" fill="#1e3a8a" text-anchor="middle">DAP</text>
-<text x="835" y="447" font-family="Lato, 'Segoe UI', 'Helvetica Neue', Arial, sans-serif" font-size="13" font-weight="400" fill="#0f172a" text-anchor="middle">VS Code, debug GUIs</text>
-<rect x="950" y="400" width="190" height="62" rx="10" fill="#e0e7ff" stroke="#4f46e5" stroke-width="1.8" fill-opacity="1.0"/>
-<text x="1045" y="426" font-family="Lato, 'Segoe UI', 'Helvetica Neue', Arial, sans-serif" font-size="16" font-weight="800" fill="#312e81" text-anchor="middle">MCP server</text>
-<text x="1045" y="447" font-family="Lato, 'Segoe UI', 'Helvetica Neue', Arial, sans-serif" font-size="12.5" font-weight="400" fill="#0f172a" text-anchor="middle">part of sintranx, built</text>
-<path d="M 1120 398 L 1120 216" fill="none" stroke="#4f46e5" stroke-width="2.2" stroke-linejoin="round" marker-end="url(#ah4f46e5)" marker-start="url(#ah4f46e5)"/>
-<rect x="742.0" y="228.125" width="368.00000000000006" height="18.125" rx="9.0" fill="#ffffff" stroke="#4f46e5" stroke-width="1.2" fill-opacity="1.0"/>
-<text x="926.0" y="240.625" font-family="Lato, 'Segoe UI', 'Helvetica Neue', Arial, sans-serif" font-size="12.5" font-weight="700" fill="#4f46e5" text-anchor="middle">drives the whole app: terminals, desktop, programs</text>
-<rect x="740" y="510" width="400" height="70" rx="12" fill="#1e293b" fill-opacity="1.0"/>
-<text x="940" y="540" font-family="Lato, 'Segoe UI', 'Helvetica Neue', Arial, sans-serif" font-size="17" font-weight="800" fill="#fbbf24" text-anchor="middle">Debug core</text>
-<text x="940" y="563" font-family="Lato, 'Segoe UI', 'Helvetica Neue', Arial, sans-serif" font-size="13" font-weight="400" fill="#e2e8f0" text-anchor="middle">DAP first; MCP calls the same functions</text>
-<path d="M 835 464 L 835 506" fill="none" stroke="#2563eb" stroke-width="2.2" stroke-linejoin="round" stroke-dasharray="5 4" marker-end="url(#ah2563eb)"/>
-<path d="M 1045 464 L 1045 506" fill="none" stroke="#4f46e5" stroke-width="2.2" stroke-linejoin="round" stroke-dasharray="5 4" marker-end="url(#ah4f46e5)"/>
-<rect x="992.3199999999999" y="476.6" width="105.36000000000001" height="17.4" rx="8.64" fill="#ffffff" stroke="#4f46e5" stroke-width="1.2" fill-opacity="1.0"/>
-<text x="1045.0" y="488.6" font-family="Lato, 'Segoe UI', 'Helvetica Neue', Arial, sans-serif" font-size="12" font-weight="700" fill="#4f46e5" text-anchor="middle">+ debug tools</text>
-<rect x="740" y="630" width="94" height="48" rx="10" fill="#ffedd5" stroke="#ea580c" stroke-width="1.6" stroke-dasharray="6 4" fill-opacity="1.0"/>
-<text x="787" y="659" font-family="Lato, 'Segoe UI', 'Helvetica Neue', Arial, sans-serif" font-size="14.5" font-weight="800" fill="#7c2d12" text-anchor="middle">ND-100</text>
-<path d="M 940 582 L 787 626" fill="none" stroke="#64748b" stroke-width="1.4" stroke-linejoin="round" stroke-dasharray="4 4" marker-end="url(#ah64748b)"/>
-<rect x="842" y="630" width="94" height="48" rx="10" fill="#fef9c3" stroke="#ca8a04" stroke-width="1.6" stroke-dasharray="6 4" fill-opacity="1.0"/>
-<text x="889" y="659" font-family="Lato, 'Segoe UI', 'Helvetica Neue', Arial, sans-serif" font-size="14.5" font-weight="800" fill="#713f12" text-anchor="middle">ND-500</text>
-<path d="M 940 582 L 889 626" fill="none" stroke="#64748b" stroke-width="1.4" stroke-linejoin="round" stroke-dasharray="4 4" marker-end="url(#ah64748b)"/>
-<rect x="944" y="630" width="94" height="48" rx="10" fill="#fce7f3" stroke="#db2777" stroke-width="1.6" stroke-dasharray="6 4" fill-opacity="1.0"/>
-<text x="991" y="659" font-family="Lato, 'Segoe UI', 'Helvetica Neue', Arial, sans-serif" font-size="14.5" font-weight="800" fill="#831843" text-anchor="middle">.snx</text>
-<path d="M 940 582 L 991 626" fill="none" stroke="#64748b" stroke-width="1.4" stroke-linejoin="round" stroke-dasharray="4 4" marker-end="url(#ah64748b)"/>
-<rect x="1046" y="630" width="94" height="48" rx="10" fill="#dcfce7" stroke="#16a34a" stroke-width="1.6" stroke-dasharray="6 4" fill-opacity="1.0"/>
-<text x="1093" y="659" font-family="Lato, 'Segoe UI', 'Helvetica Neue', Arial, sans-serif" font-size="14.5" font-weight="800" fill="#14532d" text-anchor="middle">kernel</text>
-<path d="M 940 582 L 1093 626" fill="none" stroke="#64748b" stroke-width="1.4" stroke-linejoin="round" stroke-dasharray="4 4" marker-end="url(#ah64748b)"/>
-<text x="740" y="714" font-family="Lato, 'Segoe UI', 'Helvetica Neue', Arial, sans-serif" font-size="13.5" font-weight="400" fill="#475569" text-anchor="start" font-style="italic">The kernel thread is only looked at,</text>
-<text x="740" y="733" font-family="Lato, 'Segoe UI', 'Helvetica Neue', Arial, sans-serif" font-size="13.5" font-weight="400" fill="#475569" text-anchor="start" font-style="italic">never paused.</text></svg>
+<rect x="740" y="236" width="402" height="64" rx="10" fill="#e0e7ff" stroke="#4f46e5" stroke-width="1.8" fill-opacity="1.0"/>
+<text x="758" y="262" font-family="Lato, 'Segoe UI', 'Helvetica Neue', Arial, sans-serif" font-size="15.5" font-weight="800" fill="#312e81" text-anchor="start">MCP server — part of sintranx, built</text>
+<text x="758" y="285" font-family="Lato, 'Segoe UI', 'Helvetica Neue', Arial, sans-serif" font-size="13" font-weight="400" fill="#0f172a" text-anchor="start">every function the UI has; 127.0.0.1:5800</text>
+<path d="M 1010 234 L 1010 204" fill="none" stroke="#4f46e5" stroke-width="2.2" stroke-linejoin="round" marker-end="url(#ah4f46e5)" marker-start="url(#ah4f46e5)"/>
+<rect x="814.0" y="209.125" width="186.00000000000003" height="18.125" rx="9.0" fill="#ffffff" stroke="#4f46e5" stroke-width="1.2" fill-opacity="1.0"/>
+<text x="907.0" y="221.625" font-family="Lato, 'Segoe UI', 'Helvetica Neue', Arial, sans-serif" font-size="12.5" font-weight="700" fill="#4f46e5" text-anchor="middle">controls all of sintranx</text>
+<rect x="40" y="340" width="650" height="520" rx="16" fill="#ffffff" stroke="#94a3b8" stroke-width="2" stroke-dasharray="8 6" fill-opacity="1.0"/>
+<text x="60" y="374" font-family="Lato, 'Segoe UI', 'Helvetica Neue', Arial, sans-serif" font-size="21" font-weight="800" fill="#0f172a" text-anchor="start">Virtual ND machines</text>
+<rect x="606.96" y="358.6" width="65.04" height="17.4" rx="8.64" fill="#fef2f2" stroke="#dc2626" stroke-width="1.2" fill-opacity="1.0"/>
+<text x="639.48" y="370.6" font-family="Lato, 'Segoe UI', 'Helvetica Neue', Arial, sans-serif" font-size="12" font-weight="700" fill="#dc2626" text-anchor="middle">PLANNED</text>
+<text x="60" y="402" font-family="Lato, 'Segoe UI', 'Helvetica Neue', Arial, sans-serif" font-size="14.5" font-weight="400" fill="#0f172a" text-anchor="start">Whole machines booted inside sintranx, each a machine object in the</text>
+<text x="60" y="422" font-family="Lato, 'Segoe UI', 'Helvetica Neue', Arial, sans-serif" font-size="14.5" font-weight="400" fill="#0f172a" text-anchor="start">same process, with a console window and terminal windows.</text>
+<rect x="60" y="450" width="192" height="128" rx="12" fill="#ffedd5" stroke="#ea580c" stroke-width="1.8" stroke-dasharray="6 4" fill-opacity="1.0"/>
+<text x="74" y="478" font-family="Lato, 'Segoe UI', 'Helvetica Neue', Arial, sans-serif" font-size="16.5" font-weight="800" fill="#7c2d12" text-anchor="start">SINTRAN VM</text>
+<text x="74" y="504" font-family="Lato, 'Segoe UI', 'Helvetica Neue', Arial, sans-serif" font-size="13.5" font-weight="400" fill="#0f172a" text-anchor="start">a full SINTRAN III</text>
+<text x="74" y="523" font-family="Lato, 'Segoe UI', 'Helvetica Neue', Arial, sans-serif" font-size="13.5" font-weight="400" fill="#0f172a" text-anchor="start">booted on nd100x</text>
+<rect x="266" y="450" width="192" height="128" rx="12" fill="#ffedd5" stroke="#ea580c" stroke-width="1.8" stroke-dasharray="6 4" fill-opacity="1.0"/>
+<text x="280" y="478" font-family="Lato, 'Segoe UI', 'Helvetica Neue', Arial, sans-serif" font-size="16.5" font-weight="800" fill="#7c2d12" text-anchor="start">SINTRAN VM</text>
+<text x="280" y="504" font-family="Lato, 'Segoe UI', 'Helvetica Neue', Arial, sans-serif" font-size="13.5" font-weight="400" fill="#0f172a" text-anchor="start">another machine,</text>
+<text x="280" y="523" font-family="Lato, 'Segoe UI', 'Helvetica Neue', Arial, sans-serif" font-size="13.5" font-weight="400" fill="#0f172a" text-anchor="start">its own CPU number</text>
+<rect x="472" y="450" width="192" height="128" rx="12" fill="#fef9c3" stroke="#ca8a04" stroke-width="1.8" stroke-dasharray="6 4" fill-opacity="1.0"/>
+<text x="486" y="478" font-family="Lato, 'Segoe UI', 'Helvetica Neue', Arial, sans-serif" font-size="16.5" font-weight="800" fill="#713f12" text-anchor="start">NDIX VM</text>
+<text x="486" y="504" font-family="Lato, 'Segoe UI', 'Helvetica Neue', Arial, sans-serif" font-size="13.5" font-weight="400" fill="#0f172a" text-anchor="start">ND's Unix on nd500x;</text>
+<text x="486" y="523" font-family="Lato, 'Segoe UI', 'Helvetica Neue', Arial, sans-serif" font-size="13.5" font-weight="400" fill="#0f172a" text-anchor="start">today it boots to login</text>
+<text x="486" y="542" font-family="Lato, 'Segoe UI', 'Helvetica Neue', Arial, sans-serif" font-size="13.5" font-weight="400" fill="#0f172a" text-anchor="start">on plain nd500x</text>
+<rect x="60" y="640" width="300" height="70" rx="12" fill="#e0e7ff" stroke="#4f46e5" stroke-width="1.8" stroke-dasharray="6 4" fill-opacity="1.0"/>
+<text x="76" y="668" font-family="Lato, 'Segoe UI', 'Helvetica Neue', Arial, sans-serif" font-size="16" font-weight="800" fill="#312e81" text-anchor="start">Virtual cables</text>
+<text x="76" y="692" font-family="Lato, 'Segoe UI', 'Helvetica Neue', Arial, sans-serif" font-size="13.5" font-weight="400" fill="#0f172a" text-anchor="start">HDLC lines between VMs, for XMSG</text>
+<rect x="380" y="640" width="290" height="70" rx="12" fill="#e0e7ff" stroke="#4f46e5" stroke-width="1.8" stroke-dasharray="6 4" fill-opacity="1.0"/>
+<text x="396" y="668" font-family="Lato, 'Segoe UI', 'Helvetica Neue', Arial, sans-serif" font-size="16" font-weight="800" fill="#312e81" text-anchor="start">Virtual switches</text>
+<text x="396" y="692" font-family="Lato, 'Segoe UI', 'Helvetica Neue', Arial, sans-serif" font-size="13.5" font-weight="400" fill="#0f172a" text-anchor="start">ethernet, like Hyper-V switches</text>
+<path d="M 156 580 L 156 636" fill="none" stroke="#4f46e5" stroke-width="1.6" stroke-linejoin="round" stroke-dasharray="5 4"/>
+<path d="M 330 580 L 330 636" fill="none" stroke="#4f46e5" stroke-width="1.6" stroke-linejoin="round" stroke-dasharray="5 4"/>
+<path d="M 548 580 L 548 636" fill="none" stroke="#4f46e5" stroke-width="1.6" stroke-linejoin="round" stroke-dasharray="5 4"/>
+<rect x="60" y="736" width="610" height="90" rx="12" fill="#ffffff" stroke="#94a3b8" stroke-width="1.8" stroke-dasharray="6 4" fill-opacity="1.0"/>
+<text x="76" y="764" font-family="Lato, 'Segoe UI', 'Helvetica Neue', Arial, sans-serif" font-size="16" font-weight="800" fill="#0f172a" text-anchor="start">VM manager window</text>
+<text x="76" y="788" font-family="Lato, 'Segoe UI', 'Helvetica Neue', Arial, sans-serif" font-size="13.5" font-weight="400" fill="#0f172a" text-anchor="start">One text file per VM defines it; the manager starts, stops</text>
+<text x="76" y="807" font-family="Lato, 'Segoe UI', 'Helvetica Neue', Arial, sans-serif" font-size="13.5" font-weight="400" fill="#0f172a" text-anchor="start">and lists the machines.</text>
+<rect x="720" y="340" width="440" height="520" rx="16" fill="#ffffff" stroke="#94a3b8" stroke-width="2" stroke-dasharray="8 6" fill-opacity="1.0"/>
+<text x="740" y="374" font-family="Lato, 'Segoe UI', 'Helvetica Neue', Arial, sans-serif" font-size="21" font-weight="800" fill="#0f172a" text-anchor="start">One debugger</text>
+<rect x="954.96" y="358.6" width="65.04" height="17.4" rx="8.64" fill="#fef2f2" stroke="#dc2626" stroke-width="1.2" fill-opacity="1.0"/>
+<text x="987.48" y="370.6" font-family="Lato, 'Segoe UI', 'Helvetica Neue', Arial, sans-serif" font-size="12" font-weight="700" fill="#dc2626" text-anchor="middle">PLANNED</text>
+<text x="740" y="402" font-family="Lato, 'Segoe UI', 'Helvetica Neue', Arial, sans-serif" font-size="14.5" font-weight="400" fill="#0f172a" text-anchor="start">One debug core in sintranx. Each running</text>
+<text x="740" y="422" font-family="Lato, 'Segoe UI', 'Helvetica Neue', Arial, sans-serif" font-size="14.5" font-weight="400" fill="#0f172a" text-anchor="start">program is a thread in one DAP session;</text>
+<text x="740" y="442" font-family="Lato, 'Segoe UI', 'Helvetica Neue', Arial, sans-serif" font-size="14.5" font-weight="400" fill="#0f172a" text-anchor="start">stopping one leaves the rest running.</text>
+<rect x="740" y="480" width="260" height="62" rx="10" fill="#dbeafe" stroke="#2563eb" stroke-width="1.8" stroke-dasharray="6 4" fill-opacity="1.0"/>
+<text x="870" y="506" font-family="Lato, 'Segoe UI', 'Helvetica Neue', Arial, sans-serif" font-size="16" font-weight="800" fill="#1e3a8a" text-anchor="middle">DAP</text>
+<text x="870" y="527" font-family="Lato, 'Segoe UI', 'Helvetica Neue', Arial, sans-serif" font-size="13" font-weight="400" fill="#0f172a" text-anchor="middle">VS Code, debug GUIs</text>
+<rect x="740" y="590" width="400" height="70" rx="12" fill="#1e293b" fill-opacity="1.0"/>
+<text x="940" y="620" font-family="Lato, 'Segoe UI', 'Helvetica Neue', Arial, sans-serif" font-size="17" font-weight="800" fill="#fbbf24" text-anchor="middle">Debug core</text>
+<text x="940" y="643" font-family="Lato, 'Segoe UI', 'Helvetica Neue', Arial, sans-serif" font-size="13" font-weight="400" fill="#e2e8f0" text-anchor="middle">DAP first; MCP calls the same functions</text>
+<path d="M 870 544 L 870 586" fill="none" stroke="#2563eb" stroke-width="2.2" stroke-linejoin="round" stroke-dasharray="5 4" marker-end="url(#ah2563eb)"/>
+<path d="M 1120 302 L 1120 586" fill="none" stroke="#4f46e5" stroke-width="2.2" stroke-linejoin="round" stroke-dasharray="5 4" marker-end="url(#ah4f46e5)"/>
+<rect x="1044.6399999999999" y="504.6" width="105.36000000000001" height="17.4" rx="8.64" fill="#ffffff" stroke="#4f46e5" stroke-width="1.2" fill-opacity="1.0"/>
+<text x="1097.32" y="516.6" font-family="Lato, 'Segoe UI', 'Helvetica Neue', Arial, sans-serif" font-size="12" font-weight="700" fill="#4f46e5" text-anchor="middle">+ debug tools</text>
+<rect x="740" y="710" width="94" height="48" rx="10" fill="#ffedd5" stroke="#ea580c" stroke-width="1.6" stroke-dasharray="6 4" fill-opacity="1.0"/>
+<text x="787" y="739" font-family="Lato, 'Segoe UI', 'Helvetica Neue', Arial, sans-serif" font-size="14.5" font-weight="800" fill="#7c2d12" text-anchor="middle">ND-100</text>
+<path d="M 940 662 L 787 706" fill="none" stroke="#64748b" stroke-width="1.4" stroke-linejoin="round" stroke-dasharray="4 4" marker-end="url(#ah64748b)"/>
+<rect x="842" y="710" width="94" height="48" rx="10" fill="#fef9c3" stroke="#ca8a04" stroke-width="1.6" stroke-dasharray="6 4" fill-opacity="1.0"/>
+<text x="889" y="739" font-family="Lato, 'Segoe UI', 'Helvetica Neue', Arial, sans-serif" font-size="14.5" font-weight="800" fill="#713f12" text-anchor="middle">ND-500</text>
+<path d="M 940 662 L 889 706" fill="none" stroke="#64748b" stroke-width="1.4" stroke-linejoin="round" stroke-dasharray="4 4" marker-end="url(#ah64748b)"/>
+<rect x="944" y="710" width="94" height="48" rx="10" fill="#fce7f3" stroke="#db2777" stroke-width="1.6" stroke-dasharray="6 4" fill-opacity="1.0"/>
+<text x="991" y="739" font-family="Lato, 'Segoe UI', 'Helvetica Neue', Arial, sans-serif" font-size="14.5" font-weight="800" fill="#831843" text-anchor="middle">.snx</text>
+<path d="M 940 662 L 991 706" fill="none" stroke="#64748b" stroke-width="1.4" stroke-linejoin="round" stroke-dasharray="4 4" marker-end="url(#ah64748b)"/>
+<rect x="1046" y="710" width="94" height="48" rx="10" fill="#dcfce7" stroke="#16a34a" stroke-width="1.6" stroke-dasharray="6 4" fill-opacity="1.0"/>
+<text x="1093" y="739" font-family="Lato, 'Segoe UI', 'Helvetica Neue', Arial, sans-serif" font-size="14.5" font-weight="800" fill="#14532d" text-anchor="middle">kernel</text>
+<path d="M 940 662 L 1093 706" fill="none" stroke="#64748b" stroke-width="1.4" stroke-linejoin="round" stroke-dasharray="4 4" marker-end="url(#ah64748b)"/>
+<text x="740" y="794" font-family="Lato, 'Segoe UI', 'Helvetica Neue', Arial, sans-serif" font-size="13.5" font-weight="400" fill="#475569" text-anchor="start" font-style="italic">The kernel thread is only looked at,</text>
+<text x="740" y="813" font-family="Lato, 'Segoe UI', 'Helvetica Neue', Arial, sans-serif" font-size="13.5" font-weight="400" fill="#475569" text-anchor="start" font-style="italic">never paused.</text></svg>
