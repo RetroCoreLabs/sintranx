@@ -1,8 +1,8 @@
 # Plan: XMSG in sintranx's kernel
 
-Next: call 29 of NOTIS-DS-NO-D04, XFCLS (T 13B) of its port 1, which ndmonlib 25569d9 stops by
-name (function not built): measure it on lane 2 (nd-lang probe MONXC closed an empty port; this
-port has had a letter sent and its answer received and released).
+Next: CHAT:PROG's XFSND with XFROU alone (5a C4, measured on lane 2 by nd-lang probe MONXS) and
+OCHAT's 3-parameter XFGET through 513B (C6, to measure); then RT loading (5b) and the small test
+programs (5c).
 
 The owner, 2026-12-04: "start XMSG in the kernel now". NOTIS-DS-NO-D04, the chat server, server
 monitor and chat client, and TADADM / CONNECT-TO all wait on it ([PLAN.md](PLAN.md)). This plan holds
@@ -89,13 +89,13 @@ neither measured nor in the door (the door stops it by name like every function 
 | 0 | XFDUM | appendix A | built (no option bits; with one: stops) |
 | 1 | XFDCT disconnect | 4.3.1.5 | built (T 1, A D X as loaded, MONXO; ndmonlib 68b0c62) |
 | 2 | XFGET reserve buffer | 4.3.2.1 | built |
-| 3 | XFREL release | 4.3.2.3 | built (a message not the program's: stops) |
+| 3 | XFREL release | 4.3.2.3 | built; after any XFREL the task has no current message (MONXR K L); a message not the program's: stops |
 | 4 | XFRHD read header | 4.3.2.7 | built, also A -1 (current message) |
 | 5 | XFWHD write header | 4.3.2.5 | kernel core only; door stops |
 | 6 | XFREA read | 4.3.2.6 | built |
 | 7 | XFWRI write | 4.3.2.4 | built, with and without XFRES |
-| 8 | XFSCM set current message | 4.3.2.13 | not looked at |
-| 9 | XFMST message status | 4.3.2.12 | built for an own XFGET buffer; of a received message: stops |
+| 8 | XFSCM set current message | 4.3.2.13 | built: T 1, A D X as loaded, the message current (and the port's with D >= 0); XEIBP, XEBFC, XEIPN (nd-lang probes MONXP, MONXR; ndmonlib a235237); another program's message and D 0 with no port: stop |
+| 9 | XFMST message status | 4.3.2.12 | built for an own XFGET buffer and for -1 (the current message; none XENDM); of a received message: stops |
 | 10 | XFOPN open port | 4.3.1.1 | built without options; XFPRM (permanent port): not looked at |
 | 11 | XFCLS close port | 4.3.1.2 | built: a port, -1, -2 (no permanent ports, so -1 = -2); a port of another program: stops |
 | 12 | XFSND send | 4.3.2.8 | built: the letter to XROUT (XFSEC+XFROU+XFRRO, A 0) and no option to a local magic number (T 1, A 1, D X as loaded; MONXA J, MONXK, MONXL; ndmonlib d4a9a6e); to another system, a stale magic number, -1 (reply) and every other option form stop |
@@ -191,12 +191,59 @@ Blockers, in the order chat meets them:
 
 | # | Blocker | State |
 |---|---|---|
-| C1 | Loading CHATSER: sintranx has no segments, no RT descriptions and no RT-LOADER ([PLAN.md](PLAN.md), "Reentrant programs and RT programs": "no RT-LOADER yet", backfill later) | open; how to load it is the owner's choice (RT-LOADER on nd100x with segments in ndmonlib, or the server linked another way) |
-| C2 | `RT` and `ABORT` by name, RT program start on its own thread | open (PLAN.md, same section) |
+| C1 | Loading CHATSER: sintranx has no segments, no RT descriptions and no RT-LOADER | owner 2026-12-05: build real RT loading (section 5b); after XFSCM and 513B |
+| C2 | `RT` and `ABORT` by name, RT program start on its own thread | section 5b |
 | C3 | The client needs `DDBTABLES-D:VTM` (the terminal table) or it ends with `'DDBTABLES-D :VTM' FILE DOES NOT EXIST` before any XMSG call | run 2026-12-05 with NDInsight `SINTRAN/XMSG/DDBTABLES-D11.VTM` copied as `(SYSTEM)DDBTABLES-D:VTM`; which version the lab machines hold is not checked |
-| C4 | The real client `CHAT:PROG` (install floppy), run in sintranx with `--mon-log`: prints `joining (LOBBY) as SYSTEM`, makes MON 200B functions 12B, 2B, 7B, 7B (the letter: `*CHAT`, `SYSTEM`, `LOBBY`), then stops at **XFSCM (10B)**, not built (ndmonlib BUGS M59) | next: measure XFSCM on lane 2, failing test, build |
-| C6 | ND-500 chat builds (nd-lang's OCHATSV, OCHAT, OCHAT-MON, OCHATKT, OCHATVT) stop at their first XMSG call: MON 513B, not in ndmonlib's name table, 2 arguments, Arg[0] 10 (decimal), Arg[1] 0 / 5060 / 5000. NDInsight `513B_XMSGCallB.yaml` (from MP-P2-N500.NPL `A5XMSG`/`B5XMSG`, one body for 512B and 513B): the function is masked with 77B, so 10 = 12B = LFOPN, open port, the same first function as the ND-100 client. That Arg[1] is the magic number to open with is a reading, not measured | next after C4: measure 513B on lane 2 with an ND-500 probe, then route 512B/513B to the same XMSG core as 200B (one implementation, two calling forms) |
+| C4 | The real client `CHAT:PROG` (install floppy), run in sintranx with `--mon-log`: prints `joining (LOBBY) as SYSTEM`, makes MON 200B XFOPN, XFGET 310B, XFWRI 14B and 30B bytes (the letter: XSLET to `*CHAT`, `SYSTEM`, `LOBBY\|B02-1340`), XFSCM (T 10B, A 161610B, D 1, X 110B: built, ndmonlib a235237, nd-lang probes MONXP and MONXR), then stops at **XFSND with XFROU alone** (T 002014B, A 0, D 0, X 1) | next: build it. Measured on lane 2 (nd-lang probe MONXS, `docs/measurements/xmsg-letter-xfrou-2026-12-05.md`): T 1, A 1, D X as loaded, no current message after it, and a letter to a name nobody holds does NOT come back (the secure form's does, as XRUNN). After that CHAT waits for an answer from `*CHAT`, so the server (C1, C2) comes next. CHAT-MON makes the same first calls (nd-lang ndchat `src/docs/XMP-ROUTINE-CALLS.md`) |
+| C6 | ND-500 chat builds (nd-lang's OCHATSV, OCHAT, OCHAT-MON, OCHATKT, OCHATVT) stop at their first XMSG call: MON 513B, not in ndmonlib's name table, 2 arguments, Arg[0] 10 (decimal), Arg[1] 0 / 5060 / 5000. NDInsight `513B_XMSGCallB.yaml` (from MP-P2-N500.NPL `A5XMSG`/`B5XMSG`, one body for 512B and 513B): the function is masked with 77B, so 10 = 12B = LFOPN, open port, the same first function as the ND-100 client. That Arg[1] is the magic number to open with is a reading, not measured | 513B and 512B built (ndmonlib 4f153d5, pins nd500x 406611d, nd100x bff894e): the function in the first parameter, A D X by SINTRAN's A5XMSG classes, the 200B work part, the write-back by X5RET through XMRETMASK, the value T widened to 32 bits (nd-lang probe G513A on lane 2, `docs/measurements/xmsg-nd500-door-2026-12-05.md`). OCHAT now gets port 1 from its XFOPN and stops at its 52nd call: **XFGET through 513B with 3 parameters** (310B, a result cell), fewer than A5XMSG reads (X from p4); next: measure a 3-parameter XFGET on lane 2 (G513A with fewer parameters), then go on call by call. OCHATSV, OCHAT-MON, OCHATKT, OCHATVT not rerun yet |
 | C5 | The server's calls, found with MON-LOG once C1 and C2 run: expected from section 5 XROUT XSNAM, XSCRS, XSNSP, letters through XROUT; nd-lang's reading of the sources (ndchat `src/docs/MON-CALLS.md`) adds XMPFM2P and XMPINFC | not run yet |
+
+
+## 5b. RT loading (owner, 2026-12-05: "build real RT loading")
+
+Goal: the real install files `CHATRT:MODE`, `CHATBOOT:MODE` and `CHATSV:BRF` (install floppy, 5a)
+work unchanged in sintranx, as on a real machine. Not started; nothing below is measured yet.
+
+1. Measure on lane 2 first, one thing per probe run (nd-lang `tools/image/lane2-commands.sh`): the
+   RT-LOADER dialogue `CHATRT:MODE` drives (`RELEASE-SEGMENT`, `NEW-SEGMENT n,2,,,`, five `LOAD`,
+   `END-LOAD`, `CHANGE-RT-DESCRIPTION`), what each answers, the segment it makes (`ndtool
+   --segments` / `--export-segment` on the pack after the run), and the commands `RT`, `ABORT`,
+   `LIST-RT-DESCRIPTION`, `LIST-RT-PROGRAMS` (names from `metadata/sintran_commands.txt`, forms
+   from the run).
+2. Build in ndmonlib's command layer (`mon_command.h`), never a second command processor here:
+   segments and RT descriptions as MonSystem records, RT-LOADER run as the real program on nd100x
+   if it runs, the commands as measured. Each piece with a test that fails first.
+3. sintranx: an RT program starts on its own thread through the same program start as a
+   terminal's (`subsys/program.h`); `RT` and `ABORT` reach it by name.
+4. Then CHATSER from the real files, and the chat programs against it (C5).
+
+## 5c. The small XMSG test programs (owner, 2026-12-05)
+
+Agreed with nd-lang (same names and wire text as its PLANC versions in ndchat `src/tests`); each
+fits on one screen and runs on lane 2 too, so its output is compared, never guessed. Sources and
+expected output go in `src/tests/xmsg/` with ctest entries. ND-100 MAC first, then ND-500.
+
+- **XECHO** (RT program, needs 5b): names its port `XECHO` (XSNAM, as XMPOPNM), prints
+  `XECHO READY`; for each message prints `XECHO GOT <text>`; "PING ..." goes back as "PONG ..."
+  to the sender's magic number, anything else as "ERR <text>"; "STOP" answers "STOPPED", prints
+  `XECHO STOPPED`, closes, ends.
+- **XPING** (ordinary program): n = 1..count (3, or 1-99 from the command line, device 0); the
+  first "PING n" as a letter through XROUT (XMPBLET + XMPROUT form), the rest by send to the magic
+  number from the reply; prints `XPING <n> SENT`, `XPING <n> GOT PONG <n>`, then `XPING DONE`;
+  closes its port.
+- On any XMSG error: `<PROG> ERROR <function> <status octal>B`, then end. CR LF line ends.
+  Optional **XSTOP**: sends STOP, prints the reply.
+- Then two XPINGs at once in two terminal windows through one XECHO, and XPING built for ND-500
+  (through 513B).
+- Needs before it runs in sintranx: XSNAM and a held name in XROUT (section 3a), XSLET to a held
+  name, XFSND with XFROU alone (C4), XFRCV of a letter, and 5b for XECHO.
+
+## 5d. XMSG tests beyond these (owner, 2026-12-05): to plan when 5c runs
+
+Unit tests per function in ndmonlib (now: test_calling, test_xmsg); performance (messages per
+second between two programs on the kernel thread); volume (all ports and message buffers in use,
+the largest message, a full queue); and across subsystems: ND-100 to ND-100, ND-100 to ND-500,
+ND-500 to ND-500, each to a .snx program, each pair both ways.
 
 
 One machine first: ports and messages between programs on sintranx's kernel thread. The network
