@@ -14,6 +14,11 @@ nd-lang `docs/plan-modern-sintran.md`.
   25 rows needs scrolling.
 - **Remote users**: ssh is there ([ssh-server.md](ssh-server.md)); left: telnet and public
   keys. Size (80 x 25) and national characters wait for the windows to have them.
+- **MCP tools `window_move` and `window_resize`** (owner, 2026-12-05): place and size a desktop
+  window from the MCP server, so screenshots can be taken with the windows tiled side by side
+  instead of on top of each other.
+- **Retake the overview picture** (`src/docs/images/sintranx-overview.png`) once those two tools
+  exist: windows tiled, a long-running .snx program on screen, and no `/tmp` root path showing.
 - Ideas, to be refined as the system grows (owner, 2026-12-01).
 
 ## Standard form controls (owner, 2026-12-05)
