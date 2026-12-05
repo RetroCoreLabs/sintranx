@@ -15,6 +15,12 @@ nd-lang `docs/plan-modern-sintran.md`.
 - **Remote users**: ssh is there ([ssh-server.md](ssh-server.md)); left: telnet and public
   keys. Size (80 x 25) and national characters wait for the windows to have them.
 - Ideas, to be refined as the system grows (owner, 2026-12-01).
+- **Standard form controls** (owner, 2026-12-05): today every field in a tool window is a
+  plain text box. Example: "Kind" in the Virtual machine window is a choice from a fixed list
+  but is typed. Add the controls a normal desktop has, drawn by the window manager and usable
+  from keyboard, mouse and MCP: drop-down lists, radio buttons, check boxes, and the other
+  usual ones (number spinner, list box, slider, tabs). Then switch every existing tool window
+  (Virtual machine, Users, Services, settings) to the right control for each field.
 
 ## Terminal emulation (after the editor and graphics; owner, 2026-12-02)
 
