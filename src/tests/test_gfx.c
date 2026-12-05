@@ -604,6 +604,11 @@ static void test_native_send(void)
     sx_win_destroy(w);
 }
 
+/* The runs of GFXSEND.PROG and GFXSEND.DOM in sintranx (gfx_nd100_send, gfx_nd100_send_two,
+ * gfx_nd500_send) are out of the build: the two programs were made with Norsk Data's compilers,
+ * linkers and libraries and are not in the repository. They come back when nd-lang's tools can
+ * build them (BUGS S55, S56, S57); gfx/nd/build.sh and the sources stay. */
+#ifdef SX_GFX_ND_PROGRAMS
 static int remove_entry(const char *path, const struct stat *st, int flag, struct FTW *ftw)
 {
     (void)st;
@@ -771,14 +776,17 @@ static void test_nd500_send(void)
 {
     nd_send("GFXSEND.DOM", 1);
 }
+#endif /* SX_GFX_ND_PROGRAMS */
 
 const TestCase gfx_tests[] = {
     {"gfx_native_bytes", test_native_bytes},
     {"gfx_nd_bytes", test_nd_bytes},
     {"gfx_native_only", test_native_only},
     {"gfx_native_send", test_native_send},
+#ifdef SX_GFX_ND_PROGRAMS
     {"gfx_nd100_send", test_nd100_send},
     {"gfx_nd100_send_two", test_nd100_send_two},
     {"gfx_nd500_send", test_nd500_send},
+#endif
     {NULL, NULL},
 };

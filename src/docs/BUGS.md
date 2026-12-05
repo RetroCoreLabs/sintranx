@@ -763,3 +763,30 @@ logged in, and connected an MCP client to it. That shutdown asks nothing and end
 so the client's first request (`notifications/initialized`) could find the server gone:
 `RemoteDisconnected`. The case only checks the exit code; the test now starts that program with no
 MCP client. The program is right to end there.
+
+## S55 - gfx_nd100_send is out of the build: GFXSEND.PROG cannot be made without Norsk Data code (open, 2026-12-05)
+
+The test ran `src/gfx/nd/GFXSEND.PROG` (GFXSEND.PLNC with the graphics library SXGFX.PLNC) on
+nd100x in sintranx and checked the picture and the printed lines. The program was made with the
+real PLANC-100 F, BRF-LINKER and PLANC-1BANK, so it was taken out of the repository and its history
+before the repository went public (owner, 2026-12-05). The test is under `SX_GFX_ND_PROGRAMS` in
+`tests/test_gfx.c` and not built. Missing, measured with nd-lang's `planc` on 2026-12-05:
+`--target 100` refuses SXGFX.PLNC (an inline assembly line, line 356; CONVERT between REAL and
+other types, lines 414-417) and GFXSEND.PLNC (start values, lines 87-90), and nd-lang has no
+ND-100 linker (a :PROG needs the real BRF-LINKER and PLANC-1BANK). Comes back when nd-lang can
+build GFXSEND.PROG; `src/gfx/nd/build.sh` and the sources stay.
+
+## S56 - gfx_nd100_send_two is out of the build: the same GFXSEND.PROG (open, 2026-12-05)
+
+Two GFXSEND.PROG runs at once on nd100x. Out of the build for the same reason as S55 and comes
+back with it: nd-lang `planc` support for SXGFX.PLNC (the inline assembly line, REAL conversions)
+and for GFXSEND.PLNC on ND-100, and an ND-100 linker.
+
+## S57 - gfx_nd500_send is out of the build: GFXSEND.DOM cannot be made without Norsk Data code (open, 2026-12-05)
+
+The test ran `src/gfx/nd/GFXSEND.DOM` on nd500x in sintranx. The domain was made with the real
+PLANC-500 G, ND Linker B01 and PLANC-LIB, so it was taken out of the repository and its history
+(owner, 2026-12-05); the test is under `SX_GFX_ND_PROGRAMS`. Missing, measured 2026-12-05:
+nd-lang's `planc` refuses SXGFX.PLNC for ND-500 (inline assembly, line 358), and GFXSEND's
+OUTPUT calls need a run-time library of our own beyond the two routines in
+`tests/data/PLANCRT.s`. Comes back when nd-lang can build GFXSEND.DOM.

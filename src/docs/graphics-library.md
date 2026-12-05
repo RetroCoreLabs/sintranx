@@ -147,5 +147,10 @@ file is 6 million bytes:
 
     ndlink --compress -o GFXSEND.DOM GFXSEND.NRF SXGFX.NRF -l <SINTRAN root>/SYSTEM/PLANC-LIB.NRF
 
+Those runs are out of the build since 2026-12-05: the built files (`GFXSEND.PROG`, `GFXSEND.DOM`,
+`SXGFX.BRF`, `SXGFX.NRF`) were made with Norsk Data's compilers, linkers and libraries and are not in
+the repository. `src/gfx/nd/build.sh` makes them again where those tools are at hand; BUGS S55-S57
+say what our own tools still lack.
+
 Not run: a real ND-100 or ND-500; the ND-100 32-bit float unit; the ND-100 library loaded in
 BRF-LINKER's library mode.
