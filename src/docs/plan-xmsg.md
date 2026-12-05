@@ -61,7 +61,8 @@ have none. nd-lang `docs/measurements/xmsg-xroute-letter-2026-12-04.md`.
 ## 3. What sintranx has today
 
 - ndmonlib's MON 200B register door for ND-100 programs: XFDUM, XFGET, XFREL, XFOPN, XFWRI, XFREA,
-  XFRHD, XFMST, and XFSND to XROUT (T 023014B, A 0) as measured; every other function stops by name
+  XFRHD, XFMST, XFRCV (no option, XFWAK, XFWTF alone), XFCLS (a port, -1, -2) and XFSND to XROUT
+  (T 023014B, A 0) as measured; every other function stops by name
   (ndmonlib `src/handlers/mon_200B_XMSGFunction.c`, BUGS M59).
 - XROUT as an XMSG task of its own in ndmonlib (`src/support/mon_xrout.c`, owner 2026-12-03 "own
   task, real hooks"), run on the kernel thread right after a letter is sent to it: XSLET to a name
@@ -90,7 +91,16 @@ XMSG-COMMAND (NDInsight `SINTRAN/XMSG/DOC/XMSG-COMMAND-MON200-CARVE-2026-07-27.m
 | 26 | T 040015B, A 1, D 1777B, X 1 | XFRCV with XFWAK on port 1: receives XROUT's XRUNN answer, out T 2, A 020275B, D 161610B, X 132B (re-run 2026-12-05, sintranx pins ndmonlib 36dc9c5, nd100x 76e4853) |
 | 27 | T 4, A 177777B, D 020323B, X 161610B | XFRHD of -1, the current message (nd-lang probe MONXH on lane 2): out T 1, A 000002B, D 000126B, X 177406B, the answer's bytes 0-5 (byte 1 = 2, XRUNN) |
 | 28 | T 3, A 161610B, D 1, X 1 | XFREL of the answer: T 1, A D X as loaded |
-| 29 | T 13B, A 1, D 072114B, X 063170B | XFCLS of port 1: stops by name, `function XFCLS (T 000013B, A 000001B, D 072114B, X 063170B) is not built (BUGS.md M59)`, at P=153431B (MON-LOG run 2026-12-05, sintranx pins ndmonlib 25569d9, nd100x 7f2da85; picture `images/programs-2026-12-05/notis-ds-no-d04-5.png`). The next blocker |
+| 29 | T 13B, A 1, D 072114B, X 063170B | XFCLS of port 1 (nd-lang probe MONXJ on lane 2: T 1, A D X as loaded, also with messages queued or kept, and for -1 and -2; a closed port XEIPN): out T 1, A 000001B, D 072114B, X 063170B (re-run 2026-12-05, sintranx pins ndmonlib e22384c, nd100x a07295b) |
+| 30 | MON 323B | SegmentOverlay, back in the main segment |
+| 31-96 | MON 2B | OutByte: `Error occured when trying to communicate with UE server: 16962` |
+| 97 | MON 0B | the program ends by itself (picture `images/programs-2026-12-05/notis-ds-no-d04-6.png`) |
+
+The XMSG calls all run now. NOTIS-DS-NO-D04 ends at once because its letter (XSLET to `*UEXPM`)
+was answered XRUNN: no program holds the name `*UEXPM`, in sintranx as on lane 2 (lane 2 holds only
+`*XM-FIDO`, `*BOPCOM-CONTROL`, `*BOPCOM-DATA`). The next blocker is not XMSG: a User Environment
+server program that registers `*UEXPM` (section 8). What 16962 (041102B) stands for, and whether the
+real NOTIS-DS-NO-D04 prints the same line on lane 2, is not measured.
 
 DS2D (segment 133B) holds 15 more MON 200 instructions (words 26566B-62550B of `SEGMENTS/133.SEG`);
 what they do is seen as the run gets further.
@@ -113,7 +123,10 @@ One machine first: ports and messages between programs on sintranx's kernel thre
 (HDLC, serial, TCP) comes after, as ndmonlib's plan steps 7 and 8.
 
 1. NOTIS-DS-NO-D04: build each XMSG function it calls, in order, each measured on lane 2 where the
-   register answer is not already known (section 2). Calls 21 to 28 run; call 29 (XFCLS) is next.
+   register answer is not already known (section 2). Calls 21 to 29 run (XFCLS built in ndmonlib
+   e22384c, nd-lang probe MONXJ); the program then ends with "Error occured when trying to
+   communicate with UE server: 16962" because nobody holds `*UEXPM`. Needs the owner: which program
+   serves `*UEXPM` and whether it is run in sintranx (section 8).
 2. XFWAK's RT wake-up of a program (no call waits for it: 135B WaitForRestart is not built), and
    XFWTF with XFWAK. XFWTF alone is built (ndmonlib 25569d9): a queued message at once; with none
    the program waits on its own thread (the run library's call wait, as 104B) until a message is
