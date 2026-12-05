@@ -159,6 +159,9 @@ struct SxWinService
     SxPictures *pictures;     /* UI thread only, without the lock */
     bool clipboard_text;      /* it had text when the desktop last looked */
     bool mouse_taken; /* the press was a menu's: no mouse events until the next one */
+    void (*wake)(void *context); /* wakes the desktop loop; NULL: none */
+    void *wake_context;
+    SDL_AtomicInt wake_sent; /* 1: woken, the desktop has not made its round yet */
 };
 
 /* One call while it runs: the block's bytes, its text copied in, and the detail to answer. */
@@ -1902,6 +1905,56 @@ static int copy_batch(Call *c, const SxWinMemory *mem)
     return sx_drawing_check(c->text, length, &c->detail);
 }
 
+/* Whether a function can change what the desktop shows. The others only read, or touch the
+ * program's own timers and events. */
+static bool changes_shown(uint16_t function)
+{
+    switch (function)
+    {
+    case SX_WIN_QUERY:
+    case SX_WIN_HELLO:
+    case SX_WIN_GET_PROPERTY:
+    case SX_WIN_GET_TEXT:
+    case SX_WIN_READ_TEXT:
+    case SX_WIN_SET_TIMER:
+    case SX_WIN_CANCEL_TIMER:
+    case SX_WIN_FLUSH_EVENTS:
+    case SX_WIN_WAIT_EVENT:
+        return false;
+    default:
+        return true;
+    }
+}
+
+/* Wake the desktop loop, once until it has made its round (sx_win_woken). Any thread. */
+static void wake_desktop(SxWinService *w)
+{
+    if (w->wake != NULL && SDL_CompareAndSwapAtomicInt(&w->wake_sent, 0, 1))
+    {
+        w->wake(w->wake_context);
+    }
+}
+
+void sx_win_set_wake(SxWinService *w, void (*wake)(void *context), void *context)
+{
+    if (w != NULL)
+    {
+        SDL_LockMutex(w->lock);
+        w->wake = wake;
+        w->wake_context = context;
+        SDL_UnlockMutex(w->lock);
+        SDL_SetAtomicInt(&w->wake_sent, 0);
+    }
+}
+
+void sx_win_woken(SxWinService *w)
+{
+    if (w != NULL)
+    {
+        SDL_SetAtomicInt(&w->wake_sent, 0);
+    }
+}
+
 int sx_win_call(SxWinService *w, uint32_t owner, const SxWinMemory *mem, uint32_t block,
                 SxWinWait *wait)
 {
@@ -1937,6 +1990,10 @@ int sx_win_call(SxWinService *w, uint32_t owner, const SxWinMemory *mem, uint32_
         st = refuse(&c, c.out_at, SX_WIN_BAD_ADDRESS);
     }
     SDL_free(c.text); /* not taken by an object */
+    if (st == SX_WIN_OK && changes_shown(l->function))
+    {
+        wake_desktop(w);
+    }
     if (st == SX_WIN_MUST_WAIT)
     {
         *wait = c.wait;
@@ -3397,6 +3454,11 @@ void sx_win_sweep_pictures(SxWinService *w)
     {
         sx_pictures_sweep(w->pictures, still_there, w);
     }
+}
+
+bool sx_win_picture_upload(SxWinService *w, uint32_t area, SDL_Rect *out)
+{
+    return w != NULL && out != NULL && sx_picture_last_upload(w->pictures, area, out);
 }
 
 void sx_win_forget_renderer(SxWinService *w)

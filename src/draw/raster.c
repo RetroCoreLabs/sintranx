@@ -31,6 +31,41 @@ void sx_raster_clip(SxRaster *r, SxRasterPoint a, SxRasterPoint b)
     r->clip_to.y = lower(higher(a.y, b.y), r->h - 1);
 }
 
+void sx_raster_mark(SxRaster *r, SxRasterPoint a, SxRasterPoint b)
+{
+    if (!r->changed)
+    {
+        r->changed = true;
+        r->changed_from = a;
+        r->changed_to = b;
+        return;
+    }
+    r->changed_from.x = lower(r->changed_from.x, a.x);
+    r->changed_from.y = lower(r->changed_from.y, a.y);
+    r->changed_to.x = higher(r->changed_to.x, b.x);
+    r->changed_to.y = higher(r->changed_to.y, b.y);
+}
+
+void sx_raster_mark_all(SxRaster *r)
+{
+    if (r->w > 0 && r->h > 0)
+    {
+        sx_raster_mark(r, (SxRasterPoint){0, 0}, (SxRasterPoint){r->w - 1, r->h - 1});
+    }
+}
+
+bool sx_raster_take_changed(SxRaster *r, SxRasterPoint *from, SxRasterPoint *to)
+{
+    if (!r->changed)
+    {
+        return false;
+    }
+    *from = r->changed_from;
+    *to = r->changed_to;
+    r->changed = false;
+    return true;
+}
+
 void sx_raster_clip_none(SxRaster *r)
 {
     sx_raster_clip(r, (SxRasterPoint){0, 0}, (SxRasterPoint){r->w - 1, r->h - 1});
@@ -42,6 +77,8 @@ static void put(SxRaster *r, int64_t x, int64_t y, uint32_t colour)
     if (x >= r->clip_from.x && x <= r->clip_to.x && y >= r->clip_from.y && y <= r->clip_to.y)
     {
         r->pixels[(size_t)y * (size_t)r->w + (size_t)x] = colour;
+        const SxRasterPoint at = {(int32_t)x, (int32_t)y};
+        sx_raster_mark(r, at, at);
     }
 }
 
@@ -141,13 +178,22 @@ void sx_raster_polygon(SxRaster *r, const SxRasterPoint *p, size_t n, uint32_t c
         cross_row(r, p, n, y, flip);
         uint8_t inside = 0;
         uint32_t *row = &r->pixels[(size_t)y * (size_t)r->w + (size_t)r->clip_from.x];
+        size_t first = across; /* the first and last pixel filled in this row */
+        size_t last = 0;
         for (size_t x = 0; x < across; x++)
         {
             inside ^= flip[x];
             if (inside != 0)
             {
                 row[x] = colour;
+                first = (first == across) ? x : first;
+                last = x;
             }
+        }
+        if (first < across)
+        {
+            sx_raster_mark(r, (SxRasterPoint){r->clip_from.x + (int32_t)first, y},
+                           (SxRasterPoint){r->clip_from.x + (int32_t)last, y});
         }
     }
     sx_raster_outline(r, p, n, colour);

@@ -15,6 +15,7 @@
 #ifndef RASTER_H
 #define RASTER_H
 
+#include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
 
@@ -29,7 +30,9 @@ typedef struct
     int32_t y;
 } SxRasterPoint;
 
-/** A picture: w times h pixels, row by row, and the corners of what may be drawn (included). */
+/** A picture: w times h pixels, row by row, and the corners of what may be drawn (included).
+ *  changed: pixels were written since the user last took the changed rectangle; changed_from
+ *  and changed_to are then its corners (included). A zeroed raster has no change. */
 typedef struct
 {
     uint32_t *pixels;
@@ -37,6 +40,9 @@ typedef struct
     int h;
     SxRasterPoint clip_from;
     SxRasterPoint clip_to;
+    bool changed;
+    SxRasterPoint changed_from;
+    SxRasterPoint changed_to;
 } SxRaster;
 
 /** An 8 x 8 font: 256 characters of 8 rows, the leftmost pixel the highest bit. */
@@ -51,6 +57,20 @@ typedef struct
  * @param b The opposite corner; both are included.
  */
 void sx_raster_clip(SxRaster *r, SxRasterPoint a, SxRasterPoint b);
+
+/** @brief Count the rectangle a..b (corners included, inside the picture) as changed. */
+void sx_raster_mark(SxRaster *r, SxRasterPoint a, SxRasterPoint b);
+
+/** @brief Count the whole picture as changed. */
+void sx_raster_mark_all(SxRaster *r);
+
+/**
+ * @brief Take the changed rectangle and start counting again.
+ * @param from Gets its top left corner.
+ * @param to Gets its bottom right corner (included).
+ * @return false: nothing changed since the last take (from and to are not written).
+ */
+bool sx_raster_take_changed(SxRaster *r, SxRasterPoint *from, SxRasterPoint *to);
 
 /** @brief Let the whole picture be drawn. */
 void sx_raster_clip_none(SxRaster *r);

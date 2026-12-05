@@ -368,6 +368,7 @@ void sx_player_start(SxPlayer *p, const SxDrawState *base)
     p->left = 0;
     memset(p->raster.pixels, 0,
            (size_t)p->raster.w * (size_t)p->raster.h * sizeof p->raster.pixels[0]);
+    sx_raster_mark_all(&p->raster); /* every pixel was set to 0 */
 }
 
 static uint16_t line_mask(uint16_t style)

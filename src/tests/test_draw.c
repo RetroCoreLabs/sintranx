@@ -576,6 +576,82 @@ static void test_gone(void)
     drawer_end(d);
 }
 
+/* The raster keeps the rectangle its drawing changed; taking it starts again. */
+static void test_changed_rect(void)
+{
+    SxRaster r = blank();
+    SxRasterPoint a;
+    SxRasterPoint b;
+    CHECK(!sx_raster_take_changed(&r, &a, &b));
+    line(&r, 1, 2, 5, 4, SX_RASTER_SOLID);
+    CHECK(sx_raster_take_changed(&r, &a, &b));
+    CHECK(a.x == 1 && a.y == 2 && b.x == 5 && b.y == 4);
+    CHECK(!sx_raster_take_changed(&r, &a, &b));
+    const SxRasterPoint tri[] = {{6, 6}, {7, 6}, {7, 7}};
+    sx_raster_polygon(&r, tri, 3, INK);
+    line(&r, 0, 0, 0, 0, SX_RASTER_SOLID);
+    CHECK(sx_raster_take_changed(&r, &a, &b));
+    CHECK(a.x == 0 && a.y == 0 && b.x == 7 && b.y == 7);
+    r = blank();
+    sx_raster_clip(&r, (SxRasterPoint){2, 2}, (SxRasterPoint){3, 3});
+    line(&r, 0, 0, 7, 7, SX_RASTER_SOLID); /* only what the clip lets through is changed */
+    CHECK(sx_raster_take_changed(&r, &a, &b));
+    CHECK(a.x == 2 && a.y == 2 && b.x == 3 && b.y == 3);
+}
+
+/* The texture gets all of a picture the first time, then only the changed rectangle; a
+ * replay (new serial: CLEAR) sends all of it again. */
+static void test_upload_rect(void)
+{
+    static const uint16_t FIRST[] = {1, 1, 2, 0, 1, 12, 1, 0, 1, 0, 2, 12, 4, 0x8000, 0, 0x8000};
+    static const uint16_t SECOND[] = {1, 1, 2, 0, 1, 12, 3, 0, 9, 0, 2, 12, 6, 0, 10, 0};
+    Drawer *d = drawer(AREA_W, AREA_H);
+    SDL_Rect u;
+    CHECK(SUBMIT(d, FIRST) == SX_WIN_OK);
+    show(d);
+    CHECK(sx_win_picture_upload(d->w, d->area, &u));
+    CHECK(u.x == 0 && u.y == 0 && u.w == AREA_W && u.h == AREA_H);
+    CHECK(SUBMIT(d, SECOND) == SX_WIN_OK); /* line 3,9 to 6,10 */
+    show(d);
+    CHECK(sx_win_picture_upload(d->w, d->area, &u));
+    printf("upload_rect: %d,%d %dx%d\n", u.x, u.y, u.w, u.h);
+    CHECK(u.x == 3 && u.y == 9 && u.w == 4 && u.h == 2);
+    sx_win_forget_renderer(d->w); /* a new texture has nothing: all again */
+    show(d);
+    CHECK(sx_win_picture_upload(d->w, d->area, &u));
+    CHECK(u.x == 0 && u.y == 0 && u.w == AREA_W && u.h == AREA_H);
+    drawer_end(d);
+}
+
+static int s_wakes;
+
+static void count_wake(void *context)
+{
+    (void)context;
+    s_wakes++;
+}
+
+/* A batch wakes the desktop loop, once until the loop says it has made its round. */
+static void test_batch_wakes(void)
+{
+    static const uint16_t LINE[] = {1, 1, 2, 0, 2, 12, 4, 0, 4, 0};
+    Drawer *d = drawer(AREA_W, AREA_H);
+    s_wakes = 0;
+    sx_win_set_wake(d->w, count_wake, NULL);
+    CHECK(SUBMIT(d, LINE) == SX_WIN_OK);
+    CHECK(s_wakes == 1);
+    CHECK(SUBMIT(d, LINE) == SX_WIN_OK);
+    CHECK(s_wakes == 1); /* the loop has not made its round yet */
+    sx_win_woken(d->w);
+    CHECK(SUBMIT(d, LINE) == SX_WIN_OK);
+    CHECK(s_wakes == 2);
+    sx_win_woken(d->w);
+    clear_block(d);
+    CHECK(made_call(d, SX_WIN_QUERY, SX_WB_QUERY_SIZE) == SX_WIN_OK);
+    CHECK(s_wakes == 2); /* a call that only reads wakes nothing */
+    drawer_end(d);
+}
+
 const TestCase draw_tests[] = {
     {"draw_lines", test_lines},
     {"draw_dashes", test_dashes},
@@ -591,5 +667,8 @@ const TestCase draw_tests[] = {
     {"draw_stored_limit", test_stored_limit},
     {"draw_heavy", test_heavy},
     {"draw_gone", test_gone},
+    {"draw_changed_rect", test_changed_rect},
+    {"draw_upload_rect", test_upload_rect},
+    {"draw_batch_wakes", test_batch_wakes},
     {NULL, NULL},
 };

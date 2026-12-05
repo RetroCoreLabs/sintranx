@@ -172,7 +172,29 @@ what they do is seen as the run gets further.
 To learn the exact lists: run each one in sintranx with MON-LOG, as NOTIS-DS above, and on lane 2
 where sintranx stops on an unmeasured case.
 
-## 6. Order of work
+## 5a. Chat (owner, 2026-12-05: "can we get the chat app running")
+
+Goal: the server CHATSER running, CHAT in two terminal windows as two users who see each other's
+lines, CHAT-MON showing the server. From now on the XMSG functions are built in the order chat
+needs them.
+
+How the server is loaded, read from the install floppy (NDInsight
+`SINTRAN/XMSG/dist/NDCHAT-INSTALL-2026-09-02.img`, `CHATRT:MODE`, `CHATBOOT:MODE`, `README:TEXT`)
+and the admin manual section 3.3: ND's RT-LOADER links `CHATSV:BRF`, `CHATLIB:BRF`,
+`XMP-100-1-B02:BRF`, `MON-CALL-1B-A00:BRF` and `PLANC-1BANK-F00:BRF` into a new segment
+(`RELEASE-SEGMENT`, `NEW-SEGMENT n,2,,,`, five `LOAD`, `END-LOAD`), sets the RT description
+(`CHANGE-RT-DESCRIPTION`: CHATSER, priority 75, the segment, start address blank, ring 2), then
+`@RT CHATSER` starts it. On a later boot `@RT CHATSER`, then CHAT-MON `SET-NAME` and
+`START-TRUNK`.
+
+Blockers, in the order chat meets them:
+
+| # | Blocker | State |
+|---|---|---|
+| C1 | Loading CHATSER: sintranx has no segments, no RT descriptions and no RT-LOADER ([PLAN.md](PLAN.md), "Reentrant programs and RT programs": "no RT-LOADER yet", backfill later) | open; how to load it is the owner's choice (RT-LOADER on nd100x with segments in ndmonlib, or the server linked another way) |
+| C2 | `RT` and `ABORT` by name, RT program start on its own thread | open (PLAN.md, same section) |
+| C3 | The XMSG calls the server and client stop at, found with MON-LOG once C1 and C2 run: expected from section 5 XROUT XSNAM, XSCRS, XSNSP, letters through XROUT | not run yet |
+
 
 One machine first: ports and messages between programs on sintranx's kernel thread. The network
 (HDLC, serial, TCP) comes after, as ndmonlib's plan steps 7 and 8.

@@ -25,7 +25,10 @@ typedef struct
     SxPlayer player; /* its raster's pixels and points are owned here */
     SDL_Texture *texture;
     SDL_Renderer *renderer; /* the texture's */
-    bool changed;           /* pixels the texture has not */
+    bool changed;           /* pixels the texture has not: the raster's changed rectangle */
+    bool full;              /* the texture has none of the pixels: upload all of them */
+    SDL_Rect uploaded;      /* what the last upload sent */
+    bool has_uploaded;
 } Picture;
 
 struct SxPictures
@@ -218,6 +221,54 @@ bool sx_picture_update(SxPictures *t, const SxPictureNew *n)
     return true;
 }
 
+/* Send the texture what it does not have: all of it after a new texture, else the raster's
+ * changed rectangle. A replay (new size, serial or colour) has marked every pixel changed
+ * (sx_player_start). */
+static void upload(Picture *p)
+{
+    SxRaster *from = &p->player.raster;
+    SxRasterPoint a = {0, 0};
+    SxRasterPoint b = {from->w - 1, from->h - 1};
+    SxRasterPoint ca;
+    SxRasterPoint cb;
+    const bool some = sx_raster_take_changed(from, &ca, &cb);
+    if (!p->full)
+    {
+        if (!some)
+        {
+            p->changed = false;
+            return;
+        }
+        a = ca;
+        b = cb;
+    }
+    const SDL_Rect rect = {a.x, a.y, b.x - a.x + 1, b.y - a.y + 1};
+    const int pitch = from->w * (int)sizeof from->pixels[0];
+    const uint32_t *first = &from->pixels[((size_t)a.y * (size_t)from->w) + (size_t)a.x];
+    if (SDL_UpdateTexture(p->texture, &rect, first, pitch))
+    {
+        p->changed = false;
+        p->full = false;
+        p->uploaded = rect;
+        p->has_uploaded = true;
+    }
+    else
+    {
+        p->full = true; /* tried again, all of it, at the next frame */
+    }
+}
+
+bool sx_picture_last_upload(const SxPictures *t, uint32_t handle, SDL_Rect *out)
+{
+    const Picture *p = find(t, handle);
+    if (p == NULL || !p->has_uploaded)
+    {
+        return false;
+    }
+    *out = p->uploaded;
+    return true;
+}
+
 void sx_picture_draw(SxPictures *t, uint32_t handle, SDL_Renderer *r, SDL_Point at, SDL_Rect shown)
 {
     Picture *p = find(t, handle);
@@ -237,13 +288,13 @@ void sx_picture_draw(SxPictures *t, uint32_t handle, SDL_Renderer *r, SDL_Point 
         }
         p->renderer = r;
         p->changed = true;
+        p->full = true;
         SDL_SetTextureBlendMode(p->texture, SDL_BLENDMODE_BLEND);
         SDL_SetTextureScaleMode(p->texture, SDL_SCALEMODE_NEAREST);
     }
     if (p->changed)
     {
-        p->changed = !SDL_UpdateTexture(p->texture, NULL, from->pixels,
-                                        from->w * (int)sizeof from->pixels[0]);
+        upload(p);
     }
     const SDL_FRect src = {(float)(shown.x - at.x), (float)(shown.y - at.y), (float)shown.w,
                            (float)shown.h};

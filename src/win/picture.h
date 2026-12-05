@@ -60,4 +60,10 @@ bool sx_picture_update(SxPictures *t, const SxPictureNew *n);
 /** @brief Draw the part of a picture that shows; it lies at x, y. */
 void sx_picture_draw(SxPictures *t, uint32_t handle, SDL_Renderer *r, SDL_Point at, SDL_Rect shown);
 
+/**
+ * @brief The part of a picture its last texture upload sent (for tests and measurements).
+ * @return false: no such picture, or nothing was uploaded yet.
+ */
+bool sx_picture_last_upload(const SxPictures *t, uint32_t handle, SDL_Rect *out);
+
 #endif /* PICTURE_H */

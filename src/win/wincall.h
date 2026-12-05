@@ -595,6 +595,23 @@ void sx_win_clipboard_has(SxWinService *w, bool has);
 /** @brief Do the edits programs queued with EDIT-TEXT. */
 void sx_win_run_edits(SxWinService *w);
 
+/**
+ * @brief What wakes the desktop loop when a call changed what may be shown (a drawing batch, a
+ *        new window, ...). Called on the program's side, without the lock, at most once until
+ *        the desktop says it has woken (sx_win_woken).
+ * @param wake NULL: nothing is woken.
+ */
+void sx_win_set_wake(SxWinService *w, void (*wake)(void *context), void *context);
+
+/** @brief The desktop loop makes its round now: the next change wakes it again. UI thread. */
+void sx_win_woken(SxWinService *w);
+
+/**
+ * @brief The part of a drawing area's picture that its last texture upload sent. UI thread.
+ * @return false: no picture for that area, or nothing uploaded yet.
+ */
+bool sx_win_picture_upload(SxWinService *w, uint32_t area, SDL_Rect *out);
+
 /** @brief The desktop's size in pixels, for QUERY. */
 void sx_win_set_screen(SxWinService *w, int width, int height);
 

@@ -193,6 +193,37 @@ players.**
 Results 3 to 5 decide whether option C or GPU playback is worth building. Results 1 and 2 decide
 whether a new MON call is worth building.
 
+### 6.1 Results (measured 2026-12-05)
+
+How: `build/gfx_measure` (`src/tools/gfx_measure.c`), debug build (`make`, no optimisation),
+WSL Ubuntu on the owner's Windows 11 machine, SDL software renderer into a surface (no display,
+no GPU). One run; numbers move by some tens of percent between runs. Not timed: an emulated
+program's own path to the kernel (the nd100x/nd500x glue queueing the call), and a GPU
+renderer, where an upload is a transfer to video memory and not a memory copy.
+
+| # | What | Result |
+|---|---|---|
+| 1 | One crossing: `sx_kernel_call` of an empty function, 200,000 calls | 37.7 us each |
+| 1 | 10,000 vectors of 5 bytes, the far side copying the bytes | one byte a call (50,000 calls) 1,771 ms; one vector a call (10,000 calls) 384 ms; all in one call 0.04 ms |
+| 2 | 2,000 SUBMIT-BATCH of 65,532 bytes (CLEAR + 2,730 lines) through `sx_kernel_call` | program waits 261 us a batch (251 MB/s); 214 us of it on the kernel thread (copy, check, store) |
+| 3 | Desktop per frame, 50 new lines a frame, 200 frames: play / upload + copy / present | 256x256: 0.18 / 0.01 / 0.55 ms; 640x640: 0.47 / 0.12 / 3.6 ms; 1600x1600: 1.5 / 1.1 / 23.7 ms |
+| 4 | Batch to the loop's next round, batches at random times, the loop shaped as `main.c` (wait at most 100 ms) | before (a): mean 42.9 ms, most 97.8 ms (34 batches); after (a): mean 0.57 ms, most 1.1 ms (40 batches) |
+| 5 | `SDL_UpdateTexture`, full against a 64x64 rectangle, 300 each | 256: 5.6 against 0.7 us; 640: 39 against 0.5 us; 1600: 308 against 0.6 us |
+| 6 | Desktop taking the service lock (`sx_win_count`), every 0.2 ms | nobody sending: mean 18 us, most 157 us; a program sending 64 KB batches non-stop (9,716 in 2 s): mean 120 us, most 691 us |
+
+What the numbers say (from this run only):
+
+- The crossing is the cost for small output: one byte a call is 45 times slower than one call
+  per 5-byte vector and 40,000 times slower than one call for all. A new MON call that takes a
+  string or a batch is worth it for byte-at-a-time graphics; 175B batches already avoid it.
+- 37.7 us a crossing is a thread hand-over (lock, condition, wake) in a debug build under WSL;
+  not yet compared with a release build.
+- The raster is not the desktop's cost at these sizes: present (the software renderer's copy of
+  the whole screen surface) is. With the partial upload, the upload is no longer a cost.
+- (a) removes the up-to-100 ms wait: the mean delay went from 42.9 ms to 0.57 ms.
+- A sender holding the lock for a 64 KB store makes the desktop wait up to 0.7 ms; well inside a
+  16 ms frame. No reason found here to build option C (a playback thread per window).
+
 ## 7. Not read for this analysis
 
 `graphics-library.md`, `research/gks-in-the-window-call.md`, `analysis-gpgs-f.md`,

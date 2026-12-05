@@ -890,6 +890,13 @@ static void wake_loop(void)
     (void)SDL_PushEvent(&ev);
 }
 
+/* The window service's wake (sx_win_set_wake): a 175B call changed what may be shown. */
+static void wake_loop_for_win(void *context)
+{
+    (void)context;
+    wake_loop();
+}
+
 static int ui_send(UiRequest *request)
 {
     UiRequest *r = request;
@@ -3928,6 +3935,10 @@ int main(int argc, char *argv[])
     s_ui_done = SDL_CreateCondition();
     s_check_lock = SDL_CreateMutex();
     s_ui_event = SDL_RegisterEvents(1);
+    if (s_ui_event != 0)
+    {
+        sx_win_set_wake(s_win, wake_loop_for_win, NULL); /* a drawing batch wakes the loop */
+    }
     s_mcp = (s_ui_lock != NULL && s_ui_done != NULL && s_ui_event != 0)
                 ? sx_mcp_start_at(mcp_address, mcp_port, s_tasks, mcp_why, sizeof mcp_why)
                 : NULL;
@@ -4037,6 +4048,7 @@ int main(int argc, char *argv[])
                 handle_event(&ev, &wm, &next_number);
             } while (SDL_PollEvent(&ev));
         }
+        sx_win_woken(s_win); /* a 175B change from here on wakes the loop again */
         ui_run_queue(&wm, &next_number);
         close_exited(&wm);
         keyboards_sync(&wm);
