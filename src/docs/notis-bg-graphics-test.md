@@ -113,6 +113,17 @@ Bytes in hex, as captured on D102 (`bg-identify-answered.hex.txt`, section 6).
   `ESC /a` fills. **NOT VALIDATED** by the NDInsight session.
 - **The board's full description:** `RetroTerm/docs/spec/TDV2200/TDV2200-GRAPHIC-OPTION-TD720.md`.
 
+Added by retroterm-ibm (2026-12-05, from the board ROM and the captures):
+
+- The end bytes after the identify text are CR after reset, and can be set by `ESC " 17;a;b l`
+  (ROM 03EB). retroterm-ibm asks that the string bytes are re-checked in the ROM before they are
+  coded.
+- `ESC " 5;1 h` sets ROM flag F09F (coordinates as board dots).
+- ESC FF erases the picture and, per the RetroCore run, the text screen too.
+- ESC ENQ answers a status byte (35h text mode / 31h graphics mode), then x and y as two Tektronix
+  bytes each, then CR. With `5;1 h` on, the position is in dots. Whether BG sends ESC ENQ or GIN
+  during a chart: not seen in the captures (**NOT VALIDATED** that it never does).
+
 These are requirements on ndterm's TDV 2200 graphics, and are already listed in
 `spec-tektronix-library-needs.md`: the identify reply, the ESC " commands, the 720x336 board picture.
 
@@ -130,6 +141,9 @@ All in `NDInsight/Installation/Software/ND-210793/captures/2026-12-05/` (checked
   `ex05-ex06.raw.bin`), and xterm's Tektronix 4014 window drawing each of them
   (`xterm-ex0*-raw.png`). These are the first test for ndterm's C code. Feed the stream, then compare the picture.
 - **The whole process,** fetch to chart, for all three charts: `bg-charts-process.gif` and `frames/`.
+- **RetroTerm's test server** plays BG chart streams through any terminal (menu 5, entries N, P, L):
+  `RetroTerm/src/tests/RetroTerm.TestServer/App/Data/notis-bg-car-sales.bin`,
+  `notis-bg-animal-farm-pie.bin` and `notis-bg-smoothed-curve-line.bin` (files checked present).
 
 ## 7. The test in sintranx (when ndterm's TDV 2200 graphics are done)
 
