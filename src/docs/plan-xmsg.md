@@ -49,7 +49,8 @@ nd-lang `docs/measurements/xmsg-first-functions-2026-12-04.md`. Every call came 
 | XFSND with XFSEC + XFROU + XFRRO (T 023014B), A 0, X the own port | T 1, A 1, D kept, X not fixed (0 once, kept once); the letter goes to the local XROUT (probe MONXE) |
 | XFRCV of XROUT's answer | T 2 (XMROU), A 020000B \| port << 7 \| random part (the sender's own port), D the letter's own id, X its length; there at the next call (MONXE) |
 | XFRCV with XFWAK (T 040015B, D 1777B, X 1) with a message waiting | received as with no option: T 2, A 021666B, D 161610B, X 132B (MONXE F, 2026-12-05) |
-| XFRCV on an empty port, no option or XFWAK | T 0, A 0, D and X as loaded, back at once; XFWAK sets the port's wake-up bit (MONXF, MONXG) |
+| XFRCV on an empty port, no option or XFWAK | T 0, A D X as loaded, back at once (MONXK, MONXL, MONXM, MONXN); XFWAK sets the port's wake-up bit (guide) |
+| XFSND (no option) from port P2 to the magic number of P1, then XFRCV on P1 | XFSND T 1, A 1, D X as loaded; the receive, with or without XFWAK: T 1, A 020000B \| 10B << 7 \| random, D the id, X the length (MONXK, MONXL) |
 | The random part of a magic number | ZRAND seeded, whenever its seed is 0, from SINTRAN cell 004137B = ATIM2, the low word of ATIME, the 20 ms clock since the system start (L07 SYMBOL-1-LIST, NPL MP-P2-2 ENT13); consecutive ports got 071B/146B, 066B/107B (ndmonlib BUGS M58, fixed) |
 
 The 2026-12-05 numbers are in nd-lang `docs/measurements/xmsg-receive-wake-2026-12-05.md`.
@@ -119,8 +120,10 @@ neither measured nor in the door (the door stops it by name like every function 
 Open defects with it: ndmonlib BUGS **M59** (what the kernel core does not have measured: MESAD and
 RPORT values, port and message choice, XFM2P 2 vs 3, errors per wrong argument, buffer space, the
 displacement after XFRCV; XFWTF+XFWAK; a send to a port with the wake-up bit; 135B WaitForRestart;
-ESCAPE while waiting; the second port to first port message of MONXF/MONXG case L) and **M65**
-(XFRCV of an empty port: A 0 in MONXF, A as loaded (7) in MONXJ case O).
+ESCAPE while waiting; the system number, which gates XFP2M and XFSND with a magic number - section 8).
+M65 is fixed and case L settled (ndmonlib 677011a, nd-lang `docs/measurements/xmsg-second-port-2026-12-05.md`):
+an empty XFRCV leaves A D X as loaded, with or without XFWAK, and a message from a program's second
+port to its first arrives there; MONXE, MONXF and MONXG had received on port 0 by a probe fault.
 
 ## 4. Which functions NOTIS-DS-NO-D04 calls first
 
