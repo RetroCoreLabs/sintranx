@@ -224,3 +224,11 @@ Later (backfill): real segments, RT descriptions, RT-LOADER, MON 167B/212B, from
 (NDInsight re/command-processor/, carving started 2026-12-03) and lane-2 measurements (the six listed by
 the research: LIST-REENTRANT, a DUMP/LIST/DELETE cycle, two users at once, name clashes, warm/cold start,
 ND-500 standard domains). Open: whether nd100x can map one page into several CPUs.
+
+## NOTIS-BG graphics test (owner, 2026-12-05) - when ndterm's TDV 2200 graphics are done
+
+Come back to this as soon as the ndterm session reports that its C terminal library
+(RetroTermWeb) supports TDV 2200 Tektronix graphics (the TD720 board). Then: run NOTIS-BG C04's
+example charts inside sintranx and test them, following
+[notis-bg-graphics-test.md](notis-bg-graphics-test.md): the library test against the xterm byte
+streams first, then the install, the run, the comparison with the D102 captures, and an MCP test.
