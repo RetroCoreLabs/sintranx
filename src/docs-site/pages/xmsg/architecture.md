@@ -1,3 +1,4 @@
+<!-- nav: 2 -->
 # Architecture
 
 ![XMSG in sintranx - who talks to whom](images/xmsg-architecture.svg)

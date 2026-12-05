@@ -1,3 +1,4 @@
+<!-- nav: 6 -->
 # XMP library routines
 
 PLANC programs (the chat, XECHO, XPING) do not call MON 200B themselves: they call the routines of

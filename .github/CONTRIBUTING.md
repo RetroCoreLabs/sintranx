@@ -52,6 +52,24 @@ temporary root, drives each chapter over the MCP server and writes the PNG files
   state, so the tour (and any script) can reach it. A screen the tour cannot reach is listed in the
   plan as "MCP tool needed".
 
+## The documentation site
+
+The site (MkDocs Material, published at https://retrocorelabs.github.io/sintranx/) is put together
+from `src/docs-site/pages/`, every tracked file of `src/docs/`, and two generated parts: the XMSG API
+reference (from the ndmonlib submodule's YAML, handler and header) and the XMSG pictures. The page tree
+is generated too, from the files git tracks. One command regenerates all of it, from the repository
+root:
+
+```
+pip install -r src/docs-site/requirements.txt
+python3 src/docs-site/build_site.py /tmp/sintranx-site
+mkdocs build --strict -f /tmp/sintranx-site/mkdocs.yml -d /tmp/sintranx-site/site
+```
+
+The build folder must be outside the checkout. A new page in `src/docs-site/pages/xmsg/` puts
+`<!-- nav: N -->` on its first line to choose its place in the tree. CI (`.github/workflows/docs.yml`)
+runs the same three steps with `--strict` on every push.
+
 ## What gets a change sent back
 
 - A test that tolerates failures, or a test skipped to make the run green.

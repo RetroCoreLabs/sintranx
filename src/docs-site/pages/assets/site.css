@@ -3,3 +3,24 @@
 .md-typeset table:not([class]) { font-size: .72rem; }
 .md-typeset img[src$=".svg"] { width: 100%; height: auto; background: #ffffff; border-radius: 12px; }
 .md-header__button.md-logo .md-icon svg, .md-header__button.md-logo img { height: 1.6rem; width: auto; }
+
+/* Contrast (WCAG AA 4.5:1, repo-standards check-contrast.js): Material's teal 500 is 3.8:1 with
+ * white and on white. Teal 800 for the header and links in light; a light teal for links in dark. */
+:root, [data-md-color-scheme="default"] {
+  --md-primary-fg-color: #00695C;
+  --md-primary-fg-color--light: #00796B;
+  --md-primary-fg-color--dark: #004D40;
+  --md-typeset-a-color: #00695C;
+  --md-accent-fg-color: #BF360C;
+}
+[data-md-color-scheme="slate"] {
+  --md-primary-fg-color: #00695C;
+  --md-primary-fg-color--dark: #004D40;
+  --md-typeset-a-color: #80CBC4;
+  --md-accent-fg-color: #FFB74D;
+}
+.md-nav__link--active, .md-nav__item .md-nav__link--active { color: var(--md-typeset-a-color); }
+.md-search-result__meta { color: rgba(0, 0, 0, .72); }
+[data-md-color-scheme="slate"] .md-search-result__meta { color: rgba(255, 255, 255, .78); }
+.md-footer-meta, .md-copyright, .md-copyright__highlight { color: rgba(255, 255, 255, .78); }
+.md-footer-meta a { color: rgba(255, 255, 255, .9); }

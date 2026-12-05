@@ -14,6 +14,7 @@
 Only files git tracks are copied, so an untracked note in the working tree never reaches the
 site (and the strict build in CI sees the same files as here).
 """
+import re
 import shutil
 import subprocess
 import sys
@@ -60,8 +61,52 @@ def main():
     subprocess.run([py, str(HERE / "gen_xmsg_api.py"), str(ROOT / "src/external/ndmonlib"),
                     str(docs / "xmsg" / "api-200B.md")], check=True)
     subprocess.run([py, str(HERE / "make_xmsg_svgs.py"), str(docs / "xmsg" / "images")], check=True)
-    (out / "mkdocs.yml").write_text("INHERIT: %s\ndocs_dir: docs\n" % (HERE / "mkdocs.yml"), encoding="utf-8")
+    nav = make_nav(docs)
+    (out / "mkdocs.yml").write_text("INHERIT: %s\ndocs_dir: docs\nnav:\n%s" % (HERE / "mkdocs.yml", nav),
+                                    encoding="utf-8")
     print("build_site: %d site pages, %d sintranx docs files -> %s" % (n_pages, n_docs, out))
+
+
+def page_title(path):
+    """The first '# ' heading of a page, or its file name."""
+    for line in path.read_text(encoding="utf-8", errors="replace").splitlines():
+        if line.startswith("# "):
+            return line[2:].strip()
+    return path.stem
+
+
+def nav_order(path):
+    """The number in a '<!-- nav: N -->' first line; pages without one come after, by title."""
+    first = path.read_text(encoding="utf-8", errors="replace").split("\n", 1)[0]
+    m = re.match(r"<!-- nav: (\d+) -->", first)
+    return int(m.group(1)) if m else 1000
+
+
+def entries(docs, folder, indent):
+    """One nav line per Markdown page in <docs>/<folder>, index or README first, then by order."""
+    base = docs / folder
+    pages = sorted(base.glob("*.md"), key=lambda p: (p.name not in ("index.md", "README.md"),
+                                                     nav_order(p), page_title(p).lower()))
+    lines = []
+    for p in pages:
+        rel = p.relative_to(docs).as_posix()
+        lines.append('%s- "%s": %s' % (indent, page_title(p).replace('"', "'"), rel))
+    return lines
+
+
+def make_nav(docs):
+    """The whole page tree, from the files that were copied (git-tracked) and generated."""
+    lines = ['  - Home: index.md', '  - Screenshots: screenshots.md', '  - XMSG:']
+    lines += entries(docs, "xmsg", "      ")
+    lines += ['  - sintranx:', '      - "sintranx in brief": sintranx/index.md']
+    lines += ['      - User guide:'] + entries(docs, "sintranx/docs/guide", "          ")
+    lines += ['      - Design, plans and defects:'] + entries(docs, "sintranx/docs", "          ")
+    for sub in sorted(p for p in (docs / "sintranx/docs").iterdir() if p.is_dir() and p.name != "guide"):
+        found = entries(docs, "sintranx/docs/" + sub.name, "              ")
+        if found:
+            lines += ['          - "%s":' % sub.name] + found
+    lines.append('  - Source on GitHub: https://github.com/RetroCoreLabs/sintranx')
+    return "\n".join(lines) + "\n"
 
 
 if __name__ == "__main__":

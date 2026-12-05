@@ -1,3 +1,4 @@
+<!-- nav: 8 -->
 # Network - HDLC and Ethernet
 
 XMSG was made for networks: the same XFSND reaches a port on another machine when the magic number

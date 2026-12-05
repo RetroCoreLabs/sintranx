@@ -1,3 +1,4 @@
+<!-- nav: 7 -->
 # Alignment with RetroIO and NDInsight
 
 Three descriptions of XMSG exist in the RetroCore Labs repositories:

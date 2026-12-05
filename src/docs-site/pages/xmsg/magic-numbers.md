@@ -1,3 +1,4 @@
+<!-- nav: 3 -->
 # Ports and magic numbers
 
 ## A port inside its program

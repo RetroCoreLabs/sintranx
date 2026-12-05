@@ -27,6 +27,10 @@ Planned for the first phase; see [Status](#status) for what works today.
 - **Use the SINTRAN file commands** (LIST-FILES, DELETE-FILE) on a host folder mapped as a SINTRAN directory.
 - **Later:** several windows and users at once, logins over TCP, RT programs as services.
 
+![sintranx with three consoles, the N500 window of WINDOW.DOM, the drawing demo and the task manager open at once; the task manager lists QED-1644L.PROG as an ND-100 program and WINDOW.DOM as an ND-500 program.](src/docs/images/sintranx-overview.png)
+
+More pictures, one per feature: the [Screenshots page](https://retrocorelabs.github.io/sintranx/screenshots/) of the documentation site, or the folders [src/docs/guide/images](src/docs/guide/images) and [src/docs/images](src/docs/images).
+
 ## How it is built
 
 ![sintranx: desktop, shell, programs on emulated CPUs, the kernel thread, ndmonlib and the SINTRAN root](src/docs/images/sintranx-system.png)

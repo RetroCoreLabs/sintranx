@@ -1,3 +1,4 @@
+<!-- nav: 4 -->
 # How messages flow
 
 ## One message, start to end

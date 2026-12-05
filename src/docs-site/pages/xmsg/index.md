@@ -1,3 +1,4 @@
+<!-- nav: 1 -->
 # What XMSG is
 
 XMSG is how programs on a SINTRAN III machine send each other messages - on the same machine, or

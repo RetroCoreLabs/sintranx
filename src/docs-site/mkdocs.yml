@@ -75,25 +75,4 @@ extra:
     - icon: fontawesome/brands/github
       link: https://github.com/RetroCoreLabs/sintranx
 
-not_in_nav: |
-  /sintranx/docs/**
-
-nav:
-  - Home: index.md
-  - XMSG:
-      - What XMSG is: xmsg/index.md
-      - Architecture: xmsg/architecture.md
-      - Ports and magic numbers: xmsg/magic-numbers.md
-      - How messages flow: xmsg/flows.md
-      - API reference (MON 200B): xmsg/api-200B.md
-      - XMP library routines: xmsg/xmp-library.md
-      - Alignment with RetroIO and NDInsight: xmsg/alignment.md
-      - Network - HDLC and Ethernet: xmsg/network.md
-  - sintranx:
-      - Overview: sintranx/index.md
-      - User guide: sintranx/docs/guide/README.md
-      - OS design: sintranx/docs/os-design.md
-      - XMSG plan: sintranx/docs/plan-xmsg.md
-      - Plan: sintranx/docs/PLAN.md
-      - Defects: sintranx/docs/BUGS.md
-  - Source on GitHub: https://github.com/RetroCoreLabs/sintranx
+# nav: written by build_site.py into the assembled mkdocs.yml, from the files git tracks (see there).
