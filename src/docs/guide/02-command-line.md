@@ -35,7 +35,9 @@ the two keyboard windows.
 ## Copy and paste
 
 Drag with the left mouse button to mark text; it goes to the clipboard when the button comes up
-(Ctrl+Shift+C copies it again). The middle button or Ctrl+Shift+V pastes it as if it were typed:
-each line end is a RETURN, so pasted lines run one after another. Ctrl+C and Ctrl+V alone still
-go to the program. (No picture yet: it needs MCP tools for marking text and the clipboard, see the
+(Ctrl+Shift+C copies it again). The middle button, Ctrl+Shift+V or Shift+Insert pastes it as if
+it were typed: each line end is a RETURN, so pasted lines run one after another; the Norwegian
+letters go in as your terminal's keyboard sends them; a long text is not cut off but goes in as
+the program reads it. Shift+Insert sends your own key instead when you have put one on it in the
+key map. Ctrl+C and Ctrl+V alone still go to the program. (No picture yet: it needs MCP tools for marking text and the clipboard, see the
 plan.)

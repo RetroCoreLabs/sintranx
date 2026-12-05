@@ -257,6 +257,21 @@ static void test_mcp_terminal_tools(void)
                out, sizeof out) == 200);
     CHECK(strstr(out, "unknown key name") != NULL);
 
+    /* paste: as the window's clipboard paste; the Norwegian AE and AA come as [ and ]. */
+    memset(out, 0, sizeof out);
+    CHECK(post(fd, "/mcp",
+               "{\"jsonrpc\":\"2.0\",\"id\":9,\"method\":\"tools/call\",\"params\":{\"name\":"
+               "\"terminal_send\",\"arguments\":{\"terminal\":3,\"paste\":\"P\\u00c6\\u00c5Q\"}}}",
+               out, sizeof out) == 200);
+    CHECK(strstr(out, "\"text\":\"sent\"") != NULL);
+    memset(out, 0, sizeof out);
+    CHECK(post(fd, "/mcp",
+               "{\"jsonrpc\":\"2.0\",\"id\":10,\"method\":\"tools/call\",\"params\":{\"name\":"
+               "\"terminal_waitfor\",\"arguments\":{\"terminal\":3,\"text\":\"P[]Q\","
+               "\"timeout_ms\":10000}}}",
+               out, sizeof out) == 200);
+    CHECK(strstr(out, "\"text\":\"found") != NULL);
+
     (void)close(fd);
     sx_console_close(c);
     SDL_WaitThread(t, NULL);

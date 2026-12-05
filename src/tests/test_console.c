@@ -646,6 +646,47 @@ static void test_console_paste(void)
     sx_console_destroy(c);
 }
 
+/* A paste longer than the key ring (SX_CONSOLE_KEYS) is not cut off: what does not fit waits
+ * and goes into the ring as the program reads, in order, every byte; a Norwegian letter at
+ * the far end still comes as its 7-bit code. */
+static void test_console_paste_long(void)
+{
+    SxConsole *c = sx_console_create();
+    enum { N = 3 * SX_CONSOLE_KEYS + 7 };
+    static char text[N + 3];
+    for (int i = 0; i < N; i++)
+    {
+        text[i] = (char)('a' + (i % 26));
+    }
+    text[N] = '\xc3'; /* AE, U+00C6 */
+    text[N + 1] = '\x86';
+    text[N + 2] = 0;
+    CHECK(sx_console_paste(c, text, (size_t)N + 2u) == (size_t)N + 1u);
+    CHECK(sx_console_peek_keys(c, NULL, 0) == SX_CONSOLE_KEYS);
+    int got = 0;
+    int in_order = 1;
+    int key;
+    while ((key = sx_console_poll_key(c)) >= 0)
+    {
+        const int want = (got < N) ? ('a' + (got % 26)) : '[';
+        if (key != want)
+        {
+            in_order = 0;
+        }
+        got++;
+    }
+    CHECK(got == N + 1 && in_order == 1);
+    /* the blocking read takes the rest the same way */
+    CHECK(sx_console_paste(c, text, (size_t)SX_CONSOLE_KEYS + 5u) == (size_t)SX_CONSOLE_KEYS + 5u);
+    got = 0;
+    while (got < SX_CONSOLE_KEYS + 5 && sx_console_read_key(c) == 'a' + (got % 26))
+    {
+        got++;
+    }
+    CHECK(got == SX_CONSOLE_KEYS + 5 && sx_console_peek_keys(c, NULL, 0) == 0);
+    sx_console_destroy(c);
+}
+
 /* Every byte written is kept, as written (parity bit and control codes too), in the order
  * written, so a reader can take the bytes since a count it saw before
  * (sx_console_output_since). The oldest go when more than SX_CONSOLE_OUTPUT_KEEP are kept. */
@@ -702,6 +743,7 @@ const TestCase console_tests[] = {
     {"console_plain_keymap", test_console_plain_keymap},
     {"console_selection", test_console_selection},
     {"console_paste", test_console_paste},
+    {"console_paste_long", test_console_paste_long},
     {"console_pixels", test_console_pixels},
     {"console_keys_in_order", test_console_keys_in_order},
     {"console_full_buffer_loses_key", test_console_full_buffer_loses_key},

@@ -47,7 +47,35 @@ struct SxConsole
     void *output_ctx;
     char *log;          /* sx_console_output_since: the last SX_CONSOLE_OUTPUT_KEEP bytes written */
     uint64_t log_total; /* every byte written; log[i % KEEP] holds byte number i */
+    uint8_t *paste;     /* sx_console_paste: the bytes that did not fit in the key ring yet */
+    size_t paste_len;   /* bytes in paste */
+    size_t paste_pos;   /* paste[paste_pos] is the next one to go into the ring */
 };
+
+/* Move waiting pasted bytes into the key ring while it has room (sx_console_paste). Called with
+ * the lock held, after a key was taken and after a paste. */
+static void paste_refill(SxConsole *c)
+{
+    bool moved = false;
+    while (c->paste_pos < c->paste_len && c->count < SX_CONSOLE_KEYS && !c->closed)
+    {
+        c->keys[(c->head + c->count) % SX_CONSOLE_KEYS] = c->paste[c->paste_pos];
+        c->count++;
+        c->paste_pos++;
+        moved = true;
+    }
+    if (c->paste_pos >= c->paste_len && c->paste != NULL)
+    {
+        free(c->paste);
+        c->paste = NULL;
+        c->paste_len = 0;
+        c->paste_pos = 0;
+    }
+    if (moved)
+    {
+        SDL_BroadcastCondition(c->key_ready);
+    }
+}
 
 /* Put bytes into the key ring, all or none. Called with the lock held. */
 static int ring_put_bytes(SxConsole *c, const uint8_t *bytes, size_t len)
@@ -125,6 +153,7 @@ void sx_console_destroy(SxConsole *c)
     }
     rt_term_destroy(c->term);
     free(c->log);
+    free(c->paste);
     if (c->key_ready != NULL)
     {
         SDL_DestroyCondition(c->key_ready);
@@ -537,6 +566,7 @@ static int take_key(SxConsole *c)
     int key = c->keys[c->head];
     c->head = (c->head + 1) % SX_CONSOLE_KEYS;
     c->count--;
+    paste_refill(c); /* a long paste goes on as the program reads */
     return key;
 }
 
@@ -1028,12 +1058,37 @@ size_t sx_console_paste(SxConsole *c, const char *utf8, size_t length)
              * the C# RetroTerm paste LF unchanged; this differs on purpose (owner, 2026-12-04). */
             b = '\r';
         }
-        if (sx_console_put_key(c, b) != 0)
-        {
-            break; /* the key ring is full: the rest is left out */
-        }
+        bytes[put] = b; /* put <= i: the kept bytes are packed in place */
         put++;
     }
+    /* Into the waiting queue behind any earlier paste; paste_refill moves into the key ring
+     * what fits now and the rest as the program takes keys, so nothing is cut off. */
+    SDL_LockMutex(c->lock);
+    if (c->closed || put == 0)
+    {
+        SDL_UnlockMutex(c->lock);
+        free(bytes);
+        return 0;
+    }
+    const size_t left = c->paste_len - c->paste_pos;
+    uint8_t *queue = malloc(left + put);
+    if (queue == NULL)
+    {
+        SDL_UnlockMutex(c->lock);
+        free(bytes);
+        return 0;
+    }
+    if (left > 0)
+    {
+        memcpy(queue, c->paste + c->paste_pos, left);
+    }
+    memcpy(queue + left, bytes, put);
+    free(c->paste);
+    c->paste = queue;
+    c->paste_len = left + put;
+    c->paste_pos = 0;
+    paste_refill(c);
+    SDL_UnlockMutex(c->lock);
     free(bytes);
     return put;
 }

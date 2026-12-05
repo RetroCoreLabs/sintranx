@@ -221,8 +221,11 @@ static const ToolInfo TOOLS[] = {
      "Type into a terminal: the text as keys (use \\r for RETURN), then the named keys "
      "(UP, DOWN, LEFT, RIGHT, HOME, END, DELETE, RETURN, ESCAPE, BACKSPACE, TAB, or any key "
      "of the TDV 2200 by its Norwegian or English name: MERK, FELT, SLUTT, HELP, P1 ...; "
-     "at the @ prompt a key of several bytes does nothing).",
+     "at the @ prompt a key of several bytes does nothing). paste: text pasted first, as "
+     "Ctrl+Shift+V or Shift+Insert paste the clipboard (the user's language: Norwegian AE OE AA "
+     "as [ \\\\ ], every line end as RETURN, a long text fed as the program reads).",
      "{\"type\":\"object\",\"properties\":{\"terminal\":{\"type\":\"integer\"},"
+     "\"paste\":{\"type\":\"string\"},"
      "\"text\":{\"type\":\"string\"},\"keys\":{\"type\":\"array\",\"items\":{\"type\":"
      "\"string\"}}},\"required\":[\"terminal\"]}"},
     {"terminal_settle",
@@ -467,6 +470,13 @@ static cJSON *tool_output(SxConsole *con, const cJSON *args)
 
 static cJSON *tool_send(SxConsole *con, const cJSON *args)
 {
+    /* paste: the same way as the clipboard paste of the window (sx_console_paste). */
+    const cJSON *paste = cJSON_GetObjectItemCaseSensitive(args, "paste");
+    if (cJSON_IsString(paste) && paste->valuestring[0] != 0 &&
+        sx_console_paste(con, paste->valuestring, strlen(paste->valuestring)) == 0)
+    {
+        return text_result("the terminal took nothing of the paste (closed)", true);
+    }
     const cJSON *text = cJSON_GetObjectItemCaseSensitive(args, "text");
     if (cJSON_IsString(text))
     {

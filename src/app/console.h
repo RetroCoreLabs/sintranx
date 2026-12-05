@@ -421,11 +421,13 @@ size_t sx_console_selection_text(SxConsole *c, char *out, size_t cap);
  *        each character as rt_keys_text gives it for the console's language and model (the
  *        Norwegian AE OE AA as [ \ ]), every line end (LF, CR LF, CR) as one CR, the byte
  *        RETURN sends (the @ prompt ignores LF). A byte with bit 7 is not sent
- *        (a 7-bit line). Text that does not fit in the key ring is left out from there.
+ *        (a 7-bit line). Text that does not fit in the key ring waits in the console and
+ *        goes into the ring as the program takes keys, in order; nothing is cut off.
  * @param c      The console.
  * @param utf8   The text.
  * @param length Its bytes.
- * @return How many bytes went in; 0 for a NULL pointer.
+ * @return How many bytes were taken (in the ring or waiting); 0 for a NULL pointer, a
+ *         closed console or text that gives no byte.
  */
 size_t sx_console_paste(SxConsole *c, const char *utf8, size_t length);
 

@@ -2756,6 +2756,21 @@ static void terminal_key(SxWm *wm, const SDL_KeyboardEvent *k, int b)
         return;
     }
     const int host = sdl_host_key(k->key);
+    /* Shift+Insert pastes too (owner, 2026-12-05), unless the user's key map has a key of its
+     * own in the Shift+Insert slot: then that key is sent, as the map says. */
+    if (k->key == SDLK_INSERT &&
+        (k->mod & (SDL_KMOD_SHIFT | SDL_KMOD_CTRL | SDL_KMOD_ALT | SDL_KMOD_GUI)) ==
+            (k->mod & SDL_KMOD_SHIFT) &&
+        (k->mod & SDL_KMOD_SHIFT) != 0)
+    {
+        RtKeymap map;
+        sx_console_keymap(t->con, &map);
+        if (rt_keymap_plain(&map, host, RT_MOD_SHIFT) == RT_KEYMAP_DEFAULT)
+        {
+            terminal_paste(t);
+            return;
+        }
+    }
     const int rc = sx_console_host_key(t->con, host, sdl_host_mods(k->mod), b);
     if (rc == 1 && b >= 0 && ((k->mod & SDL_KMOD_CTRL) != 0))
     {
