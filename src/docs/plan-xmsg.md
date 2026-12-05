@@ -72,6 +72,56 @@ have none. nd-lang `docs/measurements/xmsg-xroute-letter-2026-12-04.md`.
 - When a program is back at the @ prompt, sintranx disconnects its XMSG task on the kernel thread
   (`run.c`, `xmsg_end_call` -> `mon_xmsg_session_end`), as SINTRAN III does (section 1).
 
+## 3a. Every XMSG function and where it stands
+
+The user functions and XROUT services are the ones the SINTRAN III Communication Guide ND-60.134.2
+lists (NDInsight `Reference-Manuals/`, contents pages 10-11, sections 4.3 and 4.4.2); the numbers are
+from `XMSG-VALUES-L.SYMB` (section 1). State is ndmonlib's MON 200B door
+(`src/handlers/mon_200B_XMSGFunction.c`) and XROUT task (`src/support/mon_xrout.c`) as pinned now.
+"Built" = answered as measured on lane 2; "stops" = the program is halted by name; "not looked at" =
+neither measured nor in the door (the door stops it by name like every function it does not know).
+
+| No. | Function | Guide | State |
+|---|---|---|---|
+| 0 | XFDUM | appendix A | built (no option bits; with one: stops) |
+| 1 | XFDCT disconnect | 4.3.1.5 | measured (T 1, A 0, MONXA N), **not in the door: stops** |
+| 2 | XFGET reserve buffer | 4.3.2.1 | built |
+| 3 | XFREL release | 4.3.2.3 | built (a message not the program's: stops) |
+| 4 | XFRHD read header | 4.3.2.7 | built, also A -1 (current message) |
+| 5 | XFWHD write header | 4.3.2.5 | kernel core only; door stops |
+| 6 | XFREA read | 4.3.2.6 | built |
+| 7 | XFWRI write | 4.3.2.4 | built, with and without XFRES |
+| 8 | XFSCM set current message | 4.3.2.13 | not looked at |
+| 9 | XFMST message status | 4.3.2.12 | built for an own XFGET buffer; of a received message: stops |
+| 10 | XFOPN open port | 4.3.1.1 | built without options; XFPRM (permanent port): not looked at |
+| 11 | XFCLS close port | 4.3.1.2 | built: a port, -1, -2 (no permanent ports, so -1 = -2); a port of another program: stops |
+| 12 | XFSND send | 4.3.2.8 | only the letter to XROUT (XFSEC+XFROU+XFRRO, A 0) built; send to own port measured (MONXA), not in the door; every other form stops |
+| 13 | XFRCV receive | 4.3.2.10 | built: no option, XFWAK, XFWTF alone (wait on the program's thread); XFWTF+XFWAK: stops; sender port >= 100B: stops |
+| 14 | XFPST port status | 4.3.1.3 | not looked at |
+| 15 | XFGST general status | 4.3.1.4 | not looked at |
+| 16-22 | XFSIN, XFSRL, XFABR, XFABW, XFMLK, XFMUL, XFM2P | not in the guide's user list | not looked at (XFM2P in the kernel core only) |
+| 23 | XFP2M port to magic | appendix A | measured (MONXA), kernel core, **not in the door: stops** |
+| 24-29 | XFRIN, XFCRD, XFSTD, XFDIB, XFRIB, XFWIB | 4.3.3 (XFDIB, XFRIB/XFWIB) | not looked at |
+| 30 | XFPRV | - | not looked at |
+| 31 | XFRTN return message | 4.3.2.9 | not looked at |
+| 32 | XFRRH receive and read | 4.3.2.11 | not looked at |
+| 33 | XFDUB define user buffer | 4.3.2.2 | not looked at |
+| 34-47 | XFWDF ... XFGSM | not in the guide's user list | not looked at |
+
+| XROUT service | Guide | State |
+|---|---|---|
+| XSLET send letter | 4.4.2.4 | built for a name nobody holds (answer XRUNN); a held name: stops |
+| XSNAM name a port | 4.4.2.1 | not built (stops) |
+| XSCRS, XSNSP, XSNUL, XSGNM, XSGNI, XSCNM, XSREM, XSGMG, XSCMG | 4.4.2.2-4.4.2.11 | not looked at |
+| XSDRN, XSDMC, XSGMC, XSLKI | 4.4.2.12-4.4.2.15 | network: after one machine |
+| XSTIN, XSTCL, XSDTC (trace) | 4.4.2.16-4.4.2.18 | not looked at |
+
+Open defects with it: ndmonlib BUGS **M59** (what the kernel core does not have measured: MESAD and
+RPORT values, port and message choice, XFM2P 2 vs 3, errors per wrong argument, buffer space, the
+displacement after XFRCV; XFWTF+XFWAK; a send to a port with the wake-up bit; 135B WaitForRestart;
+ESCAPE while waiting; the second port to first port message of MONXF/MONXG case L) and **M65**
+(XFRCV of an empty port: A 0 in MONXF, A as loaded (7) in MONXJ case O).
+
 ## 4. Which functions NOTIS-DS-NO-D04 calls first
 
 From the monitor-call log of a headless sintranx run (MON-LOG), root of its own, the three installer
@@ -163,17 +213,15 @@ One machine first: ports and messages between programs on sintranx's kernel thre
 
 - Which programs hold lane 2's ports 1, 2 and 6 (no name; LIST-PORTS and LIST-TASKS do not exist
   in XMSG 210373M). Port 3 is `*XM-FIDO`, 4 and 5 `*BOPCOM-CONTROL` and `*BOPCOM-DATA`.
-- Which program serves `*UEXPM`. What is known: the COSMOS Network Monitor Operators Guide
-  ND-30.067.1 (NDInsight `Operations/Cosmos/`, figure 2) shows `*UEXPM` beside `*DSSERV` on a system;
-  `UEXPM` is an entry of the User Environment library SSYLIB (NDInsight
-  `Developer/Workflow/LINK-LIBRARY-NAME-INDEX.md`); NOTIS-DS D needs User Environment B or later
-  (`Installation/Software/NOTIS-FAMILY-INSTALL-GUIDE.md`, from its PI ND-210691-A2); User
-  Environment (ND-210518) has one server RT program, UEXPS, "UE Profile Server", started by
-  `UE-FUNC START-PROFILE-MANAGER` (`Operations/SINTRAN/USER-ENVIRONMENT-GUIDE.md`). That UEXPS
-  registers the name `*UEXPM` (UE XMSG Profile Manager) fits the names but is NOT stated in any
-  source read; the User Environment Reference Manual ND-60.194 is not in NDInsight. To settle it:
-  install User Environment on lane 2, start UEXPS, and list the names (XMSG-COMMAND LIST-NAMES).
-  Lane 2 has no User Environment and no `*UEXPM`.
+- `*UEXPM` is held by UEXPS, User Environment's profile server (RT program,
+  `(USER-ENVIRONMENT)UE-PSERVER-C02:PROG`), on port 9: User Environment C02 installed on a copy of the
+  lane-2 pack, `UE-FUNC-C START`, then XMSG-COMMAND `LIST-NAMES,,` (nd-lang
+  `docs/measurements/user-environment-lane2-2026-12-05.md`). NOTIS-DS-NO-D04 on that pack: logged in
+  at the plain SINTRAN log-in it prints `You must be logged in thru User Environment to use NOTIS-DS.`;
+  logged in through the UE log-in form it prints `000056B: No such file name` (its database was not
+  installed). Open: the XSNAM letter UEXPS sends and what NOTIS-DS asks `*UEXPM` (no XMSG trace taken);
+  UEXPS in sintranx - it is an RT program started with `RT UEXPS` by `UE-FUNC-C START`, and it was not
+  tried in sintranx in this round.
 - The local system number sintranx should have (lane 2: 100); until it is settled, no function that
   gives a program a magic number (XFP2M) is open. Whether the 020000B in the hashed magic number
   depends on it is not known.
