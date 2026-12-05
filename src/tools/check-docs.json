@@ -1,5 +1,11 @@
 {
   "_readme": ["Waivers for src/tools/check-docs.py (copied from RetroCoreLabs/repo-standards). Every waiver needs a reason."],
   "app_folders": [],
-  "waivers": []
+  "waivers": [
+    {
+      "files": ["src/docs-site/pages/"],
+      "checks": ["LINK"],
+      "reason": "The docs site pages link to where build_site.py puts things in the assembled site (src/docs as sintranx/docs/, the generated XMSG API page), not to repository paths. Those links are checked instead by mkdocs build --strict in .github/workflows/docs.yml."
+    }
+  ]
 }

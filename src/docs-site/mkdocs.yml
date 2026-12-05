@@ -1,0 +1,99 @@
+# sintranx documentation site - MkDocs Material (the docs are guides and architecture, no
+# generated API in a .NET sense, so MkDocs; repo-standards DOCS-SITE.md section 1 rule 4).
+#
+# Shape B (generate into a build folder): build_site.py copies the hand-written pages of this
+# folder (pages/), the sintranx docs (src/docs/) and the generated pages (the XMSG API reference
+# from ndmonlib, the XMSG pictures) into <out>/docs, and writes <out>/mkdocs.yml, which INHERITs
+# this file. Nothing generated is committed.
+#
+#   pip install -r src/docs-site/requirements.txt
+#   python3 src/docs-site/build_site.py /tmp/sintranx-site      (from the repository root)
+#   mkdocs build --strict -f /tmp/sintranx-site/mkdocs.yml -d /tmp/sintranx-site/site
+#
+# CI: .github/workflows/docs.yml does the same and deploys to GitHub Pages.
+site_name: sintranx
+site_description: A modern SINTRAN III as one desktop program - and its XMSG message system
+site_url: https://retrocorelabs.github.io/sintranx/
+repo_url: https://github.com/RetroCoreLabs/sintranx
+repo_name: RetroCoreLabs/sintranx
+edit_uri: ""
+copyright: Copyright &copy; 2026 RetroCore Labs - GPL-2.0-only
+
+theme:
+  name: material
+  # The repository has no icon of its own yet (no src/assets/); Material's console glyph until
+  # the owner gives one.
+  icon:
+    logo: material/console
+    repo: fontawesome/brands/github
+  features:
+    - navigation.sections
+    - navigation.expand
+    - navigation.top
+    - navigation.indexes
+    - navigation.footer
+    - search.highlight
+    - search.suggest
+    - content.code.copy
+    - toc.follow
+  palette:
+    - media: "(prefers-color-scheme: light)"
+      scheme: default
+      primary: teal
+      accent: amber
+      toggle:
+        icon: material/weather-night
+        name: Dark mode
+    - media: "(prefers-color-scheme: dark)"
+      scheme: slate
+      primary: teal
+      accent: amber
+      toggle:
+        icon: material/weather-sunny
+        name: Light mode
+
+extra_css:
+  - assets/site.css
+
+plugins:
+  - search
+
+markdown_extensions:
+  - admonition
+  - attr_list
+  - md_in_html
+  - tables
+  - toc:
+      permalink: true
+  - pymdownx.details
+  - pymdownx.superfences
+  - pymdownx.highlight
+  - pymdownx.inlinehilite
+
+extra:
+  social:
+    - icon: fontawesome/brands/github
+      link: https://github.com/RetroCoreLabs/sintranx
+
+not_in_nav: |
+  /sintranx/docs/**
+
+nav:
+  - Home: index.md
+  - XMSG:
+      - What XMSG is: xmsg/index.md
+      - Architecture: xmsg/architecture.md
+      - Ports and magic numbers: xmsg/magic-numbers.md
+      - How messages flow: xmsg/flows.md
+      - API reference (MON 200B): xmsg/api-200B.md
+      - XMP library routines: xmsg/xmp-library.md
+      - Alignment with RetroIO and NDInsight: xmsg/alignment.md
+      - Network - HDLC and Ethernet: xmsg/network.md
+  - sintranx:
+      - Overview: sintranx/index.md
+      - User guide: sintranx/docs/guide/README.md
+      - OS design: sintranx/docs/os-design.md
+      - XMSG plan: sintranx/docs/plan-xmsg.md
+      - Plan: sintranx/docs/PLAN.md
+      - Defects: sintranx/docs/BUGS.md
+  - Source on GitHub: https://github.com/RetroCoreLabs/sintranx

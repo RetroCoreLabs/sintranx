@@ -1,0 +1,61 @@
+name: docs
+
+# The documentation site (src/docs-site): put together, built with --strict, and deployed to
+# GitHub Pages. The build runs on every push and pull request, so a broken page fails here. The
+# deploy runs only on master and only while the repository is public: GitHub Pages does not serve
+# a private repository on this plan, and the job would fail every time.
+
+on:
+  push:
+    branches: [master]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # only ndmonlib is read (the XMSG API reference is generated from it)
+          submodules: false
+      - name: The ndmonlib submodule
+        run: git submodule update --init --depth 1 src/external/ndmonlib
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install MkDocs Material
+        run: pip install -r src/docs-site/requirements.txt
+      - name: Put the site together
+        run: python3 src/docs-site/build_site.py "$RUNNER_TEMP/site"
+      - name: Build, strict
+        run: mkdocs build --strict -f "$RUNNER_TEMP/site/mkdocs.yml" -d "$RUNNER_TEMP/site/out"
+      - name: Check the generated pages
+        run: |
+          test -s "$RUNNER_TEMP/site/out/xmsg/api-200B/index.html"
+          test -s "$RUNNER_TEMP/site/out/xmsg/images/xmsg-architecture.svg"
+          grep -q 'github.com/RetroCoreLabs/sintranx' "$RUNNER_TEMP/site/out/index.html"
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: ${{ runner.temp }}/site/out
+
+  deploy:
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/master' && github.event.repository.private == false
+    needs: build
+    runs-on: ubuntu-22.04
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4
