@@ -21,10 +21,11 @@ copyright: Copyright &copy; 2026 RetroCore Labs - GPL-2.0-only
 
 theme:
   name: material
-  # The repository has no icon of its own yet (no src/assets/); Material's console glyph until
-  # the owner gives one.
+  # The repository's own icon (src/assets/, copied into docs/assets/ by build_site.py); its
+  # size in the header is set in assets/site.css, not by the file.
+  logo: assets/sintranx.svg
+  favicon: assets/sintranx.ico
   icon:
-    logo: material/console
     repo: fontawesome/brands/github
   features:
     - navigation.sections

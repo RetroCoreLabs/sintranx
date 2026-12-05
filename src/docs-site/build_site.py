@@ -57,6 +57,8 @@ def main():
     # the site's own pages: new ones count before their first commit (this folder is the site's)
     n_pages = copy_tracked("src/docs-site/pages", docs, others=True)
     n_docs = copy_tracked("src/docs", docs / "sintranx" / "docs")
+    # the repository icon (theme.logo and theme.favicon in mkdocs.yml)
+    copy_tracked("src/assets", docs / "assets", others=True)
     py = sys.executable
     subprocess.run([py, str(HERE / "gen_xmsg_api.py"), str(ROOT / "src/external/ndmonlib"),
                     str(docs / "xmsg" / "api-200B.md")], check=True)

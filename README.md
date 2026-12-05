@@ -1,4 +1,4 @@
-# sintranx
+# <img src="src/assets/sintranx.svg" alt="" width="40" height="40" align="top"> sintranx
 
 [![build](https://github.com/RetroCoreLabs/sintranx/actions/workflows/build.yml/badge.svg)](https://github.com/RetroCoreLabs/sintranx/actions/workflows/build.yml)
 [![release](https://img.shields.io/github/v/release/RetroCoreLabs/sintranx)](https://github.com/RetroCoreLabs/sintranx/releases)

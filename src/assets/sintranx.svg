@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64">
+  <title>sintranx</title>
+  <!-- A small terminal window with the SINTRAN III @ prompt and a cursor, in the documentation
+       site colours: teal 800 frame (#00695C), teal 900 title bar (#004D40), a teal 100 outline (#B2DFDB) so the window shows on the
+       teal site header, amber text (#FFB74D). -->
+  <rect x="2" y="6" width="60" height="52" rx="7" fill="#00695C"/>
+  <rect x="2" y="6" width="60" height="12" rx="7" fill="#004D40"/>
+  <rect x="2" y="12" width="60" height="6" fill="#004D40"/>
+  <rect x="3" y="7" width="58" height="50" rx="6" fill="none" stroke="#B2DFDB" stroke-width="2"/>
+  <circle cx="10" cy="12" r="2.2" fill="#FFB74D"/>
+  <circle cx="17" cy="12" r="2.2" fill="#80CBC4"/>
+  <circle cx="24" cy="12" r="2.2" fill="#80CBC4"/>
+  <rect x="6" y="21" width="52" height="33" rx="3" fill="#0B1F1C"/>
+  <text x="10" y="45" font-family="DejaVu Sans Mono, Consolas, monospace" font-size="24"
+        font-weight="bold" fill="#FFB74D">@</text>
+  <rect x="31" y="41" width="12" height="5" fill="#FFB74D"/>
+</svg>
