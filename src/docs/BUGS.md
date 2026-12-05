@@ -509,6 +509,11 @@ pass. What still differs, each a separate cause:
 2. **Commands not carried out**: LIST-RT-DESCRIPTION (all users, lane 2 `ILLEGAL PARAMETER`), and for
    RT/SYSTEM, who pass the class: RT, LIST-RT-PROGRAMS, LIST-RT-ACCOUNT, LIST-INITIAL-COMMANDS,
    GET-ERROR-DEVICE, LIST-SERVERS print `not in sintranx yet`.
+   Knock-on in fourth and fifth: where lane 2 asked OUTPUT FILE: (LIST-RT-PROGRAMS, LIST-INITIAL-COMMANDS,
+   LIST-SERVERS), sintranx did not ask, so the corpus's next line `TERMINAL` was taken as a command and
+   answered AMBIGUOUS COMMAND (fourth lines 03, 06, 09; fifth line 03). Checked 2026-12-05: bak_third..sixth
+   fail the same way at pins ndmonlib c7a50f7 / nd100x c5e7f7c and at 36dc9c5 / 76e4853; items 1 and 2
+   are the only differences, line by line.
 3. **fourth.corpus fault** - FIXED 2026-12-04: each OUTPUT FILE: question (LIST-RT-PROGRAMS,
    LIST-INITIAL-COMMANDS, LIST-SERVERS) is now answered on purpose with a `LINE TERMINAL` right after
    it, and `fourth.expected` was recorded again on lane 2 (13 lines). What is left in fourth is item 2

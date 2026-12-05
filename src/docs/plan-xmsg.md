@@ -1,8 +1,8 @@
 # Plan: XMSG in sintranx's kernel
 
-Next: re-run NOTIS-DS-NO-D04 (section 4) with ndmonlib 36dc9c5, which answers call 26 (XFRCV with
-XFWAK) in its unit test, and record the next blocker; then XFWTF, the wait on the program's thread
-(section 7).
+Next: call 27 of NOTIS-DS-NO-D04, XFRHD (T 4) with A 177777B, which ndmonlib 36dc9c5 stops by name
+(XMSG error -6, answer not measured): measure it on lane 2, then XFWTF, the wait on the program's
+thread (section 7).
 
 The owner, 2026-12-04: "start XMSG in the kernel now". NOTIS-DS-NO-D04, the chat server, server
 monitor and chat client, and TADADM / CONNECT-TO all wait on it ([PLAN.md](PLAN.md)). This plan holds
@@ -87,7 +87,8 @@ XMSG-COMMAND (NDInsight `SINTRAN/XMSG/DOC/XMSG-COMMAND-MON200-CARVE-2026-07-27.m
 | 23 | T 12B, A 161610B, D X as before | XFOPN; gets port 1 |
 | 24 | T 7, A 61770B, D 132B, X 0 | XFWRI the 90-byte letter: XSLET (101B) to the name `*UEXPM`, user parameters 8, -9, -10 (`USERNAME AUTHORIZ LANGUAGE`), -11 to -13 |
 | 25 | T 023014B, A 0, D 132B, X 1 | XFSND with XFSEC + XFROU + XFRRO: the letter to the local XROUT, from its own port 1; XROUT answers XRUNN, as lane 2 does (no `*UEXPM` there either) |
-| 26 | T 040015B, A 1, D 1777B, X 1 | XFRCV with XFWAK on port 1: ndmonlib 36dc9c5 receives XROUT's XRUNN answer as lane 2 does (test_calling); not yet re-run here |
+| 26 | T 040015B, A 1, D 1777B, X 1 | XFRCV with XFWAK on port 1: receives XROUT's XRUNN answer, out T 2, A 020275B, D 161610B, X 132B (re-run 2026-12-05, sintranx pins ndmonlib 36dc9c5, nd100x 76e4853) |
+| 27 | T 4, A 177777B, D 020275B, X 161610B | XFRHD of message 177777B: stops by name, `XFRHD of 177777B gave XMSG error -6, whose answer is not measured`, at P=153431B (MON-LOG run 2026-12-05; picture `images/programs-2026-12-05/notis-ds-no-d04-4.png`). The next blocker |
 
 DS2D (segment 133B) holds 15 more MON 200 instructions (words 26566B-62550B of `SEGMENTS/133.SEG`);
 what they do is seen as the run gets further.
