@@ -1,8 +1,8 @@
 # Plan: XMSG in sintranx's kernel
 
-Next: call 27 of NOTIS-DS-NO-D04, XFRHD (T 4) with A 177777B, which ndmonlib 36dc9c5 stops by name
-(XMSG error -6, answer not measured): measure it on lane 2, then XFWTF, the wait on the program's
-thread (section 7).
+Next: call 29 of NOTIS-DS-NO-D04, XFCLS (T 13B) of its port 1, which ndmonlib 25569d9 stops by
+name (function not built): measure it on lane 2 (nd-lang probe MONXC closed an empty port; this
+port has had a letter sent and its answer received and released).
 
 The owner, 2026-12-04: "start XMSG in the kernel now". NOTIS-DS-NO-D04, the chat server, server
 monitor and chat client, and TADADM / CONNECT-TO all wait on it ([PLAN.md](PLAN.md)). This plan holds
@@ -88,7 +88,9 @@ XMSG-COMMAND (NDInsight `SINTRAN/XMSG/DOC/XMSG-COMMAND-MON200-CARVE-2026-07-27.m
 | 24 | T 7, A 61770B, D 132B, X 0 | XFWRI the 90-byte letter: XSLET (101B) to the name `*UEXPM`, user parameters 8, -9, -10 (`USERNAME AUTHORIZ LANGUAGE`), -11 to -13 |
 | 25 | T 023014B, A 0, D 132B, X 1 | XFSND with XFSEC + XFROU + XFRRO: the letter to the local XROUT, from its own port 1; XROUT answers XRUNN, as lane 2 does (no `*UEXPM` there either) |
 | 26 | T 040015B, A 1, D 1777B, X 1 | XFRCV with XFWAK on port 1: receives XROUT's XRUNN answer, out T 2, A 020275B, D 161610B, X 132B (re-run 2026-12-05, sintranx pins ndmonlib 36dc9c5, nd100x 76e4853) |
-| 27 | T 4, A 177777B, D 020275B, X 161610B | XFRHD of message 177777B: stops by name, `XFRHD of 177777B gave XMSG error -6, whose answer is not measured`, at P=153431B (MON-LOG run 2026-12-05; picture `images/programs-2026-12-05/notis-ds-no-d04-4.png`). The next blocker |
+| 27 | T 4, A 177777B, D 020323B, X 161610B | XFRHD of -1, the current message (nd-lang probe MONXH on lane 2): out T 1, A 000002B, D 000126B, X 177406B, the answer's bytes 0-5 (byte 1 = 2, XRUNN) |
+| 28 | T 3, A 161610B, D 1, X 1 | XFREL of the answer: T 1, A D X as loaded |
+| 29 | T 13B, A 1, D 072114B, X 063170B | XFCLS of port 1: stops by name, `function XFCLS (T 000013B, A 000001B, D 072114B, X 063170B) is not built (BUGS.md M59)`, at P=153431B (MON-LOG run 2026-12-05, sintranx pins ndmonlib 25569d9, nd100x 7f2da85; picture `images/programs-2026-12-05/notis-ds-no-d04-5.png`). The next blocker |
 
 DS2D (segment 133B) holds 15 more MON 200 instructions (words 26566B-62550B of `SEGMENTS/133.SEG`);
 what they do is seen as the run gets further.
@@ -111,9 +113,11 @@ One machine first: ports and messages between programs on sintranx's kernel thre
 (HDLC, serial, TCP) comes after, as ndmonlib's plan steps 7 and 8.
 
 1. NOTIS-DS-NO-D04: build each XMSG function it calls, in order, each measured on lane 2 where the
-   register answer is not already known (section 2). Calls 21 to 25 run; call 26 is built in
-   ndmonlib 36dc9c5; the run past it is not made yet.
-2. XFWTF and XFWAK: a program that waits on a message (section 7).
+   register answer is not already known (section 2). Calls 21 to 28 run; call 29 (XFCLS) is next.
+2. XFWAK's RT wake-up of a program (no call waits for it: 135B WaitForRestart is not built), and
+   XFWTF with XFWAK. XFWTF alone is built (ndmonlib 25569d9): a queued message at once; with none
+   the program waits on its own thread (the run library's call wait, as 104B) until a message is
+   queued on a port, then the call is made again (section 7).
 3. XROUT as its own task in sintranx (owner, 2026-12-03, "own task, real hooks"): XSNAM, XSCNM,
    XSLET, XSGIN, XSCRS, XSNSP; the port-close kick (5PKOC).
 4. The chat server (RT program) and client on ND-100 in sintranx, then the ND-500 builds through
@@ -132,7 +136,10 @@ One machine first: ports and messages between programs on sintranx's kernel thre
   returns on the kernel thread, the wait is made on the program's thread, then the call is made
   again) is the one to use: the program's thread waits on a wake that the kernel thread gives when
   a message is queued on one of the program's ports (XFSND to it, a port close for secure
-  messages). Not built; plan step 2.
+  messages). Built in ndmonlib 25569d9: the 200B door asks for a call wait (mon_request_wait, as
+  104B), the nd100x run library makes it on the program's thread (mon_xmsg_wait), and the kernel
+  moves MonSystem.xmsg_events whenever a message is queued on any port; the call is then made
+  again. A secure return on a port close does not exist yet, so it moves nothing.
 - An RT program (the chat server, TADADM) is a program with no terminal; it needs an XMSG task of
   its own (today a program's task is its session's background program, BAKnn) - with
   [plan-rt-services.md](plan-rt-services.md).
