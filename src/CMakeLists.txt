@@ -223,7 +223,7 @@ target_link_libraries(sxkernel PUBLIC SDL3::SDL3-static PRIVATE house_warnings)
 
 add_library(sxcore STATIC core/core.c)
 target_include_directories(sxcore PUBLIC core)
-target_link_libraries(sxcore PUBLIC sxkernel PRIVATE mon house_warnings)
+target_link_libraries(sxcore PUBLIC sxkernel PRIVATE mon cjson_objects house_warnings)
 
 add_library(sxdesktop STATIC desktop/wm.c)
 target_include_directories(sxdesktop PUBLIC desktop)

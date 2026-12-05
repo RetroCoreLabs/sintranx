@@ -11,12 +11,16 @@
 #define _XOPEN_SOURCE 700 /* realpath */
 #include "core.h"
 
+#include <errno.h>
 #include <limits.h>
 #include <stdbool.h>
+#include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/stat.h>
 
+#include "cJSON.h"
 #include "mon.h"
 #include "mon_config.h"
 #include "mon_session.h"
@@ -24,6 +28,86 @@
 
 /* Read and written on the kernel thread only. */
 static bool s_started;
+
+/* The XMSG system number setting (owner, 2026-12-05): a named record with a comment, in the host
+ * folder SINTRANX/settings beside SINTRANX/services (where the ssh port lives). Made with the
+ * default when missing. 900 is the owner's default; lane 2 is system 100. */
+#define SX_XMSG_SETTING_DIR    "SINTRANX/settings"
+#define SX_XMSG_SETTING_FILE   "SINTRANX/settings/XMSG.json"
+#define SX_XMSG_SYSTEM_DEFAULT 900u
+#define SX_XMSG_SETTING_TEXT                                                                  \
+    "{\n"                                                                                     \
+    "  \"system_number\": 900,\n"                                                             \
+    "  \"comment\": \"The XMSG system number of this sintranx: the high word of every magic " \
+    "number its ports get, 1 to 65535. Two systems that talk XMSG need different numbers. "   \
+    "Read at the start of sintranx.\"\n"                                                      \
+    "}\n"
+
+/* The text of a small host file in buf; 0, or -1 when it cannot be read or is too long. */
+static int read_small_file(const char *path, char *buf, size_t n)
+{
+    FILE *f = fopen(path, "r");
+    if (f == NULL)
+    {
+        return -1;
+    }
+    const size_t got = fread(buf, 1, n - 1, f);
+    const int bad = ferror(f) || !feof(f);
+    (void)fclose(f);
+    if (bad)
+    {
+        return -1;
+    }
+    buf[got] = '\0';
+    return 0;
+}
+
+/* The XMSG system number from the setting record in root, made with the default when missing.
+ * 0 when the record is refused (the reason goes to stderr): ndmonlib then has no system number
+ * and a program that asks for a magic number stops by name. */
+static uint16_t xmsg_system_setting(const char *root)
+{
+    const char *r = (root != NULL) ? root : ".";
+    char path[PATH_MAX];
+    if (snprintf(path, sizeof path, "%s/" SX_XMSG_SETTING_FILE, r) >= (int)sizeof path)
+    {
+        return 0u;
+    }
+    char text[2048];
+    if (read_small_file(path, text, sizeof text) != 0)
+    {
+        char dir[PATH_MAX];
+        (void)snprintf(dir, sizeof dir, "%s/SINTRANX", r);
+        (void)mkdir(dir, 0755);
+        (void)snprintf(dir, sizeof dir, "%s/" SX_XMSG_SETTING_DIR, r);
+        if (mkdir(dir, 0755) != 0 && errno != EEXIST)
+        {
+            (void)fprintf(stderr, "sintranx: cannot make %s; XMSG has system number %u\n", dir,
+                          SX_XMSG_SYSTEM_DEFAULT);
+            return (uint16_t)SX_XMSG_SYSTEM_DEFAULT;
+        }
+        FILE *f = fopen(path, "w");
+        if (f != NULL)
+        {
+            (void)fputs(SX_XMSG_SETTING_TEXT, f);
+            (void)fclose(f);
+        }
+        return (uint16_t)SX_XMSG_SYSTEM_DEFAULT;
+    }
+    cJSON *j = cJSON_Parse(text);
+    const cJSON *n = cJSON_GetObjectItemCaseSensitive(j, "system_number");
+    const double v = cJSON_IsNumber(n) ? n->valuedouble : -1.0;
+    cJSON_Delete(j);
+    if (v < 1.0 || v > 65535.0 || v != (double)(long)v)
+    {
+        (void)fprintf(stderr,
+                      "sintranx: %s: \"system_number\" is not a whole number 1 to 65535; XMSG "
+                      "has no system number, and programs that ask for a magic number stop\n",
+                      path);
+        return 0u;
+    }
+    return (uint16_t)v;
+}
 
 /* The folder a root names, made absolute and with "." and ".." and links resolved. A folder that
  * does not exist yet is resolved through its parent, so a root about to be made is still
@@ -114,7 +198,9 @@ static int core_start_call(void *arg)
      * mon_session_remove). */
     mon_session_remove(NULL);
     /* XMSG runs from the start, as on the lane-2 pack, which starts it at boot: XFDUM there gives
-     * X 1, one start (ndmonlib mon_xmsg.h, nd-lang probe MONXA). */
+     * X 1, one start (ndmonlib mon_xmsg.h, nd-lang probe MONXA). Its system number is the
+     * setting SINTRANX/settings/XMSG.json (xmsg_system_setting), given before the start. */
+    mon_xmsg_system_set_number(xmsg_system_setting((const char *)arg));
     mon_xmsg_system_start();
     s_started = true;
     return 0;

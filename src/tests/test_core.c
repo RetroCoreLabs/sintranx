@@ -16,6 +16,7 @@
 
 #include "core.h"
 #include "mon_config.h"
+#include "mon_session.h"
 #include "mon_xmsg.h"
 #include "test.h"
 
@@ -127,7 +128,71 @@ static void test_core_refuses_forbidden_root(void)
     CHECK(system(cmd) == 0);
 }
 
+/* Runs on the kernel thread: the XMSG system number ndmonlib holds. */
+static int read_xmsg_system(void *arg)
+{
+    (void)arg;
+    return (int)mon_system()->xmsg_system_number;
+}
+
+static void write_text(const char *path, const char *text)
+{
+    FILE *f = fopen(path, "w");
+    CHECK(f != NULL);
+    if (f != NULL)
+    {
+        CHECK(fputs(text, f) >= 0);
+        CHECK(fclose(f) == 0);
+    }
+}
+
+static int start_and_read_system(const char *dir)
+{
+    SxKernel *k = sx_kernel_start();
+    CHECK(k != NULL);
+    CHECK(sx_core_start(k, dir) == 0);
+    int res = -1;
+    CHECK(sx_kernel_call(k, read_xmsg_system, NULL, &res) == 0);
+    CHECK(sx_core_stop(k) == 0);
+    sx_kernel_stop(k);
+    return res;
+}
+
+/* The XMSG system number is a named setting (owner, 2026-12-05): the record
+ * SINTRANX/settings/XMSG.json in the root, with a comment; made with 900 when missing; the core
+ * gives it to ndmonlib (mon_xmsg_system_set_number) before XMSG starts. A value that is not a
+ * number 1 to 65535 is refused: ndmonlib then has none, and XFP2M stops by name. */
+static void test_core_xmsg_system_number(void)
+{
+    char dir[] = "/tmp/sxcoreXXXXXX";
+    CHECK(mkdtemp(dir) != NULL);
+    CHECK(start_and_read_system(dir) == 900);
+    char path[128];
+    (void)snprintf(path, sizeof path, "%s/SINTRANX/settings/XMSG.json", dir);
+    FILE *f = fopen(path, "r");
+    CHECK(f != NULL);
+    char text[1024] = "";
+    if (f != NULL)
+    {
+        size_t n = fread(text, 1, sizeof text - 1, f);
+        text[n] = '\0';
+        CHECK(fclose(f) == 0);
+    }
+    CHECK(strstr(text, "\"system_number\"") != NULL && strstr(text, "900") != NULL);
+    CHECK(strstr(text, "\"comment\"") != NULL);
+    write_text(path, "{ \"system_number\": 102, \"comment\": \"test\" }\n");
+    CHECK(start_and_read_system(dir) == 102);
+    write_text(path, "{ \"system_number\": \"abc\", \"comment\": \"\" }\n");
+    CHECK(start_and_read_system(dir) == 0);
+    write_text(path, "{ \"system_number\": 70000 }\n");
+    CHECK(start_and_read_system(dir) == 0);
+    char cmd[64];
+    (void)snprintf(cmd, sizeof cmd, "rm -rf %s", dir);
+    CHECK(system(cmd) == 0);
+}
+
 const TestCase core_tests[] = {
+    {"core_xmsg_system_number", test_core_xmsg_system_number},
     {"core_start_stop", test_core_start_stop},
     {"core_starts_xmsg", test_core_starts_xmsg},
     {"core_refuses_forbidden_root", test_core_refuses_forbidden_root},

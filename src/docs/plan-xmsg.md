@@ -51,6 +51,8 @@ nd-lang `docs/measurements/xmsg-first-functions-2026-12-04.md`. Every call came 
 | XFRCV with XFWAK (T 040015B, D 1777B, X 1) with a message waiting | received as with no option: T 2, A 021666B, D 161610B, X 132B (MONXE F, 2026-12-05) |
 | XFRCV on an empty port, no option or XFWAK | T 0, A D X as loaded, back at once (MONXK, MONXL, MONXM, MONXN); XFWAK sets the port's wake-up bit (guide) |
 | XFSND (no option) from port P2 to the magic number of P1, then XFRCV on P1 | XFSND T 1, A 1, D X as loaded; the receive, with or without XFWAK: T 1, A 020000B \| 10B << 7 \| random, D the id, X the length (MONXK, MONXL) |
+| The system number in a magic number | the host's: sintranx's setting `SINTRANX/settings/XMSG.json` in the root (`system_number`, default 900, with a comment; owner 2026-12-05), given to ndmonlib (`mon_xmsg_system_set_number`) at the core start; lane 2 is system 100 |
+| The hashed magic number XFRCV gives in A | (system << 11) XOR the low word, 16 bits: XMSG kernel L03 MFRCV 126217B LDD 140,B; 126220B SHA ZIN 13; 126221B REXO SD DA (carved 2026-12-05). With system 100 it is 020000B XOR the low word, the 020000B seen on lane 2; 900 gives 020000B too. Only system 100 was measured |
 | The random part of a magic number | ZRAND seeded, whenever its seed is 0, from SINTRAN cell 004137B = ATIM2, the low word of ATIME, the 20 ms clock since the system start (L07 SYMBOL-1-LIST, NPL MP-P2-2 ENT13); consecutive ports got 071B/146B, 066B/107B (ndmonlib BUGS M58, fixed) |
 
 The 2026-12-05 numbers are in nd-lang `docs/measurements/xmsg-receive-wake-2026-12-05.md`.
@@ -85,7 +87,7 @@ neither measured nor in the door (the door stops it by name like every function 
 | No. | Function | Guide | State |
 |---|---|---|---|
 | 0 | XFDUM | appendix A | built (no option bits; with one: stops) |
-| 1 | XFDCT disconnect | 4.3.1.5 | measured (T 1, A 0, MONXA N), **not in the door: stops** |
+| 1 | XFDCT disconnect | 4.3.1.5 | built (T 1, A D X as loaded, MONXO; ndmonlib 68b0c62) |
 | 2 | XFGET reserve buffer | 4.3.2.1 | built |
 | 3 | XFREL release | 4.3.2.3 | built (a message not the program's: stops) |
 | 4 | XFRHD read header | 4.3.2.7 | built, also A -1 (current message) |
@@ -96,12 +98,12 @@ neither measured nor in the door (the door stops it by name like every function 
 | 9 | XFMST message status | 4.3.2.12 | built for an own XFGET buffer; of a received message: stops |
 | 10 | XFOPN open port | 4.3.1.1 | built without options; XFPRM (permanent port): not looked at |
 | 11 | XFCLS close port | 4.3.1.2 | built: a port, -1, -2 (no permanent ports, so -1 = -2); a port of another program: stops |
-| 12 | XFSND send | 4.3.2.8 | only the letter to XROUT (XFSEC+XFROU+XFRRO, A 0) built; send to own port measured (MONXA), not in the door; every other form stops |
-| 13 | XFRCV receive | 4.3.2.10 | built: no option, XFWAK, XFWTF alone (wait on the program's thread); XFWTF+XFWAK: stops; sender port >= 100B: stops |
+| 12 | XFSND send | 4.3.2.8 | built: the letter to XROUT (XFSEC+XFROU+XFRRO, A 0) and no option to a local magic number (T 1, A 1, D X as loaded; MONXA J, MONXK, MONXL; ndmonlib d4a9a6e); to another system, a stale magic number, -1 (reply) and every other option form stop |
+| 13 | XFRCV receive | 4.3.2.10 | built: no option, XFWAK, XFWTF alone (wait on the program's thread); A the hashed magic number, (system << 11) XOR the low word (XMSG kernel L03 MFRCV 126217B-126221B, carved); XFWTF+XFWAK: stops |
 | 14 | XFPST port status | 4.3.1.3 | not looked at |
 | 15 | XFGST general status | 4.3.1.4 | not looked at |
 | 16-22 | XFSIN, XFSRL, XFABR, XFABW, XFMLK, XFMUL, XFM2P | not in the guide's user list | not looked at (XFM2P in the kernel core only) |
-| 23 | XFP2M port to magic | appendix A | measured (MONXA), kernel core, **not in the door: stops** |
+| 23 | XFP2M port to magic | appendix A | built: T 1, A the system number, D port << 7 \| random; A 0 XEIPN (MONXA E F, MONXC I J; ndmonlib d4a9a6e); a port the program does not hold, and no system number set: stops |
 | 24-29 | XFRIN, XFCRD, XFSTD, XFDIB, XFRIB, XFWIB | 4.3.3 (XFDIB, XFRIB/XFWIB) | not looked at |
 | 30 | XFPRV | - | not looked at |
 | 31 | XFRTN return message | 4.3.2.9 | not looked at |
