@@ -629,7 +629,7 @@ ND-100 call.
 K flag, so `mon_set_success` logs nothing for an ND-100 call (`ctx->caller_nd100`); the nd100x glue
 needs nothing. ndmonlib test_calling (failed first). Run again: no such line in any ND-100 run.
 
-## S48 - S3-CONFIG stops at MON 336B TerminalFunction: no ND-100 form (open, 2026-12-04)
+## S48 - S3-CONFIG stops at MON 336B TerminalFunction: no ND-100 form (fixed 2026-12-05; next stop MON 343B, ndmonlib M67)
 
 After S44, S3-CONFIG-E01 and S3-CONFIGURATION get past 214B and 262B and stop at P=000653:
 `[STOP] MON 336B: no ND-100 calling form (no calling.nd100 block in its YAML)`, registers A=004440
@@ -644,6 +644,13 @@ pointer at B-161, sets A to that second pointer + 1, and calls MON 336; after th
 with 25 and on not-equal copies 4 words back. The manual's MAC example (T = terminal, L = function,
 A = flag) does not match this shape, so the ND-100 form is NOT settled: it needs a lane-2 probe (the
 carve has no calling form: `mon-analysis/336B-Terminal`, the MFELL bridge is not carved). Not yet done.
+
+Fixed 2026-12-05 (`measurements-programs-ped-led-s3config.md`, last section): the ND-100 form measured on
+lane 2 with nd-lang probes MONIB, MONIC and MONID (A the address of a list of the addresses of the
+function code, the array length and the array; the compare after the call is with 201B, not 25) and
+built in ndmonlib 24f4d55. S3-CONFIG-E01 then stopped at MON 343B CONFG, built from the NPL source and
+probe MONIE in ndmonlib 2087c8a and 8394374. It now stops at call 73, MON 343B function 2 index 22B (the
+terminals counted in SINTRAN's timer table, ndmonlib BUGS M67). Pins nd100x 4d2f10c, ndmonlib 8394374.
 
 ## S49 - PED: "MAIN - Bad file number" before its banner, and HELP lines joined by && (fixed, 2026-12-04)
 

@@ -220,3 +220,44 @@ shows the help, so typing `HELP` gives the help and then `E`, which is PED's EXI
 fault.
 
 ![PED-ENG-J at terminal 36 after the fix, HELP](images/programs-2026-12-04/ped-eng-j-3.png)
+
+## S3-CONFIG-E01 after 336B and 343B were built (2026-12-05)
+
+The steps of S48, in order. Each MON call was measured on lane 2 (SINTRAN III VSX/500 L on nd100x)
+with an nd-lang ND-100 probe before it was built in ndmonlib; nd-lang
+`docs/measurements/moncall-336b-nd100-2026-12-05.md` has the probe output.
+
+1. **MON 336B, call 5.** The code before the call fills a three-word list with the addresses of the
+   function code, the array length and the array, and loads A with the list's address; the dump gave
+   function 301B (get SCSI device definition), length 1, array 2210B 0 5 44B. The constant compared
+   with A after the call is 201B (illegal function code), P-relative at file word 1303B, not 25.
+   Probes MONIB, MONIC, MONID: the skip return, A 0, D T X kept, words 2-4 the definition. Built in
+   ndmonlib 24f4d55 (`mon_work_336B_Terminal`, BUGS M66).
+2. **MON 343B CONFG, call 16 on.** Not in ndmonlib at all before. Entry from the NPL source
+   (RP-P2-CONFG.NPL, MNCFG): A a list FUNCTION, INDEX, SUBINDEX, VALUE. Probe MONIE read functions 1,
+   2, 4 and 5 for the indexes 0-77B. Built in ndmonlib 2087c8a and 8394374 (BUGS M67).
+3. **Where it stops now: call 73**, MON 343B function 2, index 22B (TERMINALS). MNCFG counts the
+   terminals in SINTRAN's timer table (TERCNT); ndmonlib has no model of that table and stops by name
+   rather than give lane 2's 50B.
+
+Run: a headless sintranx (MCP on a port of its own) on a root made for the run with S3-CONFIG-E01:PROG
+and S3-CONFIG-E00:CNFG, logged in as SYSTEM, `--mon-log`, pins nd100x 4d2f10c and ndmonlib 8394374.
+The MON-LOG (73 calls: 312B, 143B, 214B, 262B, 336B, 50B of the CNFG file, 76B, six 117B, 43B, then 58
+343B):
+
+```
+#5 ND-100 MON 336B Terminal  return to 000654B
+  in     A=004440B D=000001B T=000113B X=000003B L=013153B B=004613B
+  out    A=000000B D=000001B T=000113B X=000003B L=013153B B=004613B
+  return skip (P+2), ok
+#16 ND-100 MON 343B Configuration  return to 043427B
+  in     A=004462B D=000000B T=000000B X=004470B L=013153B B=004650B
+  return skip (P+2), ok
+#73 ND-100 MON 343B Configuration  return to 043427B
+  in     A=004462B D=000000B T=000000B X=004470B L=013153B B=004650B
+  return stopped: Configuration (343B): function 2B, index 22B is a live count in SINTRAN, not carried out
+```
+
+![S3-CONFIG-E01 at call 73](images/programs-2026-12-05/s3-config-e01-3.png)
+
+The stop text's first line runs past column 80 and the last character overwrites column 80 (S29).
