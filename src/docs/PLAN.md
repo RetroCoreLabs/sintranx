@@ -15,12 +15,54 @@ nd-lang `docs/plan-modern-sintran.md`.
 - **Remote users**: ssh is there ([ssh-server.md](ssh-server.md)); left: telnet and public
   keys. Size (80 x 25) and national characters wait for the windows to have them.
 - Ideas, to be refined as the system grows (owner, 2026-12-01).
-- **Standard form controls** (owner, 2026-12-05): today every field in a tool window is a
-  plain text box. Example: "Kind" in the Virtual machine window is a choice from a fixed list
-  but is typed. Add the controls a normal desktop has, drawn by the window manager and usable
-  from keyboard, mouse and MCP: drop-down lists, radio buttons, check boxes, and the other
-  usual ones (number spinner, list box, slider, tabs). Then switch every existing tool window
-  (Virtual machine, Users, Services, settings) to the right control for each field.
+
+## Standard form controls (owner, 2026-12-05)
+
+The window service (MON 175B, `src/win/wincall.h` `SxWinElementKind`) has ten element kinds
+today: label, button, container, menu bar, menu, menu item, text area, text field, list and
+drawing. A field whose answer is a choice from a fixed list, a yes/no or a number is therefore a
+typed text field. Example: "Kind" in the Virtual machine window.
+
+**New element kinds**, drawn by the window manager in the theme, worked by keyboard (Tab order,
+arrows, Space, Enter), mouse and MCP, with an event when the value changes:
+
+- drop-down list (closed field + list that opens under it; optionally typed-in "combo" form);
+- radio buttons (a group, one chosen);
+- check box (on/off, and a third "mixed" state for a group);
+- number field with up/down arrows (min, max, step; refuses other text);
+- list box with several rows chosen at once;
+- slider;
+- tabs (pages in one window);
+- group box (a frame with a title around related fields);
+- progress bar;
+- a disabled/greyed state and a tooltip for every control.
+
+Each new kind is a 175B element: its function codes, properties (value, choices, min/max,
+enabled) and events go into NDInsight `Developer/MON/calls/175B_UserDef5.yaml` in the same
+piece of work, so ND-100, ND-500 and .snx programs get the same controls. The MCP tools read and
+set them by element, like text fields today. Tests: each control from keys, mouse and MCP, and
+the "text does not show whole" check covers the new kinds.
+
+**Then switch the tool windows**, field by field (the labels are from the code; which values
+each choice field takes is to be read from the code before building, not guessed):
+
+| Window | Field | Control |
+|---|---|---|
+| Virtual machine (`apps/vm_tool.c`) | Kind | drop-down |
+| | CPU no, Memory Kw, Terminals | number fields |
+| | Disks | list with Add/Remove |
+| | Boot | drop-down (from the disks listed) |
+| | HDLC, Ethernet | check box each, with the settings beside it |
+| | Start, Stop | drop-down or radio buttons (check the values the code accepts) |
+| | Name, Comment | text fields (stay) |
+| Services (`apps/services_tool.c`) | Run | check box |
+| | Start mode | drop-down or radio buttons |
+| | Depends on | list with several chosen |
+| Users (`apps/users_tool.c`) | Pages | number field |
+| Keys (`apps/keys_tool.c`) | Colours | drop-down or colour choice |
+
+Also: the file browser, the text editor's dialogs (`apps/editdialogs.c`), the question boxes
+and every later settings window use these controls from the start.
 
 ## Terminal emulation (after the editor and graphics; owner, 2026-12-02)
 
