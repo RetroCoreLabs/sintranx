@@ -17,7 +17,7 @@
 	shallow = true
 [submodule "src/external/RetroTermWeb"]
 	path = src/external/RetroTermWeb
-	url = git@github.com:RetroCoreLabs/RetroTermWeb.git
+	url = https://github.com/RetroCoreLabs/RetroTermWeb.git
 [submodule "src/external/libwasmvm"]
 	path = src/external/libwasmvm
 	url = https://github.com/RetroCoreLabs/libwasmvm.git
