@@ -1,8 +1,8 @@
 # Plan: XMSG in sintranx's kernel
 
-Next: XFRCV with XFWAK (NOTIS-DS-NO-D04's sixth XMSG call, T=040015B A=1 D=1777B X=1), measured on
-lane 2 first; its A (the sender's hashed magic number) needs the seed of the random part (ndmonlib
-BUGS M58).
+Next: re-run NOTIS-DS-NO-D04 (section 4) with ndmonlib 36dc9c5, which answers call 26 (XFRCV with
+XFWAK) in its unit test, and record the next blocker; then XFWTF, the wait on the program's thread
+(section 7).
 
 The owner, 2026-12-04: "start XMSG in the kernel now". NOTIS-DS-NO-D04, the chat server, server
 monitor and chat client, and TADADM / CONNECT-TO all wait on it ([PLAN.md](PLAN.md)). This plan holds
@@ -48,6 +48,11 @@ nd-lang `docs/measurements/xmsg-first-functions-2026-12-04.md`. Every call came 
 | XFDCT (T 1) | T 1, A 0 |
 | XFSND with XFSEC + XFROU + XFRRO (T 023014B), A 0, X the own port | T 1, A 1, D kept, X not fixed (0 once, kept once); the letter goes to the local XROUT (probe MONXE) |
 | XFRCV of XROUT's answer | T 2 (XMROU), A 020000B \| port << 7 \| random part (the sender's own port), D the letter's own id, X its length; there at the next call (MONXE) |
+| XFRCV with XFWAK (T 040015B, D 1777B, X 1) with a message waiting | received as with no option: T 2, A 021666B, D 161610B, X 132B (MONXE F, 2026-12-05) |
+| XFRCV on an empty port, no option or XFWAK | T 0, A 0, D and X as loaded, back at once; XFWAK sets the port's wake-up bit (MONXF, MONXG) |
+| The random part of a magic number | ZRAND seeded, whenever its seed is 0, from SINTRAN cell 004137B = ATIM2, the low word of ATIME, the 20 ms clock since the system start (L07 SYMBOL-1-LIST, NPL MP-P2-2 ENT13); consecutive ports got 071B/146B, 066B/107B (ndmonlib BUGS M58, fixed) |
+
+The 2026-12-05 numbers are in nd-lang `docs/measurements/xmsg-receive-wake-2026-12-05.md`.
 
 XROUT's answer to XSLET for a name nobody holds: the same buffer, byte 1 = 2 (XRUNN). Lane 2's names
 (XMSG-COMMAND `LIST-NAMES,,`): port 3 `*XM-FIDO`, 4 `*BOPCOM-CONTROL`, 5 `*BOPCOM-DATA`; ports 1, 2, 6
@@ -82,7 +87,7 @@ XMSG-COMMAND (NDInsight `SINTRAN/XMSG/DOC/XMSG-COMMAND-MON200-CARVE-2026-07-27.m
 | 23 | T 12B, A 161610B, D X as before | XFOPN; gets port 1 |
 | 24 | T 7, A 61770B, D 132B, X 0 | XFWRI the 90-byte letter: XSLET (101B) to the name `*UEXPM`, user parameters 8, -9, -10 (`USERNAME AUTHORIZ LANGUAGE`), -11 to -13 |
 | 25 | T 023014B, A 0, D 132B, X 1 | XFSND with XFSEC + XFROU + XFRRO: the letter to the local XROUT, from its own port 1; XROUT answers XRUNN, as lane 2 does (no `*UEXPM` there either) |
-| 26 | T 040015B, A 1, D 1777B, X 1 | XFRCV with XFWAK on port 1 - not measured, stops by name |
+| 26 | T 040015B, A 1, D 1777B, X 1 | XFRCV with XFWAK on port 1: ndmonlib 36dc9c5 receives XROUT's XRUNN answer as lane 2 does (test_calling); not yet re-run here |
 
 DS2D (segment 133B) holds 15 more MON 200 instructions (words 26566B-62550B of `SEGMENTS/133.SEG`);
 what they do is seen as the run gets further.
@@ -105,9 +110,8 @@ One machine first: ports and messages between programs on sintranx's kernel thre
 (HDLC, serial, TCP) comes after, as ndmonlib's plan steps 7 and 8.
 
 1. NOTIS-DS-NO-D04: build each XMSG function it calls, in order, each measured on lane 2 where the
-   register answer is not already known (section 2). Calls 21 to 25 run; call 26, XFRCV with XFWAK
-   on its port, stops by name: measure it on lane 2 (MONXE with T 040015B after the send), and settle
-   the random part (M58) so the hashed magic number in A can be given.
+   register answer is not already known (section 2). Calls 21 to 25 run; call 26 is built in
+   ndmonlib 36dc9c5; the run past it is not made yet.
 2. XFWTF and XFWAK: a program that waits on a message (section 7).
 3. XROUT as its own task in sintranx (owner, 2026-12-03, "own task, real hooks"): XSNAM, XSCNM,
    XSLET, XSGIN, XSCRS, XSNSP; the port-close kick (5PKOC).
@@ -138,8 +142,18 @@ One machine first: ports and messages between programs on sintranx's kernel thre
 
 - Which programs hold lane 2's ports 1, 2 and 6 (no name; LIST-PORTS and LIST-TASKS do not exist
   in XMSG 210373M). Port 3 is `*XM-FIDO`, 4 and 5 `*BOPCOM-CONTROL` and `*BOPCOM-DATA`.
-- Which program serves `*UEXPM` on a system that has one (the COSMOS Network Monitor guide shows it
-  beside `*DSSERV`); lane 2 has none.
-- The first seed of the random part (ndmonlib BUGS M58) and the local system number sintranx
-  should have (lane 2: 100); until both are settled, no function that makes a magic number is open.
+- Which program serves `*UEXPM`. What is known: the COSMOS Network Monitor Operators Guide
+  ND-30.067.1 (NDInsight `Operations/Cosmos/`, figure 2) shows `*UEXPM` beside `*DSSERV` on a system;
+  `UEXPM` is an entry of the User Environment library SSYLIB (NDInsight
+  `Developer/Workflow/LINK-LIBRARY-NAME-INDEX.md`); NOTIS-DS D needs User Environment B or later
+  (`Installation/Software/NOTIS-FAMILY-INSTALL-GUIDE.md`, from its PI ND-210691-A2); User
+  Environment (ND-210518) has one server RT program, UEXPS, "UE Profile Server", started by
+  `UE-FUNC START-PROFILE-MANAGER` (`Operations/SINTRAN/USER-ENVIRONMENT-GUIDE.md`). That UEXPS
+  registers the name `*UEXPM` (UE XMSG Profile Manager) fits the names but is NOT stated in any
+  source read; the User Environment Reference Manual ND-60.194 is not in NDInsight. To settle it:
+  install User Environment on lane 2, start UEXPS, and list the names (XMSG-COMMAND LIST-NAMES).
+  Lane 2 has no User Environment and no `*UEXPM`.
+- The local system number sintranx should have (lane 2: 100); until it is settled, no function that
+  gives a program a magic number (XFP2M) is open. Whether the 020000B in the hashed magic number
+  depends on it is not known.
 - What MON 200B answers with XMSG not started.
