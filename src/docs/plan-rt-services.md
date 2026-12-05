@@ -71,8 +71,27 @@ program like the others.
 
 **No terminal.** A service gets a terminal session (`SxSession`) with no window. Writing to the
 terminal goes to its output file (section 2). A terminal read, and any window call that opens a window (175B), stops
-the program by name: "this service has no terminal". [not found: what SINTRAN did when an RT program that had reserved no
-terminal read or wrote device 1.] An RT program could reserve a terminal and use it (RTG 6193);
+the program by name: "this service has no terminal".
+
+**Device 1 in an RT program (the manuals; lane 2 not measured yet).** In an RT program logical device 1
+is the system console (terminal 1), not a terminal of its own: "In RT programs, this will instead refer to
+the system console" (RTG 13555); "Device number 1 is console terminal" (Monitor Calls, DeviceControl notes,
+NDInsight `Developer/MON/Monitor Calls.md` 22644); the monitor calls that take a device number say "Only
+used by RT programs. Your own terminal is always used in background program" (Monitor Calls 10626, 19531).
+To use it the RT program must reserve it first: "An RT program can write a user defined error message on any
+terminal including the error device as long as the terminal has been reserved. Some routine libraries write
+to device 1, the console, regardless of the current error device" (RTG 9730); "device number 1 must have been
+explicitly reserved prior to this" (Fortran CONNECT, RTG 13301; the same advice for BASIC PRINT/INPUT, RTG
+13557). An error in an RT program's monitor call gives "an error message on the error device (default:
+console) or leave[s] -1 in the A register. Serious errors terminate the program" (RTG 3767). So the answer
+to "thrown away, an error, or the console" is: the console, once reserved; without the reservation an error.
+**Which error, and whether the program is ended, is NOT MEASURED** - neither manual says, and the terminal
+byte path (MON 2B GOTAB M2 071635B to the level-4 byte worker) is not carved (L07 `mon-analysis/2B-OutByte`:
+only YFPUT, the file path, is byte-proven; the NPL source has no level-4 byte worker). The measurement still
+to be made on lane 2: an RT program (RT-LOADER, then RT) that makes OUTBT (2B) and INBT (1B) to device 1
+without RESRV, then with RESRV (122B) of device 1; what A holds, what the console shows, whether the program
+ends. For sintranx this means a service has no console of its own; "the console" of a service is sintranx's
+own choice, to be decided with the owner after that measurement. Nothing is built for it yet. An RT program could reserve a terminal and use it (RTG 6193);
 sintranx refuses that by name for now. It must not have terminal number 1: today every session has it, with its
 scratch file SCRATCH01 (`plan-sessions.md`), so two programs would share one scratch file. An RT program had no scratch file ("file 100") at all
 (RTG 7840), so a service gets none.
