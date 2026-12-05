@@ -1,30 +1,39 @@
 # Test data
 
+Every ND-500 program here is made by our own tools, with no Norsk Data code in it: nd-lang's
+`planc` and `ndlink` (nd-lang repository) and `nd500-as` (pcc-nd500 repository). One script
+makes all three again, each beside its source:
+
+    src/tests/data/build-doms.sh <planc> <ndlink>
+
 ## TRAP2.DOM
 
-An ND-500 domain file: the PLANC-500 program `tests/oracle/traps/TRAP2.PLNC` of the nd-lang
-repository, compiled by the real PLANC-500 G compiler and linked by nd-lang's `ndlink` (nd-lang
-commit 8408e0d6) against the real PLANC-LIB, in the compressed layout:
+The PLANC program `TRAP2.PLNC` (a copy of nd-lang's `tests/oracle/traps/TRAP2.PLNC`), compiled
+to ND-500 assembly by nd-lang's `planc` (nd-lang commit 3725ad9d), assembled with `nd500-as`
+and linked by nd-lang's `ndlink --compress` together with `PLANCRT.s` of this folder:
 
-    ndlink --compress -o TRAP2-COMPRESSED.DOM tests/bytes/golden/TRAP2.NRF -l <SINTRAN root>/SYSTEM/PLANC-LIB.NRF
+    planc TRAP2.PLNC -o TRAP2.s
+    nd500-as -o TRAP2.o TRAP2.s
+    nd500-as -o PLANCRT.o PLANCRT.s
+    ndlink --compress -o TRAP2.DOM TRAP2.o PLANCRT.o
 
-md5 `2a426c5c2826a5c60107059933cb9f66`, 12288 bytes (6 pages of 2048): the 2-page header, debug
-and link information at 1000H, program at 1800H, data at 2000H, each area on its own page.
-nd-lang reports it byte-equal to what the ND Linker B01's COMPRESS makes, except the 4-byte
-LINKLOCK (0 here).
+`PLANCRT.s` takes the place of Norsk Data's PLANC-LIB: it holds only the two routines TRAP2's
+OUTPUT statements call (`ndlib_UTBY`, `ndlib_UTI4`), written for this repository; what it does
+not do is listed at its top. md5 `a33a40f27632bf84ecdc3d1ad8e169e2`, 12288 bytes.
 
-Run on nd500x it prints the three lines of nd-lang's `tests/oracle/traps/TRAP2.out`, which
-the test `run_nd500_program` checks in the window.
+Run on nd500x it prints the three lines of nd-lang's `tests/oracle/traps/TRAP2.out` (what the
+real PLANC-500 G compiler's program printed), which the test `run_nd500_program` checks in the
+window; the ssh tests run it too.
 
 ## WINDOW.DOM
 
 The ND-500 program `WINDOW.s` of this folder, which uses the window call (MON 175B): assembled
-with `nd500-as` and linked by nd-lang's `ndlink` (nd-lang commit 8408e0d6), no library:
+with `nd500-as` and linked by nd-lang's `ndlink`, no library:
 
     nd500-as -o WINDOW.o WINDOW.s
     ndlink --compress -o WINDOW.DOM WINDOW.o
 
-The tests `nd500_window` and `nd500_two_at_once` run it.
+md5 `231e8e803db9e062203b0aae31b39ff1`. The tests `nd500_window` and `nd500_two_at_once` run it.
 
 ## KEY.DOM
 

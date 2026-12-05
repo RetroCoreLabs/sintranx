@@ -1025,16 +1025,17 @@ static void test_run_nd100_program(void)
     remove_tree(dir);
 }
 
-/* A real ND-500 run: the :DOM named by SX_TEST_DOM (nd-lang's tests/ndlink/TRAP2.DOM, a
- * PLANC-500 program) runs on nd500x with every MON call and every ndmonlib step of the run
- * library on the kernel thread. Its expected output is nd-lang's tests/oracle/traps/TRAP2.out,
- * made by the real PLANC-500 G compiler's program on nd500x. Fails when SX_TEST_DOM is unset. */
+/* A real ND-500 run: the :DOM named by SX_TEST_DOM (tests/data/TRAP2.DOM: nd-lang's TRAP2 PLANC
+ * program built by our own tools, tests/data/README.md) runs on nd500x with every MON call and
+ * every ndmonlib step of the run library on the kernel thread. Its expected output is nd-lang's
+ * tests/oracle/traps/TRAP2.out, made by the real PLANC-500 G compiler's program on nd500x.
+ * Fails when SX_TEST_DOM is unset. */
 static void test_run_nd500_program(void)
 {
     const char *dom = getenv("SX_TEST_DOM");
     if (dom == NULL || dom[0] == '\0')
     {
-        printf("SX_TEST_DOM is not set: the path of nd-lang's tests/ndlink/TRAP2.DOM\n");
+        printf("SX_TEST_DOM is not set: the path of tests/data/TRAP2.DOM\n");
     }
     CHECK(dom != NULL && dom[0] != '\0');
     if (dom == NULL || dom[0] == '\0')

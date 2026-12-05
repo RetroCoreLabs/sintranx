@@ -1,0 +1,31 @@
+MODULE trap2
+INTEGER ARRAY : stack(0:200)
+BYTES READ : crlf := (15B,12B)
+INTEGER : a, b, c
+INTEGER2 : x, y
+PROGRAM : main
+INISTACK stack
+ON OVERFLOW DO
+OUTPUT(1,'AL9','OVERFLOW ')
+ENDON
+OUTPUT(1,'AL6','START ')
+10 =: a
+0 =: b
+a / b =: c
+OUTPUT(1,'AL6','AFTER ')
+OUTPUT(1,'I12',c)
+OUTPUT(1,'AL2',crlf)
+2147483647 =: a
+1 =: b
+a + b =: c
+OUTPUT(1,'AL5','ADD4 ')
+OUTPUT(1,'I12',c)
+OUTPUT(1,'AL2',crlf)
+32767 =: x
+1 =: y
+x + y =: x
+OUTPUT(1,'AL5','ADD2 ')
+OUTPUT(1,'I12',x)
+OUTPUT(1,'AL2',crlf)
+ENDROUTINE
+ENDMODULE
