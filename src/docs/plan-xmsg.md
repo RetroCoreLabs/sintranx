@@ -193,7 +193,9 @@ Blockers, in the order chat meets them:
 |---|---|---|
 | C1 | Loading CHATSER: sintranx has no segments, no RT descriptions and no RT-LOADER ([PLAN.md](PLAN.md), "Reentrant programs and RT programs": "no RT-LOADER yet", backfill later) | open; how to load it is the owner's choice (RT-LOADER on nd100x with segments in ndmonlib, or the server linked another way) |
 | C2 | `RT` and `ABORT` by name, RT program start on its own thread | open (PLAN.md, same section) |
-| C3 | The XMSG calls the server and client stop at, found with MON-LOG once C1 and C2 run: expected from section 5 XROUT XSNAM, XSCRS, XSNSP, letters through XROUT | not run yet |
+| C3 | The client needs `DDBTABLES-D:VTM` (the terminal table) or it ends with `'DDBTABLES-D :VTM' FILE DOES NOT EXIST` before any XMSG call | run 2026-12-05 with NDInsight `SINTRAN/XMSG/DDBTABLES-D11.VTM` copied as `(SYSTEM)DDBTABLES-D:VTM`; which version the lab machines hold is not checked |
+| C4 | The real client `CHAT:PROG` (install floppy), run in sintranx with `--mon-log`: prints `joining (LOBBY) as SYSTEM`, makes MON 200B functions 12B, 2B, 7B, 7B (the letter: `*CHAT`, `SYSTEM`, `LOBBY`), then stops at **XFSCM (10B)**, not built (ndmonlib BUGS M59) | next: measure XFSCM on lane 2, failing test, build |
+| C5 | The server's calls, found with MON-LOG once C1 and C2 run: expected from section 5 XROUT XSNAM, XSCRS, XSNSP, letters through XROUT; nd-lang's reading of the sources (ndchat `src/docs/MON-CALLS.md`) adds XMPFM2P and XMPINFC | not run yet |
 
 
 One machine first: ports and messages between programs on sintranx's kernel thread. The network
