@@ -206,20 +206,46 @@ Blockers, in the order chat meets them:
 ## 5b. RT loading (owner, 2026-12-05: "build real RT loading")
 
 Goal: the real install files `CHATRT:MODE`, `CHATBOOT:MODE` and `CHATSV:BRF` (install floppy, 5a)
-work unchanged in sintranx, as on a real machine. Not started; nothing below is measured yet.
+work unchanged in sintranx, as on a real machine.
 
-1. Measure on lane 2 first, one thing per probe run (nd-lang `tools/image/lane2-commands.sh`): the
-   RT-LOADER dialogue `CHATRT:MODE` drives (`RELEASE-SEGMENT`, `NEW-SEGMENT n,2,,,`, five `LOAD`,
-   `END-LOAD`, `CHANGE-RT-DESCRIPTION`), what each answers, the segment it makes (`ndtool
-   --segments` / `--export-segment` on the pack after the run), and the commands `RT`, `ABORT`,
-   `LIST-RT-DESCRIPTION`, `LIST-RT-PROGRAMS` (names from `metadata/sintran_commands.txt`, forms
-   from the run).
-2. Build in ndmonlib's command layer (`mon_command.h`), never a second command processor here:
-   segments and RT descriptions as MonSystem records, RT-LOADER run as the real program on nd100x
-   if it runs, the commands as measured. Each piece with a test that fails first.
-3. sintranx: an RT program starts on its own thread through the same program start as a
-   terminal's (`subsys/program.h`); `RT` and `ABORT` reach it by name.
-4. Then CHATSER from the real files, and the chat programs against it (C5).
+Measured on lane 2, 2026-12-05 (nd-lang `docs/measurements/rt-loading-lane2-2026-12-05.md`, three runs):
+the loader prompt `*`; the prompts of CHANGE-RT-DESCRIPTION (eight, in order), DECLARE-PROGRAM
+(`RT-DESCRIPTION ADDRESS:`), WRITE-PROGRAMS / WRITE-REFERENCES / LIST-FREE-SEGMENTS (`OUTPUT FILE:`),
+HELP (`COMMAND:`); `NEW SEGMENT NO:`, `NO PRIORITY IN:  CHATSER` (LOAD of a PLANC BRF makes the RT
+program), `NO SUCH RT-PROGRAM NAME`, `THIS COMMAND IS NOT ALLOWED NOW` (before END-LOAD), `WARNING;
+ALLOCATING AN EMPTY SEGMENT!`, `SEGMENT NOT USED`; priority read in octal; the LIST-RT-DESCRIPTION
+screen (PASSIVE / IN TIME QUEUE, segments, NPIT, APIT, RING, priority, start address, last started,
+CPU time, registers); ILLEGAL PARAMETER for an RT name that does not exist; ABORT silent; CHAT-MON
+SET-NAME / START-TRUNK / LIST-TRUNKS / STATUS answers. **CHATRT:MODE as written puts its `2` on INITIAL
+PAGE TABLE (NPIT 2B), not RING**, and that CHATSER died at start (page fault for non-demand, page 220B);
+with RING 2 at the RING prompt (as on D100) it started. Reported, not changed: the install file is
+nd-lang's/ndchat's. Not measured yet: what NEW-SEGMENT does with its first parameter, RELEASE-SEGMENT of
+a used segment, the "REPLACING?" question of a second LOAD, LIST-RT-PROGRAMS, and MODE input into the
+loader (CHATRT:MODE run with @MODE).
+
+Build plan, each step with the test that proves it (build nothing until the step before is green):
+
+1. **MonSystem records** (ndmonlib): segments (number, pages, the BRF loaded) and RT descriptions (name,
+   address, priority, segment one/two, start address, ring, NPIT, APIT, state). Test: unit test that
+   creates, lists and frees them; the numbers WRITE-PROGRAMS printed on lane 2 are not copied (sintranx's
+   table is its own) - only the forms.
+2. **RT-LOADER dialogue** as a command program in ndmonlib's command layer, prompt `*`, the commands
+   measured above with their exact prompts and answers; an unmeasured command or form stops by name.
+   Test: a dialogue test that types run 3's lines and compares every answer byte for byte with the
+   transcript in the measurement, and run 1/2's error answers.
+3. **LOAD of a BRF into a segment**: the real BRF loader work (nd-lang's `src/brf` reads BRF) - the
+   program name record makes the RT program (`NO PRIORITY IN:`); libraries satisfy references in order;
+   WRITE-REFERENCES lists what is left. Test: load CHATSV + CHATLIB + XMP-100-1-B02 + MON-CALL-1B-A00 +
+   PLANC-1BANK and compare the start address (41102B on lane 2) and the empty reference list.
+4. **LIST-RT-DESCRIPTION, RT, ABORT** at the @ prompt (ndmonlib command layer). Test: the screens of
+   section 3 of the measurement, field by field, for PASSIVE, after RT, after ABORT.
+5. **sintranx: an RT program runs** on its own thread through `subsys/program.h`, user RT, no terminal;
+   its device-1 output goes to the console window (terminal 1) and to its log marked as a sintranx
+   addition, device-1 input gives error 5 (plan-rt-services.md). Test: DEV1A and DEV1B RT-loaded in
+   sintranx print `S 000101 N 000005` and `177777 177777 S 000102 N 000005` as on lane 2.
+6. **CHATSER from the real files**, with run 3's lines (and CHATRT:MODE through @MODE once that is
+   measured); then OCHAT/CHAT clients against it (C5). Test: `CHATSV: room open, port ...` on the
+   console and LIST-RT-DESCRIPTION IN TIME QUEUE, as on lane 2.
 
 ## 5c. The small XMSG test programs (owner, 2026-12-05)
 

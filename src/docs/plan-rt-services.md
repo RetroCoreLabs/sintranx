@@ -73,7 +73,21 @@ program like the others.
 terminal goes to its output file (section 2). A terminal read, and any window call that opens a window (175B), stops
 the program by name: "this service has no terminal".
 
-**Device 1 in an RT program (the manuals; lane 2 not measured yet).** In an RT program logical device 1
+**Device 1 in an RT program - MEASURED on lane 2, 2026-12-05** (nd-lang probes DEV1A and DEV1B, RT-loaded
+with DECLARE-PROGRAM and started with RT; `docs/measurements/rt-loading-lane2-2026-12-05.md` section 4 there).
+With the console (terminal 1) logged in as SYSTEM at the @ prompt: **OUTBT (2B) to device 1 without a
+reservation writes to the console** (skip return, A kept); **INBT (1B) from device 1 takes the error return at
+once with A 5, "Device not reserved"** (Monitor Calls line 22741); **RESRV (122B) of device 1, output and input
+part, wait flag 1, gives -1** both times, and after it OUTBT still writes and INBT still gives error 5. Neither
+program was ended by these calls. Not measured: the same with nobody logged in on the console.
+
+**What a service does with its terminal output (owner, 2026-12-05):** exactly what real SINTRAN does, as
+measured above - its device-1 output goes to the console (terminal 1), its device-1 input gets error 5 - and
+also each output line is copied to the service's log, marked there as a sintranx addition. Nothing built yet.
+
+The text that follows is the reading from the manuals made before the measurement:
+
+**Device 1 in an RT program (the manuals).** In an RT program logical device 1
 is the system console (terminal 1), not a terminal of its own: "In RT programs, this will instead refer to
 the system console" (RTG 13555); "Device number 1 is console terminal" (Monitor Calls, DeviceControl notes,
 NDInsight `Developer/MON/Monitor Calls.md` 22644); the monitor calls that take a device number say "Only
