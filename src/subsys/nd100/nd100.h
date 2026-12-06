@@ -20,4 +20,30 @@
 /** @brief The subsystem's table. */
 const SxSubsystem *sx_nd100_subsystem(void);
 
+/* ---- RT programs (ndmonlib mon_rt.h MonRtHost; plan-xmsg 5b step 5) ----
+ * RT <program> hands a program the RT LOADER built to this host. It runs on an ND-100 CPU of its
+ * own, on a thread of its own, through sx_program_start like every program (a record in the task
+ * list), with a session that has no terminal (MonSession.rt_program). Its device-1 output goes to
+ * the console, terminal 1, as lane 2 measured (ndmonlib BUGS M75 has the cases not measured), and
+ * each line of it is also copied to the program's log (SYSTEM)NAME:SLOG (plan-rt-services.md
+ * section 2), marked there as a sintranx addition (owner, 2026-12-05). At its end the host calls
+ * mon_rt_ended with its registers; ABORT sets its stop flag. */
+
+/* Prefix of the path an RT program is started with (sx_program_start): "RT:" and its name. No host
+ * file path starts with it. */
+#define SX_ND100_RT_PATH "RT:"
+
+/** @brief The RT subsystem's table: add it to the registry beside sx_nd100_subsystem. */
+const SxSubsystem *sx_nd100_rt_subsystem(void);
+
+/**
+ * @brief Make the RT subsystem ndmonlib's RT host. On the kernel thread, after it was added.
+ * @param ss The registry it is in.
+ * @param out Writes bytes on a terminal's window (run.c sx_runner_terminal_output); on the kernel
+ *        thread, must not wait.
+ * @return 0; -1 when the subsystem is not in ss.
+ */
+int sx_nd100_rt_attach(SxSubsystems *ss,
+                       void (*out)(void *host, uint16_t terminal_no, const uint8_t *bytes, size_t count));
+
 #endif /* SX_SUBSYS_ND100_H */

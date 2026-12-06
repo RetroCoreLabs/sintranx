@@ -808,6 +808,20 @@ error inside a job (LOAD of a file that is not there) ends the loader too, and t
 the command processor (XYZZY: ILLEGAL COMMAND, BATCH JOB ABORTED), the same as sintranx does after a stop;
 ndmonlib 6c0572e prints that error itself. An `@` line inside the loader part is a loader line on lane 2
 (`@cc`: AMBIGUOUS COMMAND, the loader stays). Step 5: ndmonlib 6c0572e hands RT to a host (MonRtHost) and
-nd100x 46a9447 loads a segment as RT starts it (nd100_run_load_rt); sintranx does not set the host and its
-pins are not moved yet, so RT still stops by name. The job's long `@cc`
+nd100x 46a9447 loads a segment as RT starts it (nd100_run_load_rt). The job's long `@cc`
 lines give "CC: not done: more or longer parameters than were measured".
+
+2026-12-06, later (pins ndmonlib f8ad710, nd100x 1be2a95): sintranx is the RT host now (`subsys/nd100`
+`sx_nd100_rt_subsystem`, nd100.h): RT runs the program on an ND-100 CPU of its own, on its own thread,
+through sx_program_start (a task-list record), with a session that has no terminal
+(MonSession.rt_program). Its device-1 output goes to terminal 1's window, as lane 2 measured with the
+console logged in (ndmonlib f8ad710: 1B error 5, 122B -1, 123B back at P+1; the cases not measured stop by
+name, ndmonlib BUGS M75), and each line is copied to `(SYSTEM)NAME:SLOG` marked
+`[sintranx: copy of console output]`; why it ended, when not by itself, goes there marked `[sintranx]`. At
+its end mon_rt_ended gets its registers; ABORT sets its stop flag. Test `run`/`rt_programs`: the lane-2
+BRFs of REGSA, DEV1A and DEV1B (tests/data/README.md), RT-loaded with lane 2's dialogue, print lane 2's
+lines (REGSA all 0, then 000011 000022 000044 000033 000064 000055; DEV1A `S 000101 N 000005`; DEV1B
+`177777 177777 S 000102 N 000005`). Still open here: CHATRT:MODE with CHATSER on the new host, and
+LIST-RT-DESCRIPTION of a started program (ndmonlib M74). An ABORT returns before the program's thread
+has called mon_rt_ended, so a LIST-RT-DESCRIPTION typed at once may still see it running; lane 2 showed
+it PASSIVE after ABORT (RTL4).

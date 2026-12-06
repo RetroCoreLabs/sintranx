@@ -209,7 +209,13 @@ void sx_runner_terminal_output(void *host, uint16_t terminal_no, const uint8_t *
 
 static int install_window_call(void *arg)
 {
+    const SxRunner *r = arg;
     mon_set_terminal_output(sx_runner_terminal_output, arg);
+    /* RT programs: their device-1 output goes to terminal 1's window the same way (nd100.h) */
+    if (sx_nd100_rt_attach(r->subsystems, sx_runner_terminal_output) != 0)
+    {
+        return -1;
+    }
     return sx_mon175_install(find_caller);
 }
 
@@ -219,6 +225,7 @@ static int bring_up(SxRunner *r, char *why, size_t whyn)
 {
     r->subsystems = sx_subsystems_create(r->kernel);
     if (sx_subsystems_add(r->subsystems, sx_nd100_subsystem(), why, whyn) != 0 ||
+        sx_subsystems_add(r->subsystems, sx_nd100_rt_subsystem(), why, whyn) != 0 ||
         sx_subsystems_add(r->subsystems, sx_nd500_subsystem(), why, whyn) != 0 ||
         sx_subsystems_add(r->subsystems, sx_snx_subsystem(), why, whyn) != 0 ||
         sx_subsystems_add(r->subsystems, sx_native_subsystem(), why, whyn) != 0)

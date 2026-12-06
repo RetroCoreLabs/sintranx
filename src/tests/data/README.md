@@ -41,3 +41,14 @@ The ND-500 program `KEY.s` of this folder, made the same way (md5 `8754dce3a25ba
 prints `?`, reads one byte, and prints it, faults or loops as the byte says. The tests of several
 programs at once run it (`nd500_two_at_once`, `nd500_same_dom`, `nd500_endless`, `nd500_fault`,
 `nd500_limit`).
+
+## REGSA.BRF, DEV1A.BRF, DEV1B.BRF
+
+ND-100 RT programs: nd-lang's probe sources `tools/image/nd100-probes/REGSA.MAC`, `DEV1A.MAC` and
+`DEV1B.MAC` (written for nd-lang, no Norsk Data code in them), assembled on lane 2 (SINTRAN III VSX/500 L
+on nd100x) by the real FMAC-1408D, each with `000000 DIAGNOSTICS`, on 2026-12-06, and taken off the pack
+with ndtool. The files hold only the probes' own words in the BRF format. md5: REGSA
+`0ba3c118f453a25a1aa3ccd886dfa80d`, DEV1A `ecf2ffe41eea08e1251871adeae452a7`, DEV1B
+`077e25977985810159d58d12437aab3e`. The test `rt_programs` RT-loads them as lane 2 did and checks
+what they print against lane 2 (nd-lang `docs/measurements/rt-start-lane2-2026-12-06.md` section 2,
+`rt-loading-lane2-2026-12-05.md` section 4).

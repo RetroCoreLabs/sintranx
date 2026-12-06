@@ -27,7 +27,9 @@
 
 #include <SDL3/SDL.h>
 
+#include "mon_config.h"
 #include "mon_file_table.h"
+#include "mon_rt.h"
 #include "mon_session.h"
 #include "nd100_run.h"
 #include "nd100_window.h"
@@ -271,4 +273,312 @@ static const SxSubsystem SUBSYSTEM = {.name = "ND-100",
 const SxSubsystem *sx_nd100_subsystem(void)
 {
     return &SUBSYSTEM;
+}
+
+/* ---- RT programs (nd100.h) ---------------------------------------------------------------- */
+
+#define RT_LINE_MAX 512
+#define RT_WORDS    0x10000u /* an RT image: 64K words at their addresses (nd100_run.h) */
+
+/* One RT program while it runs. Made on the kernel thread by rt_start; its thread runs it; freed
+ * by rt_release when its record is ended. */
+typedef struct RtJob
+{
+    MonSession mon;           /* its session: no terminal, rt_program set */
+    ConsoleIO io;             /* its device-1 output (rt_put) */
+    MonRtProgram *prog;       /* ndmonlib's RT description; touched on the kernel thread only */
+    uint16_t *words;          /* a copy of the segment's words: RELEASE-SEGMENT may free them */
+    Nd100RtImage img;
+    uint32_t number;          /* its program number (sx_program_start) */
+    char line[RT_LINE_MAX];   /* the output line not ended yet, for the log */
+    size_t line_n;
+    char log_path[1024];      /* host path of (SYSTEM)NAME:SLOG */
+    Nd100Cpu *cpu;
+    Run100 run;
+    uint16_t regs[8];         /* at its end */
+    char ended_text[512];     /* why it ended, for the log; "" when by itself */
+} RtJob;
+
+typedef struct
+{
+    SxSubsystems *ss;
+    void (*out)(void *host, uint16_t terminal_no, const uint8_t *bytes, size_t count);
+    RtJob *pending;                      /* rt_start -> rt_prepare, on the kernel thread */
+    RtJob *jobs[MON_RT_PROGRAMS_MAX];    /* the running ones; kernel thread only */
+} RtHost;
+
+static RtHost s_rt; /* one SINTRAN core in the process (core.c), so one RT host */
+
+/* A line of the log, with the mark the owner asked for. Kernel thread. Host file I/O here is
+ * sintranx's own (the log is not a file the program opened). */
+static void rt_log(const RtJob *j, const char *mark, const char *text, size_t n)
+{
+    if (j->log_path[0] == '\0')
+    {
+        return;
+    }
+    FILE *f = fopen(j->log_path, "a");
+    if (f == NULL)
+    {
+        return;
+    }
+    (void)fprintf(f, "%s%.*s\n", mark, (int)n, text);
+    (void)fclose(f);
+}
+
+#define RT_LOG_MARK "[sintranx: copy of console output] "
+#define RT_END_MARK "[sintranx] "
+
+/* Device-1 output of an RT program: to the console (terminal 1), as lane 2 measured (DEV1A,
+ * DEV1B); each line also to the log. ndmonlib calls it on the kernel thread, only while somebody
+ * is logged in on the console (2B stops by name otherwise, ndmonlib BUGS M75). */
+static void rt_put(void *context, int ch)
+{
+    RtJob *j = context;
+    const uint8_t b = (uint8_t)ch;
+    if (s_rt.out != NULL)
+    {
+        s_rt.out(NULL, 1u, &b, 1u);
+    }
+    const uint8_t c = b & 0177u;
+    if (c == '\n')
+    {
+        size_t n = j->line_n;
+        if (n > 0 && j->line[n - 1] == '\r')
+        {
+            n--;
+        }
+        rt_log(j, RT_LOG_MARK, j->line, n);
+        j->line_n = 0;
+    }
+    else if (j->line_n < sizeof j->line)
+    {
+        j->line[j->line_n++] = (char)c;
+    }
+}
+
+/* The slot of p's job; p NULL: a free slot. -1 when none. */
+static int rt_slot(const MonRtProgram *p)
+{
+    for (int i = 0; i < MON_RT_PROGRAMS_MAX; i++)
+    {
+        if ((p == NULL) ? (s_rt.jobs[i] == NULL) : (s_rt.jobs[i] != NULL && s_rt.jobs[i]->prog == p))
+        {
+            return i;
+        }
+    }
+    return -1;
+}
+
+/* MonRtHost.start, on the kernel thread (inside RT). */
+static int rt_start(void *context, MonRtProgram *p, char *why, size_t why_max)
+{
+    (void)context;
+    const MonRtSegment *seg = mon_rt_segment(p->actual.segment1);
+    int slot = rt_slot(NULL);
+    if (seg == NULL || seg->image.words == NULL || slot < 0 || s_rt.ss == NULL)
+    {
+        (void)snprintf(why, why_max, "RT %s: %s", p->name,
+                       (s_rt.ss == NULL) ? "sintranx has no registry for RT programs"
+                       : (slot < 0)      ? "too many RT programs run at once in sintranx"
+                                         : "its segment holds no words");
+        return -1;
+    }
+    RtJob *j = SDL_calloc(1, sizeof *j);
+    uint16_t *words = SDL_malloc(RT_WORDS * sizeof *words);
+    if (j == NULL || words == NULL)
+    {
+        SDL_free(j);
+        SDL_free(words);
+        (void)snprintf(why, why_max, "RT %s: no memory in sintranx", p->name);
+        return -1;
+    }
+    memcpy(words, seg->image.words, RT_WORDS * sizeof *words);
+    j->words = words;
+    j->img.words = words;
+    j->img.low = seg->image.low;
+    j->img.high = seg->image.high;
+    j->img.ring = p->actual.ring;
+    memcpy(j->img.regs, p->regs, sizeof j->img.regs);
+    j->prog = p;
+    mon_session_init(&j->mon);
+    j->mon.rt_program = p;
+    j->io.write_char = rt_put;
+    j->io.context = j;
+    j->mon.console = &j->io;
+    const char *root = mon_config_get_sintran_root();
+    (void)snprintf(j->log_path, sizeof j->log_path, "%s/SYSTEM/%s.SLOG", (root != NULL) ? root : ".",
+                   p->name);
+    char path[MON_RT_NAME_MAX + 8];
+    (void)snprintf(path, sizeof path, SX_ND100_RT_PATH "%s", p->name);
+    /* sintranx's label for the task list; which user SINTRAN III gives an RT program on the list
+     * was not measured. */
+    const SxProgramWhere where = {.mon = &j->mon, .user = "RT", .session = 0, .terminal = 0};
+    s_rt.pending = j;
+    j->number = sx_program_start(s_rt.ss, &where, path, "", why, why_max);
+    s_rt.pending = NULL;
+    if (j->number == 0)
+    {
+        SDL_free(words);
+        SDL_free(j);
+        return -1;
+    }
+    s_rt.jobs[slot] = j;
+    return 0;
+}
+
+/* MonRtHost.abort, on the kernel thread: its stop flag; the thread ends and calls mon_rt_ended. */
+static void rt_abort(void *context, MonRtProgram *p)
+{
+    (void)context;
+    const int slot = rt_slot(p);
+    if (slot >= 0)
+    {
+        (void)sx_program_stop(s_rt.ss, s_rt.jobs[slot]->number);
+    }
+}
+
+static SxClaim rt_claims(void *state, const char *path)
+{
+    (void)state;
+    return (strncmp(path, SX_ND100_RT_PATH, sizeof SX_ND100_RT_PATH - 1) == 0) ? SX_CLAIM_TYPE
+                                                                               : SX_CLAIM_NO;
+}
+
+static void *rt_bring_up(SxKernel *k, char *why, size_t whyn)
+{
+    (void)k;
+    (void)why;
+    (void)whyn;
+    return &s_rt; /* the CPUs are made per run; the machine settings by the ND-100 subsystem */
+}
+
+static void rt_take_down(void *state)
+{
+    (void)state;
+}
+
+/* On the kernel thread, inside rt_start's sx_program_start. */
+static int rt_prepare(void *state, SxProgram *p, char *why, size_t whyn)
+{
+    RtHost *h = state;
+    if (h->pending == NULL)
+    {
+        (void)snprintf(why, whyn, "%s: an RT program is started by RT only", p->path);
+        return -1;
+    }
+    p->instance = h->pending;
+    (void)snprintf(p->name, sizeof p->name, "%s", h->pending->prog->name);
+    (void)snprintf(p->what, sizeof p->what, "RT program");
+    return 0;
+}
+
+static int rt_load_call(void *arg)
+{
+    RtJob *j = arg;
+    MonSession *before = mon_session_serve(&j->mon);
+    Nd100Cpu *cpu_before = cpu_bind(j->cpu);
+    j->run.load.result = nd100_run_load_rt(&j->img, j->run.load.why, sizeof j->run.load.why);
+    (void)cpu_bind(cpu_before);
+    (void)mon_session_serve(before);
+    return 0;
+}
+
+static int rt_end_call(void *arg)
+{
+    RtJob *j = arg;
+    if (j->line_n > 0)
+    {
+        rt_log(j, RT_LOG_MARK, j->line, j->line_n);
+        j->line_n = 0;
+    }
+    if (j->ended_text[0] != '\0')
+    {
+        rt_log(j, RT_END_MARK, j->ended_text, strlen(j->ended_text));
+    }
+    mon_rt_ended(j->prog, j->regs);
+    const int slot = rt_slot(j->prog);
+    if (slot >= 0)
+    {
+        s_rt.jobs[slot] = NULL;
+    }
+    return 0;
+}
+
+static SxProgramEnd rt_run(void *state, SxProgram *p, char *msg, size_t msgn)
+{
+    (void)state;
+    RtJob *j = p->instance;
+    SxProgramEnd end = SX_END_NOT_LOADED;
+    j->cpu = cpu_new(msg, msgn);
+    if (j->cpu != NULL)
+    {
+        j->run.cpu = j->cpu;
+        if (sx_kernel_call(p->kernel, rt_load_call, j, NULL) != 0)
+        {
+            (void)snprintf(msg, msgn, "the kernel thread is stopping");
+        }
+        else if (j->run.load.result != ND100_LOAD_ARMED)
+        {
+            (void)snprintf(msg, msgn, "%s", j->run.load.why);
+        }
+        else
+        {
+            end = execute(&j->run, p, msg, msgn);
+        }
+        Nd100Cpu *before = cpu_bind(j->cpu);
+        nd100_run_registers(j->regs);
+        (void)cpu_bind(before);
+    }
+    if (end != SX_END_ENDED)
+    {
+        (void)snprintf(j->ended_text, sizeof j->ended_text, "%s ended: %.400s", j->prog->name, msg);
+    }
+    (void)sx_kernel_call(p->kernel, rt_end_call, j, NULL);
+    cpu_free(j->cpu);
+    j->cpu = NULL;
+    return end;
+}
+
+static void rt_release(SxProgram *p)
+{
+    RtJob *j = p->instance;
+    if (j != NULL)
+    {
+        SDL_free(j->words);
+        SDL_free(j);
+        p->instance = NULL;
+    }
+}
+
+static const SxSubsystem RT_SUBSYSTEM = {.name = "ND-100 RT",
+                                         .engine = "nd100x",
+                                         .machine = SX_MACHINE_ND100,
+                                         .places = SX_ND100_MACHINES,
+                                         .claims = rt_claims,
+                                         .bring_up = rt_bring_up,
+                                         .take_down = rt_take_down,
+                                         .prepare = rt_prepare,
+                                         .run = rt_run,
+                                         .stop = sx_program_wake_window,
+                                         .release = rt_release,
+                                         .window_memory = NULL};
+
+const SxSubsystem *sx_nd100_rt_subsystem(void)
+{
+    return &RT_SUBSYSTEM;
+}
+
+int sx_nd100_rt_attach(SxSubsystems *ss,
+                       void (*out)(void *host, uint16_t terminal_no, const uint8_t *bytes, size_t count))
+{
+    if (ss == NULL || sx_subsystems_state(ss, &RT_SUBSYSTEM) == NULL)
+    {
+        return -1;
+    }
+    s_rt.ss = ss;
+    s_rt.out = out;
+    const MonRtHost host = {.start = rt_start, .abort = rt_abort, .context = &s_rt};
+    mon_rt_set_host(&host);
+    return 0;
 }

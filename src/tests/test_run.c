@@ -2305,7 +2305,191 @@ static void test_shell_mode_own_texts(void)
     remove_tree(dir);
 }
 
+/* ---- RT programs (nd100.h RT host) ---- */
+
+typedef struct
+{
+    const char *name;
+    int running;
+} RtLook;
+
+static int rt_look_call(void *arg)
+{
+    RtLook *l = arg;
+    const MonRtProgram *p = mon_rt_find(l->name);
+    l->running = (p != NULL) ? p->running : -1;
+    return 0;
+}
+
+/* Waits (on the window's change signal, at most about 10 s) until the RT program has ended. */
+static bool rt_wait_ended(SxKernel *k, SxConsole *c, const char *name)
+{
+    RtLook l = {name, 1};
+    for (int i = 0; i < 500; i++)
+    {
+        (void)sx_kernel_call(k, rt_look_call, &l, NULL);
+        if (l.running == 0)
+        {
+            return true;
+        }
+        static char grid[SX_CONSOLE_ROWS][SX_CONSOLE_COLS];
+        const uint64_t gen = sx_console_read_grid(c, grid, NULL, NULL);
+        (void)sx_console_wait_change(c, gen, 20);
+    }
+    return false;
+}
+
+/* Waits (as above) until the window shows text. */
+static bool screen_waits_for(SxConsole *c, const char *want, char *text, size_t size)
+{
+    for (int i = 0; i < 500; i++)
+    {
+        static char grid[SX_CONSOLE_ROWS][SX_CONSOLE_COLS];
+        const uint64_t gen = sx_console_read_grid(c, grid, NULL, NULL);
+        if (strstr(screen_text(c, text, size), want) != NULL)
+        {
+            return true;
+        }
+        (void)sx_console_wait_change(c, gen, 20);
+    }
+    return false;
+}
+
+/* The loader dialogue lane 2 used for REGSA (run RTL6) and DEV1A, DEV1B (run 3): a segment of ring
+ * 2, DECLARE-PROGRAM with a blank address, LOAD, END-LOAD, CHANGE-RT-DESCRIPTION with priority 50,
+ * segment one, ring 2 and the rest blank. */
+static void rt_load(SxConsole *c, SxSession *s, const char *name, const char *segment)
+{
+    char line[80];
+    shell_line(c, s, "RT-LOADER");
+    (void)snprintf(line, sizeof line, "NEW-SEGMENT %s,2,,,", segment);
+    shell_line(c, s, line);
+    (void)snprintf(line, sizeof line, "DECLARE-PROGRAM %s", name);
+    shell_line(c, s, line);
+    shell_line(c, s, "");
+    (void)snprintf(line, sizeof line, "LOAD %s,%s,", name, segment);
+    shell_line(c, s, line);
+    shell_line(c, s, "END-LOAD");
+    shell_line(c, s, "CHANGE-RT-DESCRIPTION");
+    shell_line(c, s, name);
+    shell_line(c, s, "50");
+    shell_line(c, s, segment);
+    shell_line(c, s, "");
+    shell_line(c, s, "");
+    shell_line(c, s, "2");
+    shell_line(c, s, "");
+    shell_line(c, s, "");
+    shell_line(c, s, "EXIT-LOADER");
+}
+
+/* RT of REGSA, DEV1A and DEV1B (tests/data/README.md), at the console (terminal 1) logged in as
+ * SYSTEM, against lane 2: REGSA prints the registers RT started it with, all 0 the first time and
+ * what it left at its MON 0 the second (rt-start-lane2-2026-12-06.md section 2); DEV1A writes A on
+ * device 1 (skip, A 101B) and gets error 5 reading it; DEV1B gets -1 for both 122B, then B and the
+ * same (rt-loading-lane2-2026-12-05.md section 4). Each line also lands in (SYSTEM)NAME:SLOG with
+ * the sintranx mark. */
+static void test_rt_programs(void)
+{
+    const char *src = getenv("SX_TEST_SRC");
+    CHECK(src != NULL);
+    char dir[] = "/tmp/sxrtpXXXXXX";
+    CHECK(mkdtemp(dir) != NULL);
+    char path[600];
+    (void)snprintf(path, sizeof path, "%s/SYSTEM", dir);
+    CHECK(mkdir(path, 0755) == 0);
+    static const char *const files[] = {"REGSA", "DEV1A", "DEV1B"};
+    for (size_t i = 0; src != NULL && i < SDL_arraysize(files); i++)
+    {
+        char from[600];
+        (void)snprintf(from, sizeof from, "%s/tests/data/%s.BRF", src, files[i]);
+        (void)snprintf(path, sizeof path, "%s/SYSTEM/%s.BRF", dir, files[i]);
+        static unsigned char data[8192];
+        FILE *in = fopen(from, "rb");
+        const size_t n = (in != NULL) ? fread(data, 1, sizeof data, in) : 0u;
+        if (in != NULL)
+        {
+            (void)fclose(in);
+        }
+        FILE *out = fopen(path, "wb");
+        CHECK(n > 0 && out != NULL && fwrite(data, 1, n, out) == n);
+        if (out != NULL)
+        {
+            (void)fclose(out);
+        }
+        if (n == 0)
+        {
+            printf("cannot read %s\n", from);
+        }
+    }
+    CHECK(write_users(dir) == 0);
+    SxKernel *k = sx_kernel_start();
+    CHECK(sx_core_start(k, dir) == 0);
+    char why[512] = "";
+    SxRunner *r = sx_runner_create(k, dir, why, sizeof why);
+    CHECK(r != NULL);
+    Procs procs;
+    procs_up(&procs, r);
+    SxConsole *c = sx_console_create();
+    SxSession *s = sx_session_create(r, c, "SYSTEM", 0);
+    CHECK(s != NULL);
+    ShellArgs a = {c, r, s};
+    SDL_Thread *t = SDL_CreateThread(shell_thread, "shell", &a);
+    CHECK(t != NULL);
+    char text[SX_CONSOLE_ROWS * (SX_CONSOLE_COLS + 1) + 1];
+
+    rt_load(c, s, "REGSA", "135");
+    shell_line(c, s, "RT REGSA");
+    const bool first = screen_waits_for(c, "000000 000000 000000 000000 000000 000000", text, sizeof text);
+    CHECK(first);
+    CHECK(rt_wait_ended(k, c, "REGSA"));
+    shell_line(c, s, "RT REGSA");
+    const bool second = screen_waits_for(c, "000011 000022 000044 000033 000064 000055", text, sizeof text);
+    CHECK(second);
+    CHECK(rt_wait_ended(k, c, "REGSA"));
+    if (!first || !second)
+    {
+        printf("%s\n", text);
+    }
+
+    rt_load(c, s, "DEV1A", "132");
+    shell_line(c, s, "RT DEV1A");
+    const bool dev1a = screen_waits_for(c, "S 000101 N 000005", text, sizeof text);
+    CHECK(dev1a);
+    CHECK(rt_wait_ended(k, c, "DEV1A"));
+    rt_load(c, s, "DEV1B", "133");
+    shell_line(c, s, "RT DEV1B");
+    const bool dev1b = screen_waits_for(c, "177777 177777 S 000102 N 000005", text, sizeof text);
+    CHECK(dev1b);
+    CHECK(rt_wait_ended(k, c, "DEV1B"));
+    if (!dev1a || !dev1b)
+    {
+        printf("%s\n", text);
+    }
+
+    char log[4096];
+    CHECK(read_text7(dir, "SYSTEM/REGSA.SLOG", log, sizeof log) > 0);
+    const bool logged = strstr(log, "[sintranx: copy of console output] 000000 000000 000000 000000 000000 000000\n") != NULL &&
+                        strstr(log, "[sintranx: copy of console output] 000011 000022 000044 000033 000064 000055\n") != NULL;
+    CHECK(logged);
+    if (!logged)
+    {
+        printf("log:\n%s\n", log);
+    }
+
+    sx_console_close(c);
+    SDL_WaitThread(t, NULL);
+    sx_session_destroy(r, s);
+    sx_console_destroy(c);
+    sx_programs_reap(sx_runner_subsystems(r), true);
+    sx_runner_destroy(r);
+    procs_check_and_free(&procs, 4);
+    CHECK(sx_core_stop(k) == 0);
+    sx_kernel_stop(k);
+    remove_tree(dir);
+}
+
 const TestCase run_tests[] = {
+    {"rt_programs", test_rt_programs},
     {"shell_mode_own_texts", test_shell_mode_own_texts},
     {"shell_mode_job", test_shell_mode_job},
     {"shell_rt_loader", test_shell_rt_loader},
