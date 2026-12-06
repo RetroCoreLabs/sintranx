@@ -31,6 +31,7 @@
 #include "line_editor.h"
 #include "mon_command_line.h"
 #include "mon_mode.h"
+#include "mon_rt_loader.h"
 
 #define PROMPT "@"
 #define COLS   80
@@ -340,6 +341,7 @@ static void run_line_alone(SxConsole *con, const char *word)
 }
 
 static bool run_job(SxConsole *con, SxRunner *runner, SxSession *session);
+static void run_loader(SxConsole *con, SxRunner *runner, SxSession *session);
 
 /* One line through ndmonlib's command list (mon_command_line.h): the lookup, the parameters, the
  * questions and the texts are ndmonlib's; a command it does not carry out is named, a form it has
@@ -411,6 +413,9 @@ static bool run_line(SxConsole *con, SxRunner *runner, SxSession *session, const
         break;
     case MON_COMMAND_MODE:
         return run_job(con, runner, session);
+    case MON_COMMAND_RT_LOADER:
+        run_loader(con, runner, session);
+        return false;
     case MON_COMMAND_EMPTY:
     case ANSWER_GONE:
         return false;
@@ -448,6 +453,68 @@ static bool run_job(SxConsole *con, SxRunner *runner, SxSession *session)
     }
     sx_session_mode_end(runner, session);
     return out;
+}
+
+/* RT-LOADER: ndmonlib has begun the loader (MON_COMMAND_RT_LOADER) and written its start text and
+ * prompt "*". Each line typed is echoed with its CR LF and given to the loader, which writes its
+ * answer and the next prompt (mon_rt_loader.h), until EXIT-LOADER or a form it has not measured.
+ * Each line counts as a line of the terminal, as at the @ prompt (sx_session_line_taken / done),
+ * so the MCP tool run and the tests see every one. Inside a MODE job the loader takes the job's
+ * next lines, each echoed as it stands with CR LF after the loader's "*" (lane 2 run RTL3, nd-lang
+ * docs/measurements/rt-commands-lane2-2026-12-06.md section 4); after EXIT-LOADER the job goes on.
+ * A job that ends inside the loader was not measured and stops by name. */
+static void run_loader(SxConsole *con, SxRunner *runner, SxSession *session)
+{
+    char line[SX_EDIT_MAX + 1];
+    char why[300];
+    char msg[sizeof why + 64];
+    const bool in_job = sx_session_mode_running(runner, session);
+    for (;;)
+    {
+        if (in_job)
+        {
+            const int got = sx_session_mode_program_line(runner, session, line, sizeof line, why,
+                                                         sizeof why);
+            if (got != 1)
+            {
+                sx_session_loader_end(runner, session);
+                (void)snprintf(msg, sizeof msg, "RT-LOADER: not carried out (%s)\r\n",
+                               got == 0 ? "the MODE job ended inside the RT LOADER (not measured)" : why);
+                say(con, runner, session, msg);
+                return;
+            }
+            const int next = sx_session_loader_line(runner, session, line, why, sizeof why);
+            if (next == MON_RT_LOADER_EXIT)
+            {
+                return;
+            }
+            if (next != MON_RT_LOADER_MORE)
+            {
+                (void)snprintf(msg, sizeof msg, "%s\r\n", why);
+                say(con, runner, session, msg);
+                return;
+            }
+            continue;
+        }
+        sx_session_line_done(session); /* the line before (RT-LOADER, or the last loader line) */
+        if (read_answer(con, line, sizeof line, false) != 0)
+        {
+            sx_session_loader_end(runner, session); /* the window closed */
+            return;
+        }
+        sx_session_line_taken(session);
+        const int next = sx_session_loader_line(runner, session, line, why, sizeof why);
+        if (next == MON_RT_LOADER_EXIT)
+        {
+            return;
+        }
+        if (next != MON_RT_LOADER_MORE)
+        {
+            (void)snprintf(msg, sizeof msg, "%s\r\n", why);
+            say(con, runner, session, msg);
+            return;
+        }
+    }
 }
 
 int sx_shell_run(SxConsole *con, SxRunner *runner, SxSession *session)

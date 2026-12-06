@@ -360,6 +360,32 @@ bool sx_session_mode_running(SxRunner *r, SxSession *s);
 char *sx_session_mode_question(SxRunner *r, SxSession *s, const char *prompt);
 
 /**
+ * @brief One line typed at the RT LOADER's prompt (ndmonlib mon_rt_loader_line, on the kernel
+ *        thread): ndmonlib writes the answer and the next prompt to the session's console.
+ * @param r The runner.
+ * @param s The session the loader runs in (RT-LOADER gave MON_COMMAND_RT_LOADER).
+ * @param line The line, without its CR.
+ * @param why Gets the reason when the loader stopped on a form it has not measured.
+ * @param why_max Size of why.
+ * @return MON_RT_LOADER_MORE, MON_RT_LOADER_EXIT or MON_RT_LOADER_STOP (also when the call was not
+ *         made; why says so).
+ */
+int sx_session_loader_line(SxRunner *r, SxSession *s, const char *line, char *why, size_t why_max);
+
+/** @brief Ends the session's RT LOADER without a text (the window closed, or a form sintranx does
+ *         not carry out); nothing when none runs. */
+void sx_session_loader_end(SxRunner *r, SxSession *s);
+
+/**
+ * @brief MODE: the next line of the session's innermost job for a program that reads its own lines
+ *        (the RT LOADER), echoed as it stands with CR LF (mon_mode.h mon_mode_program_line; lane 2
+ *        run RTL3). On the kernel thread.
+ * @return 1 a line in @p line; 0 the job has no whole line left; -1 not carried out, @p why says why.
+ */
+int sx_session_mode_program_line(SxRunner *r, SxSession *s, char *line, size_t max, char *why,
+                                 size_t why_max);
+
+/**
  * @brief Bytes a program writes to another terminal than its own (ndmonlib mon.h
  *        mon_set_terminal_output, given to ndmonlib when the runner is made). They go to the
  *        window of the session that has terminal_no, as they come; a terminal no window has

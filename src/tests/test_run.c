@@ -2135,6 +2135,108 @@ static void test_shell_mode_job(void)
     remove_tree(dir);
 }
 
+/* RT-LOADER typed at the shell: each line after it goes to ndmonlib's loader (mon_rt_loader.h)
+ * until EXIT-LOADER; the texts are ndmonlib's, from lane 2 (nd-lang
+ * docs/measurements/rt-loader-dialogue-2026-12-06.md, rt-brf-load-lane2-2026-12-06.md). The BRF file
+ * is hand-made: three words and MAIN TPROG at the third. */
+static void test_shell_rt_loader(void)
+{
+    static const uint8_t brf[] = {
+        017,                         /* BEG */
+        001, 0000, 0001,             /* LF 1 */
+        001, 0000, 0002,             /* LF 2 */
+        014, 0x14, 0x41, 0x23, 0xC7, /* MAIN TPROG (4-byte six-bit symbol) */
+        001, 0000, 0003,             /* LF 3 */
+        021, 0x00, 0x00,             /* END and its checksum, filled in below */
+        023,                         /* EOF */
+    };
+    uint8_t file[sizeof brf];
+    memcpy(file, brf, sizeof brf);
+    const unsigned sum = 017u + 001u + 1u + 001u + 2u + 014u + 0x1441u + 0x23C7u + 001u + 3u + 021u;
+    file[sizeof file - 3] = (uint8_t)(((0u - sum) >> 8) & 0xFFu);
+    file[sizeof file - 2] = (uint8_t)((0u - sum) & 0xFFu);
+    char dir[] = "/tmp/sxrtlXXXXXX";
+    CHECK(mkdtemp(dir) != NULL);
+    char path[600];
+    (void)snprintf(path, sizeof path, "%s/SYSTEM", dir);
+    CHECK(mkdir(path, 0755) == 0);
+    (void)snprintf(path, sizeof path, "%s/SYSTEM/T1.BRF", dir);
+    FILE *f = fopen(path, "wb");
+    CHECK(f != NULL);
+    if (f != NULL)
+    {
+        CHECK(fwrite(file, 1, sizeof file, f) == sizeof file);
+        (void)fclose(f);
+    }
+    CHECK(write_users(dir) == 0);
+    SxKernel *k = sx_kernel_start();
+    CHECK(sx_core_start(k, dir) == 0);
+    char why[512] = "";
+    SxRunner *r = sx_runner_create(k, dir, why, sizeof why);
+    Procs procs;
+    procs_up(&procs, r);
+    SxConsole *c = sx_console_create();
+    SxSession *s = sx_session_create(r, c, "SYSTEM", 0);
+    CHECK(s != NULL);
+    ShellArgs a = {c, r, s};
+    SDL_Thread *t = SDL_CreateThread(shell_thread, "shell", &a);
+    CHECK(t != NULL);
+    char text[SX_CONSOLE_ROWS * (SX_CONSOLE_COLS + 1) + 1];
+
+    shell_line(c, s, "RT-LOADER");
+    shell_line(c, s, "NEW-SEGMENT 134,2,,,");
+    shell_line(c, s, "LOAD T1,134,");
+    shell_line(c, s, "WRITE-LOAD-ADDRESS 134");
+    shell_line(c, s, "END-LOAD");
+    shell_line(c, s, "EXIT-LOADER");
+    screen_text(c, text, sizeof text);
+    const bool loaded = strstr(text, "REAL TIME LOADER,  SINTRAN III VSX - L") != NULL &&
+                        strstr(text, "*NEW-SEGMENT 134,2,,,") != NULL &&
+                        strstr(text, "NO PRIORITY IN:  TPROG") != NULL &&
+                        strstr(text, "L.ADR:      0  U.ADR:      2  C.LADR:      3") != NULL &&
+                        strstr(text, "*EXIT-LOADER") != NULL && strstr(text, "not done") == NULL;
+    CHECK(loaded);
+    if (!loaded)
+    {
+        printf("%s\n", text);
+    }
+    /* Back at the @ prompt: a line typed now is a command again. */
+    shell_line(c, s, "WHO-IS-ON");
+    CHECK(strstr(screen_text(c, text, sizeof text), "@WHO-IS-ON ") != NULL);
+
+    /* Inside a MODE job the loader takes the job's lines, each echoed as it stands with CR LF after
+     * its "*" (lane 2 run RTL3, nd-lang docs/measurements/rt-commands-lane2-2026-12-06.md section 4);
+     * after EXIT-LOADER the job's next line is a command again. */
+    (void)snprintf(path, sizeof path, "%s/SYSTEM/RTM.MODE", dir);
+    f = fopen(path, "wb");
+    CHECK(f != NULL);
+    if (f != NULL)
+    {
+        (void)fputs("@RT-LOADER\r\nWRITE-LOAD-ADDRESS 134\r\nEXIT-LOADER\r\n@CC JOB GOES ON\r\n", f);
+        (void)fclose(f);
+    }
+    shell_line(c, s, "MODE RTM,TERMINAL");
+    screen_text(c, text, sizeof text);
+    const bool job = strstr(text, "*WRITE-LOAD-ADDRESS 134") != NULL &&
+                     strstr(text, "ILLEGAL SEGMENT NUMBER") != NULL && strstr(text, "*EXIT-LOADER") != NULL &&
+                     strstr(text, "@CC JOB GOES ON") != NULL && strstr(text, "not carried out") == NULL;
+    CHECK(job);
+    if (!job)
+    {
+        printf("%s\n", text);
+    }
+
+    sx_console_close(c);
+    SDL_WaitThread(t, NULL);
+    sx_session_destroy(r, s);
+    sx_console_destroy(c);
+    sx_runner_destroy(r);
+    procs_check_and_free(&procs, 0); /* no program ran */
+    CHECK(sx_core_stop(k) == 0);
+    sx_kernel_stop(k);
+    remove_tree(dir);
+}
+
 /* Read <dir>/<name> into out with bit 7 (parity) left out. Returns the length, -1 when missing. */
 static long read_text7(const char *dir, const char *name, char *out, size_t cap)
 {
@@ -2206,6 +2308,7 @@ static void test_shell_mode_own_texts(void)
 const TestCase run_tests[] = {
     {"shell_mode_own_texts", test_shell_mode_own_texts},
     {"shell_mode_job", test_shell_mode_job},
+    {"shell_rt_loader", test_shell_rt_loader},
     {"time_used_after_nd100", test_time_used_after_nd100},
     {"shell_session_commands", test_shell_session_commands},
     {"terminal_numbers", test_terminal_numbers},

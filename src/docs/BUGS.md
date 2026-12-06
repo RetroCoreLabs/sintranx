@@ -506,9 +506,9 @@ pass. What still differs, each a separate cause:
    terminal 670 that the lane-2 script makes to start the swapper). sintranx has no such second session.
    This comes from how the corpus was run, not from a fault in WHO-IS-ON; settled by a corpus/run that has
    no second log-in, or by modelling it.
-2. **Commands not carried out**: LIST-RT-DESCRIPTION (all users, lane 2 `ILLEGAL PARAMETER`), and for
-   RT/SYSTEM, who pass the class: RT, LIST-RT-PROGRAMS, LIST-RT-ACCOUNT, LIST-INITIAL-COMMANDS,
-   GET-ERROR-DEVICE, LIST-SERVERS print `not in sintranx yet`.
+2. **Commands not carried out**: for RT/SYSTEM, who pass the class: LIST-RT-PROGRAMS, LIST-RT-ACCOUNT,
+   LIST-INITIAL-COMMANDS, GET-ERROR-DEVICE, LIST-SERVERS print `not in sintranx yet`. (RT XYZ and
+   LIST-RT-DESCRIPTION XYZ now give lane 2's `ILLEGAL PARAMETER`, ndmonlib 3af8dc9, and no longer differ.)
    Knock-on in fourth and fifth: where lane 2 asked OUTPUT FILE: (LIST-RT-PROGRAMS, LIST-INITIAL-COMMANDS,
    LIST-SERVERS), sintranx did not ask, so the corpus's next line `TERMINAL` was taken as a command and
    answered AMBIGUOUS COMMAND (fourth lines 03, 06, 09; fifth line 03). Checked 2026-12-05: bak_third..sixth
@@ -790,3 +790,18 @@ PLANC-500 G, ND Linker B01 and PLANC-LIB, so it was taken out of the repository 
 nd-lang's `planc` refuses SXGFX.PLNC for ND-500 (inline assembly, line 358), and GFXSEND's
 OUTPUT calls need a run-time library of our own beyond the two routines in
 `tests/data/PLANCRT.s`. Comes back when nd-lang can build GFXSEND.DOM.
+
+## S58 - CHATRT:MODE stops in the RT LOADER at RELEASE-SEGMENT 2529 (open, 2026-12-06)
+
+Run 2026-12-06 (pins ndmonlib 1c505f1, nd100x ec50c93; root a copy of `/tmp/ndchat-sx` with CHATSV,
+CHATLIB, XMP-100-1-B02, MON-CALL-1B-A00, PLANC-1BANK-I01 and ndchat's CHATRT:MODE, F00 changed to I01).
+The loader takes the job's lines (plan-xmsg 5b) and stops by name at `RELEASE-SEGMENT 2529` ("with no
+octal number"). Lane 2 (nd-lang `docs/measurements/rt-commands-lane2-2026-12-06.md` section 4) answered
+CR LF `SEGMENT NAME NOT DEFINED` CR LF, made segment 132 for `NEW-SEGMENT 2529,2,,,`, and then took 2529
+as that segment in every LOAD and at SEGMENT ONE. ndmonlib's loader has no such name; what names are
+allowed and how they are kept is not measured beyond this one case. After the stop the rest of the job's
+loader lines run as @ commands (the first gives ILLEGAL COMMAND and ndmonlib aborts the job as SINTRAN
+III does); what a stop inside a job should do instead is sintranx's choice and is not made yet. Next in
+the file after that: the `Y` line (lane 2 printed nothing; its meaning to the loader is not known), then
+`@RT CHATSER`, which needs an RT program to run (plan-xmsg 5b step 5; ndmonlib BUGS M74). The job's long
+`@cc` lines give "CC: not done: more or longer parameters than were measured".

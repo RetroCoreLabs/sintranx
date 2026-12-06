@@ -31,6 +31,7 @@
 #include "mon_file_table.h"
 #include "mon_mode.h"
 #include "mon_password.h"
+#include "mon_rt_loader.h"
 #include "mon_session.h"
 #include "mon_terminal_state.h"
 #include "mon_xmsg.h"
@@ -1170,6 +1171,107 @@ int sx_session_mode_next(SxRunner *r, SxSession *s, char *line, size_t max, char
     {
         (void)snprintf(why, why_max, "the kernel thread did not take the call");
         return MON_MODE_STOP;
+    }
+    return rc;
+}
+
+typedef struct
+{
+    SxSession *s;
+    const char *line; /* NULL: end the loader */
+    char *why;
+    size_t why_max;
+} LoaderJob;
+
+/* On the kernel thread: the line to ndmonlib's RT LOADER of the session (mon_rt_loader.h). */
+static int loader_call(void *arg)
+{
+    LoaderJob *j = arg;
+    MonSession *before = mon_session_serve(&j->s->mon);
+    int rc = MON_RT_LOADER_EXIT;
+    if (j->line == NULL)
+    {
+        mon_rt_loader_session_gone(&j->s->mon);
+    }
+    else
+    {
+        rc = (int)mon_rt_loader_line(j->line, j->why, j->why_max);
+    }
+    (void)mon_session_serve(before);
+    return rc;
+}
+
+int sx_session_loader_line(SxRunner *r, SxSession *s, const char *line, char *why, size_t why_max)
+{
+    if (why == NULL || why_max == 0)
+    {
+        return MON_RT_LOADER_STOP;
+    }
+    why[0] = '\0';
+    LoaderJob j = {s, (line != NULL) ? line : "", why, why_max};
+    int rc = MON_RT_LOADER_STOP;
+    if (r == NULL || s == NULL || sx_kernel_call(r->kernel, loader_call, &j, &rc) != 0)
+    {
+        (void)snprintf(why, why_max, "the kernel thread did not take the call");
+        return MON_RT_LOADER_STOP;
+    }
+    return rc;
+}
+
+void sx_session_loader_end(SxRunner *r, SxSession *s)
+{
+    if (r != NULL && s != NULL)
+    {
+        LoaderJob j = {s, NULL, NULL, 0};
+        (void)sx_kernel_call(r->kernel, loader_call, &j, NULL);
+    }
+}
+
+typedef struct
+{
+    SxSession *s;
+    char *line;
+    size_t max;
+    char *why;
+    size_t why_max;
+} ModeProgramJob;
+
+/* On the kernel thread: the job's next line for the program it runs (mon_mode_program_line), with
+ * the job's console put in, as mode_call does. */
+static int mode_program_call(void *arg)
+{
+    ModeProgramJob *j = arg;
+    MonSession *before = mon_session_serve(&j->s->mon);
+    int rc = -1;
+    ConsoleIO *job = mon_mode_console();
+    if (job == NULL)
+    {
+        (void)snprintf(j->why, j->why_max, "no memory for the job");
+    }
+    else
+    {
+        j->s->mon.console = job;
+        rc = mon_mode_program_line(j->line, j->max, j->why, j->why_max);
+    }
+    (void)mon_session_serve(before);
+    return rc;
+}
+
+int sx_session_mode_program_line(SxRunner *r, SxSession *s, char *line, size_t max, char *why,
+                                 size_t why_max)
+{
+    if (line == NULL || max == 0 || why == NULL || why_max == 0)
+    {
+        return -1;
+    }
+    line[0] = '\0';
+    why[0] = '\0';
+    ModeProgramJob j = {s, line, max, why, why_max};
+    int rc = -1;
+    if (r == NULL || s == NULL || sx_kernel_call(r->kernel, mode_program_call, &j, &rc) != 0)
+    {
+        (void)snprintf(why, why_max, "the kernel thread did not take the call");
+        return -1;
     }
     return rc;
 }

@@ -220,8 +220,22 @@ SET-NAME / START-TRUNK / LIST-TRUNKS / STATUS answers. **CHATRT:MODE as written 
 PAGE TABLE (NPIT 2B), not RING**, and that CHATSER died at start (page fault for non-demand, page 220B);
 with RING 2 at the RING prompt (as on D100) it started. Reported, not changed: the install file is
 nd-lang's/ndchat's. Not measured yet: what NEW-SEGMENT does with its first parameter, RELEASE-SEGMENT of
-a used segment, the "REPLACING?" question of a second LOAD, LIST-RT-PROGRAMS, and MODE input into the
-loader (CHATRT:MODE run with @MODE).
+a used segment, the "REPLACING?" question of a second LOAD, LIST-RT-PROGRAMS.
+
+Measured and built 2026-12-06 (nd-lang `docs/measurements/rt-brf-load-lane2-2026-12-06.md` and
+`rt-commands-lane2-2026-12-06.md`, runs RTL2-RTL4): LOAD of the five CHATSER files gives lane 2's 24644
+words and 124 symbols (ndmonlib af09cde, BUGS M73); the sintranx shell hands lines to the loader, also
+the lines of a MODE job (echo `LINE` CR LF; ndmonlib 1c505f1); RT, ABORT and LIST-RT-DESCRIPTION of an
+unknown name give ILLEGAL PARAMETER, LIST-RT-DESCRIPTION of a program never started prints its PASSIVE
+screen (ndmonlib 3af8dc9, BUGS M74). CHATRT:MODE (with PLANC-1BANK-I01 for F00) ran on lane 2 through to
+CHAT-MON. In sintranx (run 2026-12-06, pins ndmonlib 1c505f1, root a copy of `/tmp/ndchat-sx` with the
+five BRF files) it gives `@ABORT CHATSER` ILLEGAL PARAMETER as lane 2, starts the loader, and stops by
+name at `RELEASE-SEGMENT 2529`: lane 2 answered `SEGMENT NAME NOT DEFINED` and then let 2529 stand for
+the segment NEW-SEGMENT 2529 made (LOAD ...,2529 and SEGMENT ONE 2529 went to 132B), which ndmonlib's
+loader does not have (it reads octal numbers only). After the stop the job's next loader line ran as a
+command (ILLEGAL COMMAND, BATCH JOB ABORTED). Next after that in the file: the `Y` line after the first
+LOAD (lane 2 printed nothing; what Y is to the loader is not known), then RT CHATSER (step 5). The job's
+long `@cc` lines also give "CC: not done: more or longer parameters than were measured".
 
 Build plan, each step with the test that proves it (build nothing until the step before is green):
 
@@ -233,12 +247,9 @@ Build plan, each step with the test that proves it (build nothing until the step
    measured above with their exact prompts and answers; an unmeasured command or form stops by name.
    Test: a dialogue test that types run 3's lines and compares every answer byte for byte with the
    transcript in the measurement, and run 1/2's error answers.
-3. **LOAD of a BRF into a segment**: the real BRF loader work (nd-lang's `src/brf` reads BRF) - the
-   program name record makes the RT program (`NO PRIORITY IN:`); libraries satisfy references in order;
-   WRITE-REFERENCES lists what is left. Test: load CHATSV + CHATLIB + XMP-100-1-B02 + MON-CALL-1B-A00 +
-   PLANC-1BANK and compare the start address (41102B on lane 2) and the empty reference list.
-4. **LIST-RT-DESCRIPTION, RT, ABORT** at the @ prompt (ndmonlib command layer). Test: the screens of
-   section 3 of the measurement, field by field, for PASSIVE, after RT, after ABORT.
+4. **RT, ABORT, LIST-RT-DESCRIPTION of a started program**: RT hands the program to the host (step 5);
+   the screens after RT and after ABORT (rt-commands-lane2-2026-12-06.md section 3) need the running
+   program's state. Test: those screens field by field.
 5. **sintranx: an RT program runs** on its own thread through `subsys/program.h`, user RT, no terminal;
    its device-1 output goes to the console window (terminal 1) and to its log marked as a sintranx
    addition, device-1 input gives error 5 (plan-rt-services.md). Test: DEV1A and DEV1B RT-loaded in
