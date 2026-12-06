@@ -85,3 +85,66 @@ What its strings show:
    XFRCV wait.
 3. Build MON 105B, 124B and 152B.
 4. The TAD side and the `*TADADM` answer: waits for the owner's decision on how TADADM runs.
+
+## Measured on lane 2 (2026-12-06)
+
+The setup: a copy of the lane-2 pack with `COS-CONN-TO-E02:PROG` added, the nd100x guest MON/XMSG
+trace (nd100x 906f4a7) and the SYSTEM user.
+
+**The pack defines no XMSG system name.** The local name LANE2 = 100 was added in memory only, with
+XMSG-COMMAND DEFINE-LOCAL-SYSTEM and DEFINE-REMOTE-NAME.
+
+### Commands and console
+
+- `TADADM` before the start prints "TADADM has not been started".
+- After START-TADADM it lists 10 TADs (768-777), all disconnected, version "L, Revision: 00".
+- `CONNECT-TO LANE2` prints "CONNECTION ESTABLISHED (REMOTE AND LOCAL SYSTEMS ARE THE SAME) TAD
+  LOGICAL UNIT NO: 768". The next two connections got 769 and 770.
+- ESCAPE on the TAD gave "SYSTEM UNAVAILABLE", then "DISCONNECTED", and CONNECT-TO ended.
+  - **Log-in through a TAD is NOT MEASURED.**
+  - Why it said "SYSTEM UNAVAILABLE": NOT MEASURED. One guess, not validated, is that no background
+    program was free for TADs.
+- STOP-TADADM returns to @, but TADADM goes on looping (XFDUM and MON 104B) and never ends.
+
+### The command's MON 122B
+
+The word at 115770B is the address of a parameter list, not a device number. The list reserves
+**logical device 600B, "BADMIN semaphores", input part, with a return status** (manual ND-860228-2
+p.594). START-TADADM, TADADM and STOP-TADADM each do XFDUM, then 122B and 123B on that list.
+
+### TADADM, in order
+
+1. XFPRV with A = -1.
+2. XFOPN (port 11B), then XFP2M.
+3. The XROUT service 45B letter `00 45 00 06 01 04 00 64 00 00` (parameter 100), sent
+   XFSND+XFSEC+XFROU. It reads the answer: system 100, `*XM-FIDO`.
+4. XSNAM `*TADADM`, sent XFSND+XFROU, then **XFRRH+XFWTF**.
+5. MON 123B, then an idle loop of XFRCV+XFWAK and MON 104B.
+
+**For each connection:**
+
+- It reads CONNECT-TO's forwarded letter and answers it with XFWRI+XFRES.
+- It reads CONN_REQ, makes the TAD's port (XFP2M), and sends a 28-byte type-7 answer.
+- On disconnect: XFM2P, XFSCM, **XFWHD**, and **XFSND+XFSEC+XFHIP+XFWTF**.
+
+### CONNECT-TO, in order
+
+1. **Start:** MON 143B, 263B, 262B, 16B, 214B, 44B, 303B, then XFOPN. The XROUT service 45B
+   letter gets the local name (LANE2).
+2. **The connect:**
+   - XSLET `00 41 00 11 FF 07 "*TADADM" 00 FE 05 "LANE2"`, sent XFSND+XFSEC+XFROU. XROUT passes it on
+     with an XFSND option bit 11 (4000B) that ndmonlib does not name.
+   - CONN_REQ `00 00 00 09 06 00 1B 00 1C 01 00 FF 00` to TADADM.
+3. **The session:** the TAD port sends the first letter `00 00 00 02 18 00`, from no level-1 program.
+   One guess, not validated, is the level-10 TAD driver. The main loop is XFPST+XFWAK with MON 313B.
+4. **Leaving:** on ESCAPE it exchanges type bytes 08, 20, 16, 17 and 18, then DISCONN (09), XFDCT,
+   and MON 0B.
+5. **Its XMSG functions:** XFOPN, XFGET, XFWRI, XFSND (XFSEC+XFROU, XFSEC, XFSEC+XFHIP), XFRCV
+   (plain and +XFWAK), XFPST+XFWAK, XFMST, XFREA, XFREL, XFSCM, XFALM, XFDCT.
+
+### Still open
+
+- the log-in through a TAD;
+- the type bytes other than 6, 7, 9 and 28;
+- the name of XFSND option bit 11;
+- the contents of TADADM's own 122B/123B/124B/100B/105B parameter lists.
