@@ -17,6 +17,7 @@
  * (ndmonlib src/handlers/mon_2B_OutByte.c); MON 0B ends the program.
  */
 #define _XOPEN_SOURCE 700 /* nftw */
+#include <dirent.h>
 #include <ftw.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -2451,11 +2452,48 @@ static void test_rt_programs(void)
         printf("%s\n", text);
     }
 
+    /* sintranx --mon-log (sx_runner_set_mon_log): an RT program writes the same monitor-call log
+     * as a program typed at a terminal, one file per run in <root>/MON-LOG, named with RT where a
+     * terminal program has T<terminal>. DEV1A's first call is 2B with 'A' (101B) in A. */
+    sx_runner_set_mon_log(r, true);
     rt_load(c, s, "DEV1A", "132");
     shell_line(c, s, "RT DEV1A");
     const bool dev1a = screen_waits_for(c, "S 000101 N 000005", text, sizeof text);
     CHECK(dev1a);
     CHECK(rt_wait_ended(k, c, "DEV1A"));
+    sx_runner_set_mon_log(r, false);
+    {
+        char logdir[700];
+        (void)snprintf(logdir, sizeof logdir, "%s/MON-LOG", dir);
+        DIR *d = opendir(logdir);
+        CHECK(d != NULL);
+        char logfile[1024] = "";
+        int found = 0;
+        for (struct dirent *e = (d != NULL) ? readdir(d) : NULL; e != NULL; e = readdir(d))
+        {
+            if (strncmp(e->d_name, "DEV1A-", 6) == 0 && strstr(e->d_name, "-RT-") != NULL)
+            {
+                (void)snprintf(logfile, sizeof logfile, "%s/%s", logdir, e->d_name);
+                found++;
+            }
+        }
+        if (d != NULL)
+        {
+            (void)closedir(d);
+        }
+        CHECK(found == 1);
+        static char rtlog[16384];
+        CHECK(found == 1 && read_small_file(logfile, rtlog, sizeof rtlog) > 0);
+        const bool rt_logged = strstr(rtlog, "program  DEV1A") != NULL &&
+                               strstr(rtlog, "#1 ND-100 MON 2B ") != NULL &&
+                               strstr(rtlog, "  in     A=000101B") != NULL &&
+                               strstr(rtlog, "\nended    ") != NULL;
+        CHECK(rt_logged);
+        if (!rt_logged)
+        {
+            printf("RT log %s:\n%s\n", logfile, rtlog);
+        }
+    }
     rt_load(c, s, "DEV1B", "133");
     shell_line(c, s, "RT DEV1B");
     const bool dev1b = screen_waits_for(c, "177777 177777 S 000102 N 000005", text, sizeof text);

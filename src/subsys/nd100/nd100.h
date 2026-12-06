@@ -54,4 +54,12 @@ int sx_nd100_rt_attach(SxSubsystems *ss,
  */
 void sx_nd100_rt_wait_aborted(void);
 
+/**
+ * @brief Every RT program started from now on writes a monitor-call log (sintranx --mon-log,
+ *        run.h sx_runner_set_mon_log): ndmonlib mon_call_log.h on the program's own session, one
+ *        file per run, <root>/MON-LOG/<NAME>-<date>-<time>-RT-<n>.LOG, closed at its end.
+ * @param on true: log; false: runs started after this are not logged.
+ */
+void sx_nd100_rt_set_mon_log(bool on);
+
 #endif /* SX_SUBSYS_ND100_H */

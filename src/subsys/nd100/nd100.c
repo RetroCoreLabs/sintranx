@@ -21,12 +21,16 @@
  */
 #include "nd100.h"
 
+#include <errno.h>
 #include <stdio.h>
 #include <string.h>
 #include <strings.h>
+#include <sys/stat.h>
+#include <time.h>
 
 #include <SDL3/SDL.h>
 
+#include "mon_call_log.h"
 #include "mon_config.h"
 #include "mon_file_table.h"
 #include "mon_rt.h"
@@ -297,6 +301,7 @@ typedef struct RtJob
     Run100 run;
     uint16_t regs[8];         /* at its end */
     char ended_text[512];     /* why it ended, for the log; "" when by itself */
+    FILE *call_log;           /* the monitor-call log of this run (sx_nd100_rt_set_mon_log); NULL none */
 } RtJob;
 
 typedef struct
@@ -309,6 +314,8 @@ typedef struct
     SDL_Condition *ended;                /* an aborted program has ended (rt_end_call) */
     uint32_t aborted[MON_RT_PROGRAMS_MAX]; /* program numbers ABORT asked to end, not ended yet */
     size_t aborted_n;
+    SDL_AtomicInt call_log_all; /* sx_nd100_rt_set_mon_log: every RT run gets a monitor-call log */
+    uint32_t call_log_runs;     /* call logs opened (part of the file name); kernel thread only */
 } RtHost;
 
 static RtHost s_rt; /* one SINTRAN core in the process (core.c), so one RT host */
@@ -359,6 +366,78 @@ static void rt_put(void *context, int ch)
     {
         j->line[j->line_n++] = (char)c;
     }
+}
+
+void sx_nd100_rt_set_mon_log(bool on)
+{
+    SDL_SetAtomicInt(&s_rt.call_log_all, on ? 1 : 0);
+}
+
+/* ndmonlib's sink: the text of one call into the run's log file. */
+static void rt_call_log_write(void *host, const char *text, size_t n)
+{
+    FILE *f = host;
+    (void)fwrite(text, 1, n, f);
+    (void)fflush(f); /* read while the program runs */
+}
+
+/* On the kernel thread, in rt_start: the monitor-call log of this run, the same file and header
+ * run.c writes for a program typed at a terminal, with RT in the name and "terminal none" since
+ * an RT program has no terminal. Host file I/O here is sintranx's own log, not a file the program
+ * opened. A file that cannot be made leaves the run without a log; the end line says so. */
+static void rt_call_log_open(RtJob *j, const char *root)
+{
+    if (SDL_GetAtomicInt(&s_rt.call_log_all) == 0)
+    {
+        return;
+    }
+    char folder[600];
+    (void)snprintf(folder, sizeof folder, "%s/MON-LOG", root);
+    if (mkdir(folder, 0755) != 0 && errno != EEXIST)
+    {
+        rt_log(j, RT_END_MARK, "MON-LOG: the folder could not be made", 37);
+        return;
+    }
+    const time_t now = time(NULL);
+    struct tm tm;
+    (void)localtime_r(&now, &tm);
+    char file[1024];
+    (void)snprintf(file, sizeof file, "%s/%s-%04d%02d%02d-%02d%02d%02d-RT-%u.LOG", folder,
+                   j->prog->name, tm.tm_year + 1900, tm.tm_mon + 1, tm.tm_mday, tm.tm_hour,
+                   tm.tm_min, tm.tm_sec, (unsigned)++s_rt.call_log_runs);
+    FILE *f = fopen(file, "w");
+    if (f == NULL)
+    {
+        rt_log(j, RT_END_MARK, "MON-LOG: the log file could not be made", 39);
+        return;
+    }
+    (void)fprintf(f,
+                  "sintranx monitor-call log\nprogram  %s\ncommand  RT %s\nmachine  ND-100\n"
+                  "user     RT\nterminal none (RT program)\n"
+                  "started  %04d-%02d-%02d %02d:%02d:%02d\nnumbers  octal\n\n",
+                  j->prog->name, j->prog->name, tm.tm_year + 1900, tm.tm_mon + 1, tm.tm_mday,
+                  tm.tm_hour, tm.tm_min, tm.tm_sec);
+    (void)fflush(f);
+    if (mon_call_log_on(&j->mon, "ND-100", rt_call_log_write, f) != 0)
+    {
+        (void)fclose(f);
+        return;
+    }
+    j->call_log = f;
+}
+
+/* On the kernel thread, at the run's end: the log off, how it ended, the file closed. */
+static void rt_call_log_close(RtJob *j)
+{
+    if (j->call_log == NULL)
+    {
+        return;
+    }
+    mon_call_log_off(&j->mon);
+    (void)fprintf(j->call_log, "\nended    %s\n",
+                  (j->ended_text[0] != '\0') ? j->ended_text : "by itself");
+    (void)fclose(j->call_log);
+    j->call_log = NULL;
 }
 
 /* The slot of p's job; p NULL: a free slot. -1 when none. */
@@ -418,11 +497,14 @@ static int rt_start(void *context, MonRtProgram *p, char *why, size_t why_max)
     /* sintranx's label for the task list; which user SINTRAN III gives an RT program on the list
      * was not measured. */
     const SxProgramWhere where = {.mon = &j->mon, .user = "RT", .session = 0, .terminal = 0};
+    rt_call_log_open(j, (root != NULL) ? root : ".");
     s_rt.pending = j;
     j->number = sx_program_start(s_rt.ss, &where, path, "", why, why_max);
     s_rt.pending = NULL;
     if (j->number == 0)
     {
+        (void)snprintf(j->ended_text, sizeof j->ended_text, "not started: %.400s", why);
+        rt_call_log_close(j);
         SDL_free(words);
         SDL_free(j);
         return -1;
@@ -539,6 +621,7 @@ static int rt_end_call(void *arg)
     {
         rt_log(j, RT_END_MARK, j->ended_text, strlen(j->ended_text));
     }
+    rt_call_log_close(j);
     mon_rt_ended(j->prog, j->regs);
     const int slot = rt_slot(j->prog);
     if (slot >= 0)

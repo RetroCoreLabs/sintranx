@@ -811,6 +811,7 @@ void sx_runner_set_mon_log(SxRunner *r, bool all)
     if (r != NULL)
     {
         SDL_SetAtomicInt(&r->mon_log_all, all ? 1 : 0);
+        sx_nd100_rt_set_mon_log(all); /* RT programs, started by RT and not by a terminal */
     }
 }
 
