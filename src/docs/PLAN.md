@@ -279,3 +279,9 @@ behaves differently over an HDLC link and over a COSMOS Ethernet link (addressin
 link start-up and finding other machines, the datagram format, sizes, acknowledgements and
 retransmission, name look-up across machines, what XMSG-COMMAND sets for each), so that the
 routing logic in ndmonlib's XMSG is right for each kind of link.
+
+Lower priority (owner, same day): **ND TCP/IP over XMSG.** On a real ND, TCP/IP ran as firmware on
+an Ethernet controller, and SINTRAN programs (telnet, ftp, the TCP-IP libraries) talked to it
+through XMSG. Learn that XMSG interface (the messages, how the firmware is loaded and started) so
+sintranx can answer it with host sockets at that interface, as the MON calls are answered, instead
+of emulating the controller.
