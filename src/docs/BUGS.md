@@ -791,17 +791,16 @@ nd-lang's `planc` refuses SXGFX.PLNC for ND-500 (inline assembly, line 358), and
 OUTPUT calls need a run-time library of our own beyond the two routines in
 `tests/data/PLANCRT.s`. Comes back when nd-lang can build GFXSEND.DOM.
 
-## S58 - CHATRT:MODE stops in the RT LOADER at RELEASE-SEGMENT 2529 (open, 2026-12-06)
+## S58 - CHATRT:MODE stops at RT CHATSER: no RT program runs in sintranx (open, 2026-12-06)
 
-Run 2026-12-06 (pins ndmonlib 1c505f1, nd100x ec50c93; root a copy of `/tmp/ndchat-sx` with CHATSV,
+Run 2026-12-06 (pins ndmonlib f149ed8, nd100x 1bd60f4; root a copy of `/tmp/ndchat-sx` with CHATSV,
 CHATLIB, XMP-100-1-B02, MON-CALL-1B-A00, PLANC-1BANK-I01 and ndchat's CHATRT:MODE, F00 changed to I01).
-The loader takes the job's lines (plan-xmsg 5b) and stops by name at `RELEASE-SEGMENT 2529` ("with no
-octal number"). Lane 2 (nd-lang `docs/measurements/rt-commands-lane2-2026-12-06.md` section 4) answered
-CR LF `SEGMENT NAME NOT DEFINED` CR LF, made segment 132 for `NEW-SEGMENT 2529,2,,,`, and then took 2529
-as that segment in every LOAD and at SEGMENT ONE. ndmonlib's loader has no such name; what names are
-allowed and how they are kept is not measured beyond this one case. After the stop the rest of the job's
-loader lines run as @ commands (the first gives ILLEGAL COMMAND and ndmonlib aborts the job as SINTRAN
-III does); what a stop inside a job should do instead is sintranx's choice and is not made yet. Next in
-the file after that: the `Y` line (lane 2 printed nothing; its meaning to the loader is not known), then
-`@RT CHATSER`, which needs an RT program to run (plan-xmsg 5b step 5; ndmonlib BUGS M74). The job's long
-`@cc` lines give "CC: not done: more or longer parameters than were measured".
+The job's loader part gives lane 2's lines one for one (nd-lang
+`docs/measurements/rt-commands-lane2-2026-12-06.md` sections 4 and 5), then `@RT CHATSER` stops by name:
+"running RT programs is not in ndmonlib yet" (plan-xmsg 5b step 5; ndmonlib BUGS M74). The job then runs
+`@LIST-RT-DESCRIPTION CHATSER` (CHATSER never started, START ADDRESS 41102B as lane 2) and `@CHAT-MON`,
+which was not in that root (NO SUCH FILE NAME), so its SET-NAME line gave ILLEGAL COMMAND and ndmonlib
+ended the job. When a stop happens inside a loader part of a job, the job's next loader lines run as @
+commands (the first gives ILLEGAL COMMAND, and ndmonlib aborts the job as SINTRAN III does). What a
+sintranx stop inside a job should do instead is sintranx's choice, and that choice is not made yet. The job's long `@cc`
+lines give "CC: not done: more or longer parameters than were measured".

@@ -227,15 +227,13 @@ Measured and built 2026-12-06 (nd-lang `docs/measurements/rt-brf-load-lane2-2026
 words and 124 symbols (ndmonlib af09cde, BUGS M73); the sintranx shell hands lines to the loader, also
 the lines of a MODE job (echo `LINE` CR LF; ndmonlib 1c505f1); RT, ABORT and LIST-RT-DESCRIPTION of an
 unknown name give ILLEGAL PARAMETER, LIST-RT-DESCRIPTION of a program never started prints its PASSIVE
-screen (ndmonlib 3af8dc9, BUGS M74). CHATRT:MODE (with PLANC-1BANK-I01 for F00) ran on lane 2 through to
-CHAT-MON. In sintranx (run 2026-12-06, pins ndmonlib 1c505f1, root a copy of `/tmp/ndchat-sx` with the
-five BRF files) it gives `@ABORT CHATSER` ILLEGAL PARAMETER as lane 2, starts the loader, and stops by
-name at `RELEASE-SEGMENT 2529`: lane 2 answered `SEGMENT NAME NOT DEFINED` and then let 2529 stand for
-the segment NEW-SEGMENT 2529 made (LOAD ...,2529 and SEGMENT ONE 2529 went to 132B), which ndmonlib's
-loader does not have (it reads octal numbers only). After the stop the job's next loader line ran as a
-command (ILLEGAL COMMAND, BATCH JOB ABORTED). Next after that in the file: the `Y` line after the first
-LOAD (lane 2 printed nothing; what Y is to the loader is not known), then RT CHATSER (step 5). The job's
-long `@cc` lines also give "CC: not done: more or longer parameters than were measured".
+screen (ndmonlib 3af8dc9, BUGS M74); the text of `NEW-SEGMENT 2529` stands for its segment (711790f);
+command names by their start, AMBIGUOUS COMMAND, YES ignored (run RTL5, f149ed8). CHATRT:MODE (with
+PLANC-1BANK-I01 for F00) ran on lane 2 through to CHAT-MON. In sintranx (run 2026-12-06, pins ndmonlib
+f149ed8, nd100x 1bd60f4, root a copy of `/tmp/ndchat-sx` with the five BRF files) its whole loader part
+gives lane 2's lines (SEGMENT NAME NOT DEFINED, NEW SEGMENT NO 132, NO PRIORITY IN CHATSER, Y, five
+LOADs, END-LOAD, the eight answers, EXIT-LOADER), and it stops by name at `@RT CHATSER` (step 5); the
+LIST-RT-DESCRIPTION after it shows CHATSER never started with START ADDRESS 41102B, as lane 2 (BUGS S58).
 
 Build plan, each step with the test that proves it (build nothing until the step before is green):
 
