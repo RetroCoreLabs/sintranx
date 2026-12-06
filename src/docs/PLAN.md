@@ -325,3 +325,19 @@ Steps:
 3. The owner picks; the choice and the pictures go into the ndchat docs and this plan.
 4. Only then: the list of 175B elements and events the chosen design needs, missing ones added to
    "Standard form controls", and nd-lang builds the client.
+
+Owner answers (same day), see `analysis-xmsg-links.md`:
+
+- **The Ethernet connection part** (one connection per pair of machines; working in C# RetroIO
+  `NdLinkLayer`) is ported into libxmsg together with the HDLC work.
+- **A direct 1:1 link** must also work: HDLC frames byte-stuffed over one TCP connection, straight
+  to RetroCore running an ND-100 with SINTRAN, or to nd100x in WSL (`--hdlc`). sintranx can be
+  either end: it listens as the server, or connects as the client. Both are set in its settings.
+- **RetroServer** gets more than one peer machine and an HDLC link (work in the RetroServer
+  repository, sent to its session). Its hub on TCP 5010 already joins many machines; what takes
+  only one peer today is RetroServer's own XMSG machine (`--XmsgNode:PeerSystemNumber`, "the one
+  machine it talks to", RetroServer `Program.cs` line 407).
+- **XMSG-COMMAND:** the owner leans to the newest version even if it needs more work; the
+  difference between the two copies is being measured before the choice.
+- **ND TCP/IP:** not decided; first a deep analysis of NDInsight
+  `SINTRAN/Network/COSMOS-XMSG-VS-TCPIP-ON-ETHERNET.md`.
