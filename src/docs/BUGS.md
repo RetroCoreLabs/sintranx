@@ -863,10 +863,13 @@ trunk letters on that timer. Two CHAT:PROG clients talk: SYSTEM on terminal 1, t
   GUEST` then joins. That is the program (the fix is ndchat source fault SF4, not in this binary), not sintranx.
 - CHATSER prints `SV: DROP text past end` on terminal 1 after each of its own trunk letters to `D900`
   (sintranx's own system number) comes back XRUKS: its letter's body declares 25 text bytes (`32 00 00 19`
-  `SYSTEM/LOBBY GUEST/LOBBY`) but its XFWRI wrote 28 bytes (4 + 24). Whether lane 2 prints the same with two
-  clients in the room was not measured.
+  `SYSTEM/LOBBY GUEST/LOBBY`) but its XFWRI wrote 28 bytes (4 + 24). Measured on lane 2 (2026-12-06,
+  CHATSER from the same install files, two CHAT clients in LOBBY): lane 2 prints it too, 4 lines per batch on
+  terminal 1 only, batches about 60 s apart, none with one client and none after both quit. So it is CHATSER's
+  own behaviour, nothing for sintranx to fix. Not yet compared: the count per batch and the timing in sintranx.
 - CHATSER's console output goes to terminal 1 and lands on top of the CHAT screen there (RT device-1 output to
-  the console was measured; how it mixes with a full-screen program was not).
+  the console was measured). Lane 2 does the same (measured 2026-12-06): the RT program's bytes go out at once at
+  CHAT's cursor, with no hold, no redraw and no log; CHAT does not repaint after it. Matches sintranx.
 - LIST-RT-DESCRIPTION of a started program still stops by name (ndmonlib M74).
 
 ## S59 - rt_programs under valgrind: the @ prompt lands inside REGSA's first output line (open, 2026-12-06)
