@@ -261,3 +261,14 @@ Order: after chat runs on one sintranx (owner's order), and together with the tw
 library, since the wire layer is the library's second layer. Tests: two kernels joined by a byte
 pipe in one unit test; two sintranx on one machine in the app test; sintranx to nd100x `--hdlc`
 with real SINTRAN III; then two machines, by hand.
+
+Added by the owner, same day:
+
+- **XMSG-COMMAND**, SINTRAN's program that starts and configures the XMSG links, is likely to be
+  needed: find out how it sets up HDLC links and the Ethernet links, then either run the real one
+  in sintranx or port it.
+- **The COSMOS Ethernet RT interface** (the driver interface COSMOS uses, which is different from
+  the one ND TCP/IP uses) is to be found out from the manuals and the carve.
+- **TCP/IP and COSMOS together.** ND TCP/IP software (telnet, ftp) should run beside COSMOS XMSG
+  in sintranx. On a real ND that needed two Ethernet cards; sintranx should offer both on one host.
+  How to share the host network is part of the analysis (`analysis-xmsg-links.md`).
