@@ -305,6 +305,15 @@ sintranx docs, and a test:
 3. sintranx to C# RetroServer with the chat (scripted run).
 4. The same three across two machines, by hand, with settled screenshots of both sides.
 
+**Where the code goes (owner, 2026-12-06):** all XMSG and communication code lives outside sintranx,
+in reusable libraries:
+- libxmsg (RetroCoreLabs/libxmsg) holds the HDLC framing, LAPB, the node and the wire format. Its
+  folder `src/libhdlc` is the HDLC part; there is no separate libhdlc repository.
+- ndmonlib holds the XMSG kernel (MON 200B, XROUT). It uses libxmsg as a submodule.
+- The TCP listen/connect transport for HDLC over TCP also goes into a library, not sintranx.
+
+sintranx only connects them and holds the settings.
+
 ## A .snx chat client with a modern window (owner, 2026-12-06)
 
 The owner wants a chat client built as a .snx program, so the chat gets a modern interface in a
