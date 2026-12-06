@@ -349,3 +349,11 @@ for Technovision, if possible. A wish: research first, nothing built until it sa
 Plan, what is known and the research list: [plan-technostation.md](plan-technostation.md). Queued
 after chat and the XMSG work; its first step is finding out whether the Technovision software
 exists in the archive.
+
+**ND TCP/IP: owner decision (2026-12-06).** Measure first, decide later. Run real ND TCP/IP under
+real SINTRAN in an emulator with the emulated Ethernet card, record and decode the messages
+between SINTRAN's programs and the card's program (`*TCP`, `*TCPDSERVER`), then choose how sintranx
+supports it. First an analysis of which emulator makes that capture easiest: nd100x (C, its MON
+200B trace and guest trace) or C# RetroCore (where real D02 TCP/IP already ran,
+`Installation/Communication/TCP/RUNNING-TCPIP-ON-RETROCORE.md`, with its MON 200 trace). Queued
+after chat and the XMSG links.
