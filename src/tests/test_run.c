@@ -2321,11 +2321,11 @@ static int rt_look_call(void *arg)
     return 0;
 }
 
-/* Waits (on the window's change signal, at most about 10 s) until the RT program has ended. */
+/* Waits (on the window's change signal, at most about 60 s: valgrind runs the first RT start slowly) until the RT program has ended. */
 static bool rt_wait_ended(SxKernel *k, SxConsole *c, const char *name)
 {
     RtLook l = {name, 1};
-    for (int i = 0; i < 500; i++)
+    for (int i = 0; i < 3000; i++)
     {
         (void)sx_kernel_call(k, rt_look_call, &l, NULL);
         if (l.running == 0)
@@ -2342,7 +2342,7 @@ static bool rt_wait_ended(SxKernel *k, SxConsole *c, const char *name)
 /* Waits (as above) until the window shows text. */
 static bool screen_waits_for(SxConsole *c, const char *want, char *text, size_t size)
 {
-    for (int i = 0; i < 500; i++)
+    for (int i = 0; i < 3000; i++)
     {
         static char grid[SX_CONSOLE_ROWS][SX_CONSOLE_COLS];
         const uint64_t gen = sx_console_read_grid(c, grid, NULL, NULL);
