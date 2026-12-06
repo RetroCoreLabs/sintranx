@@ -272,3 +272,10 @@ Added by the owner, same day:
 - **TCP/IP and COSMOS together.** ND TCP/IP software (telnet, ftp) should run beside COSMOS XMSG
   in sintranx. On a real ND that needed two Ethernet cards; sintranx should offer both on one host.
   How to share the host network is part of the analysis (`analysis-xmsg-links.md`).
+
+Scope (owner, same day): **no HDLC or Ethernet controller and no driver is emulated.** sintranx
+and ndmonlib carry XMSG datagrams over host transports. What is needed is how XMSG itself
+behaves differently over an HDLC link and over a COSMOS Ethernet link (addressing and routing,
+link start-up and finding other machines, the datagram format, sizes, acknowledgements and
+retransmission, name look-up across machines, what XMSG-COMMAND sets for each), so that the
+routing logic in ndmonlib's XMSG is right for each kind of link.
