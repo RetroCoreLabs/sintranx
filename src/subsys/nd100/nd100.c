@@ -555,6 +555,10 @@ static int rt_repeat_call(void *arg)
     {
         return 0;
     }
+    /* The end of this run closes the program's XMSG ports before it starts again (nd-lang probe
+     * MONYN on lane 2: the second start's XFSND from the port the first start opened gave XEIPN;
+     * docs/measurements/xmsg-background-wake-2026-12-06.md there). */
+    mon_rt_run_ended(j->prog);
     j->repeat = 0;
     j->prog->repeat = 0;
     j->restart_p = (uint16_t)j->prog->start_address;

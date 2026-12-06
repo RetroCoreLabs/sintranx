@@ -34,6 +34,8 @@
 #include "kernel.h"
 #include "mon_file_table.h"
 #include "mon_session.h"
+#include "mon_rt.h"
+#include "mon_xmsg.h"
 #include "proc.h"
 #include "program.h"
 #include "reaper.h"
@@ -2663,9 +2665,160 @@ static void test_rt_repeat(void)
     remove_tree(dir);
 }
 
+/* On the kernel thread: the number of XMSG ports the RT program `name` holds open. */
+typedef struct PortCount
+{
+    const char *name;
+    unsigned ports;
+} PortCount;
+
+static int port_count_call(void *arg)
+{
+    PortCount *pc = arg;
+    const MonRtProgram *p = mon_rt_find(pc->name);
+    pc->ports = 0u;
+    for (uint16_t port = 1u; p != NULL && port <= MON_XMSG_PORTS; port++)
+    {
+        if (mon_xmsg_port_owner(mon_xmsg_system(), port) == (MonXmsgTask)p->address)
+        {
+            pc->ports++;
+        }
+    }
+    return 0;
+}
+
+/* The same as rt_repeat with no XFDCT before the MON 0 (REPTC): the ports of a run go with it. */
+static void test_rt_repeat_ports(void)
+{
+    static const uint16_t words[] = {
+        0171012, /* SAT 12B      XFOPN */
+        0153200, /* MON 200B */
+        0004033, /* STA P1 */
+        0050031, /* LDT KRRH     XFRRH+XFWAK */
+        0044031, /* LDA P1 */
+        0153200, /* MON 200B     (empty port: the wake-up bit) */
+        0171002, /* SAT 2        XFGET */
+        0170410, /* SAA 10B */
+        0153200, /* MON 200B */
+        0171027, /* SAT 27B      XFP2M */
+        0044023, /* LDA P1 */
+        0153200, /* MON 200B     A D: the magic number of the port */
+        0054021, /* LDX P1       XFSND to it */
+        0171014, /* SAT 14B */
+        0153200, /* MON 200B */
+        0171001, /* SAT 1 */
+        0170522, /* SAA 122B     R CR LF on device 1 */
+        0153002, /* MON 2B       (OUTBT comes back at P+2) */
+        0153000, /* MON 0B       (skipped) */
+        0170415, /* SAA 15B */
+        0153002, /* MON 2B */
+        0153000, /* MON 0B       (skipped) */
+        0170412, /* SAA 12B */
+        0153002, /* MON 2B */
+        0153000, /* MON 0B       (skipped) */
+        0171001, /* SAT 1 */
+        0170400, /* SAA 0        (no XFDCT: the port stays open to the program's MON 0) */
+        0153000, /* MON 0B */
+        0040040, /* KRRH: XFRRH+XFWAK */
+        0000000, /* P1 */
+    };
+    uint8_t brf[1 + 3 * SDL_arraysize(words) + 3 + 1];
+    size_t n = 0;
+    unsigned sum = 017u + 021u;
+    brf[n++] = 017;                                   /* BEG */
+    for (size_t i = 0; i < SDL_arraysize(words); i++) /* LF word */
+    {
+        brf[n++] = 001;
+        brf[n++] = (uint8_t)(words[i] >> 8);
+        brf[n++] = (uint8_t)(words[i] & 0xFFu);
+        sum += 001u + words[i];
+    }
+    brf[n++] = 021;                                   /* END and its checksum */
+    brf[n++] = (uint8_t)(((0u - sum) >> 8) & 0xFFu);
+    brf[n++] = (uint8_t)((0u - sum) & 0xFFu);
+    brf[n++] = 023;                                   /* EOF */
+    char dir[] = "/tmp/sxrtpXXXXXX";
+    CHECK(mkdtemp(dir) != NULL);
+    char path[600];
+    (void)snprintf(path, sizeof path, "%s/SYSTEM", dir);
+    CHECK(mkdir(path, 0755) == 0);
+    (void)snprintf(path, sizeof path, "%s/SYSTEM/REPTC.BRF", dir);
+    FILE *f = fopen(path, "wb");
+    CHECK(f != NULL);
+    if (f != NULL)
+    {
+        CHECK(fwrite(brf, 1, n, f) == n);
+        (void)fclose(f);
+    }
+    CHECK(write_users(dir) == 0);
+    SxKernel *k = sx_kernel_start();
+    CHECK(sx_core_start(k, dir) == 0);
+    char why[512] = "";
+    SxRunner *r = sx_runner_create(k, dir, why, sizeof why);
+    CHECK(r != NULL);
+    Procs procs;
+    procs_up(&procs, r);
+    SxConsole *c = sx_console_create();
+    SxSession *s = sx_session_create(r, c, "SYSTEM", 0);
+    CHECK(s != NULL);
+    ShellArgs a = {c, r, s};
+    SDL_Thread *t = SDL_CreateThread(shell_thread, "shell", &a);
+    CHECK(t != NULL);
+    char text[SX_CONSOLE_ROWS * (SX_CONSOLE_COLS + 1) + 1];
+
+    rt_load(c, s, "REPTC", "140");   /* rt_repeat took segment 137, and RT descriptions stay */
+    shell_line(c, s, "RT REPTC");
+    char rows[3 * (SX_CONSOLE_COLS + 1)];
+    size_t m = 0;
+    for (int row = 0; row < 3; row++) /* three window rows that hold R alone */
+    {
+        rows[m++] = 'R';
+        for (int col = 1; col < SX_CONSOLE_COLS; col++)
+        {
+            rows[m++] = ' ';
+        }
+        rows[m++] = (row < 2) ? '\n' : '\0';
+    }
+    const bool again = screen_waits_for(c, rows, text, sizeof text);
+    CHECK(again);
+    RtLook look = {"REPTC", 0};
+    (void)sx_kernel_call(k, rt_look_call, &look, NULL);
+    CHECK(look.running == 1);
+    /* Each start opened a port and did not close it: the end of each run closes it (nd-lang probe
+     * MONYN on lane 2, run RTY4: the second start's XFSND from the first start's port gave XEIPN;
+     * docs/measurements/xmsg-background-wake-2026-12-06.md), so the program holds one port at most. */
+    PortCount pc = {"REPTC", 0};
+    (void)sx_kernel_call(k, port_count_call, &pc, NULL);
+    CHECK(pc.ports <= 1u);
+    if (pc.ports > 1u)
+    {
+        printf("REPTC holds %u XMSG ports after three starts\n", pc.ports);
+    }
+    shell_line(c, s, "ABORT REPTC");
+    CHECK(rt_wait_ended(k, c, "REPTC"));
+    if (!again)
+    {
+        char slog[4096];
+        printf("%s\nlog:\n%s\n", text,
+               (read_text7(dir, "SYSTEM/REPTC.SLOG", slog, sizeof slog) > 0) ? slog : "(none)");
+    }
+
+    sx_console_close(c);
+    SDL_WaitThread(t, NULL);
+    sx_session_destroy(r, s);
+    sx_console_destroy(c);
+    sx_programs_reap(sx_runner_subsystems(r), true);
+    sx_runner_destroy(r);
+    procs_check_and_free(&procs, 1);
+    CHECK(sx_core_stop(k) == 0);
+    sx_kernel_stop(k);
+    remove_tree(dir);
+}
+
 const TestCase run_tests[] = {
     {"rt_programs", test_rt_programs},
     {"rt_repeat", test_rt_repeat},
+    {"rt_repeat_ports", test_rt_repeat_ports},
     {"shell_mode_own_texts", test_shell_mode_own_texts},
     {"shell_mode_job", test_shell_mode_job},
     {"shell_rt_loader", test_shell_rt_loader},
