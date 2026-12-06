@@ -341,3 +341,11 @@ Owner answers (same day), see `analysis-xmsg-links.md`:
   difference between the two copies is being measured before the choice.
 - **ND TCP/IP:** not decided; first a deep analysis of NDInsight
   `SINTRAN/Network/COSMOS-XMSG-VS-TCPIP-ON-ETHERNET.md`.
+
+## sintranx as a Technostation (owner's wish, 2026-12-06)
+
+The owner would like sintranx to act as a Norsk Data Technostation, the 1988 CAD/CAM workstation
+for Technovision, if possible. A wish: research first, nothing built until it says what is needed.
+Plan, what is known and the research list: [plan-technostation.md](plan-technostation.md). Queued
+after chat and the XMSG work; its first step is finding out whether the Technovision software
+exists in the archive.
