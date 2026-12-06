@@ -312,3 +312,16 @@ sintranx window (MON 175B: windows, menus, buttons, text fields, lists) rather t
 screen. The client itself is ndchat's (nd-lang); sintranx's part is the window call and the
 standard form controls above, plus any control or event the client turns out to need, added
 here when nd-lang asks.
+
+Before it is built (owner, same day): **a brainstorm and drawn mock-ups to decide from.** The look
+uses the new sintranx graphics elements (the 175B window elements and the planned form controls).
+Steps:
+
+1. Brainstorm the layouts: room list beside the messages, tabs per room and per private chat
+   (`@NAME`), member list, input line with send button, unread counts, status bar (server,
+   trunks), the settings window (nickname, server, colours).
+2. Draw each option as a picture made from the real sintranx elements, in the sintranx look, at
+   the desktop's real size: several options side by side.
+3. The owner picks; the choice and the pictures go into the ndchat docs and this plan.
+4. Only then: the list of 175B elements and events the chosen design needs, missing ones added to
+   "Standard form controls", and nd-lang builds the client.
