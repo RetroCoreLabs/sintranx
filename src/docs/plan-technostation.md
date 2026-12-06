@@ -105,7 +105,7 @@ Library documents are at `http://norsk-data.com/library/<section>/<file>` (plain
   labelled with a Technovision product number.
   - The only related find: a floppy with a "FORTRAN interface, patch for T2000 HSTI Software" for
     users T2000-PROG / T2000-SAVE. Whether that T2000 is Technovision's is NOT VALIDATED.
-  - Not covered: images under 100 KB or over 3 GB, images inside zip files, drives other than D:
+  - Not covered: images under 100 KB or over 3 GB, images inside zip files, drives other than the two
     and E:\Dev.
 - **Internet:** nothing on archive.org, bitsavers (403), ndwiki, eBay or Usenet.
 - **Who may still hold media or manuals** (public routes only; contacting them is the owner's call):
