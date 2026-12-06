@@ -304,3 +304,11 @@ sintranx docs, and a test:
 2. sintranx to nd100x with real SINTRAN III and CHATSER (scripted run, like the lane-2 runs).
 3. sintranx to C# RetroServer with the chat (scripted run).
 4. The same three across two machines, by hand, with settled screenshots of both sides.
+
+## A .snx chat client with a modern window (owner, 2026-12-06)
+
+The owner wants a chat client built as a .snx program, so the chat gets a modern interface in a
+sintranx window (MON 175B: windows, menus, buttons, text fields, lists) rather than a terminal
+screen. The client itself is ndchat's (nd-lang); sintranx's part is the window call and the
+standard form controls above, plus any control or event the client turns out to need, added
+here when nd-lang asks.
