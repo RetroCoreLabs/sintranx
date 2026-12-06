@@ -174,7 +174,24 @@ What it offers today (RetroServer README lines 53-54; `Program.cs` lines 378-417
 - **A program port** on TCP 5011, speaking gRPC (RetroIO `docfx/xmsg/protocol-reference.md` line 9).
   It is for programs, not machines.
 - **XMSG over UDP** exists only as an Ethernet backend (`UdpEthernetBackend`).
-- **No HDLC listener** among the node settings.
+- **HDLC over TCP is already built in the node** (corrected 2026-12-06; the first version of this
+  file said there was none). It is in RetroIO, which holds the node's code; RetroServer hosts and
+  configures it.
+  - Options `HdlcTcpEnabled` and `HdlcTcpMode`: `tcp_client` dials `HdlcHost:HdlcPort` (default
+    127.0.0.1:10362), `tcp_server` listens on `HdlcPort`. There is also an HDLC serial line.
+  - It is set through RetroIO's management API (`XmsgNodeController.cs` lines 101-105) and
+    RetroServer's admin tool, but not from the command line: `Program.cs` has no `--XmsgNode` Hdlc
+    key.
+  - Tests: `XmsgNodeHdlcTests`, `XmsgNodeMultiLinkTests`.
+  - Whether its framing matches nd100x `--hdlc` byte for byte: **NOT VALIDATED**.
+- **Several links today means several links to the same single peer**: Ethernet, HDLC over TCP and
+  serial at once (RetroIO BUGS.md line 58, `MultiPathLink`).
+- **Several peers are not built** (RetroIO BUGS.md line 35: "`EthernetLink` binds a single peer").
+  RetroServer `src/docs/PLAN-XMSG-X25.md`, Phase 5 "many links on one node", plans the work:
+  - an HDLC listener that keeps accepting;
+  - a link per peer on one Ethernet backend;
+  - peers known by the system number they send;
+  - relay between links.
 
 **How sintranx connects (proposal):** it joins the hub on 5010 as an Ethernet machine.
 RetroIO's XMSG server stays the only other XMSG server, as the owner requires.
