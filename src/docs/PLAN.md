@@ -285,3 +285,22 @@ an Ethernet controller, and SINTRAN programs (telnet, ftp, the TCP-IP libraries)
 through XMSG. Learn that XMSG interface (the messages, how the firmware is loaded and started) so
 sintranx can answer it with host sockets at that interface, as the MON calls are answered, instead
 of emulating the controller.
+
+**The proof (owner, same day): chat across a trunk.** The links are done only when a chat server
+in sintranx talks over a chat trunk to another chat server, and users on both sides see each
+other's lines. Two far ends must work, each configured and tested:
+
+| Far end | What runs there | Link |
+|---|---|---|
+| C# RetroServer with the chat installed | the C# chat server (ndchat, moved from RetroIO) on RetroIO's XMSG server | HDLC over TCP; later Ethernet or the gateway |
+| nd100x running real SINTRAN III with the chat server installed | the real CHATSER, loaded from the install floppy (CHATRT:MODE), XMSG started with XMSG-COMMAND | HDLC over TCP (nd100x `--hdlc`); later Ethernet |
+
+For each, the plan writes down the configuration on both sides (system names and numbers, the
+link settings in sintranx, XMSG-COMMAND lines on the real SINTRAN, RetroServer's settings, the chat
+trunk commands: CHAT-MON SET-NAME / START-TRUNK on each server), as a step-by-step guide in the
+sintranx docs, and a test:
+
+1. Two sintranx on one machine, chat trunk between them (automatic, in the app tests).
+2. sintranx to nd100x with real SINTRAN III and CHATSER (scripted run, like the lane-2 runs).
+3. sintranx to C# RetroServer with the chat (scripted run).
+4. The same three across two machines, by hand, with settled screenshots of both sides.
