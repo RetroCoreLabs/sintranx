@@ -333,3 +333,46 @@ Source: nd-lang `docs/measurements/xmsg-chat-chain-lane2-2026-12-06.md`.
   3. Lines cross both ways.
   4. Restart sintranx and check that the trunk comes back (Flags1).
 - Whether the later trunk letters (the 26-byte form) work across machines: **NOT VALIDATED**.
+
+## 9. Follow-up analysis (2026-12-06)
+
+### XMSG-COMMAND: the two copies
+
+- **Version M (`XMSG-COMMAND.PROG`) is the newer one.** Its banner says "XMSG command program
+  (210373M)"; a console capture shows it built 88.08.18 for kernel Release M 1988.04.12
+  (`SINTRAN/XMSG/DOC/COSMOS-RE/ennS0-exchange/hle-exchange.json` line 8).
+- **Lane 2 runs XMSG 210373M** (nd-lang `docs/measurements/user-environment-lane2-2026-12-05.md`
+  line 7). So M is the one to run in sintranx; this matches the owner's lean to the newest.
+- **The commands are the same.** Both files hold four dispatch tables from word 0o21756: advanced
+  117 commands, normal 59, restricted 15, debug 24. Names and order are identical; only the handler
+  addresses move.
+- **MON calls:** the same numbers in both (0, 1, 2, 7, 11, 12, 43, 50, 64, 65, 70, 74, 76, 104, 117,
+  143, 152, 200, 214, 220 octal). L03's few extra call sites sit in its dump-file code.
+- **Open:** four sites in M carry a service-sized constant 77 that L03 lacks; what they are is
+  **NOT VALIDATED**.
+- **A trap:** the M file's tail (after "bank 1 last" = 0o125223) is not loaded and holds a second
+  copy of the error strings.
+
+### ND TCP/IP (`NDInsight/SINTRAN/Network/COSMOS-XMSG-VS-TCPIP-ON-ETHERNET.md`, checked against its sources)
+
+- **The stack runs in the card's program**, not on the ND-100. The card is a 68000 with no ROM;
+  the ND-100 loads ENCOS (COSMOS) or the TCP/IP program into it (`TELNET-XMSG-SIN.md` lines 27-29).
+  - D02 has on the card: the network chip driver, ARP/IP/ICMP, TCP, UDP, a copy of the socket
+    library and the telnet server (same file, sections 1-5).
+  - The ND-100 side has TCPP (holds the card), FTPRT (the FTP server), TADADM and POPWR.
+- **The manual is wrong twice for D02.** ND-860284-1 line 265 puts TCP and the telnet/FTP servers on
+  the ND-100. D02 puts TCP and telnet on the card; FTP really is on the ND-100.
+- **One card holds one program.** COSMOS and TCP/IP share the cable, never shown to share a card.
+- **Answering `*TCP` with host sockets is not ruled out, but cannot be built yet:**
+  - the messages on `*TCP` and `*TCPDSERVER` (fixed 80-byte in / 79-byte out) are not decoded;
+  - incoming telnet would need a telnet-to-TAD server of our own;
+  - TCPP and FTPRT expect the card.
+- **Another path exists already:** nd100x emulates the whole Ethernet II card (68000 + network chip
+  + pcap; `src/devices/ethernet/device_ethernet.h`), and the real D02 TCP/IP runs on it on RetroCore
+  (`Installation/Communication/TCP/RUNNING-TCPIP-ON-RETROCORE.md`). What sintranx lacks for that path
+  is SINTRAN's driver side of the card: the message rings and the level-12 handshake.
+- **Recommended:**
+  1. Run real D02 TCP/IP on lane 2 with nd100x's emulated card.
+  2. Capture and decode the `*TCP` / `*TCPDSERVER` XMSG traffic there.
+  3. Then choose between answering `*TCP` with host sockets and putting the emulated card into
+     sintranx.
