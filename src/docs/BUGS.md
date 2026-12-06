@@ -825,4 +825,21 @@ lines (REGSA all 0, then 000011 000022 000044 000033 000064 000055; DEV1A `S 000
 LIST-RT-DESCRIPTION of a started program (ndmonlib M74). Fixed since: ABORT now returns only when the
 program's thread has called mon_rt_ended (`sx_nd100_rt_wait_aborted`, called after each command line),
 so it is PASSIVE at once as lane 2 showed (RTL4); test `rt_programs` with LOOPA (tests/data/README.md),
-which failed `running == 0` straight after ABORT before the change.
+which failed `running == 0` straight after ABORT before the change. Lane 2 run RTL7 (nd-lang
+`docs/measurements/rt-list-description-lane2-2026-12-06.md`) showed the same for a program that was running
+(LOOPA, ACTIVE): PASSIVE straight after ABORT.
+
+2026-12-06, the chain with the real install files (`NDCHAT-INSTALL-2026-09-02.img`: CHATSV and CHATLIB BRFs,
+CHAT-MON:PROG, CHAT:PROG; XMP-100-1-B02, MON-CALL-1B-A00, PLANC-1BANK-I01; ndchat ee7fec4 CHATRT:MODE with
+F00 changed to I01, as lane 2 run RTL3): the job RT-loads CHATSER, `RT CHATSER` starts it and it prints
+`CHATSV: room open, port 1 command 3 trunk 4` (lane 2: ports 9, 10, 11 - port numbers are ndmonlib's own),
+its characters mixed one by one with CHAT-MON's start text on terminal 1 (how SINTRAN III mixes an RT
+program's output with a terminal program's was not measured). Stops met and closed in ndmonlib, each
+measured first: XSNSP from a port that is not a connection port (MONYD, ndmonlib d5e06ec), XFRCV with a
+current message (MONYE, MONYF, ndmonlib 01be728). With ndmonlib 01be728 (pin not moved here yet: the
+sintranx suite has not run on it) the next stops are: CHAT-MON's SET-NAME printed `xmpfrea st = 16907`
+and, after START-TRUNK 102, `XROUT: still holds a letter it could not answer`; CHATSER ended at
+`XROUT: service 000B is not built` (XFSND T 002014B, X 1: a letter with byte 1 = 0 to XROUT). Not
+analysed yet: the RT program has no MON-LOG in sintranx, so what CHATSER sent cannot be read; an RT
+MON-LOG is the next step. LIST-RT-DESCRIPTION of a started program still stops by name (ndmonlib M74);
+RTL7 gives its LAST STARTED forms (SECS from 3 s, then MINS and SECS) and the ACTIVE line.
