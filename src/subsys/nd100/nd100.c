@@ -291,6 +291,8 @@ typedef struct RtJob
     MonSession mon;           /* its session: no terminal, rt_program set */
     ConsoleIO io;             /* its device-1 output (rt_put) */
     MonRtProgram *prog;       /* ndmonlib's RT description; touched on the kernel thread only */
+    int repeat;               /* MonRtHost.woken: start it again after its end; kernel thread only */
+    uint16_t restart_p;       /* the start address for that, read on the kernel thread */
     uint16_t *words;          /* a copy of the segment's words: RELEASE-SEGMENT may free them */
     Nd100RtImage img;
     uint32_t number;          /* its program number (sx_program_start) */
@@ -531,6 +533,34 @@ static void rt_abort(void *context, MonRtProgram *p)
     }
 }
 
+/* MonRtHost.woken, on the kernel thread: a message reached a port whose wake-up bit running program
+ * p set. SINTRAN III starts it again after its end (REPEAT; nd-lang probe MONYJ,
+ * docs/measurements/xmsg-rt-xfprv-xfwak-2026-12-06.md): rt_run does that (rt_repeat_call). */
+static void rt_woken(void *context, MonRtProgram *p)
+{
+    (void)context;
+    const int slot = rt_slot(p);
+    if (slot >= 0)
+    {
+        s_rt.jobs[slot]->repeat = 1;
+    }
+}
+
+/* On the kernel thread, after a run ended by itself: 1 when it is to start again (REPEAT), which
+ * clears the mark (ndmonlib's and ours) and notes the start address; 0 when not. */
+static int rt_repeat_call(void *arg)
+{
+    RtJob *j = arg;
+    if (!j->repeat)
+    {
+        return 0;
+    }
+    j->repeat = 0;
+    j->prog->repeat = 0;
+    j->restart_p = (uint16_t)j->prog->start_address;
+    return 1;
+}
+
 /* On the kernel thread, at a program's end: takes its number off the aborted list and wakes
  * sx_nd100_rt_wait_aborted. */
 static void rt_aborted_done(uint32_t number)
@@ -652,6 +682,30 @@ static SxProgramEnd rt_run(void *state, SxProgram *p, char *msg, size_t msgn)
         else
         {
             end = execute(&j->run, p, msg, msgn);
+            /* REPEAT (rt_woken): after its own end the program starts again at its start address,
+             * its memory and the other registers as this run left them (MONYJ: the letters went on
+             * from where they stopped), until it ends without the mark or is aborted. */
+            int again = 0;
+            while (end == SX_END_ENDED && sx_kernel_call(p->kernel, rt_repeat_call, j, &again) == 0 && again == 1)
+            {
+                /* ABORT while it ran: a run that reached its MON 0 in the same slice ends as ENDED
+                 * (nd100_run looks at the stop flag only while the CPU still runs), so look here */
+                if (__atomic_load_n(&p->stop, __ATOMIC_ACQUIRE) != 0)
+                {
+                    (void)snprintf(msg, msgn, "aborted");
+                    end = SX_END_ABORTED;
+                    break;
+                }
+                Nd100Cpu *cpu_before = cpu_bind(j->cpu);
+                const Nd100LoadResult lr = nd100_run_restart_rt(j->restart_p, msg, msgn);
+                (void)cpu_bind(cpu_before);
+                if (lr != ND100_LOAD_ARMED)
+                {
+                    end = SX_END_NOT_LOADED;
+                    break;
+                }
+                end = execute(&j->run, p, msg, msgn);
+            }
         }
         Nd100Cpu *before = cpu_bind(j->cpu);
         nd100_run_registers(j->regs);
@@ -714,7 +768,7 @@ int sx_nd100_rt_attach(SxSubsystems *ss,
     }
     s_rt.ss = ss;
     s_rt.out = out;
-    const MonRtHost host = {.start = rt_start, .abort = rt_abort, .context = &s_rt};
+    const MonRtHost host = {.start = rt_start, .abort = rt_abort, .woken = rt_woken, .context = &s_rt};
     mon_rt_set_host(&host);
     return 0;
 }

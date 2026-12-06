@@ -2538,8 +2538,134 @@ static void test_rt_programs(void)
     remove_tree(dir);
 }
 
+/* An RT program started again (REPEAT): nd-lang probe MONYJ on lane 2 (MONYJ ran XFRRH+XFWAK on its
+ * empty port, then sent a message to that port; SINTRAN started it again after each MON 0 until
+ * ABORT; docs/measurements/xmsg-rt-xfprv-xfwak-2026-12-06.md). REPTA does the same in short: XFOPN,
+ * XFRRH+XFWAK of the port, XFGET 10B, XFP2M, XFSND 14B to the port, writes R CR LF on device 1, XFDCT,
+ * MON 0. The words come from nd100-as (octal in the comments) in a hand-made BRF (BEG, the words,
+ * END, EOF), loaded at 0 as rt_load loads REGSA. Not named TPROG: the RT descriptions stay
+ * from test to test, and shell_rt_loader's MAIN TPROG would find it there. Each start writes
+ * one R; three of them show it was started again twice; ABORT ends it. */
+static void test_rt_repeat(void)
+{
+    static const uint16_t words[] = {
+        0171012, /* SAT 12B      XFOPN */
+        0153200, /* MON 200B */
+        0004033, /* STA P1 */
+        0050031, /* LDT KRRH     XFRRH+XFWAK */
+        0044031, /* LDA P1 */
+        0153200, /* MON 200B     (empty port: the wake-up bit) */
+        0171002, /* SAT 2        XFGET */
+        0170410, /* SAA 10B */
+        0153200, /* MON 200B */
+        0171027, /* SAT 27B      XFP2M */
+        0044023, /* LDA P1 */
+        0153200, /* MON 200B     A D: the magic number of the port */
+        0054021, /* LDX P1       XFSND to it */
+        0171014, /* SAT 14B */
+        0153200, /* MON 200B */
+        0171001, /* SAT 1 */
+        0170522, /* SAA 122B     R CR LF on device 1 */
+        0153002, /* MON 2B       (OUTBT comes back at P+2) */
+        0153000, /* MON 0B       (skipped) */
+        0170415, /* SAA 15B */
+        0153002, /* MON 2B */
+        0153000, /* MON 0B       (skipped) */
+        0170412, /* SAA 12B */
+        0153002, /* MON 2B */
+        0153000, /* MON 0B       (skipped) */
+        0171001, /* SAT 1        XFDCT */
+        0153200, /* MON 200B */
+        0153000, /* MON 0B */
+        0040040, /* KRRH: XFRRH+XFWAK */
+        0000000, /* P1 */
+    };
+    uint8_t brf[1 + 3 * SDL_arraysize(words) + 3 + 1];
+    size_t n = 0;
+    unsigned sum = 017u + 021u;
+    brf[n++] = 017;                                   /* BEG */
+    for (size_t i = 0; i < SDL_arraysize(words); i++) /* LF word */
+    {
+        brf[n++] = 001;
+        brf[n++] = (uint8_t)(words[i] >> 8);
+        brf[n++] = (uint8_t)(words[i] & 0xFFu);
+        sum += 001u + words[i];
+    }
+    brf[n++] = 021;                                   /* END and its checksum */
+    brf[n++] = (uint8_t)(((0u - sum) >> 8) & 0xFFu);
+    brf[n++] = (uint8_t)((0u - sum) & 0xFFu);
+    brf[n++] = 023;                                   /* EOF */
+    char dir[] = "/tmp/sxrtrXXXXXX";
+    CHECK(mkdtemp(dir) != NULL);
+    char path[600];
+    (void)snprintf(path, sizeof path, "%s/SYSTEM", dir);
+    CHECK(mkdir(path, 0755) == 0);
+    (void)snprintf(path, sizeof path, "%s/SYSTEM/REPTA.BRF", dir);
+    FILE *f = fopen(path, "wb");
+    CHECK(f != NULL);
+    if (f != NULL)
+    {
+        CHECK(fwrite(brf, 1, n, f) == n);
+        (void)fclose(f);
+    }
+    CHECK(write_users(dir) == 0);
+    SxKernel *k = sx_kernel_start();
+    CHECK(sx_core_start(k, dir) == 0);
+    char why[512] = "";
+    SxRunner *r = sx_runner_create(k, dir, why, sizeof why);
+    CHECK(r != NULL);
+    Procs procs;
+    procs_up(&procs, r);
+    SxConsole *c = sx_console_create();
+    SxSession *s = sx_session_create(r, c, "SYSTEM", 0);
+    CHECK(s != NULL);
+    ShellArgs a = {c, r, s};
+    SDL_Thread *t = SDL_CreateThread(shell_thread, "shell", &a);
+    CHECK(t != NULL);
+    char text[SX_CONSOLE_ROWS * (SX_CONSOLE_COLS + 1) + 1];
+
+    rt_load(c, s, "REPTA", "137");
+    shell_line(c, s, "RT REPTA");
+    char rows[3 * (SX_CONSOLE_COLS + 1)];
+    size_t m = 0;
+    for (int row = 0; row < 3; row++) /* three window rows that hold R alone */
+    {
+        rows[m++] = 'R';
+        for (int col = 1; col < SX_CONSOLE_COLS; col++)
+        {
+            rows[m++] = ' ';
+        }
+        rows[m++] = (row < 2) ? '\n' : '\0';
+    }
+    const bool again = screen_waits_for(c, rows, text, sizeof text);
+    CHECK(again);
+    RtLook look = {"REPTA", 0};
+    (void)sx_kernel_call(k, rt_look_call, &look, NULL);
+    CHECK(look.running == 1);
+    shell_line(c, s, "ABORT REPTA");
+    CHECK(rt_wait_ended(k, c, "REPTA"));
+    if (!again)
+    {
+        char slog[4096];
+        printf("%s\nlog:\n%s\n", text,
+               (read_text7(dir, "SYSTEM/REPTA.SLOG", slog, sizeof slog) > 0) ? slog : "(none)");
+    }
+
+    sx_console_close(c);
+    SDL_WaitThread(t, NULL);
+    sx_session_destroy(r, s);
+    sx_console_destroy(c);
+    sx_programs_reap(sx_runner_subsystems(r), true);
+    sx_runner_destroy(r);
+    procs_check_and_free(&procs, 1);
+    CHECK(sx_core_stop(k) == 0);
+    sx_kernel_stop(k);
+    remove_tree(dir);
+}
+
 const TestCase run_tests[] = {
     {"rt_programs", test_rt_programs},
+    {"rt_repeat", test_rt_repeat},
     {"shell_mode_own_texts", test_shell_mode_own_texts},
     {"shell_mode_job", test_shell_mode_job},
     {"shell_rt_loader", test_shell_rt_loader},
