@@ -868,3 +868,15 @@ trunk letters on that timer. Two CHAT:PROG clients talk: SYSTEM on terminal 1, t
 - CHATSER's console output goes to terminal 1 and lands on top of the CHAT screen there (RT device-1 output to
   the console was measured; how it mixes with a full-screen program was not).
 - LIST-RT-DESCRIPTION of a started program still stops by name (ndmonlib M74).
+
+## S59 - rt_programs under valgrind: the @ prompt lands inside REGSA's first output line (open, 2026-12-06)
+
+CI run 47623873908 (commit dd6d3b9, job "Unit tests, real run, valgrind", test memcheck_unit_run): suite
+`run`, test `rt_programs`, test_run.c `first` failed. The screen after `RT REGSA` read `0` on one line and
+`@00000 000000 000000 000000 000000 000000` on the next: the shell's `@` prompt was written after the RT
+program's first character, so the wait for `000000 000000 000000 000000 000000 000000` never matched. The
+same job passed on c7d1b86 (76 of 76). How SINTRAN III mixes an RT program's console output with the
+command processor's prompt was not measured (S58), so neither the order sintranx should give nor a fix is
+known; whether the pin move to ndmonlib 6f4f10e (an RT program as its own XMSG task; REGSA makes no XMSG
+call) changed the timing is not checked. Next: measure on lane 2 what the console shows when RT starts a
+program that writes at once, then make the test wait for that.
