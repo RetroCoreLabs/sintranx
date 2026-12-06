@@ -802,5 +802,12 @@ The job's loader part gives lane 2's lines one for one (nd-lang
 which was not in that root (NO SUCH FILE NAME), so its SET-NAME line gave ILLEGAL COMMAND and ndmonlib
 ended the job. When a stop happens inside a loader part of a job, the job's next loader lines run as @
 commands (the first gives ILLEGAL COMMAND, and ndmonlib aborts the job as SINTRAN III does). What a
-sintranx stop inside a job should do instead is sintranx's choice, and that choice is not made yet. The job's long `@cc`
+sintranx stop inside a job should do instead is sintranx's choice, and that choice is not made yet. Measured
+since (nd-lang `docs/measurements/rt-start-lane2-2026-12-06.md` section 4, run RTL6): on lane 2 a loader
+error inside a job (LOAD of a file that is not there) ends the loader too, and the job's next line goes to
+the command processor (XYZZY: ILLEGAL COMMAND, BATCH JOB ABORTED), the same as sintranx does after a stop;
+ndmonlib 6c0572e prints that error itself. An `@` line inside the loader part is a loader line on lane 2
+(`@cc`: AMBIGUOUS COMMAND, the loader stays). Step 5: ndmonlib 6c0572e hands RT to a host (MonRtHost) and
+nd100x 46a9447 loads a segment as RT starts it (nd100_run_load_rt); sintranx does not set the host and its
+pins are not moved yet, so RT still stops by name. The job's long `@cc`
 lines give "CC: not done: more or longer parameters than were measured".
