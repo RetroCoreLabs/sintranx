@@ -843,3 +843,28 @@ and, after START-TRUNK 102, `XROUT: still holds a letter it could not answer`; C
 analysed yet: the RT program has no MON-LOG in sintranx, so what CHATSER sent cannot be read; an RT
 MON-LOG is the next step. LIST-RT-DESCRIPTION of a started program still stops by name (ndmonlib M74);
 RTL7 gives its LAST STARTED forms (SECS from 3 s, then MINS and SECS) and the ACTIVE line.
+
+2026-12-06, later (pins ndmonlib 6f4f10e, nd100x 906f4a7; root a copy of `/tmp/ndchat-sx` with the files above
+and ndchat ee7fec4's CHATRT:MODE - the install floppy's own CHATRT.MODE is the older file with one more empty
+line, which stops the RT LOADER at "an empty line at the * prompt (not measured)", so the floppy copy is not
+the one lane 2 ran). The chain runs to its end: `RT CHATSER`; CHAT-MON SET-NAME prints `this machine is now
+FJELL` (`xmpfrea st = 16907` does not show any more), START-TRUNK 102 and 103 `trunk added`, LIST-TRUNKS
+`102 unknown`, `103 unknown`, as lane 2. Closed on the way, each from the CHATSER MON-LOG read call by call:
+the trunk letters to D102/D103 come back whole with XRUKS (ndmonlib f8dfe2c, lane 2's trace); CHATSER's XFRCV
+on its own port 1 gave XEIPN (-22) once CHAT-MON had ended, because the RT program's session had terminal 1's
+background program as its XMSG task, so CHAT-MON's end closed CHATSER's ports - an RT program is now a task of
+its own (ndmonlib 6f4f10e; COSMOS Programmer Guide chapter 1; on lane 2 CHATSER kept its ports). CHATSER then
+waits as lane 2 showed it (XFRCV on its three ports, MON 267B with a wait, MON 11B, again), and retries its
+trunk letters on that timer. Two CHAT:PROG clients talk: SYSTEM on terminal 1, then a GUEST desktop session
+(lock, log in as GUEST) with CHAT on terminal 3; each sees the other's line (pictures in
+`docs/images/programs-2026-12-06/`). Still open:
+- the installed CHAT:PROG asks GetUserName for directory 0, user 0 (X = 0, its second call, no ExecutionInfo
+  before it), so as GUEST it names itself SYSTEM and the room refuses `nickname 'SYSTEM' is taken`; `/nick
+  GUEST` then joins. That is the program (the fix is ndchat source fault SF4, not in this binary), not sintranx.
+- CHATSER prints `SV: DROP text past end` on terminal 1 after each of its own trunk letters to `D900`
+  (sintranx's own system number) comes back XRUKS: its letter's body declares 25 text bytes (`32 00 00 19`
+  `SYSTEM/LOBBY GUEST/LOBBY`) but its XFWRI wrote 28 bytes (4 + 24). Whether lane 2 prints the same with two
+  clients in the room was not measured.
+- CHATSER's console output goes to terminal 1 and lands on top of the CHAT screen there (RT device-1 output to
+  the console was measured; how it mixes with a full-screen program was not).
+- LIST-RT-DESCRIPTION of a started program still stops by name (ndmonlib M74).
