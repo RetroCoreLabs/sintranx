@@ -232,3 +232,32 @@ Come back to this as soon as the ndterm session reports that its C terminal libr
 example charts inside sintranx and test them, following
 [notis-bg-graphics-test.md](notis-bg-graphics-test.md): the library test against the xterm byte
 streams first, then the install, the run, the comparison with the D102 captures, and an MCP test.
+
+## Two sintranx talking XMSG to each other (owner, 2026-12-06)
+
+The owner wants to start two sintranx, on one machine or on two, and connect them so XMSG
+programs (chat first) talk between them, as two real ND machines did. Each link is chosen in the
+sintranx settings (system name and number per machine, already a setting: XMSG.json, default 900),
+and each sintranx shows its links in a window and over MCP.
+
+Three ways to connect, all carrying the same XMSG datagrams:
+
+1. **HDLC framing, byte-stuffed over TCP** - the same frames as a real HDLC line, the form nd100x's
+   `--hdlc` bridge and the real machines use (ndmonlib `docs/plan-xmsg.md`, steps 7 and 8: the
+   wire layer `libxmsg`, then the TCP and serial transports in the host). One sintranx listens, the
+   other connects. The same link also reaches nd100x running a real SINTRAN III, which is the
+   test that proves it.
+2. **XMSG directly over Ethernet, as XMSG/COSMOS did originally.** The frame format and how a
+   machine finds the others are to be read from the COSMOS manuals and measured (captures of the
+   COSMOS Ethernet hub on TCP 5010 exist; skill xmsg-decode) before anything is built. How sintranx
+   reaches a real or virtual Ethernet from a desktop program (raw sockets need rights; a TAP
+   device; the virtual switch in `plan-virtual-machines.md`) is to be analysed first.
+3. **Through a gateway: XMSG carried over TCP or UDP, via RetroServer** (the C# side, RetroIO).
+   Which wire form RetroServer offers today is to be read from RetroIO before planning; RetroIO's
+   XMSG server stays the only other XMSG server (owner rule), so this is a link to it, not a new
+   server.
+
+Order: after chat runs on one sintranx (owner's order), and together with the two-layer XMSG
+library, since the wire layer is the library's second layer. Tests: two kernels joined by a byte
+pipe in one unit test; two sintranx on one machine in the app test; sintranx to nd100x `--hdlc`
+with real SINTRAN III; then two machines, by hand.
