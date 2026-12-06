@@ -305,6 +305,10 @@ typedef struct
     void (*out)(void *host, uint16_t terminal_no, const uint8_t *bytes, size_t count);
     RtJob *pending;                      /* rt_start -> rt_prepare, on the kernel thread */
     RtJob *jobs[MON_RT_PROGRAMS_MAX];    /* the running ones; kernel thread only */
+    SDL_Mutex *lock;                     /* guards aborted, aborted_n */
+    SDL_Condition *ended;                /* an aborted program has ended (rt_end_call) */
+    uint32_t aborted[MON_RT_PROGRAMS_MAX]; /* program numbers ABORT asked to end, not ended yet */
+    size_t aborted_n;
 } RtHost;
 
 static RtHost s_rt; /* one SINTRAN core in the process (core.c), so one RT host */
@@ -434,8 +438,47 @@ static void rt_abort(void *context, MonRtProgram *p)
     const int slot = rt_slot(p);
     if (slot >= 0)
     {
-        (void)sx_program_stop(s_rt.ss, s_rt.jobs[slot]->number);
+        const uint32_t number = s_rt.jobs[slot]->number;
+        SDL_LockMutex(s_rt.lock);
+        if (s_rt.aborted_n < SDL_arraysize(s_rt.aborted))
+        {
+            s_rt.aborted[s_rt.aborted_n++] = number;
+        }
+        SDL_UnlockMutex(s_rt.lock);
+        (void)sx_program_stop(s_rt.ss, number);
     }
+}
+
+/* On the kernel thread, at a program's end: takes its number off the aborted list and wakes
+ * sx_nd100_rt_wait_aborted. */
+static void rt_aborted_done(uint32_t number)
+{
+    SDL_LockMutex(s_rt.lock);
+    for (size_t i = 0; i < s_rt.aborted_n; i++)
+    {
+        if (s_rt.aborted[i] == number)
+        {
+            s_rt.aborted_n--;
+            s_rt.aborted[i] = s_rt.aborted[s_rt.aborted_n];
+            break;
+        }
+    }
+    SDL_BroadcastCondition(s_rt.ended);
+    SDL_UnlockMutex(s_rt.lock);
+}
+
+void sx_nd100_rt_wait_aborted(void)
+{
+    if (s_rt.lock == NULL)
+    {
+        return;
+    }
+    SDL_LockMutex(s_rt.lock);
+    while (s_rt.aborted_n > 0)
+    {
+        SDL_WaitCondition(s_rt.ended, s_rt.lock);
+    }
+    SDL_UnlockMutex(s_rt.lock);
 }
 
 static SxClaim rt_claims(void *state, const char *path)
@@ -502,6 +545,7 @@ static int rt_end_call(void *arg)
     {
         s_rt.jobs[slot] = NULL;
     }
+    rt_aborted_done(j->number);
     return 0;
 }
 
@@ -575,6 +619,15 @@ int sx_nd100_rt_attach(SxSubsystems *ss,
     if (ss == NULL || sx_subsystems_state(ss, &RT_SUBSYSTEM) == NULL)
     {
         return -1;
+    }
+    if (s_rt.lock == NULL)
+    {
+        s_rt.lock = SDL_CreateMutex();
+        s_rt.ended = SDL_CreateCondition();
+        if (s_rt.lock == NULL || s_rt.ended == NULL)
+        {
+            return -1;
+        }
     }
     s_rt.ss = ss;
     s_rt.out = out;

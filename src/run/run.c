@@ -1089,6 +1089,8 @@ static int line_step(SxRunner *r, LineJob *j)
                        "the kernel thread did not take the call");
         return MON_COMMAND_NOT_SUPPORTED;
     }
+    /* ABORT of an RT program returns when the program has ended (nd100.h) */
+    sx_nd100_rt_wait_aborted();
     return rc;
 }
 

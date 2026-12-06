@@ -822,6 +822,7 @@ its end mon_rt_ended gets its registers; ABORT sets its stop flag. Test `run`/`r
 BRFs of REGSA, DEV1A and DEV1B (tests/data/README.md), RT-loaded with lane 2's dialogue, print lane 2's
 lines (REGSA all 0, then 000011 000022 000044 000033 000064 000055; DEV1A `S 000101 N 000005`; DEV1B
 `177777 177777 S 000102 N 000005`). Still open here: CHATRT:MODE with CHATSER on the new host, and
-LIST-RT-DESCRIPTION of a started program (ndmonlib M74). An ABORT returns before the program's thread
-has called mon_rt_ended, so a LIST-RT-DESCRIPTION typed at once may still see it running; lane 2 showed
-it PASSIVE after ABORT (RTL4).
+LIST-RT-DESCRIPTION of a started program (ndmonlib M74). Fixed since: ABORT now returns only when the
+program's thread has called mon_rt_ended (`sx_nd100_rt_wait_aborted`, called after each command line),
+so it is PASSIVE at once as lane 2 showed (RTL4); test `rt_programs` with LOOPA (tests/data/README.md),
+which failed `running == 0` straight after ABORT before the change.

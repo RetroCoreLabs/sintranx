@@ -2397,7 +2397,7 @@ static void test_rt_programs(void)
     char path[600];
     (void)snprintf(path, sizeof path, "%s/SYSTEM", dir);
     CHECK(mkdir(path, 0755) == 0);
-    static const char *const files[] = {"REGSA", "DEV1A", "DEV1B"};
+    static const char *const files[] = {"REGSA", "DEV1A", "DEV1B", "LOOPA"};
     for (size_t i = 0; src != NULL && i < SDL_arraysize(files); i++)
     {
         char from[600];
@@ -2466,6 +2466,18 @@ static void test_rt_programs(void)
         printf("%s\n", text);
     }
 
+    /* LOOPA prints L and loops for ever; ABORT returns only when it has ended: lane 2 showed the
+     * aborted program PASSIVE at once (rt-commands-lane2-2026-12-06.md, run RTL4). */
+    rt_load(c, s, "LOOPA", "136");
+    shell_line(c, s, "RT LOOPA");
+    RtLook loop = {"LOOPA", 0};
+    (void)sx_kernel_call(k, rt_look_call, &loop, NULL);
+    CHECK(loop.running == 1);
+    shell_line(c, s, "ABORT LOOPA");
+    (void)sx_kernel_call(k, rt_look_call, &loop, NULL);
+    CHECK(loop.running == 0);
+    CHECK(rt_wait_ended(k, c, "LOOPA"));
+
     char log[4096];
     CHECK(read_text7(dir, "SYSTEM/REGSA.SLOG", log, sizeof log) > 0);
     const bool logged = strstr(log, "[sintranx: copy of console output] 000000 000000 000000 000000 000000 000000\n") != NULL &&
@@ -2482,7 +2494,7 @@ static void test_rt_programs(void)
     sx_console_destroy(c);
     sx_programs_reap(sx_runner_subsystems(r), true);
     sx_runner_destroy(r);
-    procs_check_and_free(&procs, 4);
+    procs_check_and_free(&procs, 5);
     CHECK(sx_core_stop(k) == 0);
     sx_kernel_stop(k);
     remove_tree(dir);

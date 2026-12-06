@@ -52,3 +52,12 @@ with ndtool. The files hold only the probes' own words in the BRF format. md5: R
 `077e25977985810159d58d12437aab3e`. The test `rt_programs` RT-loads them as lane 2 did and checks
 what they print against lane 2 (nd-lang `docs/measurements/rt-start-lane2-2026-12-06.md` section 2,
 `rt-loading-lane2-2026-12-05.md` section 4).
+
+## LOOPA.BRF
+
+ND-100 RT program: nd-lang's probe source `tools/image/nd100-probes/LOOPA.MAC` (written for nd-lang, no
+Norsk Data code in it): prints `L` on device 1, then loops for ever (`JMP LOOP`). Assembled on lane 2 by
+the real FMAC-1408D (`000000 DIAGNOSTICS`) on 2026-12-06 with nd-lang `tools/image/lane2-nd100.sh` and
+taken off the pack with ndtool; linked and run there as a :PROG it looped until ESCAPE
+(`USER BREAK AT 4B`, the LOOP word). md5 `c70589c97163762b78c7b87ad1199ae9`. The test `rt_programs`
+RT-starts it and checks that ABORT returns only once it has ended (BUGS S58).

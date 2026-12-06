@@ -46,4 +46,12 @@ const SxSubsystem *sx_nd100_rt_subsystem(void);
 int sx_nd100_rt_attach(SxSubsystems *ss,
                        void (*out)(void *host, uint16_t terminal_no, const uint8_t *bytes, size_t count));
 
+/**
+ * @brief Wait until every RT program ABORT asked to end has ended (its thread has called
+ *        mon_rt_ended, so it is PASSIVE). Lane 2 showed an aborted program PASSIVE straight after
+ *        ABORT (nd-lang docs/measurements/rt-commands-lane2-2026-12-06.md, run RTL4). Not on the
+ *        kernel thread: a program's end runs there.
+ */
+void sx_nd100_rt_wait_aborted(void);
+
 #endif /* SX_SUBSYS_ND100_H */
