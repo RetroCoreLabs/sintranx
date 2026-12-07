@@ -100,8 +100,18 @@ environment and SIBAS are wanted too.
    and nd-120 once the requirements are known.
 7. The user environment (optional): 317B, 320B, 321B, 342B, and the log-in hook at ESC.
 8. SIBAS: 304B, 305B, 506B, and SIB2x as RT.
-9. Telnet over TCP: decode the MTAD and `*TCP` traffic on lane 2 first. It does not go through
-   TADADM.
+9. Telnet over TCP: it does not go through TADADM. A telnet log-in lands on an MTAD terminal (1029,
+   MTDFTYP 11). From the ndinsight session, 2026-12-07; a peer claim, to be checked against the NPL
+   source before it is built on:
+   - the TCP/IP card and SINTRAN share one memory mailbox per session (request word 1 = connect,
+     2 = disconnect; answer 0 done, 1 no free datafield, 316B line not connected);
+   - the input and output are byte rings (input at word 40B with 64 bytes, output at word 100B with
+     384 bytes, measured on the TCP/IP machine);
+   - the card wakes SINTRAN through the PIOC ring.
+   Sources: NDInsight SINTRAN/Network/COSMOS-XMSG-VS-TCPIP-ON-ETHERNET.md item 10, NPL MP-P2-PIOC-DRIV
+   and MP-P2-TERM-DRIV (MTMBINI, PIOMMTAD, MTG00/MTP00); RetroIO Xmsg.Node/src/Tad/MtadMailbox.cs and
+   its tests. For sintranx this means MTAD terminals in ndmonlib fed by a telnet server on the host side
+   (nd100x already emulates the card).
 
 Not read yet: RetroIO `Xmsg.Ndfs`, the COSMOS user and programmer guides' print commands, and the
 Supervisor manual's TAD lines.
