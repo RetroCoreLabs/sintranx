@@ -3,13 +3,19 @@
 Next (owner, 2026-12-07): work in phases, in this order.
 
 Phase 1 - CONNECT-TO on this machine (no TCP)
-- [ ] MON 44B GetUserEntry enter count (ndmonlib), then the real COS-CONN-TO through ESCAPE, ENTER,
-      log-in, a command, LOGOUT and back, as a headless test over MCP. Measured 2026-12-07 in a headless
-      sintranx: COS-CONN-TO-E02 stops at MON 44B GetUserEntry, "USERS.JSON holds no enter count" (ndmonlib,
-      by name), before any XMSG call. TADADM itself is wired (`tad/tad.h`, test suite `tad` plays
-      CONNECT-TO's measured letters); programs, MODE, RT-LOADER and questions on a TAD session are refused
-      by name in `tad/tad.c`.
-- [ ] DEL in TAD input, from nd-lang tad-del-keys-2026-12-07.md
+- [ ] The real COS-CONN-TO through ESCAPE, ENTER, log-in, a command, LOGOUT and back, then a headless test
+      over MCP. Where it is (2026-12-07, headless sintranx, root with SYSTEM's lane-2 user entry and XMSG
+      `system_name`, START-TADADM, `COS-CONN-TO-E02 <own name>`): it prints CONNECTION ESTABLISHED, TAD 768,
+      and waits in its main loop (313B, 267B). ESCAPE then does nothing: CONNECT-TO has set a user escape
+      handler with 300B, and an ESCAPE into an ND-100 program's handler is not delivered (ndmonlib BUGS M84).
+      Next step: ndmonlib tells the run library that ESCAPE goes to the handler, nd100x's run library sets P
+      to it with the registers measured on lane 2 (nd-lang user-escape-nd100-2026-12-07.md; seen in a 1B wait
+      only, so the registers in 267B and XMSG waits are to be measured first). After that the next stop
+      shows itself.
+- [ ] DEL in TAD input, from nd-lang tad-del-keys-2026-12-07.md: a b DEL c CR in one 7BDAT gives
+      `01 01 5E 00 02 00` (BDAT "^" then RFI) and the line is read as "AC". Next step: in ndmonlib
+      `src/tadadm/mon_tad_driver.c`, which stops on DEL by name today (M80 item 3), a test that fails first
+      with that letter, then the code.
 Phase 2 - links to other machines over TCP
 - [ ] ndmonlib moved to libxmsg with src/libxmsg_tcp (d591d68 or later)
 - [ ] sintranx link settings (listen/connect, address, port, other system's number, own XMSG name, number 900)
