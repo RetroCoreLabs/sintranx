@@ -95,7 +95,7 @@ static TadUser **user_slot(SxTad *t, uint16_t lu, bool free_one)
 /* The service stops: the case is kept by name and nothing more is served. */
 static void stop_by_name(SxTad *t, const char *what, const char *why)
 {
-    (void)snprintf(t->stop, sizeof t->stop, "%s: %s", what, (why != NULL) ? why : "(no text)");
+    (void)snprintf(t->stop, sizeof t->stop, "%.60s: %.300s", what, (why != NULL) ? why : "(no text)");
     SDL_Log("TADADM stopped: %s", t->stop);
     if (t->running)
     {
@@ -341,7 +341,7 @@ static bool run_tad_line(SxTad *t, TadUser *u, const char *line)
         }
         if (done < 0)
         {
-            (void)snprintf(msg, sizeof msg, "%s: not done: %s\r\n", name, out);
+            (void)snprintf(msg, sizeof msg, "%.80s: not done: %.400s\r\n", name, out);
         }
         else
         {

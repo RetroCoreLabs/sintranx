@@ -418,7 +418,7 @@ static bool run_line(SxConsole *con, SxRunner *runner, SxSession *session, const
         if (tad < 0)
         {
             char why[SX_EDIT_MAX + 600];
-            (void)snprintf(why, sizeof why, "%s: not done: %s\r\n", name, msg);
+            (void)snprintf(why, sizeof why, "%.80s: not done: %.400s\r\n", name, msg);
             say(con, runner, session, why);
             return false;
         }
