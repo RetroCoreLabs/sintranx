@@ -16,11 +16,9 @@ nd-lang `docs/plan-modern-sintran.md`.
   25 rows needs scrolling.
 - **Remote users**: ssh is there ([ssh-server.md](ssh-server.md)); left: telnet and public
   keys. Size (80 x 25) and national characters wait for the windows to have them.
-- **MCP tools `window_move` and `window_resize`** (owner, 2026-12-05): place and size a desktop
-  window from the MCP server, so screenshots can be taken with the windows tiled side by side
-  instead of on top of each other.
-- **Retake the overview picture** (`src/docs/images/sintranx-overview.png`) once those two tools
-  exist: windows tiled, a long-running .snx program on screen, and no `/tmp` root path showing.
+- **The overview picture's missing window**: a program drawing NOTIS graphs or Tektronix output,
+  added to `src/tools/scenes/overview.json` when the terminal has its Tektronix plotter
+  ([plan-tektronix.md](plan-tektronix.md)) or the NOTIS-BG test runs.
 - Ideas, to be refined as the system grows (owner, 2026-12-01).
 
 ## Standard form controls (owner, 2026-12-05)
@@ -315,24 +313,6 @@ in reusable libraries:
 - The TCP listen/connect transport for HDLC over TCP also goes into a library, not sintranx.
 
 sintranx only connects them and holds the settings.
-
-## The sales picture "Several programs at once" (owner, 2026-12-07)
-
-The old picture stacks every window on top of the others. Make a new one at 1920x1080 from a scene file
-that can be edited: each window gets its own place and size, they sit side by side with a little overlap,
-and every window shows something sintranx can do. A script starts sintranx with no screen, opens the
-windows, places them over MCP and takes the picture, so it can be made again after any change to the UI.
-
-1. MCP tools to move and resize a window (window_move, window_resize); they are not built yet.
-2. The scene file plus the script (beside docs_tour.py, run by `make docs-images`) that replays it.
-3. The windows the owner chose:
-   - an ND-100 program (QED) and an ND-500 program, each in its own console;
-   - WINDOW.DOM's own window and the drawing demo;
-   - the task manager and the file browser;
-   - two consoles talking over XMSG (CHAT);
-   - a graphics program drawing NOTIS graphs, or a .snx window that draws Tektronix output directly.
-     Whichever of these exists when the picture is made goes in; the other is named as missing.
-4. Replace sintranx-overview.png and its caption in docs-site/pages/screenshots.md.
 
 ## Later: several monitors (owner, 2026-12-07)
 

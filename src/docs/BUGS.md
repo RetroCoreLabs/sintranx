@@ -652,6 +652,11 @@ built in ndmonlib 24f4d55. S3-CONFIG-E01 then stopped at MON 343B CONFG, built f
 probe MONIE in ndmonlib 2087c8a and 8394374. It now stops at call 73, MON 343B function 2 index 22B (the
 terminals counted in SINTRAN's timer table, ndmonlib BUGS M67). Pins nd100x 4d2f10c, ndmonlib 8394374.
 
+Still so 2026-12-07 (pins nd100x 3bdb80d, ndmonlib 4248bc3): `[STOP] Configuration (343B): function 2B,
+index 22B is a live count in SINTRAN`, P=043426. Its picture was taken off the screenshots page (listed
+there as not working); `docs_tour.py` takes a picture again when this is fixed and the program is
+added back to its real-program chapter.
+
 ## S49 - PED: "MAIN - Bad file number" before its banner, and HELP lines joined by && (fixed, 2026-12-04)
 
 After S43 PED-ENG-J prints `MAIN - Bad file number`, then its banner and `PED:`; HELP prints the help
@@ -691,6 +696,12 @@ letter to XROUT, XSLET to the server name `*UEXPM`, sent from NOTIS-DS's own por
 answers it XRUNN, unknown name (nd-lang `docs/measurements/xmsg-xroute-letter-2026-12-04.md`). With
 ndmonlib c7a50f7 (XROUT as a task of its own) NOTIS-DS-NO-D04 runs calls 21 to 25 and stops at call 26,
 XFRCV with XFWAK (T=040015B A=1 D=1777B X=1), not measured (plan-xmsg.md, Next).
+
+2026-12-07 (pins nd100x 3bdb80d, ndmonlib 4248bc3), in the root `docs_tour.py` makes (fill-run-root.sh
+brings NOTIS-DS-NO-D04 without its segment files DS-SEG1-D04 and DS-SEG2-D04): `NO SUCH SEGMENT NAME`
+and back to @. Its picture was taken off the screenshots page (listed there as not working) until it
+runs: the segment files and their LOAD-REENTRANT-SEGMENT commands in the tour's root, and the XMSG stop
+above.
 
 ## S51 - test_mcp_app.py "after cancel" can read the end of the program instead of WHO-IS-ON (fixed, 2026-12-04)
 

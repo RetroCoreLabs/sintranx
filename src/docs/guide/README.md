@@ -24,7 +24,11 @@ What is planned and not built yet, and the chapters still missing a picture, are
 The pictures in [images/](images/) are made by `make docs-images` (from the repository root).
 It runs `src/tools/docs_tour.py`, which starts sintranx with no window on a fresh temporary
 SINTRAN root, drives each chapter through sintranx's own MCP server and saves each picture with
-the MCP tool `screenshot`. Nobody's desktop is used, and nothing is drawn by hand.
+the MCP tool `screenshot`. Nobody's desktop is used, and nothing is drawn by hand. Before each
+picture it checks the screen over MCP (the text that proves the program works, and no error text,
+`src/tools/scene.py` BAD); a failed check writes no picture and makes `make docs-images` fail.
+The same run plays the scene files in `src/tools/scenes/` (the overview picture): each window's
+program, what to type, and its place and size (MCP tool `window_place`).
 
 **Rule:** after a large change to anything visible - the desktop, a window or tool, the start
 menu, the log-in page, a command's output, start-up, the programs a chapter shows - the pictures

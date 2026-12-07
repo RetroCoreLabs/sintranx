@@ -1,17 +1,23 @@
 # Screenshots
 
 Every picture here was taken from a sintranx running with no window on the owner's screen, driven
-over its own MCP server (`src/tools/docs_tour.py`, `make docs-images`). The files are in the
+over its own MCP server (`src/tools/docs_tour.py`, `make docs-images`). Before each picture the script
+reads the screen over MCP: the text that proves the program works must be there and no error text may be;
+a picture that fails its check is not written and `make docs-images` fails. The files are in the
 repository: [src/docs/guide/images](https://github.com/RetroCoreLabs/sintranx/tree/master/src/docs/guide/images)
 and [src/docs/images](https://github.com/RetroCoreLabs/sintranx/tree/master/src/docs/images).
 
 ## Several programs at once
 
-The task manager on top lists an ND-100 program (QED-1644L, Norsk Data's line editor, in TERM 2), an
-ND-500 program (WINDOW.DOM, with its window N500) and the drawing demo; TERM 1 shows the .snx program
-HELLO:SNX and the ND-500 program TRAP2:DOM that ran there and ended.
+Made from the scene file `src/tools/scenes/overview.json`, which gives each window its place and size.
+Left: two consoles chatting over XMSG with nd-lang's ND-500 chat client OCHAT (SYSTEM and GUEST), and the
+chat server OCHATSV below them. Middle: QED-1644L, Norsk Data's ND-100 line editor; LED-NEW, Norsk Data's
+ND-500 screen editor; the console that started WINDOW.DOM. Right: the file browser, the drawing demo, the
+task manager listing every program and its kind, and WINDOW.DOM's own window N500 (MON 175B). Not in the
+picture yet: a program drawing NOTIS graphs or Tektronix output - the terminal window has no Tektronix
+plotter yet.
 
-![sintranx with three consoles, the N500 window of WINDOW.DOM, the drawing demo and the task manager open at once; the task manager lists QED-1644L.PROG as an ND-100 program and WINDOW.DOM as an ND-500 program.](sintranx/docs/images/sintranx-overview.png)
+![sintranx at 1920 x 1080 with ten windows side by side: two consoles chatting over XMSG with nd-lang's ND-500 chat (OCHAT), the chat server OCHATSV in a third, QED-1644L (ND-100) and LED-NEW (ND-500) in two more, the console that started WINDOW.DOM and its N500 window, the file browser, the drawing demo and the task manager listing every program.](sintranx/docs/images/sintranx-overview.png)
 
 ## Logging in
 
@@ -41,15 +47,17 @@ window of its own through the window call (MON 175B).
 
 ## Real Norsk Data programs
 
-Runs of real ND programs in sintranx, kept with the plans that use them: LED, NOTIS-DS, PED and
-S3-CONFIG.
+Real ND programs started in sintranx, each in a console of its own.
 
-![LED-FORTRAN-A01 in sintranx.](sintranx/docs/images/programs-2026-12-04/led-fortran-a01.png)
-![NOTIS-DS-NO-D04 in sintranx.](sintranx/docs/images/programs-2026-12-04/notis-ds-no-d04.png)
-![PED-ENG-J in sintranx.](sintranx/docs/images/programs-2026-12-04/ped-eng-j.png)
-![S3-CONFIG-E01 in sintranx.](sintranx/docs/images/programs-2026-12-04/s3-config-e01.png)
+![LED-NEW, Norsk Data's ND-500 screen editor, started: its LED: prompt, the date and the Main menu line.](sintranx/docs/images/programs/led-new.png)
+![LED-FORTRAN-A01 started: the LED: prompt, its command window line and the Main menu line.](sintranx/docs/images/programs/led-fortran-a01.png)
+![PED-ENG-J, Norsk Data's ND-100 program editor: its banner, the line and column ruler and the Expand line.](sintranx/docs/images/programs/ped-eng-j.png)
 
-The other pictures of these runs are in
+Not working yet, so no picture: S3-CONFIG-E01 (stops at MON 343B function 2, index 22B, BUGS S48 and
+ndmonlib M67) and NOTIS-DS-NO-D04 (`NO SUCH SEGMENT NAME` without its reentrant segments loaded; with them
+it stops at an XMSG call, BUGS S50).
+
+Earlier runs, kept with the plans that use them, are in
 [src/docs/images/programs-2026-12-04](https://github.com/RetroCoreLabs/sintranx/tree/master/src/docs/images/programs-2026-12-04)
 and [programs-2026-12-05](https://github.com/RetroCoreLabs/sintranx/tree/master/src/docs/images/programs-2026-12-05).
 

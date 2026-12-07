@@ -6,7 +6,7 @@ runs real ND-100 programs on the nd100x emulator and ND-500 programs on nd500x, 
 monitor call those programs make through ndmonlib, a shared C library. The source is on GitHub:
 [RetroCoreLabs/sintranx](https://github.com/RetroCoreLabs/sintranx). Licence: GPL-2.0-only.
 
-![sintranx with three consoles, the N500 window of WINDOW.DOM, the drawing demo and the task manager open at once; the task manager lists QED-1644L.PROG as an ND-100 program and WINDOW.DOM as an ND-500 program.](sintranx/docs/images/sintranx-overview.png)
+![sintranx at 1920 x 1080 with ten windows side by side: two consoles chatting over XMSG with nd-lang's ND-500 chat (OCHAT), the chat server OCHATSV in a third, QED-1644L (ND-100) and LED-NEW (ND-500) in two more, the console that started WINDOW.DOM and its N500 window, the file browser, the drawing demo and the task manager listing every program.](sintranx/docs/images/sintranx-overview.png)
 
 More pictures, one per feature: [Screenshots](screenshots.md).
 

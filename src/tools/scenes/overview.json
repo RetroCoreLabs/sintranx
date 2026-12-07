@@ -1,0 +1,217 @@
+{
+ "comment": "The sales picture 'Several programs at once' (src/docs/PLAN.md). Played by src/tools/scene.py from docs_tour.py; place is x, y, w, h of each window's frame on a 1920 x 1080 desktop. The window opened last is in front.",
+ "picture": "sintranx-overview.png",
+ "folder": "docs",
+ "size": "1920x1080",
+ "windows": [
+  {
+   "name": "WINDOW.DOM's terminal",
+   "open": "first terminal",
+   "needs": [
+    "WINDOW.DOM"
+   ],
+   "why": "the repository's own test program",
+   "steps": [
+    {
+     "send": "WINDOW:DOM\r"
+    }
+   ],
+   "window": "N500",
+   "window_place": [
+    1240,
+    926,
+    440,
+    122
+   ],
+   "place": [
+    620,
+    704,
+    612,
+    344
+   ]
+  },
+  {
+   "name": "chat server",
+   "open": "terminal",
+   "needs": [
+    "OCHATSV.DOM",
+    "OCHAT.DOM"
+   ],
+   "why": "nd-lang's ND-500 chat, named by NDCHAT_DOMS in src/local.mk",
+   "steps": [
+    {
+     "send": "OCHATSV:DOM\r",
+     "wait": "room open"
+    }
+   ],
+   "proves": "CHATSV: room open",
+   "place": [
+    0,
+    704,
+    612,
+    344
+   ]
+  },
+  {
+   "name": "QED",
+   "open": "terminal",
+   "needs": [
+    "QED-1644L.PROG"
+   ],
+   "why": "Norsk Data's line editor, taken from the ND archive named by ND_ARCHIVE in src/local.mk",
+   "steps": [
+    {
+     "send": "QED-1644L\r",
+     "wait": "QED 4.3"
+    }
+   ],
+   "proves": "QED 4.3",
+   "place": [
+    620,
+    0,
+    612,
+    360
+   ]
+  },
+  {
+   "name": "LED",
+   "open": "terminal",
+   "needs": [
+    "LED-NEW.DOM"
+   ],
+   "why": "Norsk Data's ND-500 screen editor, from the folder ND500_DOMS names",
+   "steps": [
+    {
+     "send": "LED-NEW:DOM\r",
+     "wait": "Main"
+    }
+   ],
+   "proves": [
+    "LED:",
+    "Main"
+   ],
+   "place": [
+    620,
+    346,
+    612,
+    360
+   ]
+  },
+  {
+   "name": "chat SYSTEM",
+   "open": "terminal",
+   "needs": [
+    "OCHATSV.DOM",
+    "OCHAT.DOM"
+   ],
+   "why": "nd-lang's ND-500 chat, named by NDCHAT_DOMS in src/local.mk",
+   "steps": [
+    {
+     "send": "OCHAT:DOM\r",
+     "wait": "SYSTEM@D900"
+    }
+   ],
+   "proves": [
+    "SYSTEM@D900",
+    "GUEST has joined",
+    "Hello from the ND-500 chat",
+    "Hi, this is GUEST"
+   ],
+   "place": [
+    0,
+    0,
+    612,
+    360
+   ]
+  },
+  {
+   "name": "chat GUEST",
+   "open": "terminal",
+   "needs": [
+    "OCHATSV.DOM",
+    "OCHAT.DOM"
+   ],
+   "why": "nd-lang's ND-500 chat, named by NDCHAT_DOMS in src/local.mk",
+   "steps": [
+    {
+     "send": "OCHAT:DOM\r",
+     "wait": "no room yet"
+    },
+    {
+     "send": "/nick GUEST\r",
+     "wait": "GUEST@D900"
+    }
+   ],
+   "proves": [
+    "GUEST@D900",
+    "Hello from the ND-500 chat",
+    "Hi, this is GUEST"
+   ],
+   "place": [
+    0,
+    346,
+    612,
+    360
+   ]
+  },
+  {
+   "name": "file browser",
+   "open": "menu",
+   "row": "File browser",
+   "title": "Files - SYSTEM",
+   "place": [
+    1240,
+    0,
+    680,
+    310
+   ]
+  },
+  {
+   "name": "drawing demo",
+   "open": "menu",
+   "row": "Drawing demo",
+   "title": "Drawing demo (MON 175B)",
+   "place": [
+    1240,
+    296,
+    680,
+    400
+   ]
+  },
+  {
+   "name": "task manager",
+   "open": "menu",
+   "row": "Task manager",
+   "title": "Task manager",
+   "place": [
+    1240,
+    690,
+    680,
+    235
+   ]
+  }
+ ],
+ "after": [
+  {
+   "to": "chat SYSTEM",
+   "send": "Hello from the ND-500 chat\r",
+   "wait": "Hello from the ND-500 chat"
+  },
+  {
+   "to": "chat GUEST",
+   "send": "Hi, this is GUEST\r",
+   "wait": "Hi, this is GUEST"
+  },
+  {
+   "to": "chat SYSTEM",
+   "send": "",
+   "wait": "Hi, this is GUEST"
+  }
+ ],
+ "missing": [
+  {
+   "what": "a program drawing NOTIS graphs or Tektronix output",
+   "why": "the terminal window has no Tektronix plotter yet (src/docs/plan-tektronix.md, steps 2 to 9 parked) and the NOTIS-BG test waits for ndterm's TDV 2200 graphics (src/docs/PLAN.md, NOTIS-BG graphics test)"
+  }
+ ]
+}
