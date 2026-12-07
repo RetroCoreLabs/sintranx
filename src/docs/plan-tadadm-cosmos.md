@@ -90,17 +90,15 @@ environment and SIBAS are wanted too.
 
 ## 7. Order of work
 
-1. Measure on lane 2: log-in through a TAD (CONNECT-TO to lane 2 itself, then ESC), and the open
-   TADADM fields (word 22B, -45B, the other type bytes).
-2. In ndmonlib: TAD records and a TAD background session that reaches ENTER.
-3. libtadadm and its commands. Test: CONNECT-TO from this machine, and WHO-IS-ON shows 768.
-4. The built-in C `*FA-SERVER`, ported from RetroIO.
-5. The real FSART, COS-FA-SERV and XFTRA behind the switch.
-6. Printing: spool files (240B, 40B, 55B), COSPO, XFTRA, SPRTn. Then printing in nd100x, RetroCore
+1. The real CONNECT-TO on this machine: it stops in ndmonlib at MON 44B GetUserEntry (no enter count in
+   USERS.JSON). The TADADM wiring in sintranx is done (`tad/tad.h`, test suite `tad`).
+2. The built-in C `*FA-SERVER`, ported from RetroIO.
+3. The real FSART, COS-FA-SERV and XFTRA behind the switch.
+4. Printing: spool files (240B, 40B, 55B), COSPO, XFTRA, SPRTn. Then printing in nd100x, RetroCore
    and nd-120 once the requirements are known.
-7. The user environment (optional): 317B, 320B, 321B, 342B, and the log-in hook at ESC.
-8. SIBAS: 304B, 305B, 506B, and SIB2x as RT.
-9. Telnet over TCP: it does not go through TADADM. A telnet log-in lands on an MTAD terminal (1029,
+5. The user environment (optional): 317B, 320B, 321B, 342B, and the log-in hook at ESC.
+6. SIBAS: 304B, 305B, 506B, and SIB2x as RT.
+7. Telnet over TCP: it does not go through TADADM. A telnet log-in lands on an MTAD terminal (1029,
    MTDFTYP 11). From the ndinsight session, 2026-12-07; a peer claim, to be checked against the NPL
    source before it is built on:
    - the TCP/IP card and SINTRAN share one memory mailbox per session (request word 1 = connect,

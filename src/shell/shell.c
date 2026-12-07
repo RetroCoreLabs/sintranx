@@ -32,6 +32,7 @@
 #include "mon_command_line.h"
 #include "mon_mode.h"
 #include "mon_rt_loader.h"
+#include "tad.h"
 
 #define PROMPT "@"
 #define COLS   80
@@ -405,9 +406,25 @@ static bool run_line(SxConsole *con, SxRunner *runner, SxSession *session, const
             say(con, runner, session, msg);
         }
         return false;
-    case MON_COMMAND_NO_ROW:
+    case MON_COMMAND_NO_ROW: {
+        /* START-TADADM, STOP-TADADM and TADADM are carried out by sintranx (tad/tad.h). */
+        const int tad = sx_tad_command(sx_runner_tad(runner), name,
+                                       (step.params != NULL) ? step.params : "", msg, sizeof msg);
+        if (tad == 0)
+        {
+            say(con, runner, session, msg);
+            return false;
+        }
+        if (tad < 0)
+        {
+            char why[SX_EDIT_MAX + 600];
+            (void)snprintf(why, sizeof why, "%s: not done: %s\r\n", name, msg);
+            say(con, runner, session, why);
+            return false;
+        }
         (void)snprintf(msg, sizeof msg, "%s: not in sintranx yet\r\n", name);
         break;
+    }
     case MON_COMMAND_NOT_SUPPORTED:
         (void)snprintf(msg, sizeof msg, "%s: not done: %s\r\n", name, step.why);
         break;

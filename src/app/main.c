@@ -55,6 +55,7 @@
 #include "proc.h"
 #include "reaper.h"
 #include "run.h"
+#include "tad.h"
 #include "session.h"
 #include "ssh.h"
 #include "tasks.h"
@@ -3060,6 +3061,8 @@ static void subsystems_down(void)
         sx_subsystems_destroy(s_subsystems);
     }
     s_subsystems = NULL;
+    sx_tad_destroy(sx_runner_tad(s_runner)); /* NULL runner or none: nothing */
+    sx_runner_set_tad(s_runner, NULL);
     sx_runner_destroy(s_runner);
     s_runner = NULL;
 }
@@ -4001,6 +4004,17 @@ int main(int argc, char *argv[])
         SDL_Log("the ND-100 machine did not start: %s", why);
     }
     sx_runner_set_procs(s_runner, s_procs);
+    /* TADADM (tad/tad.h): START-TADADM at the @ prompt starts it; its TAD sessions get rows. */
+    if (s_runner != NULL)
+    {
+        SxTad *tad = sx_tad_create(s_runner);
+        if (tad == NULL)
+        {
+            SDL_Log("TADADM: its host could not be made; START-TADADM will be refused");
+        }
+        sx_tad_set_tasks(tad, s_tasks);
+        sx_runner_set_tad(s_runner, tad);
+    }
     keyboard_language_read(core_up ? kernel : NULL);
     bool login_ok = true; /* a refused --user ends sintranx */
     static SxWm wm;

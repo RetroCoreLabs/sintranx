@@ -69,4 +69,17 @@ bool sx_kernel_is_current(const SxKernel *k);
  */
 unsigned long sx_kernel_calls_run(SxKernel *k);
 
+/** A function the kernel thread runs after every call (sx_kernel_set_after). */
+typedef void (*SxKernelAfterFn)(void *ctx);
+
+/**
+ * @brief Run fn(ctx) on the kernel thread after every call it runs, before the caller of that
+ *        call is woken: the place where work that a call may have started (an XMSG message
+ *        queued for a service) is carried on. fn may not call sx_kernel_call.
+ * @param k   The kernel; NULL does nothing.
+ * @param fn  The function; NULL: none.
+ * @param ctx Passed to fn.
+ */
+void sx_kernel_set_after(SxKernel *k, SxKernelAfterFn fn, void *ctx);
+
 #endif

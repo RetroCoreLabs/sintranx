@@ -124,6 +124,12 @@ add_library(sxrun STATIC run/run.c run/mon175.c session/password.c)
 target_include_directories(sxrun PUBLIC run)
 target_link_libraries(sxrun PUBLIC sxconsole sxkernel sxproc sxsubsys PRIVATE sxnd100 sxnd500 sxsnx sxnativesub mon house_warnings)
 
+# TADADM: CONNECT-TO from another machine (or this one) logs in on a TAD (tad/tad.h; ndmonlib
+# src/tadadm, its BUGS.md M80).
+target_sources(sxrun PRIVATE tad/tad.c)
+target_include_directories(sxrun PUBLIC tad)
+target_link_libraries(sxrun PRIVATE mon_tadadm)
+
 # The group ADMIN and the files of SYSTEM that say what sintranx does (session/admin.h).
 target_sources(sxrun PRIVATE session/admin.c session/system_file.c session/keyboard_setting.c)
 target_include_directories(sxrun PUBLIC session)
@@ -246,8 +252,8 @@ target_include_directories(gfx_measure PRIVATE kernel)
 target_link_libraries(gfx_measure PRIVATE sxwin sxkernel house_warnings)
 
 enable_testing()
-add_executable(sintranx_unit_tests tests/test_main.c tests/test_console.c tests/test_shell.c tests/test_wm.c tests/test_tasks.c tests/test_kernel.c tests/test_core.c tests/test_run.c tests/test_mcp.c tests/test_native.c tests/test_files.c tests/test_wincall.c tests/test_proc.c tests/test_tek.c tests/test_editor.c tests/test_subsys.c tests/test_session.c tests/test_page.c tests/test_logout.c tests/test_password.c tests/test_services.c)
-target_link_libraries(sintranx_unit_tests PRIVATE mon sxservices sxservicefile sxlogin sxsubsys sxtek sxproc sxwin sxapps sxui sxcore sxkernel sxsystem sxdesktop sxshell sxnative sxrun sxmcp sxconsole house_warnings)
+add_executable(sintranx_unit_tests tests/test_main.c tests/test_console.c tests/test_shell.c tests/test_wm.c tests/test_tasks.c tests/test_kernel.c tests/test_core.c tests/test_run.c tests/test_mcp.c tests/test_native.c tests/test_files.c tests/test_wincall.c tests/test_proc.c tests/test_tek.c tests/test_editor.c tests/test_subsys.c tests/test_session.c tests/test_page.c tests/test_logout.c tests/test_password.c tests/test_services.c tests/test_tad.c)
+target_link_libraries(sintranx_unit_tests PRIVATE mon mon_tadadm sxservices sxservicefile sxlogin sxsubsys sxtek sxproc sxwin sxapps sxui sxcore sxkernel sxsystem sxdesktop sxshell sxnative sxrun sxmcp sxconsole house_warnings)
 # test_password.c sees the begin and the end of a hash.
 target_link_options(sintranx_unit_tests PRIVATE -Wl,--wrap=mon_password_check)
 
@@ -259,7 +265,7 @@ endif()
 
 # One ctest entry per suite (the runner's --suite), as nd100x registers one per test program,
 # so a failure names its suite. Label "unit".
-set(SX_SUITES console shell wm tasks kernel core run mcp native files wincall proc tek editor subsys session page logout password services)
+set(SX_SUITES console shell wm tasks kernel core run mcp native files wincall proc tek editor subsys session page logout password services tad)
 if(TARGET sx_libssh)
     list(APPEND SX_SUITES ssh)
 endif()

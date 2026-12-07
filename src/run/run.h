@@ -57,6 +57,14 @@ SxRunner *sx_runner_create(SxKernel *k, const char *root, char *why, size_t whyn
  */
 void sx_runner_destroy(SxRunner *r);
 
+struct SxTad;
+
+/** @brief Give the runner its TADADM host (tad/tad.h), set once before any terminal; NULL none. */
+void sx_runner_set_tad(SxRunner *r, struct SxTad *tad);
+
+/** @brief The runner's TADADM host; NULL when none or r is NULL. */
+struct SxTad *sx_runner_tad(SxRunner *r);
+
 /** @brief The kernel thread the runner was made with; NULL when r is NULL. */
 SxKernel *sx_runner_kernel(SxRunner *r);
 

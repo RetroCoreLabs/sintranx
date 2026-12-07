@@ -35,6 +35,8 @@ struct SxKernel
     Request *tail;
     bool stopping;
     unsigned long runs;
+    SxKernelAfterFn after; /* sx_kernel_set_after: run after every call, on this thread */
+    void *after_ctx;
     SDL_ThreadID thread_id;
     SDL_Thread *thread;
 };
@@ -62,6 +64,14 @@ static int SDLCALL kernel_thread(void *data)
         }
         SDL_UnlockMutex(k->lock); /* the call runs without the queue lock held */
         const int res = rq->fn(rq->arg);
+        SDL_LockMutex(k->lock);
+        const SxKernelAfterFn after = k->after;
+        void *const after_ctx = k->after_ctx;
+        SDL_UnlockMutex(k->lock);
+        if (after != NULL)
+        {
+            after(after_ctx);
+        }
         SDL_LockMutex(k->lock);
         rq->result = res;
         rq->done = true;
@@ -175,4 +185,16 @@ unsigned long sx_kernel_calls_run(SxKernel *k)
     const unsigned long n = k->runs;
     SDL_UnlockMutex(k->lock);
     return n;
+}
+
+void sx_kernel_set_after(SxKernel *k, SxKernelAfterFn fn, void *ctx)
+{
+    if (k == NULL)
+    {
+        return;
+    }
+    SDL_LockMutex(k->lock);
+    k->after = fn;
+    k->after_ctx = ctx;
+    SDL_UnlockMutex(k->lock);
 }

@@ -81,6 +81,7 @@ struct SxRunner
     SxSubsystems *subsystems;
     SDL_AtomicInt mon_log_all; /* sx_runner_set_mon_log: every program run gets a call log */
     uint32_t mon_log_runs;     /* call logs opened (part of the file name); kernel thread only */
+    struct SxTad *tad;         /* sx_runner_set_tad: TADADM (tad/tad.h), NULL none */
 };
 
 /* ---- the window as ndmonlib's console (called on the kernel thread) ---- */
@@ -272,6 +273,19 @@ void sx_runner_destroy(SxRunner *r)
     }
     sx_subsystems_destroy(r->subsystems);
     SDL_free(r);
+}
+
+void sx_runner_set_tad(SxRunner *r, struct SxTad *tad)
+{
+    if (r != NULL)
+    {
+        r->tad = tad;
+    }
+}
+
+struct SxTad *sx_runner_tad(SxRunner *r)
+{
+    return (r != NULL) ? r->tad : NULL;
 }
 
 SxKernel *sx_runner_kernel(SxRunner *r)

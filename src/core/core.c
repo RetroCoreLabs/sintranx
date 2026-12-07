@@ -35,6 +35,7 @@ static bool s_started;
 #define SX_XMSG_SETTING_DIR    "SINTRANX/settings"
 #define SX_XMSG_SETTING_FILE   "SINTRANX/settings/XMSG.json"
 #define SX_XMSG_SYSTEM_DEFAULT 900u
+#define SX_XMSG_NAME_MAX       15 /* ndmonlib cuts the name at 15 characters (mon_xmsg.h) */
 #define SX_XMSG_SETTING_TEXT                                                                  \
     "{\n"                                                                                     \
     "  \"system_number\": 900,\n"                                                             \
@@ -107,6 +108,49 @@ static uint16_t xmsg_system_setting(const char *root)
         return 0u;
     }
     return (uint16_t)v;
+}
+
+/* The XMSG system name (ndmonlib mon_xmsg_system_set_name; on lane 2 XMSG-COMMAND
+ * DEFINE-LOCAL-SYSTEM gives LANE2): the key "system_name" of the same record as the number. Not
+ * there, or not a text of 1 to SX_XMSG_NAME_MAX printable characters: no name (""), and a
+ * CONNECT-TO that names this system is not routed here. sintranx has no default name. */
+static void xmsg_name_setting(const char *root, char *out, size_t n)
+{
+    out[0] = '\0';
+    char path[PATH_MAX];
+    if (snprintf(path, sizeof path, "%s/" SX_XMSG_SETTING_FILE, (root != NULL) ? root : ".") >=
+        (int)sizeof path)
+    {
+        return;
+    }
+    char text[2048];
+    if (read_small_file(path, text, sizeof text) != 0)
+    {
+        return;
+    }
+    cJSON *j = cJSON_Parse(text);
+    const cJSON *v = cJSON_GetObjectItemCaseSensitive(j, "system_name");
+    const char *s = cJSON_IsString(v) ? v->valuestring : NULL;
+    const size_t len = (s != NULL) ? strlen(s) : 0;
+    bool ok = len > 0 && len <= SX_XMSG_NAME_MAX && len < n;
+    for (size_t i = 0; ok && i < len; i++)
+    {
+        const unsigned char c = (unsigned char)s[i];
+        ok = c > ' ' && c < 0x7Fu; /* printable, no space: which names SINTRAN III takes is not
+                                    * checked here */
+    }
+    if (ok)
+    {
+        (void)snprintf(out, n, "%s", s);
+    }
+    else if (s != NULL)
+    {
+        (void)fprintf(stderr,
+                      "sintranx: %s: \"system_name\" is not 1 to %d printable characters without "
+                      "a space; XMSG has no system name\n",
+                      path, SX_XMSG_NAME_MAX);
+    }
+    cJSON_Delete(j);
 }
 
 /* The folder a root names, made absolute and with "." and ".." and links resolved. A folder that
@@ -201,6 +245,9 @@ static int core_start_call(void *arg)
      * X 1, one start (ndmonlib mon_xmsg.h, nd-lang probe MONXA). Its system number is the
      * setting SINTRANX/settings/XMSG.json (xmsg_system_setting), given before the start. */
     mon_xmsg_system_set_number(xmsg_system_setting((const char *)arg));
+    char name[SX_XMSG_NAME_MAX + 1];
+    xmsg_name_setting((const char *)arg, name, sizeof name);
+    mon_xmsg_system_set_name(name); /* "" = none */
     mon_xmsg_system_start();
     s_started = true;
     return 0;
