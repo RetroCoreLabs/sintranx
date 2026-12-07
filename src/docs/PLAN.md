@@ -334,6 +334,13 @@ windows, places them over MCP and takes the picture, so it can be made again aft
      Whichever of these exists when the picture is made goes in; the other is named as missing.
 4. Replace sintranx-overview.png and its caption in docs-site/pages/screenshots.md.
 
+## Later: several monitors (owner, 2026-12-07)
+
+Not started. Think about how sintranx runs on a PC with more than one monitor: how it uses every screen,
+and how a window is moved to another monitor. Drag and drop between monitors is not required; a way to
+tell a window which monitor it should be shown on (a menu entry, a command, an MCP tool) is enough. Start
+by finding out what SDL3 gives for several displays before choosing a design.
+
 ## A .snx chat client with a modern window (owner, 2026-12-06)
 
 The owner wants a chat client built as a .snx program, so the chat gets a modern interface in a
