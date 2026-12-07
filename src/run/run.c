@@ -936,7 +936,8 @@ static int start_and_wait_plain(SxRunner *r, SxSession *s, const char *path, con
     {
         return -1;
     }
-    const int rc = (sx_program_wait(r->subsystems, number, msg, msgn) == SX_END_ENDED) ? 0 : -1;
+    const SxProgramEnd end = sx_program_wait(r->subsystems, number, msg, msgn);
+    const int rc = (end == SX_END_ENDED) ? 0 : ((end == SX_END_USER_BREAK) ? -2 : -1);
     /* Back to the command processor: XMSG disconnects the program (ndmonlib mon_xmsg.h). */
     (void)sx_kernel_call(r->kernel, xmsg_end_call, s, NULL);
     return rc;

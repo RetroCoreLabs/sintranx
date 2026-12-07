@@ -227,7 +227,13 @@ static bool run_program(SxConsole *con, SxRunner *runner, SxSession *session, co
         say(con, runner, session, msg);
         return true;
     }
-    if (sx_run_program(runner, session, path, args, msg, sizeof msg) != 0)
+    const int ran = sx_run_program(runner, session, path, args, msg, sizeof msg);
+    if (ran == -2)
+    {
+        /* A user break: SINTRAN III's own text, as it is (BUGS S61). */
+        say(con, runner, session, msg);
+    }
+    else if (ran != 0)
     {
         /* The run libraries' stop and dump texts end lines with LF alone (made for a host log);
          * on the terminal each line ends CR LF (BUGS S46). */

@@ -895,7 +895,7 @@ known; whether the pin move to ndmonlib 6f4f10e (an RT program as its own XMSG t
 call) changed the timing is not checked. Next: measure on lane 2 what the console shows when RT starts a
 program that writes at once, then make the test wait for that.
 
-## S60 - FTN-2090I reads the keyboard but nothing is echoed (open, 2026-12-07)
+## S60 - FTN-2090I reads the keyboard but nothing is echoed (fixed 2026-12-07)
 
 Reported by the owner. Cause found (reproduced 2026-12-07): FTN-2090I never sets echo itself (its calls are
 2B OutByte, 113B, then 1B InByte on terminal 1; no 3B, 4B, 503B, 16B/17B). The program run before it on that
@@ -907,7 +907,12 @@ sets 3B -1 and ends, program B reads with 1B; is the key echoed? the same for 4B
 (the terminal settings back to SINTRAN's at program end), a unit test that fails first, the 3B/4B YAMLs,
 and a pin move here.
 
-## S61 - ESCAPE in FTN-2090I writes a dump file instead of just ending the program (open, 2026-12-07)
+Fixed: measured on lane 2 (nd-lang docs/measurements/terminal-settings-program-end-2026-12-07.md): 3B -1 and
+4B 1 do not outlive the program, ended by 0B or ESCAPE. ndmonlib 36851e8 `mon_terminal_program_end`, called
+by nd100x 479a0c0's run library at every end (test_run_console: the echo after ECHA failed first). Still NOT
+MEASURED: at the end or at the next command line; ND-500 programs (nd500x does not call it). ndmonlib M82.
+
+## S61 - ESCAPE in FTN-2090I writes a dump file instead of just ending the program (fixed 2026-12-07)
 
 Reported by the owner: ESCAPE while FTN-2090I waits in MON 1B (P=013477) prints `[STOP] User break (ESCAPE)`
 and writes `FTN-2090I-001:DUMP`. Cause found: ndmonlib's 1B, 310B and 503B handlers stop the program with
@@ -919,3 +924,9 @@ docs/measurements/nd100-compilers-shell-2026-11-30.md, lines 434 and 1620). Fix:
 of end in ndmonlib and the run libraries (nd100x, and nd500x if it has the same path), never dumped; sintranx
 prints SINTRAN's text. NOT MEASURED: which address SINTRAN prints when ESCAPE hits a program waiting in 1B
 (the MON instruction 013477B or the return 013500B) - lane 2 settles it.
+
+Fixed: lane 2 printed `USER BREAK AT       1B` for MON 1 at 1B: the MON's own address, 8 characters
+right-aligned. ndmonlib 36851e8 sets MonContext.user_break; nd100x 479a0c0 ends the run as
+ND100_RUN_USER_BREAK with no dump and the address in Nd100RunResult.at; `tell_end` gives SX_END_USER_BREAK
+and the shell prints CR LF, the text, CR LF, then the prompt (test nd100_user_break failed first). ND-500
+programs: not changed, not measured.

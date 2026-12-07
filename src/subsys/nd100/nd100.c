@@ -179,6 +179,11 @@ static SxProgramEnd tell_end(const Nd100RunResult *res, char *msg, size_t msgn)
     case ND100_RUN_INPUT_ENDED:
         (void)snprintf(msg, msgn, "the program waits for input and none can come");
         return SX_END_MON_STOP;
+    case ND100_RUN_USER_BREAK:
+        /* nd-lang docs/measurements/terminal-settings-program-end-2026-12-07.md: CR LF, the
+         * text, the MON's address right-aligned in 8 characters, B, CR LF; then the prompt. */
+        (void)snprintf(msg, msgn, "\r\nUSER BREAK AT %8oB\r\n", (unsigned)res->at);
+        return SX_END_USER_BREAK;
     case ND100_RUN_WATCHPOINT:
         (void)snprintf(msg, msgn, "%s", res->text);
         return SX_END_UNKNOWN;

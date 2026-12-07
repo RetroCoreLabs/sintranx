@@ -1798,6 +1798,106 @@ static void test_nd100_abort_while_waiting(void)
     remove_tree(dir);
 }
 
+/* BUGS S61: ESCAPE while the program waits in 1B is a user break, not a stop. SINTRAN III prints
+ * CR LF, USER BREAK AT, the address of the MON right-aligned in 8 characters, B, CR LF, then the
+ * prompt (nd-lang docs/measurements/terminal-settings-program-end-2026-12-07.md: MON 1 at 1B
+ * gave "USER BREAK AT       1B"). ECHO_PROGRAM's MON 1 is at 001005B. */
+static void test_nd100_user_break(void)
+{
+    char dir[] = "/tmp/sxrunXXXXXX";
+    CHECK(mkdtemp(dir) != NULL);
+    char path[600];
+    (void)snprintf(path, sizeof path, "%s/SYSTEM", dir);
+    CHECK(mkdir(path, 0755) == 0);
+    (void)snprintf(path, sizeof path, "%s/SYSTEM/ECHOPROG.BPUN", dir);
+    CHECK(write_bpun(path, ECHO_PROGRAM,
+                     (uint16_t)(sizeof ECHO_PROGRAM / sizeof ECHO_PROGRAM[0])) == 0);
+    CHECK(write_users(dir) == 0);
+    SxKernel *k = sx_kernel_start();
+    CHECK(k != NULL);
+    CHECK(sx_core_start(k, dir) == 0);
+    char why[512] = "";
+    SxRunner *r = sx_runner_create(k, dir, why, sizeof why);
+    CHECK(r != NULL);
+    Procs procs;
+    procs_up(&procs, r);
+    SxConsole *c = sx_console_create();
+    SxSession *s = sx_session_create(r, c, "SYSTEM", 0);
+    CHECK(s != NULL);
+    ShellArgs a = {c, r, s};
+    SDL_Thread *t = SDL_CreateThread(shell_thread, "shell", &a);
+    CHECK(t != NULL);
+
+    static const char keys[] = "echoprog:bpun\r";
+    for (size_t i = 0; i + 1 < sizeof keys; i++)
+    {
+        CHECK(sx_console_put_key(c, (uint16_t)(unsigned char)keys[i]) == 0);
+    }
+    /* ESCAPE only once the program's 1B waits for a key (as test_nd100_abort_while_waiting). */
+    const uint64_t waits_before = sx_console_key_waits(c);
+    static char grid[SX_CONSOLE_ROWS][SX_CONSOLE_COLS];
+    bool prompted = false;
+    for (int i = 0; i < 500 && !prompted; i++)
+    {
+        const uint64_t gen = sx_console_read_grid(c, grid, NULL, NULL);
+        prompted = (grid[1][0] == '?') && (sx_console_key_waits(c) > waits_before);
+        if (!prompted)
+        {
+            (void)sx_console_wait_change(c, gen, 20);
+        }
+    }
+    CHECK(prompted);
+    CHECK(sx_console_put_key(c, 033) == 0);
+
+    /* The text, then the prompt on the line after it. */
+    static const char text[] = "USER BREAK AT     1005B";
+    int row = -1;
+    bool prompt_after = false;
+    for (int i = 0; i < 500 && !prompt_after; i++)
+    {
+        const uint64_t gen = sx_console_read_grid(c, grid, NULL, NULL);
+        row = -1;
+        for (int y = 0; y < SX_CONSOLE_ROWS && row < 0; y++)
+        {
+            if (strncmp(grid[y], text, sizeof text - 1) == 0)
+            {
+                row = y;
+            }
+        }
+        prompt_after = (row >= 0) && (row + 1 < SX_CONSOLE_ROWS) && (grid[row + 1][0] == '@');
+        if (!prompt_after)
+        {
+            (void)sx_console_wait_change(c, gen, 20);
+        }
+    }
+    if (row < 0)
+    {
+        for (int y = 0; y < 6; y++)
+        {
+            printf("  row %d: %.80s\n", y, grid[y]);
+        }
+    }
+    CHECK(row == 2); /* row 0 the command, 1 the program's ?: the CR LF before the text ends that line */
+    CHECK(prompt_after);
+    /* Nothing else on the text's line: no stop notice, no dump. */
+    bool rest_blank = true;
+    for (int x = (int)sizeof text - 1; row >= 0 && x < SX_CONSOLE_COLS; x++)
+    {
+        rest_blank = rest_blank && (grid[row][x] == ' ' || grid[row][x] == '\0');
+    }
+    CHECK(rest_blank);
+
+    sx_console_close(c);
+    SDL_WaitThread(t, NULL);
+    sx_session_destroy(r, s);
+    sx_console_destroy(c);
+    sx_runner_destroy(r);
+    procs_check_and_free(&procs, 1);
+    CHECK(sx_core_stop(k) == 0);
+    sx_kernel_stop(k);
+    remove_tree(dir);
+}
+
 /* BUGS S12: the byte a program reads has even parity in bit 7 ('C' 103B -> 303B, lane 2). */
 static void test_nd100_key_parity(void)
 {
@@ -2829,6 +2929,7 @@ const TestCase run_tests[] = {
     {"mon_log", test_mon_log},
     {"nd100_key_parity", test_nd100_key_parity},
     {"nd100_abort_while_waiting", test_nd100_abort_while_waiting},
+    {"nd100_user_break", test_nd100_user_break},
     {"nd100_window", test_nd100_window},
     {"nd500_window", test_nd500_window},
     {"nd100_two_at_once", test_nd100_two_at_once},

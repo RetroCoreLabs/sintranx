@@ -253,7 +253,8 @@ void sx_session_result(SxSession *s, SxLineResult *out);
  * @param msg  Receives what to tell the user when the run did not end normally: the stop
  *             notice of a MON call, a load failure; "" after a normal end.
  * @param msgn Room in msg.
- * @return 0 when the program ended by itself; -1 otherwise (msg says why).
+ * @return 0 when the program ended by itself; -2 on a user break (msg holds the text SINTRAN III
+ *         prints, ready for the terminal); -1 otherwise (msg says why).
  */
 int sx_run_program(SxRunner *r, SxSession *s, const char *path, const char *args, char *msg,
                    size_t msgn);

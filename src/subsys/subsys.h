@@ -36,6 +36,7 @@ typedef enum
     SX_END_ABORTED,    /* its stop flag, or ESCAPE */
     SX_END_MON_STOP,   /* a monitor call stopped it by name */
     SX_END_FAULT,      /* the CPU stopped it */
+    SX_END_USER_BREAK, /* ESCAPE while it waited in a MON call; msg holds SINTRAN's USER BREAK text */
     SX_END_NOT_LOADED, /* not loaded: no such file, not a program, no room */
     SX_END_UNKNOWN     /* an end this list does not have; the text says which */
 } SxProgramEnd;
