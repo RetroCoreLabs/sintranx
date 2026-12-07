@@ -1,9 +1,13 @@
 # sintranx plan
 
-Next (2026-12-07): XMSG links to other systems (ndmonlib BUGS M79, measured on lane 2), then TADADM as a
-copy of both its parts - TADADM and SINTRAN's TAD driver - starting with measuring log-in through a TAD
-([plan-tadadm-cosmos.md](plan-tadadm-cosmos.md)). Every XMSG service found is to be supported: COSMOS file
-server, printing, user environment, SIBAS (owner, 2026-12-07).
+Next (owner, 2026-12-07): CONNECT-TO first.
+1. The real CONNECT-TO program on sintranx's own machine: log in to a remote terminal (TAD 768+) on this
+   system through TADADM. No TCP needed.
+2. CONNECT-TO from sintranx to a remote machine, and a remote machine connecting back to sintranx, over
+   libxmsg's TCP part (libxmsg d591d68, `src/libxmsg_tcp`): move ndmonlib to that libxmsg, add sintranx link
+   settings, then test sintranx to sintranx, sintranx to real SINTRAN on nd100x, and RetroServer.
+Then the rest of [plan-tadadm-cosmos.md](plan-tadadm-cosmos.md): the COSMOS file server (hdlcgw is
+designing it in libcosmos), printing, user environment, SIBAS. Every XMSG service found is supported.
 
 Outstanding work only; finished items are deleted. The overall plan and its background are in
 nd-lang `docs/plan-modern-sintran.md`.
