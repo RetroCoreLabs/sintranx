@@ -902,3 +902,12 @@ compiler; it seems to read the keys typed, but no character appears on the scree
 which MON calls the compiler makes for its input and echo (INBT/OUTBT, ECHOM/BRKM, terminal mode) and how
 ndmonlib and sintranx answer them is being analysed. Next: trace the MON calls of a run, compare with
 SINTRAN's echo rules, and name the defect.
+
+## S61 - ESCAPE in FTN-2090I writes a dump file instead of just ending the program (open, 2026-12-07)
+
+Reported by the owner: pressing ESCAPE while FTN-2090I:PROG waits for input prints
+`[STOP] User break (ESCAPE)`, `[STOP] at P=013477: A=000001 D=000000 T=000001 X=000001 B=000204 L=010762` and
+`-- dump FTN-2090I-001:DUMP --`. On SINTRAN III, ESCAPE normally just ends the program and gives the @ prompt
+back. Not known yet: which part (sintranx's runner, the nd100x run library or ndmonlib) treats ESCAPE as a
+stop that writes a crash dump, and what SINTRAN prints on ESCAPE (to be checked on lane 2). Analysed
+together with S60.
