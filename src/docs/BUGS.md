@@ -895,6 +895,17 @@ known; whether the pin move to ndmonlib 6f4f10e (an RT program as its own XMSG t
 call) changed the timing is not checked. Next: measure on lane 2 what the console shows when RT starts a
 program that writes at once, then make the test wait for that.
 
+Again in CI run 47916387525 (commit c135446, pins ndmonlib 9c714c1, nd100x 3734a62): the screen read `0`
+then `@00000 000000 000000 000000 000000 000000`, the same split. The `ERROR 24 AT 1010; ILLEGAL
+INSTRUCTION` in that log is not REGSA's: it is the expected text of another test in the same suite
+(test_run.c, the illegal-instruction case), printed as its fault text. Run locally out of tree on the
+same commit, `--suite run rt_programs` passed plain and under valgrind (1 of 1), so it depends on timing.
+The order on lane 2 is in nd-lang `docs/measurements/rt-start-lane2-2026-12-06.md` section 2: `@RT REGSA`
+then `@000000 000000 ...` - the prompt first, the RT program's output after it on the same line. Why
+SINTRAN III gives that order (device 1 reserved by the terminal's background program, the command
+processor's prompt written before the RT program runs, or priorities) is not known, so the fix is not
+built: next, measure an RT program that writes several lines at once while the terminal waits at `@`.
+
 ## S60 - FTN-2090I reads the keyboard but nothing is echoed (fixed 2026-12-07)
 
 Reported by the owner. Cause found (reproduced 2026-12-07): FTN-2090I never sets echo itself (its calls are
