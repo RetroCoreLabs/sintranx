@@ -24,8 +24,8 @@ commit 3eef2c1, ndmonlib at the commit the [API reference](api-200B.md) names.
 | Error codes XEIBP -6, XEBNY -7, XENOP -9, XENDM -11, XEBFC -13, XEIMA -19, XEMFL -20, XEILM -21, XEIPN -22, XENRU -37 | **agree** (all ten ndmonlib has) | ndmonlib `include/ndmon/mon_xmsg.h`; RetroIO `Enums/XmsgError.cs` |
 | XROUT service XSLET = 65 (101B) | **agree** | ndmonlib `src/support/mon_xrout.c` `XS_LET 0101`; RetroIO `Enums/XroutService.cs` |
 | Random part of a magic number: low 7 bits step (53 r + 25) mod 128, values 1 to 126 | **agree** | ndmonlib 200B YAML (ZRAND, L03 131152B); RetroIO `Xrout/XmsgRandomGenerator.cs` (constants 012465B, 033031B) and `XmsgPortWordAllocator.cs` |
-| Seed of that generator | **differ** | ndmonlib: SINTRAN cell 004137B = ATIM2, the 20 ms clock, from ND's L07 symbol list and NPL `MP-P2-2` (YAML, verified). RetroIO: a seed the caller gives; its comment says the cell's content is unknown. The ndmonlib reading is the newer evidence |
-| Hashed magic number XFRCV gives in A | **differ** | ndmonlib: (system << 11) XOR low word, carved from L03 MFRCV 126217B-126221B, matches every lane-2 value. RetroIO `XmsgKernel.Hash`: the low word alone, "an implementation choice of this kernel" |
+| Seed of that generator | **agree** | ndmonlib: SINTRAN cell 004137B = ATIM2, the 20 ms clock, from ND's L07 symbol list and NPL `MP-P2-2` (YAML, verified). RetroIO d6e4e11: ZRAND's rule, the seed is loaded from the clock cell whenever it is 0 (`XmsgRandomGenerator`, `XmsgSintranClock` counts 20 ms units since node start); CI runs 47825313568, 47825313099 |
+| Hashed magic number XFRCV gives in A | **agree** | ndmonlib: (system << 11) XOR low word, carved from L03 MFRCV 126217B-126221B, matches every lane-2 value. RetroIO f76729a `XmsgKernel.Hash`: the same rule, test `XmsgHashedSenderTests` with four lane-2 values |
 
 ## User functions
 
