@@ -894,3 +894,11 @@ command processor's prompt was not measured (S58), so neither the order sintranx
 known; whether the pin move to ndmonlib 6f4f10e (an RT program as its own XMSG task; REGSA makes no XMSG
 call) changed the timing is not checked. Next: measure on lane 2 what the console shows when RT starts a
 program that writes at once, then make the test wait for that.
+
+## S60 - FTN-2090I:PROG reads the keyboard but nothing is echoed (open, 2026-12-07)
+
+Reported by the owner: starting `FTN-2090I:PROG` (the ND-100 FORTRAN compiler) at the @ prompt starts the
+compiler; it seems to read the keys typed, but no character appears on the screen. Root cause not known yet:
+which MON calls the compiler makes for its input and echo (INBT/OUTBT, ECHOM/BRKM, terminal mode) and how
+ndmonlib and sintranx answer them is being analysed. Next: trace the MON calls of a run, compare with
+SINTRAN's echo rules, and name the defect.
