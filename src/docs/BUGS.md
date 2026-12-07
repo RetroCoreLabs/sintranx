@@ -895,19 +895,27 @@ known; whether the pin move to ndmonlib 6f4f10e (an RT program as its own XMSG t
 call) changed the timing is not checked. Next: measure on lane 2 what the console shows when RT starts a
 program that writes at once, then make the test wait for that.
 
-## S60 - FTN-2090I:PROG reads the keyboard but nothing is echoed (open, 2026-12-07)
+## S60 - FTN-2090I reads the keyboard but nothing is echoed (open, 2026-12-07)
 
-Reported by the owner: starting `FTN-2090I:PROG` (the ND-100 FORTRAN compiler) at the @ prompt starts the
-compiler; it seems to read the keys typed, but no character appears on the screen. Root cause not known yet:
-which MON calls the compiler makes for its input and echo (INBT/OUTBT, ECHOM/BRKM, terminal mode) and how
-ndmonlib and sintranx answer them is being analysed. Next: trace the MON calls of a run, compare with
-SINTRAN's echo rules, and name the defect.
+Reported by the owner. Cause found (reproduced 2026-12-07): FTN-2090I never sets echo itself (its calls are
+2B OutByte, 113B, then 1B InByte on terminal 1; no 3B, 4B, 503B, 16B/17B). The program run before it on that
+terminal, PED-ENG-J, ended with MON 3B SetEcho A=-1 (no echo) and 4B SetBreak 0. ndmonlib keeps echo and
+break per session in `MonSession.terminals[]` (src/support/mon_terminal_state.c) and nothing puts them back
+when a program ends: `mon_terminal_state_reset()` has no callers. FTN alone echoes; PED, EXIT, then FTN does
+not. NOT MEASURED: what SINTRAN III does with 3B/4B settings at program end. Next: a lane-2 probe (program A
+sets 3B -1 and ends, program B reads with 1B; is the key echoed? the same for 4B), then the fix in ndmonlib
+(the terminal settings back to SINTRAN's at program end), a unit test that fails first, the 3B/4B YAMLs,
+and a pin move here.
 
 ## S61 - ESCAPE in FTN-2090I writes a dump file instead of just ending the program (open, 2026-12-07)
 
-Reported by the owner: pressing ESCAPE while FTN-2090I:PROG waits for input prints
-`[STOP] User break (ESCAPE)`, `[STOP] at P=013477: A=000001 D=000000 T=000001 X=000001 B=000204 L=010762` and
-`-- dump FTN-2090I-001:DUMP --`. On SINTRAN III, ESCAPE normally just ends the program and gives the @ prompt
-back. Not known yet: which part (sintranx's runner, the nd100x run library or ndmonlib) treats ESCAPE as a
-stop that writes a crash dump, and what SINTRAN prints on ESCAPE (to be checked on lane 2). Analysed
-together with S60.
+Reported by the owner: ESCAPE while FTN-2090I waits in MON 1B (P=013477) prints `[STOP] User break (ESCAPE)`
+and writes `FTN-2090I-001:DUMP`. Cause found: ndmonlib's 1B, 310B and 503B handlers stop the program with
+`mon_request_halt("User break (ESCAPE)")` (mon_1B_InByte.c:237, mon_310B_In8AndFlag.c:132,
+mon_503B_InputString.c:401); the nd100x run library treats every MON stop as a crash and dumps it
+(nd100_run.c:385-388); sintranx prints it as a stop (src/subsys/nd100/nd100.c `tell_end`). SINTRAN prints
+`USER BREAK AT <address>B` and gives the @ prompt back, with no dump (nd-lang
+docs/measurements/nd100-compilers-shell-2026-11-30.md, lines 434 and 1620). Fix: a user break is its own kind
+of end in ndmonlib and the run libraries (nd100x, and nd500x if it has the same path), never dumped; sintranx
+prints SINTRAN's text. NOT MEASURED: which address SINTRAN prints when ESCAPE hits a program waiting in 1B
+(the MON instruction 013477B or the return 013500B) - lane 2 settles it.
