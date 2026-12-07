@@ -1,13 +1,31 @@
 # sintranx plan
 
-Next (owner, 2026-12-07): CONNECT-TO first.
-1. The real CONNECT-TO program on sintranx's own machine: log in to a remote terminal (TAD 768+) on this
-   system through TADADM. No TCP needed.
-2. CONNECT-TO from sintranx to a remote machine, and a remote machine connecting back to sintranx, over
-   libxmsg's TCP part (libxmsg d591d68, `src/libxmsg_tcp`): move ndmonlib to that libxmsg, add sintranx link
-   settings, then test sintranx to sintranx, sintranx to real SINTRAN on nd100x, and RetroServer.
-Then the rest of [plan-tadadm-cosmos.md](plan-tadadm-cosmos.md): the COSMOS file server (hdlcgw is
-designing it in libcosmos), printing, user environment, SIBAS. Every XMSG service found is supported.
+Next (owner, 2026-12-07): work in phases, in this order.
+
+Phase 1 - CONNECT-TO on this machine (no TCP)
+- [ ] MON 44B GetUserEntry enter count (ndmonlib), then the real COS-CONN-TO through ESCAPE, ENTER,
+      log-in, a command, LOGOUT and back, as a headless test over MCP. Measured 2026-12-07 in a headless
+      sintranx: COS-CONN-TO-E02 stops at MON 44B GetUserEntry, "USERS.JSON holds no enter count" (ndmonlib,
+      by name), before any XMSG call. TADADM itself is wired (`tad/tad.h`, test suite `tad` plays
+      CONNECT-TO's measured letters); programs, MODE, RT-LOADER and questions on a TAD session are refused
+      by name in `tad/tad.c`.
+- [ ] DEL in TAD input, from nd-lang tad-del-keys-2026-12-07.md
+Phase 2 - links to other machines over TCP
+- [ ] ndmonlib moved to libxmsg with src/libxmsg_tcp (d591d68 or later)
+- [ ] sintranx link settings (listen/connect, address, port, other system's number, own XMSG name, number 900)
+- [ ] sintranx <-> sintranx: CONNECT-TO both ways, chat over the link
+- [ ] sintranx <-> real SINTRAN on nd100x, both ways; then RetroServer
+- [ ] lane 2: role 80h/C4h, a letter to a name nobody holds, TADADM's answer buffer for a remote request
+- [ ] carve where the image keeps its local system number (two lane-2 machines, real CONNECT-TO measured)
+Phase 3 - telnet log-in (MTAD terminals via the TCP/IP card mailbox; check the ndinsight brief first)
+Phase 4 - COSMOS file server: hdlcgw's libcosmos design (owner reads first); built-in server on
+  ndmonlib's file layer; switch to the real FSART/COS-FA-SERV; lane-2 capture when hdlcgw asks
+Phase 5 - printing over XMSG/COSMOS, built in and switchable to the real ND programs; later in the emulators
+Phase 6 - the other XMSG services: user environment, SIBAS, and every one found
+Phase 7 - defects and desktop: ndmonlib M67-M80, S41, S48, S50, S55-S59; S3-CONFIG and NOTIS-DS back on
+  the screenshots page; the overview picture (NOTIS/Tektronix, layout); form controls, terminal emulation,
+  Inspector, shell at 100%, RT programs
+Later - several monitors, virtual ND machines, the .snx chat client, Technostation.
 
 Outstanding work only; finished items are deleted. The overall plan and its background are in
 nd-lang `docs/plan-modern-sintran.md`.
@@ -114,20 +132,14 @@ connect-to can connect to local machine or over the network, and we could probab
 running as a rt program needs to be able to work. maybe we should analyse tadadm and connect to and
 thei mon usage asap afer xmsg is implemented."
 
-In order, the first one straight after XMSG works:
+In order:
 
-1. Analyse TADADM and CONNECT-TO: every monitor call each makes, with which parameters, and what the RT
-   program TADADM needs from the system (RT description, segments, priority, its XMSG ports, the TAD
-   device numbers and data fields). From the real programs (carve, disassembly, a run under lane 2) and the
-   manuals; what is missing in ndmonlib is listed call by call.
-2. What that says about RT programs in general goes into [plan-rt-services.md](plan-rt-services.md):
-   TADADM is the first real RT program to run as a service.
-3. TADADM runs as a service; it answers CONNECT-TO and gives the caller a TAD (1400B and up, kept for this:
-   [plan-sessions.md](plan-sessions.md)) with a log-in session of its own.
-4. CONNECT-TO to the local machine, then to another machine over the network.
+1. What TADADM as an RT program says about RT programs in general goes into
+   [plan-rt-services.md](plan-rt-services.md).
+2. CONNECT-TO to the local machine with the real program (see Next), then to another machine over the
+   network.
 
-Tests: CONNECT-TO on the local machine reaches the log-in prompt and WHO-IS-ON shows the TAD number; the
-same between two machines. Nothing here starts before XMSG is there.
+Test still to come: the same log-in between two machines.
 
 ## Chat server, server monitor and chat client (as soon as XMSG is in the kernel; owner, 2026-12-04)
 
