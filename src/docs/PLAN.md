@@ -1,7 +1,9 @@
 # sintranx plan
 
-Next: native programs, the file browser and system settings (owner, 2026-12-02):
-[plan-native-apps.md](plan-native-apps.md), step 1. The basic commands from nd-lang are in.
+Next (2026-12-07): XMSG links to other systems (ndmonlib BUGS M79, measured on lane 2), then TADADM as a
+copy of both its parts - TADADM and SINTRAN's TAD driver - starting with measuring log-in through a TAD
+([plan-tadadm-cosmos.md](plan-tadadm-cosmos.md)). Every XMSG service found is to be supported: COSMOS file
+server, printing, user environment, SIBAS (owner, 2026-12-07).
 
 Outstanding work only; finished items are deleted. The overall plan and its background are in
 nd-lang `docs/plan-modern-sintran.md`.

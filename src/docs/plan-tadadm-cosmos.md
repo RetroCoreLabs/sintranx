@@ -1,6 +1,8 @@
 # Plan: TADADM, COSMOS file server, printing, user environment, SIBAS
 
-Status: analysis, 2026-12-07. Every fact names its source. NOT FOUND or NOT MEASURED means it was not in
+Status: analysis, 2026-12-07. Owner decisions 2026-12-07: TADADM copies BOTH parts (TADADM and SINTRAN's
+TAD driver) in a new ndmonlib library, libxmsg's tad_responder only as a test partner; every XMSG service found
+is supported, printing included (built in, switchable to the real ND programs). Every fact names its source. NOT FOUND or NOT MEASURED means it was not in
 the sources read. The owner's goal (2026-12-07): sintranx is a TADADM server (CONNECT-TO over XMSG,
 local and remote) and a COSMOS file server, as close to real SINTRAN as possible. Printing, the user
 environment and SIBAS are wanted too.
