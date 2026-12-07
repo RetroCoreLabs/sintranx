@@ -219,7 +219,7 @@ static const ToolInfo TOOLS[] = {
      "\"from\":{\"type\":\"integer\"}},\"required\":[\"terminal\"]}"},
     {"terminal_send",
      "Type into a terminal: the text as keys (use \\r for RETURN), then the named keys "
-     "(UP, DOWN, LEFT, RIGHT, HOME, END, DELETE, RETURN, ESCAPE, BACKSPACE, TAB, or any key "
+     "(UP, DOWN, LEFT, RIGHT, HOME, END, DELETE, RETURN, ESCAPE, BACKSPACE, TAB, NUL, or any key "
      "of the TDV 2200 by its Norwegian or English name: MERK, FELT, SLUTT, HELP, P1 ...; "
      "at the @ prompt a key of several bytes does nothing). paste: text pasted first, as "
      "Ctrl+Shift+V or Shift+Insert paste the clipboard (the user's language: Norwegian AE OE AA "
@@ -413,6 +413,8 @@ static int named_key(const char *name)
         {"RIGHT", SX_KEY_RIGHT},   {"HOME", SX_KEY_HOME},     {"END", SX_KEY_END},
         {"DELETE", SX_KEY_DELETE}, {"RETURN", 015},           {"ESCAPE", 033},
         {"BACKSPACE", 010},        {"TAB", 011},
+        /* NUL (CTRL-@): a JSON text cannot carry byte 0; COS-CONN-TO-E02's local character is 0 */
+        {"NUL", 0},
     };
     for (size_t i = 0; i < sizeof KEYS / sizeof KEYS[0]; i++)
     {

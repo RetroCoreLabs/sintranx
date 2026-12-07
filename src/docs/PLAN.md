@@ -3,15 +3,12 @@
 Next (owner, 2026-12-07): work in phases, in this order.
 
 Phase 1 - CONNECT-TO on this machine (no TCP)
-- [ ] The real COS-CONN-TO through ESCAPE, ENTER, log-in, a command, LOGOUT and back, then a headless test
-      over MCP. Where it is (2026-12-07, headless sintranx, root with SYSTEM's lane-2 user entry and XMSG
-      `system_name` LANE2, START-TADADM, `COS-CONN-TO-E02 LANE2`): CONNECTION ESTABLISHED, TAD 768; ESCAPE
-      now goes to CONNECT-TO's own escape handler (ndmonlib M84, built for 1B and 267B). The handler makes
-      13B, XFMST, XFWRI (words 0, 2, 013400B) and XFSND 021014B (measured on lane 2, probe MONYT, built). In
-      the last run that XFSND went to magic number -1 ("the last sender"), which stops by name; in an earlier
-      run the same call went to A 144B D 644B, so which message is current at that point depends on when
-      the ESCAPE comes. Next step: measure XFSND to -1 on lane 2 (a probe that receives a letter, then sends
-      to -1), and find from the MON log which message CONNECT-TO had last received.
+- [ ] TAD LOGOUT: our first letter holds CR LF and the date line, worked out from its 34-byte length; on
+      lane 2 only --EXIT-- shows (nd-lang docs/measurements/tad-login-lane2-2026-12-07.md). Measure the
+      letter bytes (ndmonlib BUGS M80). The real CONNECT-TO runs to the end: ctest connect_to_app, with
+      SX_COS_CONN_TO_PROG naming COS-CONN-TO-E02:PROG.
+- [ ] The LOCAL character in a wait other than 267B, or read by 1B, with a 276B handler on (ndmonlib M84);
+      a terminal other than 1 (M87).
 Phase 2 - links to other machines over TCP
 - [ ] ndmonlib moved to libxmsg with src/libxmsg_tcp (d591d68 or later)
 - [ ] sintranx link settings (listen/connect, address, port, other system's number, own XMSG name, number 900)

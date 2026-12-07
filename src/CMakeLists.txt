@@ -332,6 +332,13 @@ if(Python3_Interpreter_FOUND)
                                   $<TARGET_FILE:sintranx> ${CMAKE_CURRENT_SOURCE_DIR}/tools)
     set_tests_properties(mcp_app PROPERTIES LABELS run TIMEOUT 120 RUN_SERIAL TRUE
                                              ENVIRONMENT PYTHONDONTWRITEBYTECODE=1)
+    # The real CONNECT-TO on this machine through MCP (tests/test_connect_to_app.py, PLAN.md Phase 1):
+    # ESCAPE, log-in on TAD 768, WHO-IS-ON, LOGOUT and back. It needs COS-CONN-TO-E02:PROG, a Norsk
+    # Data file not in this repository, named in SX_COS_CONN_TO_PROG; without it the test is NOT RUN.
+    add_test(NAME connect_to_app COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/test_connect_to_app.py
+                                         $<TARGET_FILE:sintranx> ${CMAKE_CURRENT_SOURCE_DIR}/tools)
+    set_tests_properties(connect_to_app PROPERTIES LABELS run TIMEOUT 300 RUN_SERIAL TRUE SKIP_RETURN_CODE 77
+                                                   ENVIRONMENT PYTHONDONTWRITEBYTECODE=1)
     # The VM manager in the real program through MCP (tests/test_vm_app.py), on a free port.
     add_test(NAME vm_app COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/test_vm_app.py
                                  $<TARGET_FILE:sintranx> ${CMAKE_CURRENT_SOURCE_DIR}/tools)

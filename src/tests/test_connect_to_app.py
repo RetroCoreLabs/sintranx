@@ -1,0 +1,120 @@
+#!/usr/bin/env python3
+# test_connect_to_app.py - the real CONNECT-TO on this machine, driven through the MCP server
+# (ctest entry connect_to_app; PLAN.md Phase 1).
+#
+# SPDX-License-Identifier: GPL-2.0-only
+# Copyright (C) 2026 RetroCore Labs
+#
+# Usage: test_connect_to_app.py <path of sintranx> <path of tools/sintranx_mcp.py's folder>
+# The program COS-CONN-TO-E02:PROG is a Norsk Data file that is not in this repository: its path is
+# taken from SX_COS_CONN_TO_PROG. Without it the test says NOT RUN and ends with code 77.
+#
+# On a root made for this run (SYSTEM with its lane-2 user entry, XMSG system_name LANE2), terminal 1
+# types START-TADADM, COS-CONN-TO-E02 LANE2, ESCAPE, ENTER SYSTEM with no password, WHO-IS-ON, LOGOUT
+# and the LOCAL character (NUL). The texts looked for are the ones lane 2 printed (nd-lang
+# docs/measurements/tad-login-lane2-2026-12-07.md): CONNECTION ESTABLISHED, TAD 768, OK, 768 SYSTEM in
+# WHO-IS-ON, --EXIT--, "-- DISCONNECTED FROM: LANE2 --", "Returning to: LANE2 , as user: SYSTEM" and
+# the @ prompt after it. The program is this test's own child and is ended by its handle.
+
+import atexit
+import json
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+
+sys.path.insert(0, sys.argv[2])
+from sintranx_mcp import Sintranx  # noqa: E402
+
+PROG = os.environ.get("SX_COS_CONN_TO_PROG", "")
+if not PROG or not os.path.isfile(PROG):
+    print("NOT RUN: set SX_COS_CONN_TO_PROG to the path of COS-CONN-TO-E02:PROG")
+    sys.exit(77)
+
+ENV = dict(os.environ, SDL_VIDEO_DRIVER="dummy", SDL_RENDER_DRIVER="software")
+CR = chr(13)
+
+
+def make_root():
+    root = tempfile.mkdtemp(prefix="sxconn")
+    atexit.register(shutil.rmtree, root, True)
+    # SYSTEM as on the lane-2 pack (ndmonlib docs/users-json.md): a create with pages needs both page keys.
+    # 44B GetUserEntry gives the whole entry, so every key it reads is there.
+    system = {"name": "SYSTEM", "directory_index": 0, "user_index": 0, "ndfs.password": 0,
+              "ndfs.last_entered": 3138388347, "ndfs.enter_count": 17, "ndfs.user_date_created": 3251425861,
+              "ndfs.pages_reserved": 24750, "ndfs.pages_used": 0, "ndfs.default_file_access": 1271}
+    with open(os.path.join(root, "USERS.JSON"), "w", encoding="ascii") as f:
+        json.dump({"users": [system]}, f)
+    for folder in ("SYSTEM", "SCRATCH", os.path.join("SINTRANX", "settings")):
+        os.makedirs(os.path.join(root, folder))
+    with open(os.path.join(root, "SINTRANX", "settings", "XMSG.json"), "w", encoding="ascii") as f:
+        json.dump({"system_number": 100, "system_name": "LANE2"}, f)
+    shutil.copyfile(PROG, os.path.join(root, "SYSTEM", "COS-CONN-TO-E02.PROG"))
+    return root
+
+
+def text_of(screen):
+    """The screen with the trailing spaces of every line taken off (each line is padded to 80)."""
+    return "\n".join(line.rstrip() for line in screen.splitlines())
+
+
+def wait_for_port(proc):
+    for line in proc.stderr:
+        if "MCP server on port " in line:
+            threading.Thread(target=lambda: [None for _ in proc.stderr], daemon=True).start()
+            return int(line.rsplit(" ", 1)[1])
+    raise RuntimeError(f"sintranx ended early, code {proc.wait()}")
+
+
+def main():
+    proc = subprocess.Popen([sys.argv[1], "--root", make_root(), "--user", "SYSTEM", "--exit-after", "240000",
+                             "--mcp-port", "0"], env=ENV, text=True,
+                            stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
+    bad = []
+    try:
+        sx = Sintranx(wait_for_port(proc))
+        t = sx.terminals()[0]
+        sx.settle(t, 1000, 30000)
+        # (what is typed, named keys, the text that must be on the screen after it)
+        steps = [("START-TADADM" + CR, None, None),
+                 ("COS-CONN-TO-E02 LANE2" + CR, None, "TAD LOGICAL UNIT NO: 768"),
+                 ("", ["ESCAPE"], "SINTRAN III - VSX/500 L\n\nENTER"),
+                 ("SYSTEM" + CR, None, "PASSWORD:"),
+                 (CR, None, "OK"),
+                 ("WHO-IS-ON" + CR, None, "768  SYSTEM"),
+                 ("LOGOUT" + CR, None, "--EXIT--"),
+                 ("", ["NUL"], "Returning to: LANE2 , as user: SYSTEM")]
+        for text, keys, want in steps:
+            sx.send(t, text, keys)
+            end = time.monotonic() + 60
+            screen = text_of(sx.settle(t, 1500, 60000))
+            while want is not None and want not in screen and "[STOP]" not in screen and time.monotonic() < end:
+                screen = text_of(sx.settle(t, 1500, 60000))
+            if "[STOP]" in screen:
+                bad.append("stopped after " + repr(text or keys) + ":\n" + screen)
+                break
+            if want is not None and want not in screen:
+                bad.append(repr(want) + " not on the screen after " + repr(text or keys) + ":\n" + screen)
+                break
+        if not bad:
+            lines = [line.rstrip() for line in screen.splitlines() if line.strip()]
+            for need in ("=== CONNECTION ESTABLISHED ===", "-- DISCONNECTED FROM: LANE2 --"):
+                if need not in screen:
+                    bad.append(repr(need) + " not on the screen")
+            if not lines or lines[-1] != "@":
+                bad.append("the last line is not the @ prompt: " + repr(lines[-1:] if lines else ""))
+        sx.quit()
+        proc.wait(timeout=30)
+    finally:
+        proc.kill()
+        proc.wait()
+    for what in bad:
+        print("connect_to: " + what)
+    print("connect_to: " + ("passed" if not bad else f"{len(bad)} failed"))
+    return 1 if bad else 0
+
+
+sys.exit(main())
