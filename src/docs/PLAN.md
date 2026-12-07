@@ -316,6 +316,24 @@ in reusable libraries:
 
 sintranx only connects them and holds the settings.
 
+## The sales picture "Several programs at once" (owner, 2026-12-07)
+
+The old picture stacks every window on top of the others. Make a new one at 1920x1080 from a scene file
+that can be edited: each window gets its own place and size, they sit side by side with a little overlap,
+and every window shows something sintranx can do. A script starts sintranx with no screen, opens the
+windows, places them over MCP and takes the picture, so it can be made again after any change to the UI.
+
+1. MCP tools to move and resize a window (window_move, window_resize); they are not built yet.
+2. The scene file plus the script (beside docs_tour.py, run by `make docs-images`) that replays it.
+3. The windows the owner chose:
+   - an ND-100 program (QED) and an ND-500 program, each in its own console;
+   - WINDOW.DOM's own window and the drawing demo;
+   - the task manager and the file browser;
+   - two consoles talking over XMSG (CHAT);
+   - a graphics program drawing NOTIS graphs, or a .snx window that draws Tektronix output directly.
+     Whichever of these exists when the picture is made goes in; the other is named as missing.
+4. Replace sintranx-overview.png and its caption in docs-site/pages/screenshots.md.
+
 ## A .snx chat client with a modern window (owner, 2026-12-06)
 
 The owner wants a chat client built as a .snx program, so the chat gets a modern interface in a
