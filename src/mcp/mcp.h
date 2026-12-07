@@ -63,6 +63,10 @@ typedef struct
     int (*screenshot)(void *ctx, const char *path, const char *title, char *out, size_t outn);
     int (*menu_open)(void *ctx, const char *row, char *out, size_t outn);
     int (*window_list)(void *ctx, char *out, size_t outn);
+    /* window_place moves the window whose title is title and sizes its frame (sx_wm_place);
+     * out gets the frame it got, "x y w h", or why it was refused. */
+    int (*window_place)(void *ctx, const char *title, int x, int y, int w, int h, char *out,
+                        size_t outn);
 } SxMcpHost;
 
 /**

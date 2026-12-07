@@ -503,6 +503,36 @@ static void test_wm_move_resize(void)
     CHECK(sx_wm_find(&g_wm, id)->base_w == 320 && sx_wm_find(&g_wm, id)->base_h == 20);
 }
 
+/* sx_wm_place: x, y, w, h are the frame on the desktop, as a person places and sizes it. */
+static void test_wm_place(void)
+{
+    /* A resizable window keeps its scale; the contents take what is inside the frame. */
+    const SxWindow *w = open_resizable(2.0f);
+    CHECK(sx_wm_place(&g_wm, w->id, 30, 40, 404 + (2 * SX_WM_BORDER),
+                      300 + SX_WM_TITLE_H + (2 * SX_WM_BORDER)) == 0);
+    CHECK(w->frame.x == 30 && w->frame.y == 40 && w->scale == 2.0f);
+    CHECK(w->base_w == 202 && w->base_h == 150);
+    CHECK(w->frame.w == 404 + (2 * SX_WM_BORDER));
+    /* A window the user may not resize (a terminal) gets the largest scale that fits. */
+    sx_wm_init(&g_wm, 1920, 1080);
+    const int t = open_one("TERM 1"); /* 640 x 200 contents */
+    const SxWindow *tw = sx_wm_find(&g_wm, t);
+    CHECK(sx_wm_place(&g_wm, t, 100, 50, 960 + (2 * SX_WM_BORDER),
+                      600 + SX_WM_TITLE_H + (2 * SX_WM_BORDER)) == 0);
+    CHECK(tw->scale == 1.5f && tw->base_w == 640 && tw->base_h == 200);
+    CHECK(tw->frame.x == 100 && tw->frame.y == 50);
+    CHECK(tw->frame.w == 960 + (2 * SX_WM_BORDER));
+    CHECK(tw->frame.h == 300 + SX_WM_TITLE_H + (2 * SX_WM_BORDER)); /* the width decided */
+    /* Refused: no such window, no room for contents, a maximised window. */
+    const SxRect f = tw->frame;
+    CHECK(sx_wm_place(&g_wm, 999, 0, 0, 500, 500) == -1);
+    CHECK(sx_wm_place(&g_wm, t, 0, 0, 2 * SX_WM_BORDER, 500) == -1);
+    CHECK(sx_wm_place(&g_wm, t, 0, 0, 500, SX_WM_TITLE_H + (2 * SX_WM_BORDER)) == -1);
+    CHECK(memcmp(&tw->frame, &f, sizeof f) == 0);
+    (void)sx_wm_toggle_maximize(&g_wm, t);
+    CHECK(sx_wm_place(&g_wm, t, 0, 0, 500, 500) == -1);
+}
+
 static void test_wm_hidden(void)
 {
     sx_wm_init(&g_wm, 1600, 1000);
@@ -727,6 +757,7 @@ const TestCase wm_tests[] = {
     {"wm_resizable_maximize", test_wm_resizable_maximize},
     {"wm_set_resizable_while_maximized", test_wm_set_resizable_while_maximized},
     {"wm_move_resize", test_wm_move_resize},
+    {"wm_place", test_wm_place},
     {"wm_hidden", test_wm_hidden},
     {"wm_hidden_stops_drag", test_wm_hidden_stops_drag},
     {"wm_set_title", test_wm_set_title},

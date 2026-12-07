@@ -73,8 +73,29 @@
 #define FILES_BASE_W   960 /* the file browser's contents at scale 1, pixels */
 #define FILES_BASE_H   480
 #define TERM_DEF_SCALE 2.0f /* the default font size: 16 x 16 pixel cells */
-#define DESK_W 1600
+#define DESK_W 1600 /* the desktop size at start, unless --size gives another */
 #define DESK_H 1000
+#define DESK_MAX 16384 /* the largest --size side taken, pixels */
+
+/* --size WIDTHxHEIGHT: two decimal numbers from 1 to DESK_MAX with an x between, nothing else. */
+static bool desk_size_parse(const char *text, int *w, int *h)
+{
+    char *end = NULL;
+    const unsigned long a = SDL_strtoul(text, &end, 10);
+    if (end == text || *end != 'x')
+    {
+        return false;
+    }
+    const char *second = end + 1;
+    const unsigned long b = SDL_strtoul(second, &end, 10);
+    if (end == second || *end != '\0' || a == 0 || b == 0 || a > DESK_MAX || b > DESK_MAX)
+    {
+        return false;
+    }
+    *w = (int)a;
+    *h = (int)b;
+    return true;
+}
 
 /* One terminal window's contents. */
 typedef struct
@@ -856,7 +877,8 @@ typedef enum
     UI_VM,              /* the VM manager: user the action, name the machine, answer the text */
     UI_SCREENSHOT,      /* a picture: name the PNG file's path, answer the window title or "" */
     UI_MENU_OPEN,       /* a start menu row: name its label */
-    UI_WINDOW_LIST      /* the shown windows into out */
+    UI_WINDOW_LIST,     /* the shown windows into out */
+    UI_WINDOW_PLACE     /* a window by its title (name): frame to place[0..3], x y w h */
 } UiKind;
 
 typedef struct UiRequest
@@ -867,6 +889,7 @@ typedef struct UiRequest
     const char *user; /* UI_LOGIN; UI_LOGOUT, UI_SHUTDOWN: the answer, "" none */
     const char *name;   /* UI_SERVICE: the service */
     const char *answer; /* UI_SERVICE: "stop", "cancel", "" none */
+    int place[4];     /* UI_WINDOW_PLACE: x, y, w, h of the frame, desktop pixels */
     char *out;        /* gets the answer, or why it was refused; NULL: none */
     size_t outn;
     int result;
@@ -2361,6 +2384,36 @@ static int window_list_from_mcp(SxWm *wm, const UiRequest *r)
     return 0;
 }
 
+/* UI thread: place the shown window called r->name (the one in front of that name) and size
+ * its frame (sx_wm_place); out gets the frame it got. */
+static int window_place_from_mcp(SxWm *wm, const UiRequest *r)
+{
+    const SxWindow *found = NULL;
+    for (size_t i = 0; i < wm->count; i++)
+    {
+        const SxWindow *w = &wm->windows[i];
+        if (sx_wm_is_shown(wm, w) && SDL_strcmp(w->title, r->name) == 0)
+        {
+            found = w;
+        }
+    }
+    if (found == NULL)
+    {
+        (void)snprintf(r->out, r->outn, "window_place: no shown window is called %s", r->name);
+        return -1;
+    }
+    if (sx_wm_place(wm, found->id, r->place[0], r->place[1], r->place[2], r->place[3]) != 0)
+    {
+        (void)snprintf(r->out, r->outn,
+                       "window_place: %s is maximised, or %dx%d leaves no room for contents",
+                       r->name, r->place[2], r->place[3]);
+        return -1;
+    }
+    (void)snprintf(r->out, r->outn, "%d %d %d %d", found->frame.x, found->frame.y,
+                   found->frame.w, found->frame.h);
+    return 0;
+}
+
 static int menu_open_from_mcp(SxWm *wm, int *next_number, const UiRequest *r);
 
 static int ui_run_one(SxWm *wm, int *next_number, const UiRequest *r)
@@ -2407,6 +2460,8 @@ static int ui_run_one(SxWm *wm, int *next_number, const UiRequest *r)
         return menu_open_from_mcp(wm, next_number, r);
     case UI_WINDOW_LIST:
         return window_list_from_mcp(wm, r);
+    case UI_WINDOW_PLACE:
+        return window_place_from_mcp(wm, r);
     default:
         return -1;
     }
@@ -2631,6 +2686,15 @@ static int host_window_list(void *ctx, char *out, size_t outn)
 {
     (void)ctx;
     UiRequest r = {.kind = UI_WINDOW_LIST, .out = out, .outn = outn};
+    return ui_send(&r);
+}
+
+static int host_window_place(void *ctx, const char *title, int x, int y, int w, int h,
+                             char *out, size_t outn)
+{
+    (void)ctx;
+    UiRequest r = {.kind = UI_WINDOW_PLACE, .name = title, .place = {x, y, w, h}, .out = out,
+                   .outn = outn};
     return ui_send(&r);
 }
 
@@ -3721,6 +3785,7 @@ static void print_help(void)
                 "  --mcp-address A       the MCP server on IPv4 address A (else 127.0.0.1;\n"
                 "                        0.0.0.0 only in a closed virtual machine: no log-in)\n"
                 "  --exit-after MS       end by itself after MS milliseconds\n"
+                "  --size WxH            the desktop's size at start, pixels (else 1600x1000)\n"
                 "  --mon-log [LEVEL]     every program run writes a monitor-call log, one file\n"
                 "                        per run in <root>/MON-LOG (each call, its inputs and\n"
                 "                        outputs, octal). With LEVEL 1-5 also ndmonlib's own\n"
@@ -3758,8 +3823,18 @@ static void services_from_line(int argc, char *argv[])
 
 int main(int argc, char *argv[])
 {
+    int desk_w = DESK_W;
+    int desk_h = DESK_H;
     for (int i = 1; i < argc; i++)
     {
+        /* --size with no WIDTHxHEIGHT after it: refused before anything starts */
+        if (SDL_strcmp(argv[i], "--size") == 0 &&
+            (i + 1 >= argc || !desk_size_parse(argv[i + 1], &desk_w, &desk_h)))
+        {
+            (void)fprintf(stderr, "sintranx: --size needs WIDTHxHEIGHT, 1 to %d each\n",
+                          DESK_MAX);
+            return 2;
+        }
         if (SDL_strcmp(argv[i], "--help") == 0 || SDL_strcmp(argv[i], "-h") == 0)
         {
             print_help();
@@ -3783,7 +3858,7 @@ int main(int argc, char *argv[])
     }
     SDL_Window *win = NULL;
     SDL_Renderer *ren = NULL;
-    if (!SDL_CreateWindowAndRenderer("sintranx", DESK_W, DESK_H, SDL_WINDOW_RESIZABLE, &win,
+    if (!SDL_CreateWindowAndRenderer("sintranx", desk_w, desk_h, SDL_WINDOW_RESIZABLE, &win,
                                      &ren))
     {
         SDL_Log("window: %s", SDL_GetError());
@@ -3929,7 +4004,7 @@ int main(int argc, char *argv[])
     keyboard_language_read(core_up ? kernel : NULL);
     bool login_ok = true; /* a refused --user ends sintranx */
     static SxWm wm;
-    sx_wm_init(&wm, DESK_W, DESK_H);
+    sx_wm_init(&wm, desk_w, desk_h);
     char mcp_why[256] = "";
     s_ui_lock = SDL_CreateMutex();
     s_ui_done = SDL_CreateCondition();
@@ -3954,7 +4029,8 @@ int main(int argc, char *argv[])
                             .vm = host_vm,
                             .screenshot = host_screenshot,
                             .menu_open = host_menu_open,
-                            .window_list = host_window_list};
+                            .window_list = host_window_list,
+                            .window_place = host_window_place};
     s_ren = ren;
     sx_mcp_set_host(s_mcp, &host);
     if (s_mcp == NULL)
@@ -3991,7 +4067,7 @@ int main(int argc, char *argv[])
     services_from_line(argc, argv);
     (void)sx_services_boot(s_services); /* those that do not start say why */
     machine_lines_add();
-    sx_win_set_screen(s_win, DESK_W, DESK_H);
+    sx_win_set_screen(s_win, desk_w, desk_h);
     clipboard_up();
     menu_up(&wm);
     int next_number = 1;

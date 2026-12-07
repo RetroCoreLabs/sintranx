@@ -512,6 +512,33 @@ int sx_wm_move_resize(SxWm *wm, int id, int x, int y, int w, int h)
     return 0;
 }
 
+int sx_wm_place(SxWm *wm, int id, int x, int y, int w, int h)
+{
+    SxWindow *win = sx_wm_find(wm, id);
+    const int inner_w = w - (2 * SX_WM_BORDER);
+    const int inner_h = h - SX_WM_TITLE_H - (2 * SX_WM_BORDER);
+    if (win == NULL || win->maximized || inner_w <= 0 || inner_h <= 0)
+    {
+        return -1;
+    }
+    if (win->resizable)
+    {
+        /* As a drag of the border does (sx_wm_mouse_move): the scale stays. */
+        win->base_w = limited(unscaled(inner_w, win->scale), win->min_w, win->max_w);
+        win->base_h = limited(unscaled(inner_h, win->scale), win->min_h, win->max_h);
+    }
+    else
+    {
+        /* As maximise does for such a window (fit_maximized): the side that fits first decides. */
+        const float sw = (float)inner_w / (float)win->base_w;
+        const float sh = (float)inner_h / (float)win->base_h;
+        win->scale = (sw < sh) ? sw : sh;
+    }
+    frame_size_for(win, win->scale);
+    move_window(wm, win, x, y);
+    return 0;
+}
+
 int sx_wm_set_hidden(SxWm *wm, int id, bool hidden)
 {
     SxWindow *win = sx_wm_find(wm, id);

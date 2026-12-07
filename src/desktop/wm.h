@@ -289,6 +289,24 @@ int sx_wm_set_resizable(SxWm *wm, int id, int min_w, int min_h, int max_w, int m
 int sx_wm_move_resize(SxWm *wm, int id, int x, int y, int w, int h);
 
 /**
+ * @brief Place a window and size its frame on the desktop, as a person would by dragging it
+ *        (the MCP tool window_place). A resizable window keeps its scale and its contents get
+ *        what is inside the frame, within its limits. Any other window (a terminal, whose
+ *        contents have a fixed size) gets the largest scale whose contents fit inside the
+ *        frame, so its frame may come out smaller than w x h on one side. The place is limited
+ *        as for a drag (see sx_wm_mouse_move).
+ * @param wm The window manager.
+ * @param id The window.
+ * @param x  The frame's left edge, desktop pixels.
+ * @param y  The frame's top edge, desktop pixels.
+ * @param w  The frame's width, desktop pixels, border included.
+ * @param h  The frame's height, desktop pixels, title bar and border included.
+ * @return 0, or -1 when there is no such window, it is maximised, or the frame leaves no room
+ *         for contents.
+ */
+int sx_wm_place(SxWm *wm, int id, int x, int y, int w, int h);
+
+/**
  * @brief Hide a window or show it again. A hidden window is not on the desktop, is not hit,
  *        never has the keyboard and has no taskbar button; raising it does not show it. Showing
  *        a hidden window brings it back in front, also when it was minimised. Nothing changes

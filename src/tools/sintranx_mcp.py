@@ -144,6 +144,12 @@ class Sintranx:
         """The desktop's windows, one a line: id, then the title; the window in front last."""
         return self.call("window_list")
 
+    def place(self, window, x, y, w, h):
+        """Move a window (by its title) to x, y and size its frame to w x h desktop pixels, title
+        bar and border included. A terminal keeps its 80 x 25 grid and is scaled to fit, so its
+        frame may come out smaller on one side. Returns the frame it got: "x y w h"."""
+        return self.call("window_place", window=window, x=x, y=y, w=w, h=h)
+
     def quit(self):
         """End sintranx at once."""
         self.call("quit")

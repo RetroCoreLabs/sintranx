@@ -373,6 +373,15 @@ static const ToolInfo TOOLS[] = {
      "\"required\":[\"row\"]}"},
     {"window_list", "The desktop's shown windows, one a line: id, then the title; front last.",
      "{\"type\":\"object\",\"properties\":{}}"},
+    {"window_place",
+     "Move a window, by its title, so its frame's top left corner is at x, y, and size the "
+     "frame to w x h desktop pixels, title bar and border included. A window whose contents "
+     "have a fixed size (a terminal's 80 x 25 grid) is scaled to fit inside, so its frame may "
+     "come out smaller on one side. Says the frame it got: x y w h. Refused for a maximised "
+     "window. Made for the scene pictures (src/tools/scenes/).",
+     "{\"type\":\"object\",\"properties\":{\"window\":{\"type\":\"string\"},"
+     "\"x\":{\"type\":\"integer\"},\"y\":{\"type\":\"integer\"},\"w\":{\"type\":\"integer\"},"
+     "\"h\":{\"type\":\"integer\"}},\"required\":[\"window\",\"x\",\"y\",\"w\",\"h\"]}"},
     {"quit", "End sintranx at once.", "{\"type\":\"object\",\"properties\":{}}"},
 };
 
@@ -910,6 +919,27 @@ static cJSON *tool_picture(SxMcp *m, const char *n, const cJSON *args)
                  ? host.menu_open(host.ctx, string_arg(args, "row"), text, sizeof text)
                  : -1;
     }
+    else if (strcmp(n, "window_place") == 0)
+    {
+        static const char *const NAMES[4] = {"x", "y", "w", "h"};
+        int v[4] = {0, 0, 0, 0};
+        bool all = true;
+        for (size_t i = 0; i < 4u; i++)
+        {
+            const cJSON *a = cJSON_GetObjectItemCaseSensitive(args, NAMES[i]);
+            all = all && cJSON_IsNumber(a);
+            v[i] = cJSON_IsNumber(a) ? a->valueint : 0;
+        }
+        if (host.window_place != NULL && !all)
+        {
+            (void)snprintf(text, sizeof text, "window_place: x, y, w and h are all needed");
+        }
+        else if (host.window_place != NULL)
+        {
+            rc = host.window_place(host.ctx, string_arg(args, "window"), v[0], v[1], v[2], v[3],
+                                   text, sizeof text);
+        }
+    }
     else
     {
         rc = (host.window_list != NULL) ? host.window_list(host.ctx, text, sizeof text) : -1;
@@ -974,7 +1004,7 @@ static cJSON *call_tool(SxMcp *m, const cJSON *params)
         res = tool_session(m, n, args);
     }
     else if (strcmp(n, "screenshot") == 0 || strcmp(n, "menu_open") == 0 ||
-             strcmp(n, "window_list") == 0)
+             strcmp(n, "window_list") == 0 || strcmp(n, "window_place") == 0)
     {
         res = tool_picture(m, n, args);
     }

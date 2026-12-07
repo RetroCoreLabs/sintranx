@@ -532,6 +532,80 @@ def pictures():
     return bad
 
 
+def placing():
+    """window_place: a window moved and sized by its title says the frame it got; the frame is
+    where it was asked for, and the window's own picture has that size. An unknown window, a
+    frame with no room for contents and a missing number are refused."""
+    bad = 0
+    root = make_root()
+    proc, sx = start(root, "--user", "SYSTEM")
+    try:
+        sx.menu_open("Task manager")
+        said = sx.place("Task manager", 300, 200, 700, 500)
+        got = [int(v) for v in said.split()]
+        if got[0:2] != [300, 200] or not (0 < got[2] <= 700 and 0 < got[3] <= 500):
+            print(f"placing: asked 300 200 700 500, got {said!r}")
+            bad += 1
+        one = os.path.join(root, "placed.png")
+        sx.screenshot(one, window="Task manager")
+        if png_size(one) != (got[2], got[3]):
+            print(f"placing: window picture {png_size(one)} against the frame {got[2:4]}")
+            bad += 1
+        term = sx.place("TERM 1", 10, 10, 1000, 2000)  # a terminal: the width decides
+        t = [int(v) for v in term.split()]
+        if t[0:3] != [10, 10, 1000] or not t[3] < 2000:
+            print(f"placing: TERM 1 asked 10 10 1000 2000, got {term!r}")
+            bad += 1
+        for args in (("No such window", 0, 0, 500, 500), ("TERM 1", 0, 0, 2, 500)):
+            if refused(sx.place, *args) is None:
+                print(f"placing: {args} was not refused")
+                bad += 1
+        try:
+            sx.call("window_place", window="TERM 1", x=1, y=1)
+            print("placing: a call without w and h was not refused")
+            bad += 1
+        except SintranxError:
+            pass
+        sx.quit()
+        if ends(proc) != 0:
+            print(f"placing: exit code {proc.returncode}")
+            bad += 1
+    finally:
+        proc.kill()
+        proc.wait()
+    return bad
+
+
+def desktop_size():
+    """--size WIDTHxHEIGHT: the desktop starts that size (the scene pictures are 1920 x 1080);
+    a size that is not two numbers with an x between is refused before anything starts."""
+    bad = 0
+    root = make_root()
+    proc, sx = start(root, "--user", "SYSTEM", "--size", "1920x1080")
+    try:
+        whole = os.path.join(root, "size.png")
+        sx.screenshot(whole)
+        if png_size(whole) != (1920, 1080):
+            print(f"desktop_size: picture {png_size(whole)}, not 1920 x 1080")
+            bad += 1
+        sx.quit()
+        if ends(proc) != 0:
+            print(f"desktop_size: exit code {proc.returncode}")
+            bad += 1
+    finally:
+        proc.kill()
+        proc.wait()
+    for size in ("1920", "x1080", "0x100", "1920x1080x", "big"):
+        code = subprocess.run([sys.argv[1], "--root", root, "--mcp-port", "0",
+                               "--exit-after", "5000", "--size", size], env=ENV,
+                              stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                              timeout=60).returncode
+        if code != 2:
+            print(f"desktop_size: --size {size} gave code {code}, not 2")
+            bad += 1
+    return bad
+
+
 def keys_tools():
     """The start menu rows "Keyboard keys" and "Key list" start for any user (GUEST here); each
     runs until sintranx ends."""
@@ -700,6 +774,8 @@ def main():
     failures += users_tool()
     failures += keys_tools()
     failures += pictures()
+    failures += placing()
+    failures += desktop_size()
     failures += admin_rows_refused()
     failures += silent_about_passwords(os.path.dirname(os.path.abspath(sys.argv[2])))
     print("mcp_app: " + ("passed" if failures == 0 else f"{failures} failed"))
