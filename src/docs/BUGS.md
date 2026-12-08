@@ -965,8 +965,9 @@ both ways (0400h, 0108h, 0008h on lane 2 against CONNECT-TO's 1024, 264 and 8-by
 28-byte answer fits over the 13-byte TAD open; roles 40h and 54h are received as T 1 and T 3; a message from
 the other system wakes a background program's port as a local one does; a high-priority one is queued at
 the head. `link_app` passes both ways (SXA -> SXB and SXB -> SXA: log-in, WHO-IS-ON, LOGOUT, back to @).
-Still open in ndmonlib (BUGS M79): a letter to a name nobody holds on the other system is sent back by
-XROUT as measured, but libxmsg writes its own system as the source of every frame, so it stops by name
-there; and this side sends role 00h/94h and frame flags 82h where lane 2 had 40h/54h and 92h/96h (what
-sets those is not measured; the receiver gives the same types).
+Still open in ndmonlib (BUGS M79): this side sends role 00h/94h and frame flags 82h where lane 2 had
+40h/54h and 92h/96h (what sets those is not measured; the receiver gives the same types). A letter to a name
+nobody holds on the other system now comes back as measured (ndmonlib d70815b, libxmsg ca85f9e): `link_app`
+first runs CONNECT-TO into SXB before its START-TADADM and sees "Remote terminal access not running on SXB"
+and the C-T: prompt, as lane 2 printed it.
 

@@ -118,11 +118,12 @@ def run_steps(side, steps, bad):
     return screen
 
 
-def connect(src, dst, bad):
-    """The real CONNECT-TO from src to dst, as test_connect_to_app.py does it on one machine."""
+def connect(src, dst, bad, first=None):
+    """The real CONNECT-TO from src to dst, as test_connect_to_app.py does it on one machine. first: the
+    command typed to start it (default the program with dst's name, from @)."""
     if run_steps(dst, [("START-TADADM" + CR, None, None)], bad) is None:
         return
-    steps = [("COS-CONN-TO-E02 " + dst.name + CR, None, "TAD LOGICAL UNIT NO:"),
+    steps = [((first or "COS-CONN-TO-E02 " + dst.name) + CR, None, "TAD LOGICAL UNIT NO:"),
              ("", ["ESCAPE"], "ENTER"),
              ("SYSTEM" + CR, None, "PASSWORD:"),
              (CR, None, "OK"),
@@ -140,6 +141,21 @@ def connect(src, dst, bad):
         bad.append(f"{src.name} -> {dst.name}: the last line is not the @ prompt: {lines[-1:]!r}")
 
 
+def not_running(src, dst, bad):
+    """CONNECT-TO from src into dst before dst has TADADM: nobody on dst holds the name *TADADM, so dst's
+    XROUT sends the letter back with byte 1 = 02 and src's CONNECT-TO says so (nd-lang
+    docs/measurements/connect-to-remote-lane2-2026-12-08.md section 6, lane 2: "UNSUCCESSFUL CONNECT:" and
+    "Remote terminal access not running on LANEB")."""
+    steps = [("COS-CONN-TO-E02 " + dst.name + CR, None, "Remote terminal access not running on " + dst.name)]
+    screen = run_steps(src, steps, bad)
+    if screen is None:
+        return
+    print(f"{src.name} -> {dst.name} with no TADADM there:\n{screen}")
+    lines = [line.rstrip() for line in screen.splitlines() if line.strip()]
+    if "UNSUCCESSFUL CONNECT:" not in screen or not lines or lines[-1] != "C-T:":
+        bad.append(f"{src.name} -> {dst.name}: 'UNSUCCESSFUL CONNECT:' and the C-T: prompt not on the screen")
+
+
 def main():
     port = free_port()
     exe = sys.argv[1]
@@ -152,7 +168,10 @@ def main():
         b = Side(exe, 901, "SXB", {"mode": "connect", "address": "127.0.0.1", "port": port, "logical_unit": LU,
                                     "remote_number": 100, "remote_name": "SXA"})
         sides.append(b)
-        connect(a, b, bad)
+        not_running(a, b, bad)
+        # CONNECT-TO waits at its own C-T: prompt; lane 2 typed CONNECT-TO <name> there (section 6)
+        if not bad:
+            connect(a, b, bad, "CONNECT-TO " + b.name)
         if not bad:
             connect(b, a, bad)
     finally:
