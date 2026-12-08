@@ -767,6 +767,16 @@ its question as `except` (`src/app/main.c`, `shutdown_asking`).
 The failure did not show locally before the fix (it needs the slower timing); after it, the logout
 suite passed 20 of 20 in the plain build and 20 of 20 in the sanitizer build.
 
+**That fix waited for the wrong state (found 2026-12-08, memcheck_unit_logout, test_logout.c:298).** A
+program has ended when it is reaped (`sx_programs_reap` -> `end_program` -> `sx_proc_end`), not when its
+thread is finished: `sx_program_running` is false from the moment the thread sets `finished`, but the
+record stays in the process table, and `sx_shutdown_left` counts it, until the reap. WAIT_FOR reaps and
+then checks, so the thread could finish between the two and the last check counted the question. The
+test now waits until the question's process record is gone (`sx_proc_info` fails), and the new test
+`finished_not_ended` shows the two states (finished and not running, still counted; reaped, gone). The
+code is the same at 2bda18c. After it: logout suite 9 of 9 in 8 runs under valgrind and in the whole
+ctest.
+
 ## S54 - mcp_app: the client of a program that shuts down at once - FIXED 2026-12-05
 
 CI run 47442178155: `shutdown_tests` started sintranx with `--open Shutdown` as SYSTEM, nobody else
