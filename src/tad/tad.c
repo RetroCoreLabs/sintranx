@@ -66,6 +66,8 @@ struct SxTad
     uint64_t seen; /* the XMSG event counter when the service last ran */
     char stop[400];
     TadUser *users[MON_TAD_LINKS];
+    SxTadClock clock; /* TADADM's HOLD loop's clock (sx_tad_set_clock); NULL: SDL_GetTicks */
+    void *clock_ctx;
     /* guarded by lock */
     SDL_Mutex *lock;
     SDL_Condition *cond;
@@ -625,13 +627,21 @@ static int SDLCALL tad_thread(void *data)
     SDL_LockMutex(t->lock);
     for (;;)
     {
-        while (t->count == 0 && !t->quit)
+        if (t->count == 0 && !t->quit &&
+            !SDL_WaitConditionTimeout(t->cond, t->lock, (Sint32)SX_TAD_TICK_MS))
         {
-            SDL_WaitCondition(t->cond, t->lock);
+            /* No event for SX_TAD_TICK_MS: step TADADM's HOLD loop (mon_tadadm_service_tick). */
+            SDL_UnlockMutex(t->lock);
+            sx_tad_tick(t);
+            SDL_LockMutex(t->lock);
         }
         if (t->quit)
         {
             break;
+        }
+        if (t->count == 0)
+        {
+            continue;
         }
         const TadEvent e = t->queue[t->head];
         t->head = (t->head + 1u) % TAD_QUEUE;
@@ -821,4 +831,81 @@ void sx_tad_settle(SxTad *t)
         SDL_WaitCondition(t->cond, t->lock);
     }
     SDL_UnlockMutex(t->lock);
+}
+
+/* ---- TADADM's HOLD loop (mon_tadadm_service_tick) ---- */
+
+typedef struct
+{
+    SxTad *t;
+    SxTadClock fn;
+    void *ctx;
+    bool started;
+    int counter;
+    uint32_t hold_end_ms;
+} ClockJob;
+
+static int set_clock_call(void *arg)
+{
+    ClockJob *c = arg;
+    c->t->clock = c->fn;
+    c->t->clock_ctx = c->ctx;
+    return 0;
+}
+
+void sx_tad_set_clock(SxTad *t, SxTadClock fn, void *ctx)
+{
+    if (t == NULL)
+    {
+        return;
+    }
+    ClockJob c = {t, fn, ctx, false, 0, 0};
+    (void)sx_kernel_call(t->k, set_clock_call, &c, NULL);
+}
+
+/* Kernel thread: the step with the host clock. ndmonlib takes 32-bit milliseconds and compares
+ * them with wrap-around (mon_tadadm_service.c), so the low 32 bits of the 64-bit clock are given. */
+static int tick_call(void *arg)
+{
+    SxTad *t = arg;
+    if (!t->running)
+    {
+        return 0;
+    }
+    const uint64_t now = (t->clock != NULL) ? t->clock(t->clock_ctx) : SDL_GetTicks();
+    const char *why = NULL;
+    if (mon_tadadm_service_tick(&t->svc, (uint32_t)now, &why) != MON_TADADM_OK)
+    {
+        stop_by_name(t, "TADADM's HOLD loop", why);
+    }
+    return 0;
+}
+
+void sx_tad_tick(SxTad *t)
+{
+    if (t != NULL)
+    {
+        (void)sx_kernel_call(t->k, tick_call, t, NULL);
+    }
+}
+
+static int poll_state_call(void *arg)
+{
+    ClockJob *c = arg;
+    c->started = c->t->svc.poll_started;
+    c->counter = c->t->svc.poll_counter;
+    c->hold_end_ms = c->t->svc.hold_end_ms;
+    return 0;
+}
+
+void sx_tad_poll_state(SxTad *t, bool *started, int *counter, uint32_t *hold_end_ms)
+{
+    ClockJob c = {t, NULL, NULL, false, 0, 0};
+    if (t != NULL)
+    {
+        (void)sx_kernel_call(t->k, poll_state_call, &c, NULL);
+    }
+    *started = c.started;
+    *counter = c.counter;
+    *hold_end_ms = c.hold_end_ms;
 }

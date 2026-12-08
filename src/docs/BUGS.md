@@ -981,3 +981,20 @@ nobody holds on the other system now comes back as measured (ndmonlib d70815b, l
 first runs CONNECT-TO into SXB before its START-TADADM and sees "Remote terminal access not running on SXB"
 and the C-T: prompt, as lane 2 printed it.
 
+## S63 - TADADM's FD poll to a partner on another system: 57.00-57.07 s here, 57.10-57.20 s on lane 2 (open, 2026-12-08)
+
+Built: tad/tad.c steps ndmonlib's `mon_tadadm_service_tick` (TADADM's HOLD loop, 19 HOLDs of 3 s between
+FDs to a TAD whose partner is on another system; nd-lang `docs/measurements/tadadm-fd-step-lane2-2026-12-08.md`)
+on the kernel thread, from the host's own thread every SX_TAD_TICK_MS (100 ms) with SDL_GetTicks, or a
+test's clock (`sx_tad_set_clock`). Unit test `tad_hold_loop_clock` (fake clock, no sleeping).
+
+Measured 2026-12-08 through a TCP relay between sintranx (200, LANEB) and the real SINTRAN III on nd100x
+(100, LANEA), the set-up of ctest `link_real_app`, the real CONNECT-TO logged in on TAD 768 and idle for
+130 s: sintranx sent `00 00 00 02 FD 00` (6 bytes, XMSG frame 82h/94h, as the other letters of M79) at
+host times 111006.957, 111063.953 and 111121.022 (the last after LOGOUT, as on lane 2); gaps 56.996 s and
+57.069 s. Each was answered by the real side 100 ms later with its 3-byte acknowledgement of the same
+sequence number, and WHO-IS-ON after the 130 s still listed `768  SYSTEM`. Lane 2 measured 57.10-57.20 s:
+there the sends inside the walk take time on the machine; here the model gives exactly 19 x 3 s, and the step
+is up to 100 ms late. Whether the 0.1-0.2 s difference matters to anything is not known. Settled by: ndmonlib
+building the walk's own time (ndmonlib BUGS M79), or a measurement showing it does not matter.
+

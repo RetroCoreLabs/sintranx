@@ -405,8 +405,85 @@ static void test_tad_connect_to_session(void)
     (void)nftw(dir, remove_entry, 16, FTW_DEPTH | FTW_PHYS);
 }
 
+/* The fake clock of TADADM's HOLD loop: the test moves it, nothing waits. */
+static uint64_t fake_ms;
+
+static uint64_t fake_clock(void *ctx)
+{
+    (void)ctx;
+    return fake_ms;
+}
+
+/* TADADM's HOLD loop runs on the host's clock (ndmonlib mon_tadadm_service_tick, nd-lang
+ * docs/measurements/tadadm-fd-step-lane2-2026-12-08.md): the first step starts a 3 s HOLD, each
+ * HOLD's end counts the counter up from -19; at 0 (19 HOLDs, 57 s) the list is made again and the
+ * counter is -20. With no TAD bound the rebuild call HOLDs too. The FD to a partner on another
+ * system is checked on the wire (test_link_real_app.py); here the wiring and the clock. */
+static void test_tad_hold_loop_clock(void)
+{
+    char dir[] = "/tmp/sxtadXXXXXX";
+    CHECK(mkdtemp(dir) != NULL);
+    char path[600];
+    (void)snprintf(path, sizeof path, "%s/SINTRANX", dir);
+    CHECK(mkdir(path, 0755) == 0);
+    (void)snprintf(path, sizeof path, "%s/SINTRANX/settings", dir);
+    CHECK(mkdir(path, 0755) == 0);
+    CHECK(write_file(dir, "SINTRANX/settings/XMSG.json",
+                     "{\"system_number\": 100, \"system_name\": \"LANE2\"}\n") == 0);
+    CHECK(write_file(dir, "USERS.JSON",
+                     "{\"users\":[{\"name\":\"SYSTEM\",\"directory_index\":0,\"user_index\":0}]}\n") ==
+          0);
+    SxKernel *k = sx_kernel_start();
+    CHECK(sx_core_start(k, dir) == 0);
+    char why[512] = "";
+    SxRunner *r = sx_runner_create(k, dir, why, sizeof why);
+    CHECK(r != NULL);
+    SxTad *tad = sx_tad_create(r);
+    CHECK(tad != NULL);
+    sx_runner_set_tad(r, tad);
+    char out[2048];
+    char stop[400];
+
+    const uint64_t t0 = 1000000u;
+    fake_ms = t0;
+    sx_tad_set_clock(tad, fake_clock, NULL);
+    CHECK(sx_tad_command(tad, "START-TADADM", "", out, sizeof out) == 0);
+    sx_tad_settle(tad);
+    CHECK(sx_tad_running(tad));
+
+    bool started = false;
+    int counter = 0;
+    uint32_t hold_end = 0;
+    sx_tad_tick(tad);
+    sx_tad_poll_state(tad, &started, &counter, &hold_end);
+    CHECK(started && counter == -19 && hold_end == (uint32_t)(t0 + 3000u));
+
+    /* 3 s later: one HOLD ended. */
+    fake_ms = t0 + 3000u;
+    sx_tad_tick(tad);
+    sx_tad_poll_state(tad, &started, &counter, &hold_end);
+    CHECK(counter == -18 && hold_end == (uint32_t)(t0 + 6000u));
+
+    /* 57 s: the 19th HOLD ended, the list is made again (empty), the counter -20. */
+    fake_ms = t0 + 57000u;
+    sx_tad_tick(tad);
+    sx_tad_poll_state(tad, &started, &counter, &hold_end);
+    CHECK(counter == -20 && hold_end == (uint32_t)(t0 + 60000u));
+
+    sx_tad_stop_text(tad, stop, sizeof stop);
+    CHECK(stop[0] == '\0');
+    CHECK(sx_tad_command(tad, "STOP-TADADM", "", out, sizeof out) == 0);
+    sx_runner_set_tad(r, NULL);
+    sx_tad_destroy(tad);
+    sx_runner_destroy(r);
+    CHECK(sx_core_stop(k) == 0);
+    sx_kernel_stop(k);
+    (void)nftw(dir, remove_entry, 16, FTW_DEPTH | FTW_PHYS);
+}
+
 const TestCase tad_tests[] = {
     {"tad_commands_without_start", test_tad_commands_without_start},
     {"tad_connect_to_session", test_tad_connect_to_session},
+    {"tad_hold_loop_clock", test_tad_hold_loop_clock},
     {NULL, NULL},
 };

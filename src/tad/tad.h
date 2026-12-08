@@ -83,4 +83,34 @@ void sx_tad_stop_text(SxTad *t, char *out, size_t n);
  */
 void sx_tad_settle(SxTad *t);
 
+/* The clock TADADM's HOLD loop runs on: monotonic milliseconds. Default SDL_GetTicks. */
+typedef uint64_t (*SxTadClock)(void *ctx);
+
+/* How often the host's own thread steps TADADM's HOLD loop when it has no event (ms). The loop
+ * runs on whole 3 s HOLDs (ndmonlib mon_tadadm_service_tick), so a step is at most this late. */
+#define SX_TAD_TICK_MS 100u
+
+/**
+ * @brief Set the clock of TADADM's HOLD loop (tests give a fake one). NULL: SDL_GetTicks again.
+ * @param t The host. @param fn The clock. @param ctx Its argument.
+ */
+void sx_tad_set_clock(SxTad *t, SxTadClock fn, void *ctx);
+
+/**
+ * @brief Step TADADM's HOLD loop now, on the kernel thread, with the host's clock
+ *        (mon_tadadm_service_tick: the FD poll to TADs whose partner is on another system,
+ *        nd-lang docs/measurements/tadadm-fd-step-lane2-2026-12-08.md). The host's own thread
+ *        does this every SX_TAD_TICK_MS; a stop is kept by name (sx_tad_stop_text).
+ * @param t The host.
+ */
+void sx_tad_tick(SxTad *t);
+
+/**
+ * @brief Where TADADM's HOLD loop stands (for the tests).
+ * @param t The host. @param started Gets whether the first step was made.
+ * @param counter Gets the counter (111147B of segment 036, -20 at a round's start).
+ * @param hold_end_ms Gets the clock time the current HOLD ends.
+ */
+void sx_tad_poll_state(SxTad *t, bool *started, int *counter, uint32_t *hold_end_ms);
+
 #endif /* SX_TAD_H */

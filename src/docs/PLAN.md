@@ -4,8 +4,8 @@ Next (owner, 2026-12-07): work in phases, in this order.
 
 Phase 2 - links to other machines over TCP
 - [ ] sintranx <-> RetroServer (CONNECT-TO with a real SINTRAN on nd100x passes both ways, ctest link_real_app)
-- [ ] TADADM's FD poll to a TAD on another system, not built: the carve gives 20 HOLDs of 3 s (60 s), lane 2
-  measured 57.19 s; what shortens it is to be measured on lane 2 (ndmonlib BUGS M79)
+- [ ] TADADM's FD poll: sintranx sends FD every 57.00-57.07 s, lane 2 57.10-57.20 s (BUGS S63); the poll FD
+  to a partner on this system is not built (which TADs the walk takes, 110006B, not read; ndmonlib BUGS M79)
 - [ ] lane 2: role 80h/C4h; what sets role 40h/54h and frame flags 92h/96h (ndmonlib BUGS M79)
 - [ ] carve where the image keeps its local system number (two lane-2 machines, real CONNECT-TO measured)
 Phase 3 - telnet log-in (MTAD terminals via the TCP/IP card mailbox; check the ndinsight brief first)
