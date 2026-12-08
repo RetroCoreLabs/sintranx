@@ -1009,5 +1009,15 @@ building the walk's own time (ndmonlib BUGS M79), or a measurement showing it do
 `docs/measurements/tadadm-fd-xfwtf-lane2-2026-12-08.md`), the FD's XFSND 121014B returns 1 ms after the other
 system's acknowledgement datagram (0.19-0.20 s after the call) and the next 19 HOLDs count from there.
 ndmonlib's tick now waits for the acknowledgement on the link and starts the next HOLD at its time (test
-`tadadm_service`, failed first). Not run again against the real SINTRAN through the relay.
+`tadadm_service`, failed first).
+
+**Run again 2026-12-08** against the real SINTRAN through a logging TCP relay (sintranx built from f4d49cd,
+ndmonlib e653070; the set-up of ctest `link_real_app`, only the real CONNECT-TO into LANEB, logged in on TAD
+768, 260 s idle, LOGOUT): five FDs sintranx -> real at host times 614.163, 671.365, 728.477, 785.682, 842.858
+(the last after LOGOUT). Gaps on the wire: 57.202, 57.112, 57.205, 57.176 s (lane 2: 57.10-57.20; 57.187 and
+57.189 in the xfwtf run). The real side's acknowledgement of each came 0.100-0.101 s after the FD; from it to
+the next FD 57.102, 57.012, 57.105, 57.075 s, so 19 x 3 s plus 0.012-0.105 s of the 100 ms host tick (lane 2:
+the next send 56.988-57.000 s after its return). What is left is the tick's lateness, up to 100 ms, in place
+of lane 2's walk time; whether it matters to anything is not known. ndmonlib e20901c (pinned here) also polls a
+TAD whose partner is on this system (measured on lane 2, every 57.000 s).
 
