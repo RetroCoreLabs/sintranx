@@ -368,6 +368,13 @@ if(Python3_Interpreter_FOUND)
                                             $<TARGET_FILE:sintranx> ${CMAKE_CURRENT_SOURCE_DIR}/tools)
         set_tests_properties(link_real_app PROPERTIES LABELS run TIMEOUT 900 RUN_SERIAL TRUE SKIP_RETURN_CODE 77
                                                       ENVIRONMENT PYTHONDONTWRITEBYTECODE=1)
+        # The ndchat chat over that link (tests/test_chat_app.py, PLAN.md Phase 2): CHATSV, CHAT-MON's
+        # START-TRUNK and CHAT on two sintranx, a typed line crossing both ways. Needs the chat DOMs built
+        # from ndchat (SX_CHAT_DOMS) and the Norsk Data VTM tables (SX_ND_SYSTEM); without them NOT RUN.
+        add_test(NAME chat_app COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/test_chat_app.py
+                                       $<TARGET_FILE:sintranx> ${CMAKE_CURRENT_SOURCE_DIR}/tools)
+        set_tests_properties(chat_app PROPERTIES LABELS run TIMEOUT 400 RUN_SERIAL TRUE SKIP_RETURN_CODE 77
+                                                 ENVIRONMENT PYTHONDONTWRITEBYTECODE=1)
     endif()
     # The VM manager in the real program through MCP (tests/test_vm_app.py), on a free port.
     add_test(NAME vm_app COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/test_vm_app.py

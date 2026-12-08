@@ -3,9 +3,9 @@
 Next (owner, 2026-12-07): work in phases, in this order.
 
 Phase 2 - links to other machines over TCP
-- [ ] sintranx <-> sintranx: chat over the link (CONNECT-TO both ways is done, ctest link_app)
 - [ ] sintranx <-> RetroServer (CONNECT-TO with a real SINTRAN on nd100x passes both ways, ctest link_real_app)
-- [ ] TADADM's FD poll to a TAD on another system, about every 57 s, not built (ndmonlib BUGS M79)
+- [ ] TADADM's FD poll to a TAD on another system, not built: the carve gives 20 HOLDs of 3 s (60 s), lane 2
+  measured 57.19 s; what shortens it is to be measured on lane 2 (ndmonlib BUGS M79)
 - [ ] lane 2: role 80h/C4h; what sets role 40h/54h and frame flags 92h/96h (ndmonlib BUGS M79)
 - [ ] carve where the image keeps its local system number (two lane-2 machines, real CONNECT-TO measured)
 Phase 3 - telnet log-in (MTAD terminals via the TCP/IP card mailbox; check the ndinsight brief first)
@@ -308,10 +308,9 @@ link settings in sintranx, XMSG-COMMAND lines on the real SINTRAN, RetroServer's
 trunk commands: CHAT-MON SET-NAME / START-TRUNK on each server), as a step-by-step guide in the
 sintranx docs, and a test:
 
-1. Two sintranx on one machine, chat trunk between them (automatic, in the app tests).
-2. sintranx to nd100x with real SINTRAN III and CHATSER (scripted run, like the lane-2 runs).
-3. sintranx to C# RetroServer with the chat (scripted run).
-4. The same three across two machines, by hand, with settled screenshots of both sides.
+1. sintranx to nd100x with real SINTRAN III and CHATSER (scripted run, like the lane-2 runs).
+2. sintranx to C# RetroServer with the chat (scripted run).
+3. These two and two sintranx (one machine: ctest chat_app) across two machines, by hand, with settled screenshots of both sides.
 
 **Where the code goes (owner, 2026-12-06):** all XMSG and communication code lives outside sintranx,
 in reusable libraries:
