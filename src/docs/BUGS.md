@@ -502,10 +502,13 @@ to ndmonlib as `get_i1` before the call, the final W1 written back after it) and
 PROTECTED COMMAND (S37) and capitals (S35) now match lane 2 in every line (ndmonlib BUGS M61: the class
 is decided by the user's name, settled on lane 2 with renamed user entries). bak_first and bak_second
 pass. What still differs, each a separate cause:
-1. **WHO-IS-ON** (third, fifth, sixth line 07): lane 2 also lists `670  SYSTEM` (the SYSTEM log-in at
-   terminal 670 that the lane-2 script makes to start the swapper). sintranx has no such second session.
-   This comes from how the corpus was run, not from a fault in WHO-IS-ON; settled by a corpus/run that has
-   no second log-in, or by modelling it.
+1. **WHO-IS-ON** (third, fifth, sixth line 07): lane 2 also lists `670  SYSTEM`. sintranx has no such second session.
+   Measured 2026-12-08 on lane 2 (fresh boot of the same pack, WHO-IS-ON before START-SWAPPER, after it, and
+   after LOGOUT and a new log-in): `670  SYSTEM` is there each time, already before the swapper is started.
+   So it is NOT the lane-2 script's swapper log-in (that is terminal 1, and it logs out); the earlier note here
+   was wrong. The pack's initial commands (fourth.expected line 06) end with `BATCH` and
+   `APPEND-BATCH 1 (SYSTEM)LOAD-MODE:BATC SYSTEM-OUTPUT-1`, and the boot prints `BATCH NUMBER = 1`; that the
+   670 session is this batch job is the likely reading, NOT proven (no LIST-BATCH-PROCESS was run).
 2. **Commands not carried out**: for RT/SYSTEM, who pass the class: LIST-RT-PROGRAMS, LIST-RT-ACCOUNT,
    LIST-INITIAL-COMMANDS, GET-ERROR-DEVICE, LIST-SERVERS print `not in sintranx yet`. (RT XYZ and
    LIST-RT-DESCRIPTION XYZ now give lane 2's `ILLEGAL PARAMETER`, ndmonlib 3af8dc9, and no longer differ.)
@@ -997,4 +1000,10 @@ sequence number, and WHO-IS-ON after the 130 s still listed `768  SYSTEM`. Lane 
 there the sends inside the walk take time on the machine; here the model gives exactly 19 x 3 s, and the step
 is up to 100 ms late. Whether the 0.1-0.2 s difference matters to anything is not known. Settled by: ndmonlib
 building the walk's own time (ndmonlib BUGS M79), or a measurement showing it does not matter.
+
+**Built** in ndmonlib e653070 (pinned here): measured on lane 2 (nd-lang
+`docs/measurements/tadadm-fd-xfwtf-lane2-2026-12-08.md`), the FD's XFSND 121014B returns 1 ms after the other
+system's acknowledgement datagram (0.19-0.20 s after the call) and the next 19 HOLDs count from there.
+ndmonlib's tick now waits for the acknowledgement on the link and starts the next HOLD at its time (test
+`tadadm_service`, failed first). Not run again against the real SINTRAN through the relay.
 
