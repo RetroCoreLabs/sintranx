@@ -2,9 +2,6 @@
 
 Next (owner, 2026-12-07): work in phases, in this order.
 
-Phase 1 - CONNECT-TO on this machine (no TCP)
-- [ ] The LOCAL character in a wait other than 267B, or read by 1B, with a 276B handler on (ndmonlib M84);
-      a terminal other than 1 (M87).
 Phase 2 - links to other machines over TCP
 - [ ] ndmonlib moved to libxmsg with src/libxmsg_tcp (d591d68 or later)
 - [ ] sintranx link settings (listen/connect, address, port, other system's number, own XMSG name, number 900)
@@ -17,7 +14,8 @@ Phase 4 - COSMOS file server: hdlcgw's libcosmos design (owner reads first); bui
   ndmonlib's file layer; switch to the real FSART/COS-FA-SERV; lane-2 capture when hdlcgw asks
 Phase 5 - printing over XMSG/COSMOS, built in and switchable to the real ND programs; later in the emulators
 Phase 6 - the other XMSG services: user environment, SIBAS, and every one found
-Phase 7 - defects and desktop: ndmonlib M67-M80, S41, S48, S50, S55-S59; S3-CONFIG and NOTIS-DS back on
+Phase 7 - defects and desktop: ndmonlib M67-M80, M84 and M87 (named stops lane 2 cannot show: 503B and
+  the ND-500 form of the handlers, a terminal other than 1), S41, S48, S50, S55-S59; S3-CONFIG and NOTIS-DS back on
   the screenshots page; the overview picture (NOTIS/Tektronix, layout); form controls, terminal emulation,
   Inspector, shell at 100%, RT programs
 Later - several monitors, virtual ND machines, the .snx chat client, Technostation.
