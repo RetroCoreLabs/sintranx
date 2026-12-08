@@ -508,7 +508,11 @@ pass. What still differs, each a separate cause:
    So it is NOT the lane-2 script's swapper log-in (that is terminal 1, and it logs out); the earlier note here
    was wrong. The pack's initial commands (fourth.expected line 06) end with `BATCH` and
    `APPEND-BATCH 1 (SYSTEM)LOAD-MODE:BATC SYSTEM-OUTPUT-1`, and the boot prints `BATCH NUMBER = 1`; that the
-   670 session is this batch job is the likely reading, NOT proven (no LIST-BATCH-PROCESS was run).
+   670 session is this batch job: PROVEN 2026-12-08 (nd-lang
+   `docs/measurements/who-is-on-670-batch-lane2-2026-12-08.md`): before, LIST-BATCH-PROCESS shows process 1
+   `IDLE, NO USER LOGGED IN` and WHO-IS-ON lists `670  SYSTEM`; after `ABORT-BATCH 1`, process 1 is `PASSIVE`
+   and WHO-IS-ON lists only terminal 1. So `670  SYSTEM` is batch process 1. Settled by: sintranx carrying out
+   the initial commands' BATCH (a batch process with its own session) - not built.
 2. **Commands not carried out**: for RT/SYSTEM, who pass the class: LIST-RT-PROGRAMS, LIST-RT-ACCOUNT,
    LIST-INITIAL-COMMANDS, GET-ERROR-DEVICE, LIST-SERVERS print `not in sintranx yet`. (RT XYZ and
    LIST-RT-DESCRIPTION XYZ now give lane 2's `ILLEGAL PARAMETER`, ndmonlib 3af8dc9, and no longer differ.)
