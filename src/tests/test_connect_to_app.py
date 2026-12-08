@@ -19,6 +19,7 @@
 import atexit
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -33,6 +34,12 @@ PROG = os.environ.get("SX_COS_CONN_TO_PROG", "")
 if not PROG or not os.path.isfile(PROG):
     print("NOT RUN: set SX_COS_CONN_TO_PROG to the path of COS-CONN-TO-E02:PROG")
     sys.exit(77)
+
+# What lane 2 printed from LOGOUT on (nd-lang docs/measurements/tad-logout-lane2-2026-12-08.md section 3):
+# "LOGOUT", the date line " 09.34.47     16 DECEMBER   1988", "--EXIT--", "(Allowed idle time: 1 minute)".
+# The date is this machine's own, so only its form is compared.
+LOGOUT_LINES = re.compile(r"R@LOGOUT\n \d\d\.\d\d\.\d\d +\d{1,2} [A-Z]+   \d{4}\n--EXIT--\n"
+                          r"\(Allowed idle time: 1 minute\)")
 
 ENV = dict(os.environ, SDL_VIDEO_DRIVER="dummy", SDL_RENDER_DRIVER="software")
 CR = chr(13)
@@ -98,6 +105,9 @@ def main():
                 break
             if want is not None and want not in screen:
                 bad.append(repr(want) + " not on the screen after " + repr(text or keys) + ":\n" + screen)
+                break
+            if text == "LOGOUT" + CR and not LOGOUT_LINES.search(screen):
+                bad.append("the LOGOUT lines are not as on lane 2:\n" + screen)
                 break
         if not bad:
             lines = [line.rstrip() for line in screen.splitlines() if line.strip()]

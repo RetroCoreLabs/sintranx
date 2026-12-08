@@ -3,10 +3,6 @@
 Next (owner, 2026-12-07): work in phases, in this order.
 
 Phase 1 - CONNECT-TO on this machine (no TCP)
-- [ ] TAD LOGOUT: our first letter holds CR LF and the date line, worked out from its 34-byte length; on
-      lane 2 only --EXIT-- shows (nd-lang docs/measurements/tad-login-lane2-2026-12-07.md). Measure the
-      letter bytes (ndmonlib BUGS M80). The real CONNECT-TO runs to the end: ctest connect_to_app, with
-      SX_COS_CONN_TO_PROG naming COS-CONN-TO-E02:PROG.
 - [ ] The LOCAL character in a wait other than 267B, or read by 1B, with a 276B handler on (ndmonlib M84);
       a terminal other than 1 (M87).
 Phase 2 - links to other machines over TCP
