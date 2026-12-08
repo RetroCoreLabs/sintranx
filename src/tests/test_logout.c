@@ -290,12 +290,50 @@ static void test_shutdown_left(void)
     WAIT_FOR(SDL_GetAtomicInt(&d.answer) == SX_QUESTION_CANCEL);
     CHECK(asked.count == 2 && SDL_GetAtomicInt(&s_refused) == 1);
     /* The question is a program of the shown session and counts (except 0) until it has ended;
-     * answered, it ends on its own thread. The shutdown itself passes it as except (main.c). */
-    WAIT_FOR(!sx_program_running(d.ss, box));
+     * answered, it ends on its own thread. The shutdown itself passes it as except (main.c).
+     * It has ended when it is reaped (sx_programs_reap -> end_program -> sx_proc_end), not when
+     * its thread is finished: sx_program_running is false from the moment the thread sets
+     * finished, but its record stays in the process table, and is counted, until the reap.
+     * Waiting for !sx_program_running let the thread finish between WAIT_FOR's reap and its
+     * check, and the last check below then counted the question (seen under valgrind,
+     * test_logout.c:298; test_finished_not_ended shows the two states). */
+    SxProcInfo box_info;
+    WAIT_FOR(sx_proc_info(d.t, box, &box_info) != 0);
     /* Sessions that are ending are not asked about. */
     CHECK(sx_login_set_ending(d.logins, d.session[0]) == 0);
     CHECK(sx_login_set_ending(d.logins, d.session[1]) == 0);
     CHECK(sx_shutdown_left(d.ss, d.t, d.logins, shown, 0, names, sizeof names) == 0);
+    desk_down(&d);
+}
+
+/* A program whose thread is finished but which is not reaped yet is not running, and has not
+ * ended: its record is still in the process table and a log-out or shutdown counts it. Only the
+ * reap (sx_programs_reap) ends it. */
+static void test_finished_not_ended(void)
+{
+    static Desk d;
+    char names[128];
+    SxProcInfo info;
+    desk_up(&d);
+    const uint32_t n = run(&d, 0, "Window", "a");
+    for (int tries = 0; tries < 4000 && d.wm.count != 1; tries++)
+    {
+        SDL_Delay(1);
+        show_new(&d);
+    }
+    CHECK(d.wm.count == 1);
+    CHECK(sx_program_stop(d.ss, n) == 0);
+    for (int tries = 0; tries < 4000 && sx_program_running(d.ss, n); tries++)
+    {
+        SDL_Delay(1);
+        show_new(&d); /* no reap here */
+    }
+    CHECK(!sx_program_running(d.ss, n));
+    CHECK(sx_proc_info(d.t, n, &info) == 0);
+    CHECK(sx_logout_left(d.ss, d.t, d.session[0], 0, names, sizeof names) == 1);
+    sx_programs_reap(d.ss, false);
+    CHECK(sx_proc_info(d.t, n, &info) != 0);
+    CHECK(sx_logout_left(d.ss, d.t, d.session[0], 0, names, sizeof names) == 0);
     desk_down(&d);
 }
 
@@ -451,5 +489,6 @@ const TestCase logout_tests[] = {
     {"logout_question", test_logout_question},
     {"shutdown_left", test_shutdown_left},
     {"shutdown_system", test_shutdown_system},
+    {"finished_not_ended", test_finished_not_ended},
     {NULL, NULL},
 };
