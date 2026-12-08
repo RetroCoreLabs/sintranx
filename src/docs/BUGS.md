@@ -942,7 +942,7 @@ ND100_RUN_USER_BREAK with no dump and the address in Nd100RunResult.at; `tell_en
 and the shell prints CR LF, the text, CR LF, then the prompt (test nd100_user_break failed first). ND-500
 programs: not changed, not measured.
 
-## S62 - CONNECT-TO to another sintranx stops: a secure XSLET to another system is not measured (open, 2026-12-08)
+## S62 - CONNECT-TO to another sintranx stops: a secure XSLET to another system is not measured (fixed 2026-12-08)
 
 ctest `link_app` (tests/test_link_app.py): two sintranx on 127.0.0.1, SXA (100) listening, SXB (901)
 connecting, each naming the other in the key "link" of SINTRANX/settings/XMSG.json (net/xlink.h). The TCP
@@ -956,4 +956,17 @@ MONYQ (XFROU alone: frame flags 86h, role E4h); COS-CONN-TO sends its letter to 
 SINTRAN puts on the line for that, and what comes back, was never measured. Settled by: lane 2, two
 SINTRAN III systems linked, the real CONNECT-TO measured byte for byte on the line (PLAN.md Phase 2, the
 lane-2 items), then ndmonlib builds that case. Until then `link_app` stays red; nothing is worked around.
+
+Fixed 2026-12-08: measured by nd-lang (`docs/measurements/connect-to-remote-lane2-2026-12-08.md`, two linked
+lane-2 SINTRANs, every frame of the real CONNECT-TO). ndmonlib 35d42ff, c110891, 704c26c and 360dd04 build it: the
+secure letter is forwarded as the non-secure one; the remote XROUT takes -2 naming its own XMSG name;
+TADADM answers a letter from another system without reading it; XMCSM is the size of the message's buffer
+both ways (0400h, 0108h, 0008h on lane 2 against CONNECT-TO's 1024, 264 and 8-byte buffers), so TADADM's
+28-byte answer fits over the 13-byte TAD open; roles 40h and 54h are received as T 1 and T 3; a message from
+the other system wakes a background program's port as a local one does; a high-priority one is queued at
+the head. `link_app` passes both ways (SXA -> SXB and SXB -> SXA: log-in, WHO-IS-ON, LOGOUT, back to @).
+Still open in ndmonlib (BUGS M79): a letter to a name nobody holds on the other system is sent back by
+XROUT as measured, but libxmsg writes its own system as the source of every frame, so it stops by name
+there; and this side sends role 00h/94h and frame flags 82h where lane 2 had 40h/54h and 92h/96h (what
+sets those is not measured; the receiver gives the same types).
 

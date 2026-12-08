@@ -355,7 +355,7 @@ if(Python3_Interpreter_FOUND)
                                                    ENVIRONMENT PYTHONDONTWRITEBYTECODE=1)
     # Two sintranx linked over TCP on 127.0.0.1 (net/xlink.h, tests/test_link_app.py, PLAN.md Phase 2):
     # the real CONNECT-TO from each to the other. Same Norsk Data program as connect_to_app; without
-    # it NOT RUN. Red until BUGS.md S62 (a secure XSLET to another system is not measured) is closed.
+    # it NOT RUN. BUGS.md S62 (fixed 2026-12-08).
     if(TARGET sxxlink)
         add_test(NAME link_app COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/test_link_app.py
                                        $<TARGET_FILE:sintranx> ${CMAKE_CURRENT_SOURCE_DIR}/tools)

@@ -3,9 +3,10 @@
 Next (owner, 2026-12-07): work in phases, in this order.
 
 Phase 2 - links to other machines over TCP
-- [ ] sintranx <-> sintranx: CONNECT-TO both ways (ctest link_app, red: BUGS S62 - measure first), chat over the link
+- [ ] sintranx <-> sintranx: chat over the link (CONNECT-TO both ways is done, ctest link_app)
 - [ ] sintranx <-> real SINTRAN on nd100x, both ways; then RetroServer
-- [ ] lane 2: role 80h/C4h, a letter to a name nobody holds, TADADM's answer buffer for a remote request
+- [ ] lane 2: role 80h/C4h; what sets role 40h/54h and frame flags 92h/96h; a letter to a name nobody holds
+  on the other system needs libxmsg to send another system as source (ndmonlib BUGS M79, hdlcgw's library)
 - [ ] carve where the image keeps its local system number (two lane-2 machines, real CONNECT-TO measured)
 Phase 3 - telnet log-in (MTAD terminals via the TCP/IP card mailbox; check the ndinsight brief first)
 Phase 4 - COSMOS file server: hdlcgw's libcosmos design (owner reads first); built-in server on
