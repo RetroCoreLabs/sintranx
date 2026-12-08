@@ -7,7 +7,6 @@ Phase 2 - links to other machines over TCP
 - [ ] TADADM's FD poll: sintranx sends FD every 57.00-57.07 s, lane 2 57.10-57.20 s (BUGS S63); the poll FD
   to a partner on this system is not built (which TADs the walk takes, 110006B, not read; ndmonlib BUGS M79)
 - [ ] lane 2: role 80h/C4h; what sets role 40h/54h and frame flags 92h/96h (ndmonlib BUGS M79)
-- [ ] carve where the image keeps its local system number (two lane-2 machines, real CONNECT-TO measured)
 Phase 3 - telnet log-in (MTAD terminals via the TCP/IP card mailbox; check the ndinsight brief first)
 Phase 4 - COSMOS file server: hdlcgw's libcosmos design (owner reads first); built-in server on
   ndmonlib's file layer; switch to the real FSART/COS-FA-SERV; lane-2 capture when hdlcgw asks
