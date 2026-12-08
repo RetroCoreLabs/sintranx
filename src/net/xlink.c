@@ -34,7 +34,7 @@ struct SxXlink
     XmsgTransportPort port; /* xmsg_tcp_port(&tcp) */
     MonXmsgNet *net;
     uint64_t next_dial_ms;
-    bool started;           /* START-LINK done (connect side) */
+    bool started;           /* START-LINK done (after the connect, or after the accept) */
     bool had_peer;          /* a TCP peer was connected once */
     SDL_AtomicInt quit;
     SDL_Mutex *lock;        /* stop text */
@@ -246,6 +246,19 @@ static int poll_call(void *arg)
                 return -1;
             }
             x->had_peer = (a == 1);
+            /* A peer accepted: this side starts the link too (START-LINK, SABM), as the dialling
+             * side does after its connect. libxmsg_tcp/xmsg_tcp.h: "when a peer appears, call
+             * xmsg_node_link_start()". On lane 2 both SINTRANs ran START-LINK and both sent SABM
+             * (nd-lang docs/measurements/connect-to-remote-lane2-2026-12-08.md, link start). */
+            if (a == 1 && !x->started)
+            {
+                if (mon_xrout_start_link(mon_xmsg_system(), x->set.logical_unit, &why) != 1)
+                {
+                    stop_with(x, why);
+                    return -1;
+                }
+                x->started = true;
+            }
         }
         else if (!x->started && now >= x->next_dial_ms)
         {
