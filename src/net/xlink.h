@@ -52,6 +52,11 @@ typedef struct
     uint16_t logical_unit;
     uint16_t remote_number;
     char remote_name[16];
+    /* Called on the kernel thread after input from the other system was given to ndmonlib (NULL: none).
+     * sintranx wakes TADADM's thread with it (tad/tad.h sx_tad_wake), so the FD's XFSND (XFWTF) returns
+     * when the acknowledgement arrives (BUGS.md S63). Not read from the file: the host sets it. */
+    void (*on_input)(void *ctx);
+    void *on_input_ctx;
 } SxXlinkSetting;
 
 /**

@@ -3827,6 +3827,14 @@ static void services_from_line(int argc, char *argv[])
     }
 }
 
+#ifdef SX_HAVE_XLINK
+/* SxXlinkSetting.on_input: input from the other system wakes TADADM's thread (tad/tad.h sx_tad_wake). */
+static void xlink_input_wakes_tad(void *ctx)
+{
+    sx_tad_wake((SxTad *)ctx);
+}
+#endif
+
 int main(int argc, char *argv[])
 {
     int desk_w = DESK_W;
@@ -4031,6 +4039,10 @@ int main(int argc, char *argv[])
         }
         else if (xs.mode != SX_XLINK_NONE)
         {
+            /* Input on the link wakes TADADM's thread: the FD's XFSND (XFWTF) returns when the
+             * acknowledgement arrives (BUGS.md S63). */
+            xs.on_input = xlink_input_wakes_tad;
+            xs.on_input_ctx = sx_runner_tad(s_runner);
             xlink = sx_xlink_start(kernel, &xs, xwhy, sizeof xwhy);
             if (xlink == NULL)
             {

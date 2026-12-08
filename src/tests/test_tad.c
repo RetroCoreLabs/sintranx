@@ -454,9 +454,17 @@ static void test_tad_hold_loop_clock(void)
     bool started = false;
     int counter = 0;
     uint32_t hold_end = 0;
+    /* The own thread waits until the loop is due (ndmonlib mon_tadadm_service_wake), not on a fixed
+     * poll (BUGS.md S63). It may step the loop itself whenever the fake clock is at a due time; a step
+     * at the same fake time changes nothing, so the checks below read the same either way. */
+    uint32_t wait = 99u;
     sx_tad_tick(tad);
     sx_tad_poll_state(tad, &started, &counter, &hold_end);
     CHECK(started && counter == -19 && hold_end == (uint32_t)(t0 + 3000u));
+    /* Due exactly when the HOLD ends: 3000 ms now, 1 ms one millisecond before. */
+    CHECK(sx_tad_next_wait(tad, &wait) == SX_TAD_WAIT_MS && wait == 3000u);
+    fake_ms = t0 + 2999u;
+    CHECK(sx_tad_next_wait(tad, &wait) == SX_TAD_WAIT_MS && wait == 1u);
 
     /* 3 s later: one HOLD ended. */
     fake_ms = t0 + 3000u;
@@ -469,10 +477,13 @@ static void test_tad_hold_loop_clock(void)
     sx_tad_tick(tad);
     sx_tad_poll_state(tad, &started, &counter, &hold_end);
     CHECK(counter == -20 && hold_end == (uint32_t)(t0 + 60000u));
+    CHECK(sx_tad_next_wait(tad, &wait) == SX_TAD_WAIT_MS && wait == 3000u);
 
     sx_tad_stop_text(tad, stop, sizeof stop);
     CHECK(stop[0] == '\0');
     CHECK(sx_tad_command(tad, "STOP-TADADM", "", out, sizeof out) == 0);
+    /* Stopped: nothing is due. */
+    CHECK(sx_tad_next_wait(tad, &wait) == SX_TAD_WAIT_NONE);
     sx_runner_set_tad(r, NULL);
     sx_tad_destroy(tad);
     sx_runner_destroy(r);

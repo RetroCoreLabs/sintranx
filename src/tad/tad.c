@@ -76,6 +76,7 @@ struct SxTad
     size_t count;
     bool busy; /* the own thread is on an event */
     bool quit;
+    bool kick; /* sx_tad_wake: step the HOLD loop at once */
     SxTasks *tasks;
     SDL_Thread *thread;
 };
@@ -627,10 +628,37 @@ static int SDLCALL tad_thread(void *data)
     SDL_LockMutex(t->lock);
     for (;;)
     {
-        if (t->count == 0 && !t->quit &&
-            !SDL_WaitConditionTimeout(t->cond, t->lock, (Sint32)SX_TAD_TICK_MS))
+        bool step = false;
+        if (t->count == 0 && !t->quit && !t->kick)
         {
-            /* No event for SX_TAD_TICK_MS: step TADADM's HOLD loop (mon_tadadm_service_tick). */
+            /* Nothing queued: wait until TADADM's HOLD loop is due (mon_tadadm_service_wake), an event,
+             * or sx_tad_wake. The wait is asked outside the lock: it runs on the kernel thread. */
+            SDL_UnlockMutex(t->lock);
+            uint32_t wait_ms = 0;
+            const int w = sx_tad_next_wait(t, &wait_ms);
+            SDL_LockMutex(t->lock);
+            if (t->count == 0 && !t->quit && !t->kick)
+            {
+                if (w == SX_TAD_WAIT_MS)
+                {
+                    step = (wait_ms == 0u) ||
+                           !SDL_WaitConditionTimeout(
+                               t->cond, t->lock, (Sint32)((wait_ms > 0x7FFFFFFFu) ? 0x7FFFFFFFu : wait_ms));
+                }
+                else
+                {
+                    SDL_WaitCondition(t->cond, t->lock);
+                }
+            }
+        }
+        if (t->kick)
+        {
+            t->kick = false;
+            step = true;
+        }
+        if (step && !t->quit)
+        {
+            /* The HOLD ended, or input came while the FD waits: step TADADM's HOLD loop. */
             SDL_UnlockMutex(t->lock);
             sx_tad_tick(t);
             SDL_LockMutex(t->lock);
@@ -778,6 +806,8 @@ int sx_tad_command(SxTad *t, const char *command, const char *params, char *out,
     }
     (void)snprintf(out, outn, "%s", j->out);
     free(j);
+    /* START-TADADM starts the HOLD loop: the own thread asks again when it is due. */
+    sx_tad_wake(t);
     return rc;
 }
 
@@ -887,6 +917,70 @@ void sx_tad_tick(SxTad *t)
     {
         (void)sx_kernel_call(t->k, tick_call, t, NULL);
     }
+}
+
+typedef struct
+{
+    SxTad *t;
+    int kind;
+    uint32_t wait_ms;
+} WaitJob;
+
+/* Kernel thread: the time to the next step, by the same clock as tick_call. */
+static int wait_call(void *arg)
+{
+    WaitJob *w = arg;
+    SxTad *t = w->t;
+    w->kind = SX_TAD_WAIT_NONE;
+    w->wait_ms = 0u;
+    if (!t->running)
+    {
+        return 0;
+    }
+    const uint32_t now = (uint32_t)((t->clock != NULL) ? t->clock(t->clock_ctx) : SDL_GetTicks());
+    uint32_t due = now;
+    switch (mon_tadadm_service_wake(&t->svc, now, &due))
+    {
+    case MON_TADADM_WAKE_AT:
+    {
+        const int32_t d = (int32_t)(due - now);
+        w->kind = SX_TAD_WAIT_MS;
+        w->wait_ms = (d > 0) ? (uint32_t)d : 0u;
+        break;
+    }
+    case MON_TADADM_WAKE_ON_ACK:
+        w->kind = SX_TAD_WAIT_ACK;
+        break;
+    default:
+        break;
+    }
+    return 0;
+}
+
+int sx_tad_next_wait(SxTad *t, uint32_t *wait_ms)
+{
+    WaitJob w = {t, SX_TAD_WAIT_NONE, 0u};
+    if (t != NULL)
+    {
+        (void)sx_kernel_call(t->k, wait_call, &w, NULL);
+    }
+    if (wait_ms != NULL)
+    {
+        *wait_ms = w.wait_ms;
+    }
+    return w.kind;
+}
+
+void sx_tad_wake(SxTad *t)
+{
+    if (t == NULL)
+    {
+        return;
+    }
+    SDL_LockMutex(t->lock);
+    t->kick = true;
+    SDL_BroadcastCondition(t->cond); /* sx_tad_settle waits on it too */
+    SDL_UnlockMutex(t->lock);
 }
 
 static int poll_state_call(void *arg)

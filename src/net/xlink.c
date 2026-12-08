@@ -279,6 +279,7 @@ static int poll_call(void *arg)
         }
     }
     uint8_t buf[2048];
+    bool got = false;
     while (xmsg_tcp_connected(&x->tcp))
     {
         const int n = xmsg_tcp_recv(&x->tcp, buf, sizeof buf);
@@ -296,6 +297,11 @@ static int poll_call(void *arg)
             stop_with(x, why);
             return -1;
         }
+        got = true;
+    }
+    if (got && x->set.on_input != NULL)
+    {
+        x->set.on_input(x->set.on_input_ctx);
     }
     if (mon_xmsg_net_tick(x->net, now_ms, &why) != 1)
     {

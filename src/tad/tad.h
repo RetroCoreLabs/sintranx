@@ -86,9 +86,18 @@ void sx_tad_settle(SxTad *t);
 /* The clock TADADM's HOLD loop runs on: monotonic milliseconds. Default SDL_GetTicks. */
 typedef uint64_t (*SxTadClock)(void *ctx);
 
-/* How often the host's own thread steps TADADM's HOLD loop when it has no event (ms). The loop
- * runs on whole 3 s HOLDs (ndmonlib mon_tadadm_service_tick), so a step is at most this late. */
-#define SX_TAD_TICK_MS 100u
+/* The host's own thread steps TADADM's HOLD loop when the loop says it is due (ndmonlib
+ * mon_tadadm_service_wake): at the millisecond the current 3 s HOLD ends, or when input came on the
+ * XMSG link while the FD's XFSND (XFWTF) waits for the other system's acknowledgement (sx_tad_wake).
+ * There is no fixed poll: a step is not late by a poll period (BUGS.md S63). */
+
+/* sx_tad_next_wait's answer. */
+typedef enum
+{
+    SX_TAD_WAIT_NONE = 0, /* nothing is due: wait for an event or sx_tad_wake */
+    SX_TAD_WAIT_MS = 1,   /* the next step is due in *wait_ms (0: now) */
+    SX_TAD_WAIT_ACK = 2   /* the FD waits for the acknowledgement: step at the next link input */
+} SxTadWait;
 
 /**
  * @brief Set the clock of TADADM's HOLD loop (tests give a fake one). NULL: SDL_GetTicks again.
@@ -100,10 +109,25 @@ void sx_tad_set_clock(SxTad *t, SxTadClock fn, void *ctx);
  * @brief Step TADADM's HOLD loop now, on the kernel thread, with the host's clock
  *        (mon_tadadm_service_tick: the FD poll to TADs whose partner is on another system,
  *        nd-lang docs/measurements/tadadm-fd-step-lane2-2026-12-08.md). The host's own thread
- *        does this every SX_TAD_TICK_MS; a stop is kept by name (sx_tad_stop_text).
+ *        does this when it is due (sx_tad_next_wait); a stop is kept by name (sx_tad_stop_text).
  * @param t The host.
  */
 void sx_tad_tick(SxTad *t);
+
+/**
+ * @brief How long the host's own thread waits before the next step, by the clock of
+ *        sx_tad_set_clock (what the thread itself uses; the tests read it with a fake clock).
+ * @param t The host. @param wait_ms Gets the milliseconds at SX_TAD_WAIT_MS.
+ * @return A SxTadWait.
+ */
+int sx_tad_next_wait(SxTad *t, uint32_t *wait_ms);
+
+/**
+ * @brief Wake the host's own thread to step TADADM's HOLD loop at once (the XMSG link calls it after
+ *        input came, so an acknowledgement the FD waits for is taken when it arrives). Any thread.
+ * @param t The host; NULL does nothing.
+ */
+void sx_tad_wake(SxTad *t);
 
 /**
  * @brief Where TADADM's HOLD loop stands (for the tests).

@@ -1021,3 +1021,12 @@ the next send 56.988-57.000 s after its return). What is left is the tick's late
 of lane 2's walk time; whether it matters to anything is not known. ndmonlib e20901c (pinned here) also polls a
 TAD whose partner is on this system (measured on lane 2, every 57.000 s).
 
+**Built 2026-12-08** (ndmonlib fa4b350, pinned here): the 100 ms poll is gone. ndmonlib's
+`mon_tadadm_service_wake` names when the next tick is due: the millisecond the current HOLD ends, or "at the
+acknowledgement" while the FD's XFSND (XFWTF) waits. TADADM's thread (tad/tad.c) waits exactly that long, and
+the XMSG link (net/xlink.c, `SxXlinkSetting.on_input`) wakes it after each input, so the acknowledgement is
+taken when it is read off the line. Tests: ndmonlib `tadadm_service` (failed first: drives the loop only at its
+wake times, every wake on a whole 3 s, FDs exactly 57.000 s apart), sintranx `unit_tad` (`sx_tad_next_wait`
+with the fake clock). The link thread still reads the line every SX_XLINK_POLL_MS (20 ms), so the time
+ndmonlib records for an acknowledgement can be up to 20 ms late. Still to do: the relay rerun against the real
+SINTRAN, more than 4 rounds, with the gaps written here.
