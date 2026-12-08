@@ -60,6 +60,9 @@
 #include "ssh.h"
 #include "tasks.h"
 #include "wm.h"
+#ifdef SX_HAVE_XLINK
+#include "xlink.h"
+#endif
 
 #include "retroterm/rt_render.h"
 #include "retroterm/rt_vk_render.h"
@@ -4015,6 +4018,33 @@ int main(int argc, char *argv[])
         sx_tad_set_tasks(tad, s_tasks);
         sx_runner_set_tad(s_runner, tad);
     }
+#ifdef SX_HAVE_XLINK
+    /* The XMSG link to another system (net/xlink.h): the key "link" of SINTRANX/settings/XMSG.json. */
+    SxXlink *xlink = NULL;
+    if (core_up)
+    {
+        SxXlinkSetting xs;
+        char xwhy[600] = "";
+        if (sx_xlink_setting_read(root, &xs, xwhy, sizeof xwhy) != 0)
+        {
+            SDL_Log("XMSG link: %s; no link", xwhy);
+        }
+        else if (xs.mode != SX_XLINK_NONE)
+        {
+            xlink = sx_xlink_start(kernel, &xs, xwhy, sizeof xwhy);
+            if (xlink == NULL)
+            {
+                SDL_Log("XMSG link not started: %s", xwhy);
+            }
+            else
+            {
+                SDL_Log("XMSG link: %s %s port %u, system %s (%u)",
+                        (xs.mode == SX_XLINK_LISTEN) ? "listening on" : "connecting to", xs.address,
+                        (unsigned)xs.port, xs.remote_name, (unsigned)xs.remote_number);
+            }
+        }
+    }
+#endif
     keyboard_language_read(core_up ? kernel : NULL);
     bool login_ok = true; /* a refused --user ends sintranx */
     static SxWm wm;
@@ -4204,6 +4234,9 @@ int main(int argc, char *argv[])
     SDL_DestroyMutex(s_ui_lock);
     s_mcp = NULL;
     (void)sx_tasks_remove(s_tasks, mcp_task);
+#ifdef SX_HAVE_XLINK
+    sx_xlink_stop(xlink);
+#endif
     subsystems_down();
     sx_procs_destroy(s_procs);
     s_procs = NULL;

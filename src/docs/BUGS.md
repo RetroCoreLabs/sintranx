@@ -941,3 +941,19 @@ right-aligned. ndmonlib 36851e8 sets MonContext.user_break; nd100x 479a0c0 ends 
 ND100_RUN_USER_BREAK with no dump and the address in Nd100RunResult.at; `tell_end` gives SX_END_USER_BREAK
 and the shell prints CR LF, the text, CR LF, then the prompt (test nd100_user_break failed first). ND-500
 programs: not changed, not measured.
+
+## S62 - CONNECT-TO to another sintranx stops: a secure XSLET to another system is not measured (open, 2026-12-08)
+
+ctest `link_app` (tests/test_link_app.py): two sintranx on 127.0.0.1, SXA (100) listening, SXB (901)
+connecting, each naming the other in the key "link" of SINTRANX/settings/XMSG.json (net/xlink.h). The TCP
+line and the link come up. On SXA, `COS-CONN-TO-E02 SXB` (the real Norsk Data program) then stops:
+
+    [STOP] 200B XMSGFunction: XROUT: a secure XSLET to *TADADM on system 901: not md
+    [STOP] at P=120455: A=000000 D=000000 T=003014 X=000001 B=004561 L=005155
+
+ndmonlib XROUT (src/support/mon_xrout.c `forward_remote`) forwards only the XSLET measured by nd-lang probe
+MONYQ (XFROU alone: frame flags 86h, role E4h); COS-CONN-TO sends its letter to *TADADM secure, and what
+SINTRAN puts on the line for that, and what comes back, was never measured. Settled by: lane 2, two
+SINTRAN III systems linked, the real CONNECT-TO measured byte for byte on the line (PLAN.md Phase 2, the
+lane-2 items), then ndmonlib builds that case. Until then `link_app` stays red; nothing is worked around.
+

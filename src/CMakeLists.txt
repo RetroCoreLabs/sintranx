@@ -51,6 +51,12 @@ add_subdirectory(external/SDL EXCLUDE_FROM_ALL)
 # ndmonlib: the SINTRAN III monitor calls and the state they keep (src/external/ndmonlib,
 # changed only in its own repository). One copy in the program: the one SINTRAN core
 # (src/docs/os-design.md). Its tests and tools are skipped when it is a subdirectory.
+# The XMSG link to another system over TCP (net/xlink.h, PLAN.md Phase 2): ndmonlib's network side
+# (mon_xmsg_net) on libxmsg, and libxmsg's xmsg::tcp for the line. A browser build has no sockets.
+if(NOT PLATFORM_WASM)
+    set(NDMONLIB_WITH_LIBXMSG ON CACHE BOOL "" FORCE)
+    set(XMSG_WITH_TCP ON CACHE BOOL "" FORCE)
+endif()
 add_subdirectory(external/ndmonlib EXCLUDE_FROM_ALL)
 
 # nd100x: the ND-100 CPU and machine with its run-one-program libraries nd100_mon and
@@ -244,6 +250,14 @@ add_executable(sintranx app/main.c)
 target_link_libraries(sintranx PRIVATE sxnet sxproc sxwin sxapps sxui sxnative sxmcp sxcore sxkernel sxsystem sxdesktop sxshell sxconsole
                       SDL3::SDL3-static ${SX_PLATFORM_LIBS} house_warnings)
 target_link_libraries(sintranx PRIVATE sxlogin sxservices sxservicefile sxpointer sxvm)
+if(TARGET mon_xmsg_net AND TARGET xmsg::tcp)
+    add_library(sxxlink STATIC net/xlink.c)
+    target_include_directories(sxxlink PUBLIC net)
+    target_link_libraries(sxxlink PUBLIC sxkernel PRIVATE mon mon_xmsg_net xmsg::tcp cjson_objects
+                          SDL3::SDL3-static house_warnings)
+    target_link_libraries(sintranx PRIVATE sxxlink)
+    target_compile_definitions(sintranx PRIVATE SX_HAVE_XLINK)
+endif()
 
 # The graphics measurements (docs/analysis-graphics-architecture.md section 6): a tool, run by
 # hand, not a test - its numbers depend on the machine.
@@ -339,6 +353,15 @@ if(Python3_Interpreter_FOUND)
                                          $<TARGET_FILE:sintranx> ${CMAKE_CURRENT_SOURCE_DIR}/tools)
     set_tests_properties(connect_to_app PROPERTIES LABELS run TIMEOUT 300 RUN_SERIAL TRUE SKIP_RETURN_CODE 77
                                                    ENVIRONMENT PYTHONDONTWRITEBYTECODE=1)
+    # Two sintranx linked over TCP on 127.0.0.1 (net/xlink.h, tests/test_link_app.py, PLAN.md Phase 2):
+    # the real CONNECT-TO from each to the other. Same Norsk Data program as connect_to_app; without
+    # it NOT RUN. Red until BUGS.md S62 (a secure XSLET to another system is not measured) is closed.
+    if(TARGET sxxlink)
+        add_test(NAME link_app COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/test_link_app.py
+                                       $<TARGET_FILE:sintranx> ${CMAKE_CURRENT_SOURCE_DIR}/tools)
+        set_tests_properties(link_app PROPERTIES LABELS run TIMEOUT 400 RUN_SERIAL TRUE SKIP_RETURN_CODE 77
+                                                 ENVIRONMENT PYTHONDONTWRITEBYTECODE=1)
+    endif()
     # The VM manager in the real program through MCP (tests/test_vm_app.py), on a free port.
     add_test(NAME vm_app COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/test_vm_app.py
                                  $<TARGET_FILE:sintranx> ${CMAKE_CURRENT_SOURCE_DIR}/tools)

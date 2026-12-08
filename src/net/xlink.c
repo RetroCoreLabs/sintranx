@@ -1,0 +1,376 @@
+/*
+ * xlink.c - the XMSG link of sintranx to one other system over TCP (see xlink.h).
+ *
+ * SPDX-License-Identifier: GPL-2.0-only
+ * Copyright (C) 2026 RetroCore Labs
+ *
+ * This program is free software; you can redistribute it and/or modify it under the terms of
+ * the GNU General Public License version 2 as published by the Free Software Foundation.
+ * See the LICENSE file in the repository root.
+ */
+#include "xlink.h"
+
+#include <limits.h>
+#include <stdbool.h>
+#include <stdio.h>
+#include <string.h>
+
+#include <SDL3/SDL.h>
+
+#include "cJSON.h"
+#include "libxmsg_tcp/xmsg_tcp.h"
+#include "mon_xmsg.h"
+#include "mon_xmsg_net.h"
+
+#define XLINK_SETTING_FILE "SINTRANX/settings/XMSG.json"
+/* A connect refused (the other side not listening yet) is tried again after this time. */
+#define XLINK_REDIAL_MS 500u
+
+struct SxXlink
+{
+    SxKernel *k;
+    SxXlinkSetting set;
+    XmsgTcp tcp;
+    XmsgTransportPort port; /* xmsg_tcp_port(&tcp) */
+    MonXmsgNet *net;
+    uint64_t next_dial_ms;
+    bool started;           /* START-LINK done (connect side) */
+    bool had_peer;          /* a TCP peer was connected once */
+    SDL_AtomicInt quit;
+    SDL_Mutex *lock;        /* stop text */
+    char stop[320];
+    SDL_Thread *thread;
+};
+
+/* ---- the setting ---- */
+
+static int read_small_file(const char *path, char *buf, size_t n)
+{
+    FILE *f = fopen(path, "r");
+    if (f == NULL)
+    {
+        return -1;
+    }
+    const size_t got = fread(buf, 1, n - 1, f);
+    const int bad = ferror(f) || !feof(f);
+    (void)fclose(f);
+    if (bad)
+    {
+        return -1;
+    }
+    buf[got] = '\0';
+    return 0;
+}
+
+/* A whole number lo..hi under key in o; -1 when missing or out of range. */
+static long number_of(const cJSON *o, const char *key, long lo, long hi)
+{
+    const cJSON *v = cJSON_GetObjectItemCaseSensitive(o, key);
+    if (!cJSON_IsNumber(v) || v->valuedouble != (double)(long)v->valuedouble)
+    {
+        return -1;
+    }
+    const long n = (long)v->valuedouble;
+    return (n >= lo && n <= hi) ? n : -1;
+}
+
+/* A text of 1..max printable characters without a space under key in o, copied to out. */
+static bool text_of(const cJSON *o, const char *key, size_t max, char *out, size_t n)
+{
+    const cJSON *v = cJSON_GetObjectItemCaseSensitive(o, key);
+    const char *s = cJSON_IsString(v) ? v->valuestring : NULL;
+    const size_t len = (s != NULL) ? strlen(s) : 0;
+    if (len == 0 || len > max || len >= n)
+    {
+        return false;
+    }
+    for (size_t i = 0; i < len; i++)
+    {
+        const unsigned char c = (unsigned char)s[i];
+        if (c <= ' ' || c >= 0x7Fu)
+        {
+            return false;
+        }
+    }
+    (void)snprintf(out, n, "%s", s);
+    return true;
+}
+
+int sx_xlink_setting_read(const char *root, SxXlinkSetting *s, char *why, size_t why_size)
+{
+    memset(s, 0, sizeof *s);
+    char path[PATH_MAX];
+    if (snprintf(path, sizeof path, "%s/" XLINK_SETTING_FILE, (root != NULL) ? root : ".") >=
+        (int)sizeof path)
+    {
+        return 0;
+    }
+    char text[4096];
+    if (read_small_file(path, text, sizeof text) != 0)
+    {
+        return 0;
+    }
+    cJSON *j = cJSON_Parse(text);
+    const cJSON *o = cJSON_GetObjectItemCaseSensitive(j, "link");
+    if (o == NULL)
+    {
+        cJSON_Delete(j);
+        return 0;
+    }
+    const char *bad = NULL;
+    const cJSON *mode = cJSON_GetObjectItemCaseSensitive(o, "mode");
+    const char *m = cJSON_IsString(mode) ? mode->valuestring : "";
+    const long port = number_of(o, "port", 1, 65535);
+    const long lu = number_of(o, "logical_unit", 1, 65535);
+    const long remote = number_of(o, "remote_number", 1, 65535);
+    if (strcmp(m, "listen") == 0)
+    {
+        s->mode = SX_XLINK_LISTEN;
+    }
+    else if (strcmp(m, "connect") == 0)
+    {
+        s->mode = SX_XLINK_CONNECT;
+    }
+    else
+    {
+        bad = "\"mode\" is not \"listen\" or \"connect\"";
+    }
+    if (bad == NULL && !text_of(o, "address", sizeof s->address - 1, s->address, sizeof s->address))
+    {
+        bad = "\"address\" is not a name or IPv4 address";
+    }
+    else if (bad == NULL && port < 0)
+    {
+        bad = "\"port\" is not a whole number 1 to 65535";
+    }
+    else if (bad == NULL && lu < 0)
+    {
+        bad = "\"logical_unit\" is not a whole number 1 to 65535";
+    }
+    else if (bad == NULL && remote < 0)
+    {
+        bad = "\"remote_number\" is not a whole number 1 to 65535";
+    }
+    else if (bad == NULL &&
+             !text_of(o, "remote_name", sizeof s->remote_name - 1, s->remote_name, sizeof s->remote_name))
+    {
+        bad = "\"remote_name\" is not 1 to 15 printable characters without a space";
+    }
+    cJSON_Delete(j);
+    if (bad != NULL)
+    {
+        (void)snprintf(why, why_size, "%s: \"link\": %s", path, bad);
+        memset(s, 0, sizeof *s);
+        return -1;
+    }
+    s->port = (uint16_t)port;
+    s->logical_unit = (uint16_t)lu;
+    s->remote_number = (uint16_t)remote;
+    return 0;
+}
+
+/* ---- the line, on the kernel thread ---- */
+
+static int link_write(void *ctx, const uint8_t *bytes, size_t len)
+{
+    SxXlink *x = ctx;
+    return x->port.write(x->port.ctx, bytes, len);
+}
+
+static void stop_with(SxXlink *x, const char *text)
+{
+    SDL_LockMutex(x->lock);
+    if (x->stop[0] == '\0')
+    {
+        (void)snprintf(x->stop, sizeof x->stop, "%s", text);
+        (void)fprintf(stderr, "sintranx: XMSG link stopped: %s\n", text);
+    }
+    SDL_UnlockMutex(x->lock);
+    SDL_SetAtomicInt(&x->quit, 1);
+}
+
+static int start_call(void *arg)
+{
+    SxXlink *x = arg;
+    MonXmsg *k = mon_xmsg_system();
+    const char *why = "";
+    x->net = mon_xmsg_net_create(k);
+    if (x->net == NULL)
+    {
+        (void)snprintf(x->stop, sizeof x->stop, "the XMSG network could not be made (memory)");
+        return -1;
+    }
+    const MonXmsgLinkIo io = {x, link_write};
+    if (mon_xmsg_net_link_add(x->net, x->set.logical_unit, &io) != 1)
+    {
+        (void)snprintf(x->stop, sizeof x->stop, "ndmonlib took no link on logical unit %u",
+                       (unsigned)x->set.logical_unit);
+        return -1;
+    }
+    if (mon_xrout_define_remote(k, x->set.remote_name, x->set.remote_number, &why) != 1)
+    {
+        (void)snprintf(x->stop, sizeof x->stop, "%s", why);
+        return -1;
+    }
+    if (x->set.mode == SX_XLINK_LISTEN &&
+        xmsg_tcp_listen(&x->tcp, x->set.address, x->set.port) != XMSG_OK)
+    {
+        (void)snprintf(x->stop, sizeof x->stop, "cannot listen on %s port %u (in use?)",
+                       x->set.address, (unsigned)x->set.port);
+        return -1;
+    }
+    return 0;
+}
+
+static int poll_call(void *arg)
+{
+    SxXlink *x = arg;
+    const uint64_t now = SDL_GetTicks();
+    const uint32_t now_ms = (uint32_t)now;
+    const char *why = "";
+    if (!xmsg_tcp_connected(&x->tcp) && x->had_peer)
+    {
+        /* The line was up once and is gone: what SINTRAN does when its line drops is not
+         * measured, and mon_xmsg_net has no entry for it. */
+        stop_with(x, "the TCP line to the other system was closed; a lost line is not measured");
+        return -1;
+    }
+    if (!xmsg_tcp_connected(&x->tcp))
+    {
+        if (x->set.mode == SX_XLINK_LISTEN)
+        {
+            const int a = xmsg_tcp_accept(&x->tcp);
+            if (a < 0)
+            {
+                stop_with(x, "accept failed on the listening socket");
+                return -1;
+            }
+            x->had_peer = (a == 1);
+        }
+        else if (!x->started && now >= x->next_dial_ms)
+        {
+            if (xmsg_tcp_connect(&x->tcp, x->set.address, x->set.port) == XMSG_OK)
+            {
+                if (mon_xrout_start_link(mon_xmsg_system(), x->set.logical_unit, &why) != 1)
+                {
+                    stop_with(x, why);
+                    return -1;
+                }
+                x->started = true;
+                x->had_peer = true;
+            }
+            else
+            {
+                x->next_dial_ms = now + XLINK_REDIAL_MS;
+            }
+        }
+    }
+    uint8_t buf[2048];
+    while (xmsg_tcp_connected(&x->tcp))
+    {
+        const int n = xmsg_tcp_recv(&x->tcp, buf, sizeof buf);
+        if (n == 0)
+        {
+            break;
+        }
+        if (n < 0)
+        {
+            stop_with(x, "the other system closed the TCP line; a lost line is not measured");
+            return -1;
+        }
+        if (mon_xmsg_net_input(x->net, x->set.logical_unit, buf, (size_t)n, now_ms, &why) != 1)
+        {
+            stop_with(x, why);
+            return -1;
+        }
+    }
+    if (mon_xmsg_net_tick(x->net, now_ms, &why) != 1)
+    {
+        stop_with(x, why);
+        return -1;
+    }
+    return 0;
+}
+
+static int end_call(void *arg)
+{
+    SxXlink *x = arg;
+    xmsg_tcp_close(&x->tcp);
+    mon_xmsg_net_destroy(x->net);
+    x->net = NULL;
+    return 0;
+}
+
+static int SDLCALL xlink_thread(void *data)
+{
+    SxXlink *x = data;
+    while (SDL_GetAtomicInt(&x->quit) == 0)
+    {
+        int res = 0;
+        if (sx_kernel_call(x->k, poll_call, x, &res) != 0)
+        {
+            break; /* the kernel is stopping */
+        }
+        SDL_Delay(SX_XLINK_POLL_MS);
+    }
+    return 0;
+}
+
+SxXlink *sx_xlink_start(SxKernel *k, const SxXlinkSetting *s, char *why, size_t why_size)
+{
+    SxXlink *x = SDL_calloc(1, sizeof *x);
+    if (x == NULL)
+    {
+        (void)snprintf(why, why_size, "no memory");
+        return NULL;
+    }
+    x->k = k;
+    x->set = *s;
+    xmsg_tcp_init(&x->tcp);
+    x->port = xmsg_tcp_port(&x->tcp);
+    x->lock = SDL_CreateMutex();
+    int res = -1;
+    if (x->lock == NULL || sx_kernel_call(k, start_call, x, &res) != 0 || res != 0)
+    {
+        (void)snprintf(why, why_size, "%s", x->stop[0] ? x->stop : "the kernel did not run it");
+        (void)sx_kernel_call(k, end_call, x, NULL);
+        SDL_DestroyMutex(x->lock);
+        SDL_free(x);
+        return NULL;
+    }
+    x->thread = SDL_CreateThread(xlink_thread, "xlink", x);
+    if (x->thread == NULL)
+    {
+        (void)snprintf(why, why_size, "its thread could not be made");
+        (void)sx_kernel_call(k, end_call, x, NULL);
+        SDL_DestroyMutex(x->lock);
+        SDL_free(x);
+        return NULL;
+    }
+    return x;
+}
+
+void sx_xlink_stop(SxXlink *x)
+{
+    if (x == NULL)
+    {
+        return;
+    }
+    SDL_SetAtomicInt(&x->quit, 1);
+    SDL_WaitThread(x->thread, NULL);
+    (void)sx_kernel_call(x->k, end_call, x, NULL);
+    SDL_DestroyMutex(x->lock);
+    SDL_free(x);
+}
+
+void sx_xlink_stop_text(SxXlink *x, char *out, size_t n)
+{
+    if (x == NULL)
+    {
+        (void)snprintf(out, n, "no link");
+        return;
+    }
+    SDL_LockMutex(x->lock);
+    (void)snprintf(out, n, "%s", x->stop);
+    SDL_UnlockMutex(x->lock);
+}

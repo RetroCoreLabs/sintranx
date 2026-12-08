@@ -3,9 +3,7 @@
 Next (owner, 2026-12-07): work in phases, in this order.
 
 Phase 2 - links to other machines over TCP
-- [ ] ndmonlib moved to libxmsg with src/libxmsg_tcp (d591d68 or later)
-- [ ] sintranx link settings (listen/connect, address, port, other system's number, own XMSG name, number 900)
-- [ ] sintranx <-> sintranx: CONNECT-TO both ways, chat over the link
+- [ ] sintranx <-> sintranx: CONNECT-TO both ways (ctest link_app, red: BUGS S62 - measure first), chat over the link
 - [ ] sintranx <-> real SINTRAN on nd100x, both ways; then RetroServer
 - [ ] lane 2: role 80h/C4h, a letter to a name nobody holds, TADADM's answer buffer for a remote request
 - [ ] carve where the image keeps its local system number (two lane-2 machines, real CONNECT-TO measured)

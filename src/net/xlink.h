@@ -1,0 +1,79 @@
+/*
+ * xlink.h - the XMSG link of sintranx to one other system over TCP (PLAN.md Phase 2).
+ *
+ * SPDX-License-Identifier: GPL-2.0-only
+ * Copyright (C) 2026 RetroCore Labs
+ *
+ * This program is free software; you can redistribute it and/or modify it under the terms of
+ * the GNU General Public License version 2 as published by the Free Software Foundation.
+ * See the LICENSE file in the repository root.
+ *
+ * Wiring only. The bytes on the TCP line are libxmsg's xmsg::tcp (libxmsg src/libxmsg_tcp: the
+ * RFC 1662 HDLC byte stream nd100x --hdlc speaks); what crosses the line is ndmonlib's network
+ * side of the XMSG kernel (mon_xmsg_net.h). The link is described by the key "link" of
+ * SINTRANX/settings/XMSG.json, next to "system_number" (this system's own number, default 900):
+ *
+ *   "link": { "mode": "listen" or "connect", "address": "127.0.0.1", "port": 1362,
+ *             "logical_unit": 752, "remote_number": 901, "remote_name": "B" }
+ *
+ * At the start, as SINTRAN's start-up commands do with XMSG-COMMAND, the other system is named
+ * (DEF-REMOTE remote_name remote_number: ndmonlib mon_xrout_define_remote). The side that
+ * connects starts the link (START-LINK logical_unit: mon_xrout_start_link, it sends SABM) once
+ * the TCP connection is made; the side that listens answers it. Lane 2 measured START-LINK on
+ * logical unit 1360B (752).
+ *
+ * Threads: every use of the TCP line and of ndmonlib is a kernel call (kernel.h), made from a
+ * thread of this file's own every SX_XLINK_POLL_MS. A case ndmonlib stops by name, and a line
+ * the other side closed, stop the link: the reason is kept (sx_xlink_stop_text) and written to
+ * stderr; nothing is worked around here.
+ */
+#ifndef SX_XLINK_H
+#define SX_XLINK_H
+
+#include <stddef.h>
+#include <stdint.h>
+
+#include "kernel.h"
+
+#define SX_XLINK_POLL_MS 20u
+
+typedef enum
+{
+    SX_XLINK_NONE = 0, /* no "link" key: no link */
+    SX_XLINK_LISTEN,
+    SX_XLINK_CONNECT
+} SxXlinkMode;
+
+typedef struct
+{
+    SxXlinkMode mode;
+    char address[64];
+    uint16_t port;
+    uint16_t logical_unit;
+    uint16_t remote_number;
+    char remote_name[16];
+} SxXlinkSetting;
+
+/**
+ * @brief Read the key "link" of root/SINTRANX/settings/XMSG.json.
+ * @return 0 with s->mode SX_XLINK_NONE when there is no file or no key; 0 with the setting; -1
+ *         when the key is there and wrong (why says which value).
+ */
+int sx_xlink_setting_read(const char *root, SxXlinkSetting *s, char *why, size_t why_size);
+
+typedef struct SxXlink SxXlink;
+
+/**
+ * @brief Name the other system, open the TCP side and start the poll thread. The SINTRAN core
+ *        must be up (sx_core_start).
+ * @return The link, or NULL with why (the port could not be opened, ndmonlib refused the name).
+ */
+SxXlink *sx_xlink_start(SxKernel *k, const SxXlinkSetting *s, char *why, size_t why_size);
+
+/** @brief Stop the thread, close the line, take the network off the kernel. NULL does nothing. */
+void sx_xlink_stop(SxXlink *x);
+
+/** @brief Why the link stopped; "" while it runs. */
+void sx_xlink_stop_text(SxXlink *x, char *out, size_t n);
+
+#endif /* SX_XLINK_H */
