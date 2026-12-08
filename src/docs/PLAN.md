@@ -4,7 +4,10 @@ Next (owner, 2026-12-07): work in phases, in this order.
 
 Phase 2 - links to other machines over TCP
 - [ ] sintranx <-> sintranx: chat over the link (CONNECT-TO both ways is done, ctest link_app)
-- [ ] sintranx <-> real SINTRAN on nd100x, both ways; then RetroServer
+- [ ] sintranx <-> RetroServer (CONNECT-TO with a real SINTRAN on nd100x passes both ways, ctest link_real_app)
+- [ ] CONNECT-TO on sintranx answers a TAD on another system on a 6 s tick: 267B TimeOut is not ended by
+  an XMSG message (ndmonlib BUGS M89, needs a lane-2 probe); TADADM's FD poll to a TAD on another system,
+  about every 57 s, not built (M79)
 - [ ] lane 2: role 80h/C4h; what sets role 40h/54h and frame flags 92h/96h; a letter to a name nobody holds
   on the other system needs libxmsg to send another system as source (ndmonlib BUGS M79, hdlcgw's library)
 - [ ] carve where the image keeps its local system number (two lane-2 machines, real CONNECT-TO measured)

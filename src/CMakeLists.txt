@@ -361,6 +361,13 @@ if(Python3_Interpreter_FOUND)
                                        $<TARGET_FILE:sintranx> ${CMAKE_CURRENT_SOURCE_DIR}/tools)
         set_tests_properties(link_app PROPERTIES LABELS run TIMEOUT 400 RUN_SERIAL TRUE SKIP_RETURN_CODE 77
                                                  ENVIRONMENT PYTHONDONTWRITEBYTECODE=1)
+        # sintranx linked with a real SINTRAN III on nd100x (tests/test_link_real_app.py, PLAN.md Phase 2): the
+        # real CONNECT-TO from each into the other. Needs Norsk Data files not in this repository
+        # (SX_COS_CONN_TO_PROG, SX_ND100X, SX_ND100_PACK, ndtool on PATH); without them NOT RUN.
+        add_test(NAME link_real_app COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/test_link_real_app.py
+                                            $<TARGET_FILE:sintranx> ${CMAKE_CURRENT_SOURCE_DIR}/tools)
+        set_tests_properties(link_real_app PROPERTIES LABELS run TIMEOUT 900 RUN_SERIAL TRUE SKIP_RETURN_CODE 77
+                                                      ENVIRONMENT PYTHONDONTWRITEBYTECODE=1)
     endif()
     # The VM manager in the real program through MCP (tests/test_vm_app.py), on a free port.
     add_test(NAME vm_app COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/test_vm_app.py
