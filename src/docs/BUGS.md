@@ -947,6 +947,12 @@ again on b11958b (own build dir, Debug): one full `ctest -j8` (89 tests) and thr
 runs (35 tests each), load average 2 to 4.5: memcheck_unit_run passed all four times (126 to 157 s). Cause
 not found; still open.
 
+Again 2026-12-09 in CI runs 48388313565, 48391294340 and 48392665575: the screen read `0`, then
+`@0000 000000 000000 000000 000000 000000`. rt_programs now waits for each RT program's end and reads
+what it printed from its NAME:SLOG (every device-1 line, written before the program counts as
+ended), so the test no longer depends on where the prompt lands. The order itself is still open:
+lane 2 gives the prompt first; sintranx can give a character of the program first.
+
 ## S60 - FTN-2090I reads the keyboard but nothing is echoed (fixed 2026-12-07)
 
 Reported by the owner. Cause found (reproduced 2026-12-07): FTN-2090I never sets echo itself (its calls are
@@ -1164,3 +1170,30 @@ MODE got the same file number and read the ended file. On lane 2 a job's input a
 stay open after a program in the job ends and after @CLOSE-FILE -1 in the job (nd-lang
 docs/measurements/program-exit-open-files-2026-12-09.md); ndmonlib 36672d1 does the same. With the
 test in the Q1 form, the ndmonlib pin at e5c9951 and the nd100x pin at a932406, unit_run passes.
+
+## S72 - commands_console: SET-TERMINAL-TYPE 36,53 not refused, and a prompt read with the next line (fixed 2026-12-09)
+
+CI run 48414739051 (commit 6c8858b, ndmonlib pin 34b3bf7): commands_console printed only an empty
+line for SET-TERMINAL-TYPE 36,53 where lane 2 refused it as another terminal (YOU ARE NOT AUTHORIZED
+TO DO THIS); the same run said "this console is terminal 36". The case is right: the console window
+was terminal 36 (44B) itself, so it set its own type. Cause: a case ending at a question closes the
+window and opens a new one (tests/test_commands_console.py), and terminal_close answered as soon as
+the window was off the desktop; the reaper ends its SINTRAN session later (main.c terminal_end
+"does not wait for its end"). When the new window's session was made first, terminal 1 was still
+taken and ndmonlib's mon_session_add gave the next free number, 36. Reproduced on the old build: 1 of
+15 runs of the test got terminal 36 and failed the same way.
+
+A second race in the same test: the MCP tool run returned when the shell published the line's end
+(sx_session_line_done), and the shell drew its `\r@` prompt only after that, so the prompt was
+sometimes read as the start of the next case's output (LIST-RT-PROGRAMS without its prompt, then
+LIST-INITIAL-COMMANDS starting with `\r@`; 1 of the same 15 runs).
+
+Fixed: terminal_close waits until the terminal's session is off SINTRAN's list (main.c
+s_terms_ending, host_close_terminal), so the window opened next gets terminal 1; the shell publishes
+a line's end once the next @ prompt is on the screen (shell.c line_open), so run's answer includes
+the prompt. With both, 15 of 15 runs of the test passed.
+
+Found while checking the run suite under valgrind: shell_line in tests/test_run.c gave up silently
+after 10 s; shell_session_commands then read the screen and USERS.JSON before CHANGE-PASSWORD had
+ended (no pbkdf2 in USERS.JSON, 1 of 7 runs). It now waits up to 300 s for the line's end and fails
+loudly after that.

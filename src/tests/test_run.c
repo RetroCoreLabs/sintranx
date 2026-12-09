@@ -1003,6 +1003,25 @@ static void test_run_nd100_program(void)
     }
     CHECK(strncmp(text, "@okprog:bpun", 12) == 0);
     CHECK(strncmp(text + SX_CONSOLE_COLS + 1, "OK", 2) == 0);
+    /* The bytes as written: the @ at the start of the line with no CR before it, and after the
+     * program's MON 0B SINTRAN III's CR LF before the next @ (lane-2 MON trace after EXIT at
+     * COS-CONN-TO-E02's C-T:: 2B of 215B and 012B from CRLF 026750, then the @; nd-lang
+     * docs/measurements/moned-keys-lane2-2026-12-09.md section 1). */
+    {
+        char out[128];
+        const size_t n = sx_console_output_since(c2, 0, out, sizeof out - 1, NULL);
+        out[n] = 0;
+        CHECK(strcmp(out, "@okprog:bpun\r\nOK\r\n@") == 0);
+        if (strcmp(out, "@okprog:bpun\r\nOK\r\n@") != 0)
+        {
+            printf("bytes: ");
+            for (size_t i = 0; i < n; i++)
+            {
+                printf("%03o ", (unsigned char)out[i]);
+            }
+            printf("\n");
+        }
+    }
     sx_console_close(c2);
     SDL_WaitThread(t, NULL);
 
@@ -1179,12 +1198,23 @@ static void shell_line(SxConsole *c, SxSession *s, const char *line)
         (void)sx_console_put_key(c, (uint16_t)(unsigned char)*p);
     }
     (void)sx_console_put_key(c, 015);
+    /* Waits for the line's end (the shell publishes it once the next @ prompt is drawn), woken by
+     * the screen's change signal. At most 300 s, then a failed check: it gave up silently after
+     * 10 s before, and under valgrind CHANGE-PASSWORD (pbkdf2) took longer, so the next check
+     * read a screen and USERS.JSON from before the line had ended. */
     SxLineResult now;
-    for (int i = 0; i < 500; i++)
+    const uint64_t deadline = SDL_GetTicks() + 300000u;
+    for (;;)
     {
         sx_session_result(s, &now);
         if (now.lines > before.lines)
         {
+            return;
+        }
+        if (SDL_GetTicks() >= deadline)
+        {
+            printf("shell_line: \"%s\" not finished in 300 s\n", line);
+            CHECK(false);
             return;
         }
         static char grid[SX_CONSOLE_ROWS][SX_CONSOLE_COLS];
@@ -2541,6 +2571,32 @@ static bool screen_waits_for(SxConsole *c, const char *want, char *text, size_t 
     return false;
 }
 
+/* Does the RT program's log (SYSTEM)NAME:SLOG hold a console line with this text? Read after
+ * rt_wait_ended: the program's lines are all there then (nd100.c rt_end_call). */
+static bool rt_logged(const char *dir, const char *name, const char *want)
+{
+    char file[64];
+    (void)snprintf(file, sizeof file, "SYSTEM/%s.SLOG", name);
+    static char log[8192];
+    if (read_text7(dir, file, log, sizeof log) <= 0)
+    {
+        printf("no %s in %s\n", file, dir);
+        return false;
+    }
+    for (const char *at = strstr(log, "[sintranx: copy of console output] "); at != NULL;
+         at = strstr(at + 1, "[sintranx: copy of console output] "))
+    {
+        const char *end = strchr(at, '\n');
+        const char *hit = strstr(at, want);
+        if (hit != NULL && (end == NULL || hit < end))
+        {
+            return true;
+        }
+    }
+    printf("%s has no line with %s:\n%s\n", file, want, log);
+    return false;
+}
+
 /* The loader dialogue lane 2 used for REGSA (run RTL6) and DEV1A, DEV1B (run 3): a segment of ring
  * 2, DECLARE-PROGRAM with a blank address, LOAD, END-LOAD, CHANGE-RT-DESCRIPTION with priority 50,
  * segment one, ring 2 and the rest blank. */
@@ -2623,15 +2679,20 @@ static void test_rt_programs(void)
     CHECK(t != NULL);
     char text[SX_CONSOLE_ROWS * (SX_CONSOLE_COLS + 1) + 1];
 
+    /* What each run printed is read from its log (NAME:SLOG, a copy of every line it wrote on
+     * device 1, complete once the program has ended: rt_end_call writes it before
+     * mon_rt_ended), not from the screen: there the shell's @ prompt may land inside the
+     * program's line, and that order is BUGS S59 (open). */
     rt_load(c, s, "REGSA", "135");
     shell_line(c, s, "RT REGSA");
-    const bool first = screen_waits_for(c, "000000 000000 000000 000000 000000 000000", text, sizeof text);
+    CHECK(rt_wait_ended(k, c, "REGSA"));
+    const bool first = rt_logged(dir, "REGSA", "000000 000000 000000 000000 000000 000000");
     CHECK(first);
-    CHECK(rt_wait_ended(k, c, "REGSA"));
     shell_line(c, s, "RT REGSA");
-    const bool second = screen_waits_for(c, "000011 000022 000044 000033 000064 000055", text, sizeof text);
-    CHECK(second);
     CHECK(rt_wait_ended(k, c, "REGSA"));
+    const bool second = rt_logged(dir, "REGSA", "000011 000022 000044 000033 000064 000055");
+    CHECK(second);
+    (void)screen_text(c, text, sizeof text);
     if (!first || !second)
     {
         printf("%s\n", text);
@@ -2643,9 +2704,9 @@ static void test_rt_programs(void)
     sx_runner_set_mon_log(r, true);
     rt_load(c, s, "DEV1A", "132");
     shell_line(c, s, "RT DEV1A");
-    const bool dev1a = screen_waits_for(c, "S 000101 N 000005", text, sizeof text);
-    CHECK(dev1a);
     CHECK(rt_wait_ended(k, c, "DEV1A"));
+    const bool dev1a = rt_logged(dir, "DEV1A", "S 000101 N 000005");
+    CHECK(dev1a);
     sx_runner_set_mon_log(r, false);
     {
         char logdir[700];
@@ -2681,12 +2742,12 @@ static void test_rt_programs(void)
     }
     rt_load(c, s, "DEV1B", "133");
     shell_line(c, s, "RT DEV1B");
-    const bool dev1b = screen_waits_for(c, "177777 177777 S 000102 N 000005", text, sizeof text);
-    CHECK(dev1b);
     CHECK(rt_wait_ended(k, c, "DEV1B"));
+    const bool dev1b = rt_logged(dir, "DEV1B", "177777 177777 S 000102 N 000005");
+    CHECK(dev1b);
     if (!dev1a || !dev1b)
     {
-        printf("%s\n", text);
+        printf("%s\n", screen_text(c, text, sizeof text));
     }
 
     /* LOOPA prints L and loops for ever; ABORT returns only when it has ended: lane 2 showed the

@@ -773,6 +773,11 @@ int sx_shell_run(SxConsole *con, SxRunner *runner, SxSession *session)
     {
         ed.shared = shared_keys_setting(sx_runner_root(runner));
     }
+    /* A line carried out whose end is not yet published (sx_session_line_done): it is published
+     * once the next @ prompt is on the screen, so whoever waits for the line's end (the MCP tool
+     * run, BUGS S51) sees the prompt too. Published before the prompt, "\r@" came after the
+     * answer had been read and landed in front of the next line's output (commands_console). */
+    bool line_open = false;
     for (;;)
     {
         /* A program can end in the middle of a line (its last output had no CR LF). The prompt
@@ -785,6 +790,11 @@ int sx_shell_run(SxConsole *con, SxRunner *runner, SxSession *session)
         sx_editor_begin(&ed);
         size_t drawn = 0;
         redraw(con, &ed, &drawn);
+        if (line_open)
+        {
+            sx_session_line_done(session); /* NULL session: nothing */
+            line_open = false;
+        }
         SxEditResult res = SX_EDIT_MORE;
         while (res != SX_EDIT_DONE)
         {
@@ -818,10 +828,11 @@ int sx_shell_run(SxConsole *con, SxRunner *runner, SxSession *session)
         }
         sx_session_wait_room(session);
         const bool out = run_line(con, runner, session, ed.text);
-        sx_session_line_done(session);
         if (out)
         {
+            sx_session_line_done(session);
             return 2;
         }
+        line_open = true; /* published after the next prompt (line_open above) */
     }
 }

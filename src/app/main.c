@@ -43,6 +43,7 @@
 #include "cliptext.h"
 #include "console.h"
 #include "shell.h"
+#include "batch.h"
 #include "admin.h"
 #include "core.h"
 #include "kernel.h"
@@ -137,7 +138,17 @@ typedef struct
     int keyboard_window;  /* the window of its on-screen keyboard; 0: not open */
     SxKeyboardUser look;  /* this window's colours (has_colours, colours), from the user's
                            * KEYBOARD:SXCF when it opens or the file changes (UI thread only) */
+    void *ending_next;    /* the next on s_terms_ending while the reaper ends it (under s_end_lock) */
 } Terminal;
+
+/* The terminals closed whose end the reaper has not finished yet (terminal_end puts one on,
+ * terminal_reap takes it off once its SINTRAN session is gone). terminal_close (MCP) waits until
+ * its terminal is off the list, so its terminal number is free when the answer comes: a window
+ * opened next takes the first free number (ndmonlib mon_session_add), and before this wait it
+ * got 36 (44B) instead of 1 when the old session was still on SINTRAN's list. */
+static SDL_Mutex *s_end_lock;
+static SDL_Condition *s_end_cond;
+static void *s_terms_ending;
 
 /* A terminal's on-screen TDV 2200 keyboard (rt_vk_render). It never takes the keyboard focus
  * (sx_wm_set_no_focus): the keys typed go on to the terminal. term is NULL once the terminal
@@ -468,6 +479,19 @@ static void terminal_reap(void *arg)
     }
     sx_mcp_remove_terminal(s_mcp, t->number); /* waits until no tool call uses it */
     sx_session_destroy(s_runner, t->session);
+    /* Its session is off SINTRAN's list: off s_terms_ending, and a terminal_close waiting for it
+     * answers (host_close_terminal). */
+    SDL_LockMutex(s_end_lock);
+    for (void **at = &s_terms_ending; *at != NULL; at = &((Terminal *)*at)->ending_next)
+    {
+        if (*at == t)
+        {
+            *at = t->ending_next;
+            break;
+        }
+    }
+    SDL_BroadcastCondition(s_end_cond);
+    SDL_UnlockMutex(s_end_lock);
     sx_console_destroy(t->con);
     (void)sx_tasks_remove(s_tasks, t->task_id); /* -1 when it had no entry: nothing to do */
     SDL_free(t->screen);
@@ -490,7 +514,25 @@ static void terminal_end(Terminal *t)
     sx_session_abort(t->session); /* a program running there ends at its next slice */
     sx_console_close(t->con);     /* the shell's (or the program's) key read returns -1 */
     sx_mcp_hide_terminal(s_mcp, t->number);
+    SDL_LockMutex(s_end_lock);
+    t->ending_next = s_terms_ending;
+    s_terms_ending = t;
+    SDL_UnlockMutex(s_end_lock);
     sx_reaper_add(s_reaper, terminal_reap, t);
+}
+
+/* Any thread: is the terminal with this window number still ending (on s_terms_ending)? Under
+ * s_end_lock. */
+static bool terminal_ending(int number)
+{
+    for (const void *at = s_terms_ending; at != NULL; at = ((const Terminal *)at)->ending_next)
+    {
+        if (((const Terminal *)at)->number == number)
+        {
+            return true;
+        }
+    }
+    return false;
 }
 
 static void fill(SDL_Renderer *r, SxRect rc, Uint8 red, Uint8 green, Uint8 blue)
@@ -3054,7 +3096,19 @@ static int host_open_terminal(void *ctx)
 static int host_close_terminal(void *ctx, int number)
 {
     (void)ctx;
-    return ui_call(UI_CLOSE_TERMINAL, number);
+    const int rc = ui_call(UI_CLOSE_TERMINAL, number);
+    if (rc == 0)
+    {
+        /* The window is off the desktop; wait until the reaper has ended its SINTRAN session
+         * (s_terms_ending), so the terminal number is free when the caller hears "closed". */
+        SDL_LockMutex(s_end_lock);
+        while (terminal_ending(number))
+        {
+            SDL_WaitCondition(s_end_cond, s_end_lock);
+        }
+        SDL_UnlockMutex(s_end_lock);
+    }
+    return rc;
 }
 
 static int host_quit(void *ctx)
@@ -3778,6 +3832,7 @@ static void subsystems_down(void)
     s_subsystems = NULL;
     sx_tad_destroy(sx_runner_tad(s_runner)); /* NULL runner or none: nothing */
     sx_runner_set_tad(s_runner, NULL);
+    sx_batch_stop(); /* the batch sessions use the runner */
     sx_runner_destroy(s_runner);
     s_runner = NULL;
 }
@@ -4833,12 +4888,15 @@ int main(int argc, char *argv[])
     s_ui_lock = SDL_CreateMutex();
     s_ui_done = SDL_CreateCondition();
     s_check_lock = SDL_CreateMutex();
+    s_end_lock = SDL_CreateMutex();
+    s_end_cond = SDL_CreateCondition();
     s_ui_event = SDL_RegisterEvents(1);
     if (s_ui_event != 0)
     {
         sx_win_set_wake(s_win, wake_loop_for_win, NULL); /* a drawing batch wakes the loop */
     }
-    s_mcp = (s_ui_lock != NULL && s_ui_done != NULL && s_ui_event != 0)
+    s_mcp = (s_ui_lock != NULL && s_ui_done != NULL && s_ui_event != 0 && s_end_lock != NULL &&
+             s_end_cond != NULL)
                 ? sx_mcp_start_at(mcp_address, mcp_port, s_tasks, mcp_why, sizeof mcp_why)
                 : NULL;
     const SxMcpHost host = {.open_terminal = host_open_terminal,
@@ -4875,6 +4933,12 @@ int main(int argc, char *argv[])
     const SxSshHost ssh_host = {.runner = s_runner, .tasks = s_tasks, .logins = s_logins};
     if (s_runner != NULL)
     {
+        /* The batch processes' hidden sessions first: an initial APPEND-BATCH (the start-up
+         * job, as on lane 2) is run by them (batch.h). */
+        if (sx_batch_start(s_runner) != 0)
+        {
+            SDL_Log("batch processes: not started; batch jobs are not run");
+        }
         /* SINTRAN's initial commands, as SYSTEM, before anyone logs in (initial_commands.h);
          * a line not carried out is named in the log. */
         (void)sx_initial_commands_run(s_runner, NULL, NULL);
@@ -5027,6 +5091,8 @@ int main(int argc, char *argv[])
     SDL_DestroyMutex(s_check_lock);
     SDL_DestroyCondition(s_ui_done);
     SDL_DestroyMutex(s_ui_lock);
+    SDL_DestroyCondition(s_end_cond); /* after sx_reaper_destroy: no terminal is ending */
+    SDL_DestroyMutex(s_end_lock);
     s_mcp = NULL;
     (void)sx_tasks_remove(s_tasks, mcp_task);
 #ifdef SX_HAVE_XLINK
