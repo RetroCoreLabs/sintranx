@@ -941,6 +941,12 @@ SINTRAN III gives that order (device 1 reserved by the terminal's background pro
 processor's prompt written before the RT program runs, or priorities) is not known, so the fix is not
 built: next, measure an RT program that writes several lines at once while the terminal waits at `@`.
 
+2026-12-09: memcheck_unit_run failed once in another session's run with 4 tests in parallel and passed run
+alone; that failing output was not kept, so whether it was this split is not known. Tried to make it fail
+again on b11958b (own build dir, Debug): one full `ctest -j8` (89 tests) and three `ctest -j8 -L memcheck`
+runs (35 tests each), load average 2 to 4.5: memcheck_unit_run passed all four times (126 to 157 s). Cause
+not found; still open.
+
 ## S60 - FTN-2090I reads the keyboard but nothing is echoed (fixed 2026-12-07)
 
 Reported by the owner. Cause found (reproduced 2026-12-07): FTN-2090I never sets echo itself (its calls are

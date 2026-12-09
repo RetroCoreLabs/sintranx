@@ -16,19 +16,79 @@ Phase 2 - links to other machines over TCP
 Phase 3 - telnet log-in (MTAD terminals via the TCP/IP card mailbox; check the ndinsight brief first)
 Phase 4 - COSMOS file server: hdlcgw's libcosmos design (owner reads first); built-in server on
   ndmonlib's file layer; switch to the real FSART/COS-FA-SERV; lane-2 capture when hdlcgw asks
+Phase 4b - directories, disc images, apps (owner 2026-12-09; starts after the COSMOS file server works against
+  real SINTRAN), in this order:
+  1) ENTER-DIRECTORY / RELEASE-DIRECTORY: several host folders and .IMG disc images as SINTRAN directories
+     (design: plan-directories.md; ndfs library needs partial writes W1-W14)
+  2) LIST-DIRECTORIES-ENTERED, DIRECTORY-STATISTICS; then RESERVE-/UNRESERVE-DIRECTORY
+  3) a menu bar (drop-down menus) inside app windows
+  4) file browser: switch directory, browse a COSMOS machine (libxmsg fa_client)
+  5) Control Panel (owner 2026-12-09). Rule: every Control Panel window works through SINTRAN as SINTRAN
+     works: what it changes is what the matching SINTRAN commands and tables change (printers and print
+     queues through the spooling commands, users through the user commands and USERS.JSON, directories
+     through ENTER/RELEASE-DIRECTORY, terminals through the terminal tables, and so on). A setting SINTRAN
+     has no place for is named as sintranx's own.
+     One Control Panel window with an icon per area (Directories & images,
+     Network, Users, Services, Terminals, Printers, Desktop, Time & date, Keyboard, Sound);
+     each icon opens its own small settings window.
+     Today's users, services and keys tools become three of those icons (nothing thrown away).
+     - Network window: this system's XMSG system number and name, the links to other machines (HDLC over
+       TCP: listen/connect, host, port, partner system), later Ethernet, the COSMOS file server on/off with
+       its settings, and remote log-in (ssh/telnet)
+     - Users window (today's users tool, apps/users_tool.c): the SINTRAN users (USERS.JSON) - create/delete,
+       password, page quota (reserved/used), per directory
+     - Services window (today's Services tool, apps/services_tool.c): every service (SSH, XMSG services such
+       as TADADM, the COSMOS file server, printing, chat...) - on/off, start at boot, its settings
+       (services/NAME.json), built-in or the real ND program
+     - Terminals window: the terminals (number, terminal type for VTM, which window/remote line or
+       telnet/ssh port it is, the background program, its modes), the 80x25 console, keyboard and font
+     - Desktop window: backdrop (picture/colour), theme and colours, fonts and text size, the Start menu
+       entries, the task bar, window behaviour, the 80x25 console size/scale, which monitors (later)
+     - Time & date window: the SINTRAN clock and date (the 30-year date shift stored at first open, owner
+       answers 2026-12-02), time zone, following the host clock or set by hand, and how dates are shown
+     - Keyboard window (today's keys tool, apps/keys_tool.c): keyboard layout and national character
+       variant, how host keys map to the ND terminal's function keys (per terminal type, through VTM's
+       tables, never hard-coded), repeat rate
+     - Sound window: output device, volume, mute, test sound
+  6) for .IMG directories: CREATE-, RENAME-, COPY-, SAVE-, TEST-, REGENERATE-DIRECTORY,
+     DUMP-/CHANGE-DIRECTORY-ENTRY (owner: build them for images)
+  7) UNLOCK-DIRECTORY, SET-DIRECTORY-UNAVAILABLE/-AVAILABLE: not in the manuals; measure on lane 2 first
 Phase 5 - printing over XMSG/COSMOS, built in and switchable to the real ND programs; later in the emulators
+  - print queue manager app and the Printers window of the Control Panel; commands APPEND-SPOOLING-FILE,
+    LIST-SPOOLING-QUEUE, REMOVE-FROM-SPOOLING-QUEUE/DELETE-SPOOLING-FILE, MOVE-SPOOLING-QUEUE-ENTRY,
+    SET-NUMBER-OF-PRINT-COPIES, STOP-/START-/ABORT-/RESTART-PRINT, START-/STOP-SPOOLING (the app uses the
+    same commands); BACKSPACE-/FORWARD-SPACE-PRINT and spooling pages later; measure on lane 2 first
+  - print output, per printer: saved as a file, or as a generated PDF, in an output folder (owner 2026-12-09).
+    Existing code to learn from: RetroCore Emulation.Abstractions src/Printing (PdfFolderPrintOutput,
+    PrinterPdf, TextPrinterCapture, Epson/LaserJet printers) and RetroTerm src/RetroTerm.Core/Terminal/Printing
+    (C#; sintranx needs it in C)
 Phase 6 - the other XMSG services: user environment, SIBAS, and every one found
 Phase 7 - defects and desktop: ndmonlib M67-M80, M84 and M87 (named stops lane 2 cannot show: 503B and
   the ND-500 form of the handlers, a terminal other than 1), S41, S48, S50, S55-S59; S3-CONFIG and NOTIS-DS back on
   the screenshots page; the overview picture (NOTIS/Tektronix, layout); form controls, terminal emulation,
   Inspector, shell at 100%, RT programs
+- [ ] S41 initial commands: ENTER-DIRECTORY and APPEND-BATCH (running the job (SYSTEM)LOAD-MODE:BATC) are not
+  built and are refused by name at boot; what real SINTRAN does when an initial command fails is not measured
 Later - several monitors, virtual ND machines, the .snx chat client, Technostation.
+- [ ] Later (low priority): sound in the window/graphics MON call (175B): extend it with sound functions (play
+  sample buffers on several channels, volume, pitch/rate) for ND-100, ND-500 and native programs. Goal: a tracker
+  app in the style of the Amiga Soundtracker that plays and edits MOD files (format:
+  en.wikipedia.org/wiki/MOD_(file_format)). Our own design, not a copy of any program. When the call is
+  designed, update NDInsight Developer/MON/calls/175B_UserDef5.yaml (emulation: block + changes:) in the same
+  piece of work (owner 2026-12-09). Plan only.
+- [ ] Later (low priority): event sounds: sintranx plays a short sound ('jingle') on system events - e.g. log-in,
+  log-out, start-up, shut-down, window open/close, error, message arrived. Steps: (1) make the full list of
+  events; (2) brainstorm the jingles with another AI model from that list, then create them (our own sounds);
+  (3) play them automatically on each event. The Control Panel Sound window gets: a master volume for all event
+  sounds, a volume per event, and per event an 'off' (no sound for this event) (owner 2026-12-09).
 
 Outstanding work only; finished items are deleted. The overall plan and its background are in
 nd-lang `docs/plan-modern-sintran.md`.
 
 ## Desktop
 
+- **Terminal windows can be resized**: the font scales automatically so the 80x25 screen always fills the
+  window (the console stays 80x25 - only the text size changes) (owner 2026-12-09).
 - **Task manager**: shows the task list (start menu, "Task manager"). Each new part adds
   itself to `system/tasks.h` when it starts: the kernel thread, the file system, COSMOS, XMSG,
   RT programs. The program a terminal runs replaces "shell" in its row. A list longer than
