@@ -269,6 +269,12 @@ if(TARGET mon_xmsg_net AND TARGET xmsg::tcp)
                           SDL3::SDL3-static house_warnings)
     target_link_libraries(sintranx PRIVATE sxxlink)
     target_compile_definitions(sintranx PRIVATE SX_HAVE_XLINK)
+    # The COSMOS file-access client (ndmonlib mon_fa_client.h): LIST-FILES and COPY-FILE with a
+    # name on the system at the other end of the link.
+    if(TARGET mon_fa_client)
+        target_link_libraries(sxxlink PRIVATE mon_fa_client)
+        target_compile_definitions(sxxlink PRIVATE SX_HAVE_FA_CLIENT)
+    endif()
 endif()
 # The COSMOS file server *FA-SERVER (cosmos/fa.h): ndmonlib's mon_fa_service, built when ndmonlib is
 # built with libxmsg (NDMONLIB_WITH_LIBXMSG); a service, off until SYSTEM starts it.
@@ -392,6 +398,12 @@ if(Python3_Interpreter_FOUND)
                                        $<TARGET_FILE:sintranx> ${CMAKE_CURRENT_SOURCE_DIR}/tools)
         set_tests_properties(link_app PROPERTIES LABELS run TIMEOUT 400 RUN_SERIAL TRUE SKIP_RETURN_CODE 77
                                                  ENVIRONMENT PYTHONDONTWRITEBYTECODE=1)
+        # LIST-FILES with a name on the other sintranx, which runs the COSMOS file server (tests/
+        # test_fa_link_app.py; ndmonlib mon_fa_client.h, BUGS.md M91). Needs no Norsk Data file.
+        add_test(NAME fa_link_app COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/test_fa_link_app.py
+                                          $<TARGET_FILE:sintranx> ${CMAKE_CURRENT_SOURCE_DIR}/tools)
+        set_tests_properties(fa_link_app PROPERTIES LABELS run TIMEOUT 300 RUN_SERIAL TRUE
+                                                    ENVIRONMENT PYTHONDONTWRITEBYTECODE=1)
         # sintranx linked with a real SINTRAN III on nd100x (tests/test_link_real_app.py, PLAN.md Phase 2): the
         # real CONNECT-TO from each into the other. Needs Norsk Data files not in this repository
         # (SX_COS_CONN_TO_PROG, SX_ND100X, SX_ND100_PACK, ndtool on PATH); without them NOT RUN.

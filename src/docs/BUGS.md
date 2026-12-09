@@ -1126,3 +1126,15 @@ LIST-FILES on lane 2, and the details wrapped.
 Name TESTER, Pages 100, Create: the user is made with 0 reserved pages and the note says only
 "User TESTER created."; the pages count is used by Give space. Settled by: either Create gives
 the pages too or the field says it belongs to Give space (owner's choice).
+
+## S70 - Remote LIST-FILES stops at a host file never opened: it has no creation date (open, 2026-12-09)
+
+`li-fi sxa(sys).` from SXB to SXA (tests/test_fa_link_app.py) ends with libxmsg -6 (no answer in
+time). SXA's file server ends the conversation at the first file of the walk, by name:
+`the walk entry's creation date: the file has no such date in its side file (put in by hand and
+not opened yet)` (ndmonlib mon_file_walk_entry, BUGS.md M90; seen with `--mon-log 2`). The test's
+SXFILE.TXT and BIGFILE.TXT are host files put in by the test and never opened. Their open count
+is no longer the stop (ndmonlib bdbefa9: a file never opened was opened 0 times, owner's decision
+2026-12-09); the dates are the next missing fact. The COPY-FILEs both ways are byte-equal.
+fa_link_app stays red on this until it is settled. Settled by: the owner's rule for the dates of a
+host file never opened through SINTRAN (the 2026-12-02 rule stores them at the first open only).

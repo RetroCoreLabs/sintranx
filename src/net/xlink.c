@@ -21,6 +21,9 @@
 #include "libxmsg_tcp/xmsg_tcp.h"
 #include "mon_xmsg.h"
 #include "mon_xmsg_net.h"
+#ifdef SX_HAVE_FA_CLIENT
+#include "mon_fa_client.h"
+#endif
 
 #define XLINK_SETTING_FILE "SINTRANX/settings/XMSG.json"
 /* A connect refused (the other side not listening yet) is tried again after this time. */
@@ -189,6 +192,48 @@ static void stop_with(SxXlink *x, const char *text)
     SDL_SetAtomicInt(&x->quit, 1);
 }
 
+#ifdef SX_HAVE_FA_CLIENT
+static int poll_call(void *arg);
+
+/* The COSMOS file-access client (ndmonlib mon_fa_client.h): LIST-FILES and COPY-FILE with a name on
+ * the other system. The command runs on the kernel thread and waits there, so the client's pump
+ * runs this link's poll itself (poll_call is a kernel-thread call already). */
+static XmsgNode *fa_node_for(void *ctx, const char *system, uint16_t *peer_node, uint16_t *peer_system)
+{
+    SxXlink *x = ctx;
+    if (x->net == NULL || SDL_strcasecmp(system, x->set.remote_name) != 0)
+    {
+        return NULL;
+    }
+    /* mon_xmsg_net numbers a link's peer node with the system number (link_to). */
+    *peer_node = x->set.remote_number;
+    *peer_system = x->set.remote_number;
+    /* The node only after the reachability exchange (ndmonlib mon_xmsg_net_node_reach): a client
+     * that sent before it had its first request after the server's first answer dropped as a repeat
+     * (fa_link_app, 2026-12-09: Flags1 0000 twice). The link runs here while the exchange is made;
+     * mon_xmsg_net's tick stops the link by name when no reply comes in 5 s. */
+    XmsgNode *node = NULL;
+    int rc = mon_xmsg_net_node_reach(x->net, x->set.remote_number, &node);
+    while (rc == 0 && SDL_GetAtomicInt(&x->quit) == 0)
+    {
+        if (poll_call(x) < 0 || x->net == NULL)
+        {
+            return NULL;
+        }
+        SDL_Delay(1);
+        rc = mon_xmsg_net_node_reach(x->net, x->set.remote_number, &node);
+    }
+    return rc == 1 ? node : NULL;
+}
+
+static uint32_t fa_pump(void *ctx)
+{
+    (void)poll_call(ctx);
+    SDL_Delay(1);
+    return (uint32_t)SDL_GetTicks();
+}
+#endif
+
 static int start_call(void *arg)
 {
     SxXlink *x = arg;
@@ -212,6 +257,10 @@ static int start_call(void *arg)
         (void)snprintf(x->stop, sizeof x->stop, "%s", why);
         return -1;
     }
+#ifdef SX_HAVE_FA_CLIENT
+    const MonFaClientHost host = {x, fa_node_for, fa_pump};
+    mon_fa_client_set_host(&host);
+#endif
     if (x->set.mode == SX_XLINK_LISTEN &&
         xmsg_tcp_listen(&x->tcp, x->set.address, x->set.port) != XMSG_OK)
     {
@@ -314,6 +363,9 @@ static int poll_call(void *arg)
 static int end_call(void *arg)
 {
     SxXlink *x = arg;
+#ifdef SX_HAVE_FA_CLIENT
+    mon_fa_client_set_host(NULL);
+#endif
     xmsg_tcp_close(&x->tcp);
     mon_xmsg_net_destroy(x->net);
     x->net = NULL;
