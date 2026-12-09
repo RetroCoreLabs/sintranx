@@ -57,6 +57,7 @@ struct SxSession
     size_t peek_seen;    /* keys waiting at the last peek_waiting (wait_for_new_input) */
     SDL_AtomicInt abort;   /* sx_session_abort during the line */
     SDL_AtomicInt reading; /* its program's thread waits for a key */
+    SDL_AtomicInt nd100_p; /* the P register of its ND-100 program + 1 (sx_session_note_p); 0: none */
     void (*room)(void *ctx, const volatile int *stop); /* sx_session_set_line; NULL: a window */
     void *room_ctx;
     SxMon175Caller caller; /* the program running; owner 0: none. Under result_lock */
@@ -214,10 +215,85 @@ void sx_runner_terminal_output(void *host, uint16_t terminal_no, const uint8_t *
     /* No session has the terminal: no window to show the bytes, so they are dropped. */
 }
 
+/* ---- the time slicer (ndmonlib mon_slicer.h) ---- */
+
+void sx_session_note_p(struct MonSession *m, uint16_t p)
+{
+    if (m == NULL || !m->listed)
+    {
+        return;
+    }
+    SxSession *s = (SxSession *)((char *)m - offsetof(SxSession, mon));
+    SDL_SetAtomicInt(&s->nd100_p, (int)p + 1);
+}
+
+/* What a logged-in terminal's program does now, for the slicer; on the kernel thread. The session
+ * being served runs a call or a command now: READY. A program that waits for a key: IO-WAIT. A
+ * program running: READY, and on the CPU when it is an ND-100 program (ENT13 counts levels 1 and 4,
+ * the ND-100's own; an ND-500 program's time is the ND-500's). No program: the @ prompt waits for
+ * its line: IO-WAIT. P is the ND-100 program's own, read by its thread at its last MON call or
+ * break poll (sx_session_note_p); the segments stay 0: a program sintranx runs in nd100x has no
+ * SINTRAN segment numbers (owner's rule of 2026-12-09: real layout, own contents). */
+static void slicer_now(void *ctx, MonSession *m, MonSlicerNow *out)
+{
+    (void)ctx;
+    out->state = MON_SLICER_IO_WAIT;
+    if (!m->listed)
+    {
+        out->state = (m == mon_session()) ? MON_SLICER_READY : MON_SLICER_IO_WAIT;
+        return;
+    }
+    SxSession *s = (SxSession *)((char *)m - offsetof(SxSession, mon));
+    SDL_LockMutex(s->result_lock);
+    const bool running = s->caller.owner != 0;
+    const bool nd100 = running && s->caller.sub != NULL && s->caller.sub->machine == SX_MACHINE_ND100;
+    SDL_UnlockMutex(s->result_lock);
+    const bool reading = SDL_GetAtomicInt(&s->reading) != 0;
+    const int p = SDL_GetAtomicInt(&s->nd100_p);
+    if (nd100 && p != 0)
+    {
+        out->p_known = true;
+        out->p = (uint16_t)(p - 1);
+    }
+    if (m == mon_session())
+    {
+        out->state = MON_SLICER_READY;
+        return;
+    }
+    if (running && !reading)
+    {
+        out->state = MON_SLICER_READY;
+        out->on_cpu = nd100;
+    }
+}
+
+static int line_typed_call(void *arg)
+{
+    SxSession *s = arg;
+    mon_slicer_line_typed(&s->mon);
+    return 0;
+}
+
+void sx_session_line_typed(SxRunner *r, SxSession *s)
+{
+    if (r != NULL && s != NULL)
+    {
+        (void)sx_kernel_call(r->kernel, line_typed_call, s, NULL);
+    }
+}
+
+/* Every 20 ms on the kernel thread: one basic time unit (RTSLI every 25th). */
+static void slicer_clock(void *ctx)
+{
+    (void)ctx;
+    mon_slicer_tick();
+}
+
 static int install_window_call(void *arg)
 {
     const SxRunner *r = arg;
     mon_set_terminal_output(sx_runner_terminal_output, arg);
+    mon_slicer_set_host(slicer_now, NULL);
     /* RT programs: their device-1 output goes to terminal 1's window the same way (nd100.h) */
     if (sx_nd100_rt_attach(r->subsystems, sx_runner_terminal_output) != 0)
     {
@@ -245,6 +321,9 @@ static int bring_up(SxRunner *r, char *why, size_t whyn)
         (void)snprintf(why, whyn, "the window call was not installed");
         return -1;
     }
+    /* SINTRAN's clock: 20 ms basic time units, idle or not (ICLK steps the time queue on every tick) */
+    sx_nd100_set_note_p(sx_session_note_p);
+    sx_kernel_set_clock(r->kernel, slicer_clock, NULL, 20u);
     return 0;
 }
 
@@ -277,6 +356,7 @@ void sx_runner_destroy(SxRunner *r)
     {
         return;
     }
+    sx_kernel_set_clock(r->kernel, NULL, NULL, 0u); /* the clock reads the sessions: off first */
     sx_subsystems_destroy(r->subsystems);
     SDL_free(r);
 }
@@ -745,6 +825,7 @@ static void program_known(void *host, SxProgram *p)
     SxSession *s = host;
     SDL_LockMutex(s->result_lock);
     memset(&s->caller, 0, sizeof s->caller);
+    SDL_SetAtomicInt(&s->nd100_p, 0); /* a new program, or none: its P is not known yet */
     if (p != NULL)
     {
         s->caller.w = sx_procs_win(p->procs);

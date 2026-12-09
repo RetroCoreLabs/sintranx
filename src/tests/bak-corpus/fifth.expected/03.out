@@ -1,78 +1,134 @@
+#= This file holds sintranx's own correct output, not lane 2's bytes. LIST-RT-PROGRAMS lists
+#= the RT descriptions in address order (S3CP LRTPR 072744B; NDInsight re/command-processor/LIST-RT/
+#= README.md, ndmonlib BUGS M106). By the owner's decision of 2026-12-09 the layout is SINTRAN III's
+#= and the contents are this system's own: sintranx has no system RT programs, only the terminals'
+#= background programs BAK01-BAK99; PRIOR and STATUS come from ndmonlib's time slicer RTSLI
+#= (mon_slicer.c), P-REG and the segments are 0 for the @ prompt (host code, no SINTRAN segments).
+#= BAK01 is 64 here and 48 (60B) on lane 2: the log-in gives RTENT's 100B (64), and RTSLI gives
+#= the escape priority 60B only on a run that finds the program READY. In sintranx the program
+#= waits at the @ prompt (IO-WAIT) between commands, so RTSLI passes it over (mon_slicer_run step 1);
+#= on lane 2 the command processor itself runs as BAK01. The lane-2 text (SINTRAN III VSX/500 L) is
+#= kept below; tests/test_bak_compare.py checks the heading, the end and the columns against it.
+#= The lines after this header are compared byte for byte (tools/bak_compare.py body()).
+#= lane 2: TERMINAL
+#= lane 2:   NAME  RT-DESC  PRIOR STATUS    P-REG  T.LEFT  INTERV   ACTUAL SEGM
+#= lane 2: 
+#= lane 2:    DUMMY  12071B      0 READY    40442B                    0B      0B
+#= lane 2:    STSIN  12117B      0 PASSIVE  42022B                    5B      3B
+#= lane 2:    RTERR  12145B     64 PASSIVE      0B                    0B      0B
+#= lane 2:    1SWAP  12173B    191 PASSIVE  70654B                    0B      0B
+#= lane 2:    TIMRT  12221B    128 PASSIVE  43673B      0      1      0B      0B
+#= lane 2:    RTDIL  12247B    192 PASSIVE      0B                    0B      0B
+#= lane 2:    DIMWD  12275B     64 PASSIVE   4027B                    0B     73B
+#= lane 2:    BPTMP  12323B     63 PASSIVE  72745B      1     15      0B      0B
+#= lane 2:    RTSLI  12351B    128 PASSIVE  42332B      0      0      0B      0B
+#= lane 2:    ACCRT  12377B     64 PASSIVE      0B                    0B      0B
+#= lane 2:    TERMP  12425B    128 PASSIVE      0B                    0B      0B
+#= lane 2:    5SWAP  12453B     64 IO-WAIT  23015B                    0B      0B
+#= lane 2:    RWRT1  12501B     64 PASSIVE  27473B                    5B      0B
+#= lane 2:    RWRT2  12527B     64 PASSIVE  27473B                    5B      0B
+#= lane 2:    RWRT3  12555B     64 PASSIVE      0B                    0B      0B
+#= lane 2:    RWRT5  12603B     64 PASSIVE      0B                    0B      0B
+#= lane 2:    RWRT7  12631B     64 PASSIVE      0B                    0B      0B
+#= lane 2:    RWRT8  12657B     64 PASSIVE      0B                    0B      0B
+#= lane 2:    RWRT9  12705B     64 PASSIVE      0B                    0B      0B
+#= lane 2:    RTRFA  12733B     64 IO-WAIT  27235B                    5B      0B
+#= lane 2:    DUMM2  12761B      0 PASSIVE      0B                    0B      0B
+#= lane 2:    SPRT1  13007B     44 PASSIVE      0B                    0B      0B
+#= lane 2:    SPRT2  13035B     44 PASSIVE      0B                    0B      0B
+#= lane 2:    SPRT3  13063B     44 PASSIVE      0B                    0B      0B
+#= lane 2:    SPRT4  13111B     44 PASSIVE      0B                    0B      0B
+#= lane 2:    SPRT5  13137B     44 PASSIVE      0B                    0B      0B
+#= lane 2:    SPRT6  13165B     44 PASSIVE      0B                    0B      0B
+#= lane 2:    SPRT7  13213B     44 PASSIVE      0B                    0B      0B
+#= lane 2:    SPRT8  13241B     44 PASSIVE      0B                    0B      0B
+#= lane 2:    SPRT9  13267B     44 PASSIVE      0B                    0B      0B RTOFF
+#= lane 2:    SPR10  13315B     44 PASSIVE      0B                    0B      0B RTOFF
+#= lane 2:    SPR11  13343B     44 PASSIVE      0B                    0B      0B RTOFF
+#= lane 2:    SPR12  13371B     44 PASSIVE      0B                    0B      0B RTOFF
+#= lane 2:    SPR13  13417B     44 PASSIVE      0B                    0B      0B RTOFF
+#= lane 2:    SPR14  13445B     44 PASSIVE      0B                    0B      0B RTOFF
+#= lane 2:    SPR15  13473B     44 PASSIVE      0B                    0B      0B RTOFF
+#= lane 2:    SPR16  13521B     44 PASSIVE      0B                    0B      0B RTOFF
+#= lane 2:    COSPO  13547B     44 PASSIVE      0B                    0B      0B RTOFF
+#= lane 2:   RWRT10  13575B     64 PASSIVE      0B                    0B      0B
+#= lane 2:   RWRT11  13623B     64 PASSIVE      0B                    0B      0B
+#= lane 2:   RWRT12  13651B     64 PASSIVE      0B                    0B      0B
+#= lane 2:   RWRT13  13677B     64 PASSIVE      0B                    0B      0B
+#= lane 2:   RWRT20  13725B     64 PASSIVE      0B                    0B      0B
+#= lane 2:   RWRT14  13753B     64 PASSIVE      0B                    0B      0B
+#= lane 2:   RWRT21  14001B     64 PASSIVE      0B                    0B      0B
+#= lane 2:   RWRT25  14027B     64 PASSIVE      0B                    0B      0B
+#= lane 2:   RWRT26  14055B     64 PASSIVE      0B                    0B      0B
+#= lane 2:   RWRT41  14103B     64 PASSIVE      0B                    0B      0B
+#= lane 2:   RWRT42  14131B     64 PASSIVE      0B                    0B      0B
+#= lane 2:    TADAD  14157B     32 PASSIVE      0B                    0B      0B
+#= lane 2:    UDR01  14205B     64 PASSIVE      0B                    0B      0B RTOFF
+#= lane 2:    UDR02  14233B     64 PASSIVE      0B                    0B      0B RTOFF
+#= lane 2:    UDR03  14261B     64 PASSIVE      0B                    0B      0B RTOFF
+#= lane 2:    UDR04  14307B     64 PASSIVE      0B                    0B      0B RTOFF
+#= lane 2:    UDR05  14335B     64 PASSIVE      0B                    0B      0B RTOFF
+#= lane 2:    UDR06  14363B     64 PASSIVE      0B                    0B      0B RTOFF
+#= lane 2:    XROUT  14411B     64 IO-WAIT   2631B                   76B     77B
+#= lane 2:   XTRACE  14437B     64 PASSIVE      0B                    0B      0B
+#= lane 2:   XMFIDO  14465B     30 RTWAIT  114427B     19             0B    103B
+#= lane 2:   NKSERV  14513B     30 RTWAIT  106034B     95             0B    105B
+#= lane 2:   NKNAME  14541B     30 READY    43264B                    0B    107B
+#= lane 2:   ERS3WD  14567B     30 IO-WAIT  26772B                  117B    115B
+#= lane 2:   PROMAN  14615B     30 RTWAIT  146077B     10             0B    121B
+#= lane 2:   EVMESG  14643B     30 PASSIVE      0B                    0B      0B
+#= lane 2:   BOPCOM  14671B     30 RTWAIT  114746B     25             0B    125B
+#= lane 2:   MTSERV  14717B     30 READY    31401B                    0B    127B
+#= lane 2:    RTREC  14745B     30 PASSIVE      0B                    0B      0B
+#= lane 2:   DMASRV  14773B      0 PASSIVE      0B                    0B      0B
+#= lane 2:    DMAFR  15021B      0 PASSIVE      0B                    0B      0B
+#= lane 2:    DMATO  15047B      0 PASSIVE      0B                    0B      0B
+#= lane 2:    DMASL  15075B      0 PASSIVE      0B                    0B      0B
+#= lane 2:    BAK01  23337B     48 READY    42062B                 1072B      3B
+#= lane 2:    BAK02  23365B     64 PASSIVE      0B                    0B      0B
+#= lane 2:    BAK03  23413B     64 PASSIVE      0B                    0B      0B
+#= lane 2:    BAK04  23441B     64 PASSIVE      0B                    0B      0B
+#= lane 2:    BAK05  23467B     64 PASSIVE      0B                    0B      0B
+#= lane 2:    BAK06  23515B     64 PASSIVE      0B                    0B      0B
+#= lane 2:    BAK07  23543B     64 PASSIVE      0B                    0B      0B
+#= lane 2:    BAK08  23571B     64 PASSIVE      0B                    0B      0B
+#= lane 2:    BAK09  23617B     64 PASSIVE      0B                    0B      0B
+#= lane 2:    BAK10  23645B     64 PASSIVE      0B                    0B      0B
+#= lane 2:    BAK11  23673B     64 PASSIVE      0B                    0B      0B
+#= lane 2:    BAK12  23721B     64 PASSIVE      0B                    0B      0B
+#= lane 2:    BAK13  23747B     64 PASSIVE      0B                    0B      0B
+#= lane 2:    BAK14  23775B     64 PASSIVE      0B                    0B      0B
+#= lane 2:    BAK15  24023B     64 PASSIVE      0B                    0B      0B
+#= lane 2:    BAK16  24051B     64 PASSIVE      0B                    0B      0B
+#= lane 2:    BAK17  24077B     64 PASSIVE      0B                    0B      0B
+#= lane 2:    BAK18  24125B     64 PASSIVE      0B                    0B      0B
+#= lane 2:    BAK19  24153B     64 PASSIVE      0B                    0B      0B
+#= lane 2:    BAK20  24201B     64 PASSIVE      0B                    0B      0B
+#= lane 2:    BAK21  24227B     64 PASSIVE      0B                    0B      0B
+#= lane 2:    BAK22  24255B     64 PASSIVE      0B                    0B      0B
+#= lane 2:    BAK23  24303B     64 PASSIVE      0B                    0B      0B
+#= lane 2:    BAK24  24331B     64 PASSIVE      0B                    0B      0B
+#= lane 2:    BAK25  24357B     64 PASSIVE      0B                    0B      0B
+#= lane 2:    BAK26  24405B     64 PASSIVE      0B                    0B      0B
+#= lane 2:    BAK27  24433B     64 PASSIVE      0B                    0B      0B
+#= lane 2:    BAK28  24461B     64 PASSIVE      0B                    0B      0B
+#= lane 2:    BAK29  24507B     64 PASSIVE      0B                    0B      0B
+#= lane 2:    BAK30  24535B     64 PASSIVE      0B                    0B      0B
+#= lane 2:    BAK31  24563B     64 PASSIVE      0B                    0B      0B
+#= lane 2:    BAK32  24611B     64 PASSIVE      0B                    0B      0B
+#= lane 2:    BAK33  24637B     64 PASSIVE      0B                    0B      0B
+#= lane 2:    BAK34  24665B     64 PASSIVE      0B                    0B      0B
+#= lane 2:    BCH01  30505B     16 IO-WAIT  42552B                 1454B      3B
+#= lane 2:    BCH02  30533B     64 PASSIVE      0B                    0B      0B
+#= lane 2:    BCH03  30561B     64 PASSIVE      0B                    0B      0B
+#= lane 2:    BCH04  30607B     64 PASSIVE      0B                    0B      0B
+#= lane 2:    BCH05  30635B     64 PASSIVE      0B                    0B      0B
+#= lane 2: 
+#= lane 2: @
 TERMINAL
   NAME  RT-DESC  PRIOR STATUS    P-REG  T.LEFT  INTERV   ACTUAL SEGM
 
-   DUMMY  12071B      0 READY    40442B                    0B      0B
-   STSIN  12117B      0 PASSIVE  42022B                    5B      3B
-   RTERR  12145B     64 PASSIVE      0B                    0B      0B
-   1SWAP  12173B    191 PASSIVE  70654B                    0B      0B
-   TIMRT  12221B    128 PASSIVE  43673B      0      1      0B      0B
-   RTDIL  12247B    192 PASSIVE      0B                    0B      0B
-   DIMWD  12275B     64 PASSIVE   4027B                    0B     73B
-   BPTMP  12323B     63 PASSIVE  72745B      1     15      0B      0B
-   RTSLI  12351B    128 PASSIVE  42332B      0      0      0B      0B
-   ACCRT  12377B     64 PASSIVE      0B                    0B      0B
-   TERMP  12425B    128 PASSIVE      0B                    0B      0B
-   5SWAP  12453B     64 IO-WAIT  23015B                    0B      0B
-   RWRT1  12501B     64 PASSIVE  27473B                    5B      0B
-   RWRT2  12527B     64 PASSIVE  27473B                    5B      0B
-   RWRT3  12555B     64 PASSIVE      0B                    0B      0B
-   RWRT5  12603B     64 PASSIVE      0B                    0B      0B
-   RWRT7  12631B     64 PASSIVE      0B                    0B      0B
-   RWRT8  12657B     64 PASSIVE      0B                    0B      0B
-   RWRT9  12705B     64 PASSIVE      0B                    0B      0B
-   RTRFA  12733B     64 IO-WAIT  27235B                    5B      0B
-   DUMM2  12761B      0 PASSIVE      0B                    0B      0B
-   SPRT1  13007B     44 PASSIVE      0B                    0B      0B
-   SPRT2  13035B     44 PASSIVE      0B                    0B      0B
-   SPRT3  13063B     44 PASSIVE      0B                    0B      0B
-   SPRT4  13111B     44 PASSIVE      0B                    0B      0B
-   SPRT5  13137B     44 PASSIVE      0B                    0B      0B
-   SPRT6  13165B     44 PASSIVE      0B                    0B      0B
-   SPRT7  13213B     44 PASSIVE      0B                    0B      0B
-   SPRT8  13241B     44 PASSIVE      0B                    0B      0B
-   SPRT9  13267B     44 PASSIVE      0B                    0B      0B RTOFF
-   SPR10  13315B     44 PASSIVE      0B                    0B      0B RTOFF
-   SPR11  13343B     44 PASSIVE      0B                    0B      0B RTOFF
-   SPR12  13371B     44 PASSIVE      0B                    0B      0B RTOFF
-   SPR13  13417B     44 PASSIVE      0B                    0B      0B RTOFF
-   SPR14  13445B     44 PASSIVE      0B                    0B      0B RTOFF
-   SPR15  13473B     44 PASSIVE      0B                    0B      0B RTOFF
-   SPR16  13521B     44 PASSIVE      0B                    0B      0B RTOFF
-   COSPO  13547B     44 PASSIVE      0B                    0B      0B RTOFF
-  RWRT10  13575B     64 PASSIVE      0B                    0B      0B
-  RWRT11  13623B     64 PASSIVE      0B                    0B      0B
-  RWRT12  13651B     64 PASSIVE      0B                    0B      0B
-  RWRT13  13677B     64 PASSIVE      0B                    0B      0B
-  RWRT20  13725B     64 PASSIVE      0B                    0B      0B
-  RWRT14  13753B     64 PASSIVE      0B                    0B      0B
-  RWRT21  14001B     64 PASSIVE      0B                    0B      0B
-  RWRT25  14027B     64 PASSIVE      0B                    0B      0B
-  RWRT26  14055B     64 PASSIVE      0B                    0B      0B
-  RWRT41  14103B     64 PASSIVE      0B                    0B      0B
-  RWRT42  14131B     64 PASSIVE      0B                    0B      0B
-   TADAD  14157B     32 PASSIVE      0B                    0B      0B
-   UDR01  14205B     64 PASSIVE      0B                    0B      0B RTOFF
-   UDR02  14233B     64 PASSIVE      0B                    0B      0B RTOFF
-   UDR03  14261B     64 PASSIVE      0B                    0B      0B RTOFF
-   UDR04  14307B     64 PASSIVE      0B                    0B      0B RTOFF
-   UDR05  14335B     64 PASSIVE      0B                    0B      0B RTOFF
-   UDR06  14363B     64 PASSIVE      0B                    0B      0B RTOFF
-   XROUT  14411B     64 IO-WAIT   2631B                   76B     77B
-  XTRACE  14437B     64 PASSIVE      0B                    0B      0B
-  XMFIDO  14465B     30 RTWAIT  114427B     19             0B    103B
-  NKSERV  14513B     30 RTWAIT  106034B     95             0B    105B
-  NKNAME  14541B     30 READY    43264B                    0B    107B
-  ERS3WD  14567B     30 IO-WAIT  26772B                  117B    115B
-  PROMAN  14615B     30 RTWAIT  146077B     10             0B    121B
-  EVMESG  14643B     30 PASSIVE      0B                    0B      0B
-  BOPCOM  14671B     30 RTWAIT  114746B     25             0B    125B
-  MTSERV  14717B     30 READY    31401B                    0B    127B
-   RTREC  14745B     30 PASSIVE      0B                    0B      0B
-  DMASRV  14773B      0 PASSIVE      0B                    0B      0B
-   DMAFR  15021B      0 PASSIVE      0B                    0B      0B
-   DMATO  15047B      0 PASSIVE      0B                    0B      0B
-   DMASL  15075B      0 PASSIVE      0B                    0B      0B
-   BAK01  23337B     48 READY    42062B                 1072B      3B
+   BAK01  23337B     64 READY        0B                    0B      0B
    BAK02  23365B     64 PASSIVE      0B                    0B      0B
    BAK03  23413B     64 PASSIVE      0B                    0B      0B
    BAK04  23441B     64 PASSIVE      0B                    0B      0B
@@ -106,10 +162,70 @@ TERMINAL
    BAK32  24611B     64 PASSIVE      0B                    0B      0B
    BAK33  24637B     64 PASSIVE      0B                    0B      0B
    BAK34  24665B     64 PASSIVE      0B                    0B      0B
-   BCH01  30505B     16 IO-WAIT  42552B                 1454B      3B
-   BCH02  30533B     64 PASSIVE      0B                    0B      0B
-   BCH03  30561B     64 PASSIVE      0B                    0B      0B
-   BCH04  30607B     64 PASSIVE      0B                    0B      0B
-   BCH05  30635B     64 PASSIVE      0B                    0B      0B
+   BAK35  24713B     64 PASSIVE      0B                    0B      0B
+   BAK36  24741B     64 PASSIVE      0B                    0B      0B
+   BAK37  24767B     64 PASSIVE      0B                    0B      0B
+   BAK38  25015B     64 PASSIVE      0B                    0B      0B
+   BAK39  25043B     64 PASSIVE      0B                    0B      0B
+   BAK40  25071B     64 PASSIVE      0B                    0B      0B
+   BAK41  25117B     64 PASSIVE      0B                    0B      0B
+   BAK42  25145B     64 PASSIVE      0B                    0B      0B
+   BAK43  25173B     64 PASSIVE      0B                    0B      0B
+   BAK44  25221B     64 PASSIVE      0B                    0B      0B
+   BAK45  25247B     64 PASSIVE      0B                    0B      0B
+   BAK46  25275B     64 PASSIVE      0B                    0B      0B
+   BAK47  25323B     64 PASSIVE      0B                    0B      0B
+   BAK48  25351B     64 PASSIVE      0B                    0B      0B
+   BAK49  25377B     64 PASSIVE      0B                    0B      0B
+   BAK50  25425B     64 PASSIVE      0B                    0B      0B
+   BAK51  25453B     64 PASSIVE      0B                    0B      0B
+   BAK52  25501B     64 PASSIVE      0B                    0B      0B
+   BAK53  25527B     64 PASSIVE      0B                    0B      0B
+   BAK54  25555B     64 PASSIVE      0B                    0B      0B
+   BAK55  25603B     64 PASSIVE      0B                    0B      0B
+   BAK56  25631B     64 PASSIVE      0B                    0B      0B
+   BAK57  25657B     64 PASSIVE      0B                    0B      0B
+   BAK58  25705B     64 PASSIVE      0B                    0B      0B
+   BAK59  25733B     64 PASSIVE      0B                    0B      0B
+   BAK60  25761B     64 PASSIVE      0B                    0B      0B
+   BAK61  26007B     64 PASSIVE      0B                    0B      0B
+   BAK62  26035B     64 PASSIVE      0B                    0B      0B
+   BAK63  26063B     64 PASSIVE      0B                    0B      0B
+   BAK64  26111B     64 PASSIVE      0B                    0B      0B
+   BAK65  26137B     64 PASSIVE      0B                    0B      0B
+   BAK66  26165B     64 PASSIVE      0B                    0B      0B
+   BAK67  26213B     64 PASSIVE      0B                    0B      0B
+   BAK68  26241B     64 PASSIVE      0B                    0B      0B
+   BAK69  26267B     64 PASSIVE      0B                    0B      0B
+   BAK70  26315B     64 PASSIVE      0B                    0B      0B
+   BAK71  26343B     64 PASSIVE      0B                    0B      0B
+   BAK72  26371B     64 PASSIVE      0B                    0B      0B
+   BAK73  26417B     64 PASSIVE      0B                    0B      0B
+   BAK74  26445B     64 PASSIVE      0B                    0B      0B
+   BAK75  26473B     64 PASSIVE      0B                    0B      0B
+   BAK76  26521B     64 PASSIVE      0B                    0B      0B
+   BAK77  26547B     64 PASSIVE      0B                    0B      0B
+   BAK78  26575B     64 PASSIVE      0B                    0B      0B
+   BAK79  26623B     64 PASSIVE      0B                    0B      0B
+   BAK80  26651B     64 PASSIVE      0B                    0B      0B
+   BAK81  26677B     64 PASSIVE      0B                    0B      0B
+   BAK82  26725B     64 PASSIVE      0B                    0B      0B
+   BAK83  26753B     64 PASSIVE      0B                    0B      0B
+   BAK84  27001B     64 PASSIVE      0B                    0B      0B
+   BAK85  27027B     64 PASSIVE      0B                    0B      0B
+   BAK86  27055B     64 PASSIVE      0B                    0B      0B
+   BAK87  27103B     64 PASSIVE      0B                    0B      0B
+   BAK88  27131B     64 PASSIVE      0B                    0B      0B
+   BAK89  27157B     64 PASSIVE      0B                    0B      0B
+   BAK90  27205B     64 PASSIVE      0B                    0B      0B
+   BAK91  27233B     64 PASSIVE      0B                    0B      0B
+   BAK92  27261B     64 PASSIVE      0B                    0B      0B
+   BAK93  27307B     64 PASSIVE      0B                    0B      0B
+   BAK94  27335B     64 PASSIVE      0B                    0B      0B
+   BAK95  27363B     64 PASSIVE      0B                    0B      0B
+   BAK96  27411B     64 PASSIVE      0B                    0B      0B
+   BAK97  27437B     64 PASSIVE      0B                    0B      0B
+   BAK98  27465B     64 PASSIVE      0B                    0B      0B
+   BAK99  27513B     64 PASSIVE      0B                    0B      0B
 
 @

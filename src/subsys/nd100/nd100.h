@@ -20,6 +20,14 @@
 /** @brief The subsystem's table. */
 const SxSubsystem *sx_nd100_subsystem(void);
 
+struct MonSession;
+/**
+ * @brief Who is told a running ND-100 program's P register: called on the program's own thread
+ *        at each MON call and between slices (the runner keeps it for LIST-RT-PROGRAMS, ndmonlib
+ *        mon_slicer.h). Set once before any program runs; NULL: nobody.
+ */
+void sx_nd100_set_note_p(void (*fn)(struct MonSession *m, uint16_t p));
+
 /* ---- RT programs (ndmonlib mon_rt.h MonRtHost; plan-xmsg 5b step 5) ----
  * RT <program> hands a program the RT LOADER built to this host. It runs on an ND-100 CPU of its
  * own, on a thread of its own, through sx_program_start like every program (a record in the task

@@ -801,6 +801,9 @@ int sx_shell_run(SxConsole *con, SxRunner *runner, SxSession *session)
             echo_key(con, &ed, res, before, before_len, before_pos, &drawn);
         }
         sx_session_line_taken(session); /* NULL session: nothing */
+        /* the command processor waited for this line and its RETURN broke: the time slicer's break
+         * bit (TSTBA; lane 2 gave BAK01 55B after a line typed at 40B) */
+        sx_session_line_typed(runner, session);
         if (!ed.echoed)
         {
             put_text(con, "\r\n"); /* EDIT ends every line itself: RETURN's CR LF is ETCI's

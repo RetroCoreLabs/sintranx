@@ -37,6 +37,23 @@
 #include "mon_session.h"
 #include "nd100_run.h"
 #include "nd100_window.h"
+#include "cpu_types.h" /* gPC: the P register of the CPU bound to this thread */
+
+/* sx_nd100_set_note_p: who is told the program's P register (the runner, for LIST-RT-PROGRAMS) */
+static void (*s_note_p)(struct MonSession *m, uint16_t p);
+
+void sx_nd100_set_note_p(void (*fn)(struct MonSession *m, uint16_t p))
+{
+    s_note_p = fn;
+}
+
+static void note_p(struct MonSession *m)
+{
+    if (s_note_p != NULL)
+    {
+        s_note_p(m, (uint16_t)gPC);
+    }
+}
 #include "program.h"
 
 typedef struct
@@ -88,6 +105,7 @@ static void mon_handler(void *context, uint16_t mon_number)
 {
     MonJob *m = context;
     m->mon = mon_number;
+    note_p(m->program->mon); /* LIST-RT-PROGRAMS' P-REG (mon_slicer.h) */
     if (m->program->room != NULL)
     {
         m->program->room(m->program->room_ctx, &m->program->stop);
@@ -121,6 +139,9 @@ static int poll_break_call(void *arg)
 static void poll_break(void *host)
 {
     MonJob *m = host;
+    /* between slices of 5000 instructions, on the program's own thread: its P now, for
+     * LIST-RT-PROGRAMS (a program that makes no monitor call shows where it runs) */
+    note_p(m->program->mon);
     if (++m->slices < BREAK_SLICES)
     {
         return;

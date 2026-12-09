@@ -41,7 +41,26 @@ struct SxKernel
     void *more_ctx[SX_KERNEL_AFTER_MORE];
     SDL_ThreadID thread_id;
     SDL_Thread *thread;
+    SxKernelAfterFn clock;  /* sx_kernel_set_clock: run every clock_ms, on this thread */
+    void *clock_ctx;
+    Uint32 clock_ms;
+    Uint64 clock_next_ns; /* SDL_GetTicksNS when the clock is next due */
 };
+
+/* With the lock held: the clock's ticks that are due, each run without the lock. A tick missed
+ * while a long call ran is made up at once, so the count of ticks follows the time that passed. */
+static void run_clock(SxKernel *k)
+{
+    while (k->clock != NULL && SDL_GetTicksNS() >= k->clock_next_ns)
+    {
+        const SxKernelAfterFn fn = k->clock;
+        void *const ctx = k->clock_ctx;
+        k->clock_next_ns += (Uint64)k->clock_ms * SDL_NS_PER_MS;
+        SDL_UnlockMutex(k->lock);
+        fn(ctx);
+        SDL_LockMutex(k->lock);
+    }
+}
 
 static int SDLCALL kernel_thread(void *data)
 {
@@ -50,9 +69,19 @@ static int SDLCALL kernel_thread(void *data)
     k->thread_id = SDL_GetCurrentThreadID();
     for (;;)
     {
+        run_clock(k);
         while (k->head == NULL && !k->stopping)
         {
-            SDL_WaitCondition(k->work, k->lock);
+            if (k->clock == NULL)
+            {
+                SDL_WaitCondition(k->work, k->lock);
+                continue;
+            }
+            const Uint64 now = SDL_GetTicksNS();
+            const Sint32 wait_ms =
+                (k->clock_next_ns > now) ? (Sint32)((k->clock_next_ns - now) / SDL_NS_PER_MS) + 1 : 0;
+            (void)SDL_WaitConditionTimeout(k->work, k->lock, wait_ms);
+            run_clock(k);
         }
         if (k->head == NULL)
         {
@@ -103,6 +132,21 @@ static void free_parts(SxKernel *k)
     SDL_DestroyCondition(k->work);
     SDL_DestroyMutex(k->lock);
     SDL_free(k);
+}
+
+void sx_kernel_set_clock(SxKernel *k, SxKernelAfterFn fn, void *ctx, unsigned period_ms)
+{
+    if (k == NULL)
+    {
+        return;
+    }
+    SDL_LockMutex(k->lock);
+    k->clock = (period_ms > 0u) ? fn : NULL;
+    k->clock_ctx = ctx;
+    k->clock_ms = period_ms;
+    k->clock_next_ns = SDL_GetTicksNS() + (Uint64)period_ms * SDL_NS_PER_MS;
+    SDL_SignalCondition(k->work); /* the thread waits again with the new period */
+    SDL_UnlockMutex(k->lock);
 }
 
 SxKernel *sx_kernel_start(void)

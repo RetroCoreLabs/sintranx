@@ -82,6 +82,17 @@ typedef void (*SxKernelAfterFn)(void *ctx);
  */
 void sx_kernel_set_after(SxKernel *k, SxKernelAfterFn fn, void *ctx);
 
+/**
+ * @brief Run fn(ctx) on the kernel thread every period_ms, whether calls come or not: the
+ *        system's clock (the time slicer's 20 ms basic time unit, ndmonlib mon_slicer_tick).
+ *        Ticks a long call held up are made up when it ends. fn may not call sx_kernel_call.
+ * @param k         The kernel; NULL does nothing.
+ * @param fn        The clock; NULL, or period_ms 0: none.
+ * @param ctx       Passed to fn.
+ * @param period_ms Milliseconds between ticks.
+ */
+void sx_kernel_set_clock(SxKernel *k, SxKernelAfterFn fn, void *ctx, unsigned period_ms);
+
 /* More functions run after every call, after the one of sx_kernel_set_after, in the order added:
  * one for each part that serves XMSG letters on the kernel thread besides TADADM (the COSMOS file
  * server, cosmos/fa.h). */

@@ -78,6 +78,45 @@ for e in entries:
     check(e[c_program - 1:c_program] == b" " and e[c_program:c_program + 1] != b" ", f"PROGRAM column {e}")
     check(e[c_version - 1:c_version] == b" " and e[c_version:c_version + 1] != b" ", f"VERSION column {e}")
 
+# LIST-RT-PROGRAMS (fourth.expected/03.out, fifth.expected/03.out): sintranx prints its own RT
+# descriptions, BAK01-BAK99, in lane 2's layout (owner's decision 2026-12-09, ndmonlib BUGS M106).
+# Against the lane-2 text in the header: the typed line, the heading and the blank line byte for
+# byte, the same end (a blank line and @), every BAKnn lane 2 lists also listed here with the same
+# RT-DESC and every field ending in the same column, BAK02-BAK34 (passive on both) byte for byte,
+# and every line here with the columns of lane 2's BAK02.
+def field_ends(line):
+    ends, i = [], 0
+    while i < len(line):
+        if line[i:i + 1] != b" " and (i + 1 == len(line) or line[i + 1:i + 2] == b" "):
+            ends.append(i)
+        i += 1
+    return ends
+
+
+for corpus in ("fourth", "fifth"):
+    rt_path = os.path.join(sys.argv[1], "..", "tests", "bak-corpus", corpus + ".expected", "03.out")
+    with open(rt_path, "rb") as f:
+        rt_data = f.read()
+    ours = bak_compare.body(rt_data).split(b"\n")
+    lane = bak_compare.lane2_text(rt_data).split(b"\n")
+    check(len(lane) > 6 and ours[:3] == lane[:3], f"{corpus} LIST-RT-PROGRAMS heading {ours[:3]} {lane[:3]}")
+    check(ours[-3:] == lane[-3:], f"{corpus} LIST-RT-PROGRAMS end {ours[-3:]} {lane[-3:]}")
+    ours_rows = {r.split()[0]: r for r in ours[3:-3]}
+    lane_rows = {r.split()[0]: r for r in lane[3:-3]}
+    check(sorted(ours_rows) == [b"BAK%02d" % n for n in range(1, 100)], f"{corpus} BAK01-BAK99")
+    lane_bak = [n for n in lane_rows if n.startswith(b"BAK")]
+    check(len(lane_bak) == 34, f"{corpus} lane-2 BAKnn {len(lane_bak)}")
+    for n in lane_bak:
+        o, l = ours_rows.get(n, b""), lane_rows[n]
+        check(o.split()[:2] == l.split()[:2], f"{corpus} {n} name and RT-DESC")
+        check(field_ends(o) == field_ends(l), f"{corpus} {n} columns {o} {l}")
+        if n != b"BAK01":
+            check(o == l, f"{corpus} {n} byte for byte")
+    for n, o in ours_rows.items():
+        if n == b"BAK01":
+            continue  # READY, its own columns: checked against lane 2's BAK01 above
+        check(field_ends(o) == field_ends(lane_rows[b"BAK02"]), f"{corpus} {n} columns of lane 2's BAK02")
+
 for what in bad:
     print("test_bak_compare: " + what)
 print(f"test_bak_compare: {len(bad)} failed")

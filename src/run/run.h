@@ -214,6 +214,23 @@ typedef struct
 void sx_session_line_taken(SxSession *s);
 
 /**
+ * @brief A line typed at the @ prompt was taken: the time slicer's break bit for the terminal's
+ *        background program (ndmonlib mon_slicer_line_typed). Not on the kernel thread.
+ * @param r The runner; NULL does nothing.
+ * @param s The session; NULL does nothing.
+ */
+void sx_session_line_typed(SxRunner *r, SxSession *s);
+
+struct MonSession;
+/**
+ * @brief The P register of the session's ND-100 program now, for LIST-RT-PROGRAMS (mon_slicer.h).
+ *        From the program's own thread; an atomic store only.
+ * @param m The program's ndmonlib session; one not of a terminal does nothing.
+ * @param p The P register.
+ */
+void sx_session_note_p(struct MonSession *m, uint16_t p);
+
+/**
  * @brief The shell has finished a command line: publish what it did (a program run by
  *        sx_run_program during the line, or nothing) and count the line.
  * @param s The session; NULL does nothing.
