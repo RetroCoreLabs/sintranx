@@ -1,6 +1,7 @@
 # sintranx plan
 
 Next (owner, 2026-12-09): the phases run top to bottom; inside a phase, top to bottom.
+A change to how a SINTRAN III command behaves also updates its section in nd-lang `docs/plan-sintran-commands.md`, in the same commit (fixed items deleted, never ticked).
 
 Phase 1 - a test sintranx for the owner (now)
 - [ ] one sintranx built from master, in its own folder with its own SINTRAN root and MCP port, that the owner
