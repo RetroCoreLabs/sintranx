@@ -806,6 +806,49 @@ def admin_rows_refused():
     return len(bad)
 
 
+def emulation_tool():
+    """terminal_emulation, what a terminal window's Terminal menu does: VT100 sets SINTRAN
+    terminal type 6 (DDBTABLES-G06:VTM "DEC VT100 (80 columns)"), which GET-TERMINAL-TYPE
+    then prints; TDV 2200 sets type 103; an unknown emulation or terminal is refused."""
+    bad = 0
+    proc, sx = start(make_root(), "--user", "SYSTEM")
+    try:
+        sx.waitfor(1, "@", 10000)
+        out = sx.call("terminal_emulation", terminal=1)
+        if out != "TERM 1: TDV 2200, terminal type 103":
+            print("terminal_emulation at the start gave: " + out)
+            bad += 1
+        out = sx.call("terminal_emulation", terminal=1, emulation="VT100")
+        if out != "TERM 1: VT100, terminal type 6":
+            print("terminal_emulation VT100 gave: " + out)
+            bad += 1
+        sx.send(1, "GET-TERMINAL-TYPE\r")
+        sx.waitfor(1, "TERMINAL NUMBER:", 10000)
+        sx.send(1, "\r")  # this terminal
+        out = sx.waitfor(1, "TERMINAL TYPE:", 10000)
+        if "TERMINAL TYPE:       6" not in out:
+            print("GET-TERMINAL-TYPE after the switch gave:\n" + out)
+            bad += 1
+        if refused(lambda: sx.call("terminal_emulation", terminal=1, emulation="VT52")) is None:
+            print("terminal_emulation VT52 was not refused")
+            bad += 1
+        if refused(lambda: sx.call("terminal_emulation", terminal=9, emulation="VT100")) is None:
+            print("terminal_emulation on a terminal that is not there was not refused")
+            bad += 1
+        out = sx.call("terminal_emulation", terminal=1, emulation="TDV 2200")
+        if out != "TERM 1: TDV 2200, terminal type 103":
+            print("terminal_emulation TDV 2200 gave: " + out)
+            bad += 1
+        sx.quit()
+        if ends(proc) != 0:
+            print(f"emulation_tool: exit code {proc.returncode}")
+            bad += 1
+    finally:
+        proc.kill()
+        proc.wait()
+    return bad
+
+
 def main():
     # A root of its own: ndmonlib makes the terminal's scratch file there, and without --root
     # that would be the folder ctest runs in.
@@ -919,6 +962,7 @@ def main():
     failures += shutdown_tests()
     failures += users_tool()
     failures += keys_tools()
+    failures += emulation_tool()
     failures += pictures()
     failures += placing()
     failures += desktop_tools()

@@ -250,6 +250,14 @@ static const ToolInfo TOOLS[] = {
     {"terminal_close", "Close a terminal window (a program running in it is stopped).",
      "{\"type\":\"object\",\"properties\":{\"terminal\":{\"type\":\"integer\"}},"
      "\"required\":[\"terminal\"]}"},
+    {"terminal_emulation",
+     "Switch a terminal window to another terminal emulation, as its Terminal menu (the T box "
+     "in its title bar) and Ctrl+Shift+T do: \"TDV 2200\" (the default, SINTRAN terminal type "
+     "103) or \"VT100\" (type 6). The screen starts blank. Without emulation it only tells "
+     "which one the window has.",
+     "{\"type\":\"object\",\"properties\":{\"terminal\":{\"type\":\"integer\"},"
+     "\"emulation\":{\"type\":\"string\",\"enum\":[\"TDV 2200\",\"VT100\"]}},"
+     "\"required\":[\"terminal\"]}"},
     {"run",
      "Type a command line at a terminal's @ prompt and wait until the shell has finished it. "
      "Returns how it ended (a command, a program that ended, or a program stopped and why) "
@@ -879,6 +887,25 @@ static cJSON *tool_desktop(SxMcp *m, const char *n, const cJSON *args)
         }
         return text_result("closed", false);
     }
+    if (strcmp(n, "terminal_emulation") == 0)
+    {
+        const cJSON *tn = cJSON_GetObjectItemCaseSensitive(args, "terminal");
+        const cJSON *em = cJSON_GetObjectItemCaseSensitive(args, "emulation");
+        char answer[128];
+        if (host.terminal_emulation == NULL)
+        {
+            return text_result("terminal_emulation is not available", true);
+        }
+        if (!cJSON_IsNumber(tn))
+        {
+            return text_result("terminal_emulation: terminal is missing", true);
+        }
+        (void)snprintf(answer, sizeof answer, "no terminal %d", tn->valueint);
+        const int rc = host.terminal_emulation(host.ctx, tn->valueint,
+                                               cJSON_IsString(em) ? em->valuestring : "", answer,
+                                               sizeof answer);
+        return text_result(answer, rc != 0);
+    }
     if (host.quit == NULL || host.quit(host.ctx) != 0)
     {
         return text_result("quit is not available", true);
@@ -1166,7 +1193,7 @@ static cJSON *call_tool(SxMcp *m, const cJSON *params)
         res = tool_tasks(m);
     }
     else if (strcmp(n, "terminal_open") == 0 || strcmp(n, "terminal_close") == 0 ||
-             strcmp(n, "quit") == 0)
+             strcmp(n, "terminal_emulation") == 0 || strcmp(n, "quit") == 0)
     {
         res = tool_desktop(m, n, args);
     }

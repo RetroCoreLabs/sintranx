@@ -74,6 +74,17 @@ SxConsole *sx_console_create_as(RtModel model, bool answers);
 RtModel sx_console_model(SxConsole *c);
 
 /**
+ * @brief Switch the console to another terminal model, as plugging another terminal onto the
+ *        same line: a new terminal of that model takes the place of the old one, with a blank
+ *        screen, the cursor home and the new model's power-on modes (rt_term_create). Keys
+ *        waiting, the scroll-back lines and the output log stay. Same model: nothing changes.
+ * @param c     The console.
+ * @param model RT_MODEL_TDV2200 or RT_MODEL_VT100.
+ * @return 0; -1 when c is NULL or the new terminal could not be made (the old one stays).
+ */
+int sx_console_set_model(SxConsole *c, RtModel model);
+
+/**
  * @brief Rows the console's terminal has.
  * @param c The console.
  * @return 25 (TDV 2200) or 24 (VT100); 0 when c is NULL.

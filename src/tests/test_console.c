@@ -215,6 +215,60 @@ static void test_console_vt100_rows(void)
     sx_console_destroy(tdv);
 }
 
+/* A window switched from TDV 2200 to VT100 and back (sx_console_set_model): the new terminal
+ * starts blank, has the new model's rows, answers DSR as a VT100 and sends VT100 key bytes
+ * (DEC VT100 User Guide EK-VT100-UG table 3-6: cursor keys ESC [ A, or ESC O A in application
+ * cursor key mode set by ESC [ ? 1 h; PF1 ESC O P). */
+static void test_console_set_model(void)
+{
+    SxConsole *c = sx_console_create();
+    write_str(c, "TDV TEXT");
+    CHECK(sx_console_set_model(c, RT_MODEL_VT100) == 0);
+    CHECK(sx_console_model(c) == RT_MODEL_VT100);
+    CHECK(sx_console_rows(c) == 24);
+    int col;
+    int row;
+    CHECK(strcmp(row_text(c, 0, &col, &row), "") == 0);
+    CHECK(col == 0 && row == 0);
+    write_str(c, "\033[5;10H\033[6n");
+    uint16_t keys[16];
+    size_t n = sx_console_peek_keys(c, keys, 16);
+    static const char dsr[] = "\033[5;10R";
+    CHECK(n == strlen(dsr));
+    for (size_t i = 0; i < n && i < strlen(dsr); i++)
+    {
+        CHECK(keys[i] == (uint8_t)dsr[i]);
+    }
+    while (sx_console_poll_key(c) >= 0)
+    {
+    }
+    sx_console_set_bytes_only(c, true);
+    CHECK(sx_console_host_key(c, RT_HOST_UP, 0, -1) == 0);
+    n = sx_console_peek_keys(c, keys, 16);
+    CHECK(n == 3 && keys[0] == 033 && keys[1] == '[' && keys[2] == 'A');
+    while (sx_console_poll_key(c) >= 0)
+    {
+    }
+    write_str(c, "\033[?1h");
+    CHECK(sx_console_host_key(c, RT_HOST_UP, 0, -1) == 0);
+    n = sx_console_peek_keys(c, keys, 16);
+    CHECK(n == 3 && keys[0] == 033 && keys[1] == 'O' && keys[2] == 'A');
+    while (sx_console_poll_key(c) >= 0)
+    {
+    }
+    CHECK(sx_console_host_key(c, RT_HOST_F1, 0, -1) == 0);
+    n = sx_console_peek_keys(c, keys, 16);
+    CHECK(n == 3 && keys[0] == 033 && keys[1] == 'O' && keys[2] == 'P');
+    while (sx_console_poll_key(c) >= 0)
+    {
+    }
+    CHECK(sx_console_set_model(c, RT_MODEL_TDV2200) == 0);
+    CHECK(sx_console_model(c) == RT_MODEL_TDV2200);
+    CHECK(sx_console_rows(c) == 25);
+    CHECK(sx_console_set_model(NULL, RT_MODEL_VT100) == -1);
+    sx_console_destroy(c);
+}
+
 /* A key's bytes go in all together or not at all. */
 static void test_console_put_bytes(void)
 {
@@ -821,6 +875,7 @@ const TestCase console_tests[] = {
     {"console_escape_sequences", test_console_escape_sequences},
     {"console_answers", test_console_answers},
     {"console_vt100_rows", test_console_vt100_rows},
+    {"console_set_model", test_console_set_model},
     {"console_put_bytes", test_console_put_bytes},
     {"console_host_keys", test_console_host_keys},
     {"console_tdv_key", test_console_tdv_key},

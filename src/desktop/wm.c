@@ -253,6 +253,10 @@ int sx_wm_close(SxWm *wm, int id)
     {
         wm->drag_id = -1;
     }
+    if (wm->popup_open && wm->popup_window == id)
+    {
+        wm->popup_open = false;
+    }
     return 0;
 }
 
@@ -584,6 +588,87 @@ int sx_wm_set_keyboard_box(SxWm *wm, int id, bool on)
     return 0;
 }
 
+int sx_wm_set_menu_box(SxWm *wm, int id, bool on)
+{
+    SxWindow *win = sx_wm_find(wm, id);
+    if (win == NULL)
+    {
+        return -1;
+    }
+    win->menu_box = on;
+    return 0;
+}
+
+int sx_wm_popup_open(SxWm *wm, int id, const char *const *items, const bool *checked,
+                     const bool *greyed, size_t count)
+{
+    if (sx_wm_find(wm, id) == NULL || items == NULL)
+    {
+        return -1;
+    }
+    wm->popup_count = (count < SX_WM_POPUP_MAX) ? count : SX_WM_POPUP_MAX;
+    for (size_t i = 0; i < wm->popup_count; i++)
+    {
+        wm->popup_items[i] = items[i];
+        wm->popup_checked[i] = (checked != NULL) && checked[i];
+        wm->popup_greyed[i] = (greyed != NULL) && greyed[i];
+    }
+    wm->popup_window = id;
+    wm->popup_open = true;
+    wm->menu_open = false;
+    return 0;
+}
+
+void sx_wm_popup_close(SxWm *wm)
+{
+    if (wm != NULL)
+    {
+        wm->popup_open = false;
+    }
+}
+
+SxRect sx_wm_popup_rect(const SxWm *wm)
+{
+    SxRect r = {0, 0, 0, 0};
+    if (wm == NULL || !wm->popup_open)
+    {
+        return r;
+    }
+    const SxWindow *win = NULL;
+    for (size_t i = 0; i < wm->count; i++)
+    {
+        win = (wm->windows[i].id == wm->popup_window) ? &wm->windows[i] : win;
+    }
+    if (win == NULL)
+    {
+        return r;
+    }
+    const SxRect box = sx_wm_box_rect(win, SX_HIT_WINDOW_MENU);
+    r.x = (box.w > 0) ? box.x : win->frame.x;
+    r.y = (box.w > 0) ? (box.y + box.h + 2) : (win->frame.y + SX_WM_TITLE_H);
+    r.w = SX_WM_POPUP_W;
+    r.h = (int)wm->popup_count * SX_WM_MENU_ITEM_H;
+    if (r.x + r.w > wm->desk_w)
+    {
+        r.x = wm->desk_w - r.w; /* stays on the desktop */
+    }
+    r.x = (r.x < 0) ? 0 : r.x;
+    return r;
+}
+
+SxRect sx_wm_popup_item_rect(const SxWm *wm, size_t item)
+{
+    SxRect r = sx_wm_popup_rect(wm);
+    if (r.w == 0 || item >= wm->popup_count)
+    {
+        SxRect none = {0, 0, 0, 0};
+        return none;
+    }
+    r.y += (int)item * SX_WM_MENU_ITEM_H;
+    r.h = SX_WM_MENU_ITEM_H;
+    return r;
+}
+
 int sx_wm_set_title(SxWm *wm, int id, const char *title)
 {
     SxWindow *win = sx_wm_find(wm, id);
@@ -643,7 +728,7 @@ SxRect sx_wm_box_rect(const SxWindow *win, SxHitKind kind)
 {
     SxRect r = {0, 0, 0, 0};
     bool off = false;
-    int slot = 0; /* counted from the right: close 0, maximise 1, minimise 2, keyboard 3 */
+    int slot = 0; /* from the right: close 0, maximise 1, minimise 2, keyboard 3, menu 4 */
     if (win == NULL)
     {
         return r;
@@ -665,6 +750,10 @@ SxRect sx_wm_box_rect(const SxWindow *win, SxHitKind kind)
     case SX_HIT_KEYBOARD:
         slot = 3;
         off = !win->keyboard_box;
+        break;
+    case SX_HIT_WINDOW_MENU:
+        slot = win->keyboard_box ? 4 : 3;
+        off = !win->menu_box;
         break;
     default:
         return r;
@@ -853,6 +942,20 @@ SxHit sx_wm_hit(const SxWm *wm, int x, int y)
     {
         return hit; /* locked: the taskbar does not react */
     }
+    const SxRect popup = sx_wm_popup_rect(wm);
+    if (wm->popup_open && rect_has(popup, x, y))
+    {
+        hit.kind = SX_HIT_POPUP_ITEM;
+        hit.window_id = wm->popup_window;
+        for (size_t i = 0; i < wm->popup_count; i++)
+        {
+            if (rect_has(sx_wm_popup_item_rect(wm, i), x, y) && !wm->popup_greyed[i])
+            {
+                hit.item = (int)i;
+            }
+        }
+        return hit;
+    }
     SxRect menu = sx_wm_menu_rect(wm);
     if (wm->menu_open && rect_has(menu, x, y))
     {
@@ -871,7 +974,7 @@ SxHit sx_wm_hit(const SxWm *wm, int x, int y)
         return hit_taskbar(wm, x, y);
     }
     static const SxHitKind BOXES[] = {SX_HIT_CLOSE, SX_HIT_MAXIMIZE, SX_HIT_MINIMIZE,
-                                      SX_HIT_KEYBOARD};
+                                      SX_HIT_KEYBOARD, SX_HIT_WINDOW_MENU};
     for (size_t i = wm->count; i > 0; i--)
     {
         const SxWindow *win = &wm->windows[i - 1];
@@ -920,6 +1023,17 @@ SxHit sx_wm_mouse_down(SxWm *wm, int x, int y, int clicks)
     }
     /* The Start button opens or closes the menu; every other click closes it. */
     wm->menu_open = (hit.kind == SX_HIT_START) ? !wm->menu_open : false;
+    /* A click on a window menu's item chooses it and closes the menu; any other click closes
+     * it too, except on the menu box, where the caller opens or closes it. */
+    if (hit.kind == SX_HIT_POPUP_ITEM)
+    {
+        wm->popup_open = (hit.item < 0) && wm->popup_open; /* greyed: stays open */
+        return hit;
+    }
+    if (hit.kind != SX_HIT_WINDOW_MENU)
+    {
+        wm->popup_open = false;
+    }
     if (hit.window_id < 0)
     {
         return hit;

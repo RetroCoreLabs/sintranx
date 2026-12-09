@@ -83,6 +83,28 @@ The console is a Tandberg TDV 2200 terminal. ALT with one of 24 PC keys sends a 
 HJELP, Alt+S SLUTT, ...). See [Desktop tools](04-desktop-tools.md#keyboard-keys-and-key-list) for
 the two keyboard windows.
 
+## Terminal type: TDV 2200 or VT100
+
+Each console window is a Tandberg TDV 2200 terminal when it opens. The T box in its title bar
+opens the window's Terminal menu, which lists the terminals the window can be: TDV 2200 and VT100
+(a DEC VT100), with a `*` before the one in use. Ctrl+Shift+T switches to the next one without
+the menu.
+
+A switch is like plugging another terminal onto the same line: the screen starts blank, the
+window then understands that terminal's screen codes, and the keys send what that terminal's keys
+send (on a VT100 the arrow keys, F1 to F4 as PF1 to PF4, the keypad). A VT100 has 24 lines; the
+25th line of the window stays empty. The on-screen keyboard (the K box) is a TDV 2200's, so a
+VT100 window has none.
+
+The switch also sets the window's SINTRAN terminal type, the number programs read to know which
+codes to send: 103 (Tandberg TDV 2200/9S 25 ND-NOTIS) for TDV 2200, 6 (DEC VT100 (80 columns))
+for VT100, the numbers in the system's terminal list `DDBTABLES-G06:VTM`. `GET-TERMINAL-TYPE`
+shows it. `SET-TERMINAL-TYPE` changes only that number, as on SINTRAN III, where it tells the
+system which terminal is on the line but cannot change the terminal: give it a number that does
+not match the window and full-screen programs send codes the window does not understand.
+
+![LED's help page in a console window switched to VT100.](images/terminal-vt100.png)
+
 ## Copy and paste
 
 Drag with the left mouse button to mark text; it goes to the clipboard when the button comes up

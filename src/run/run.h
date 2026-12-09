@@ -298,6 +298,10 @@ int sx_session_set_terminal_type(SxRunner *r, SxSession *s, int32_t type);
  *  system's VTM list (owner, 2026-12-03). */
 #define SX_WINDOW_TERMINAL_TYPE 103
 
+/** The terminal type of a terminal window switched to VT100 (its Terminal menu): 6, "DEC VT100
+ *  (80 columns)" in the system's VTM list (DDBTABLES-G06:VTM). */
+#define SX_VT100_TERMINAL_TYPE 6
+
 /**
  * @brief Give a terminal window's session the window's terminal type, SX_WINDOW_TERMINAL_TYPE,
  *        where MON 16B reads it.

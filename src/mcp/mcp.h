@@ -76,6 +76,11 @@ typedef struct
     int (*window_act)(void *ctx, const char *action, const char *window, const char *text,
                       const char *const *keys, size_t key_count, const int nums[4], char *out,
                       size_t outn);
+    /* terminal_emulation: switch terminal number to emulation ("TDV 2200" or "VT100", as
+     * its Terminal menu does), or with "" only tell which it has; out gets
+     * "TERM <n>: <emulation>, terminal type <type>", or why it was refused. */
+    int (*terminal_emulation)(void *ctx, int number, const char *emulation, char *out,
+                              size_t outn);
 } SxMcpHost;
 
 /**

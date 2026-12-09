@@ -29,6 +29,7 @@ struct SxConsole
     SDL_Condition *grid_changed; /* broadcast on every change of the grid, and at close */
 
     RtTerm *term; /* the screen; used only with lock held */
+    bool answers; /* sx_console_create_as: the terminal's answers go into the keys */
     uint64_t key_waits;   /* sx_console_wait_keys calls that had to block (sx_console_key_waits) */
     uint64_t wakes;       /* sx_console_wake calls: a waiting reader returns 0 */
     bool changed;         /* for the window's drawing: cleared by sx_console_snapshot */
@@ -128,6 +129,17 @@ static void term_send(void *ctx, const uint8_t *data, size_t length)
     (void)ring_put_bytes(ctx, data, length);
 }
 
+/* A terminal of a model for the console, with the console's callbacks. */
+static RtTerm *make_term(SxConsole *c, RtModel model)
+{
+    RtCallbacks callbacks;
+    memset(&callbacks, 0, sizeof callbacks);
+    callbacks.ctx = c;
+    callbacks.send = c->answers ? term_send : NULL; /* NULL: the terminal is silent */
+    callbacks.line_off = term_line_off;
+    return rt_term_create(model, NULL, &callbacks);
+}
+
 SxConsole *sx_console_create_as(RtModel model, bool answers)
 {
     SxConsole *c = calloc(1, sizeof *c);
@@ -139,12 +151,8 @@ SxConsole *sx_console_create_as(RtModel model, bool answers)
     c->lock = SDL_CreateMutex();
     c->key_ready = SDL_CreateCondition();
     c->grid_changed = SDL_CreateCondition();
-    RtCallbacks callbacks;
-    memset(&callbacks, 0, sizeof callbacks);
-    callbacks.ctx = c;
-    callbacks.send = answers ? term_send : NULL; /* NULL: the terminal is silent */
-    callbacks.line_off = term_line_off;
-    c->term = rt_term_create(model, NULL, &callbacks);
+    c->answers = answers;
+    c->term = make_term(c, model);
     c->log = malloc(SX_CONSOLE_OUTPUT_KEEP);
     c->history = calloc(SX_CONSOLE_HISTORY, sizeof *c->history);
     c->view_stamp = UINT32_MAX;
@@ -166,6 +174,38 @@ SxConsole *sx_console_create(void)
 RtModel sx_console_model(SxConsole *c)
 {
     return (c == NULL) ? RT_MODEL_TDV2200 : rt_term_model(c->term);
+}
+
+int sx_console_set_model(SxConsole *c, RtModel model)
+{
+    if (c == NULL)
+    {
+        return -1;
+    }
+    SDL_LockMutex(c->lock);
+    int rc = 0;
+    if (rt_term_model(c->term) != model)
+    {
+        RtTerm *fresh = make_term(c, model);
+        if (fresh == NULL)
+        {
+            rc = -1;
+        }
+        else
+        {
+            rt_term_destroy(c->term);
+            c->term = fresh;
+            c->view = 0;
+            c->view_shown = true; /* sx_console_copy then copies every row of the new one */
+            c->view_stamp = UINT32_MAX;
+            c->marked.on = false;
+            c->changed = true;
+            c->generation++;
+            SDL_BroadcastCondition(c->grid_changed);
+        }
+    }
+    SDL_UnlockMutex(c->lock);
+    return rc;
 }
 
 int sx_console_rows(SxConsole *c)

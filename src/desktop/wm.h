@@ -55,6 +55,8 @@
 #define SX_WM_TASK_BTN_W  140 /* width of one window's taskbar button */
 #define SX_WM_GRIP        6   /* resizable windows: this far in from the frame's edge resizes */
 #define SX_WM_BOX         14  /* minimise, maximise and close boxes, pixels square */
+#define SX_WM_POPUP_MAX   8   /* items in a window's menu (sx_wm_popup_open) */
+#define SX_WM_POPUP_W     160 /* a window's menu width, pixels */
 
 typedef struct
 {
@@ -101,6 +103,7 @@ typedef struct
     bool hidden; /* not on the desktop, no taskbar button (sx_wm_set_hidden) */
     bool no_focus;     /* never has the keyboard, also in front (sx_wm_set_no_focus) */
     bool keyboard_box; /* the title bar has the keyboard box (sx_wm_set_keyboard_box) */
+    bool menu_box;     /* the title bar has the window menu box (sx_wm_set_menu_box) */
     int box_of;       /* a question box: the window it belongs to and moves with; 0 none */
     bool question;    /* a program's question box (sx_wm_set_box) */
     bool system_box;  /* a system question: a title band of its own, the screen's middle */
@@ -125,14 +128,16 @@ typedef enum
     SX_HIT_TASK_BUTTON,  /* a window's taskbar button */
     SX_HIT_TASKBAR,      /* the taskbar where there is no button */
     SX_HIT_RESIZE,       /* a resizable window's right or bottom border or that corner */
-    SX_HIT_KEYBOARD      /* a window's keyboard box: open its on-screen keyboard */
+    SX_HIT_KEYBOARD,     /* a window's keyboard box: open its on-screen keyboard */
+    SX_HIT_WINDOW_MENU,  /* a window's menu box: the caller opens its menu (sx_wm_popup_open) */
+    SX_HIT_POPUP_ITEM    /* an item of the open window menu: SxHit.item, -1 a greyed one */
 } SxHitKind;
 
 typedef struct
 {
     SxHitKind kind;
     int window_id; /* for the window and task button kinds; -1 otherwise */
-    int item;      /* for SX_HIT_MENU_ITEM: the item's index; -1 otherwise */
+    int item;      /* for SX_HIT_MENU_ITEM and SX_HIT_POPUP_ITEM: the item's index; -1 otherwise */
 } SxHit;
 
 typedef struct
@@ -153,6 +158,13 @@ typedef struct
     bool menu_open;
     uint32_t session; /* the session shown (sx_wm_show_session) */
     bool locked; /* only windows set unlocked react; no start menu, no taskbar */
+    /* The open window menu (sx_wm_popup_open): under the menu box of popup_window. */
+    bool popup_open;
+    int popup_window;
+    const char *popup_items[SX_WM_POPUP_MAX]; /* kept by the caller while it is open */
+    bool popup_checked[SX_WM_POPUP_MAX];      /* the mark of the current choice */
+    bool popup_greyed[SX_WM_POPUP_MAX];       /* shown, not chosen: not there yet */
+    size_t popup_count;
 } SxWm;
 
 /**
@@ -338,6 +350,52 @@ int sx_wm_set_no_focus(SxWm *wm, int id, bool no_focus);
  * @return 0, or -1 when there is no such window.
  */
 int sx_wm_set_keyboard_box(SxWm *wm, int id, bool on);
+
+/**
+ * @brief Give a window's title bar the window menu box, left of the keyboard box, or take it
+ *        away. A click on it is SX_HIT_WINDOW_MENU; the caller opens the menu.
+ * @param wm The window manager.
+ * @param id The window.
+ * @param on true: the box is there.
+ * @return 0, or -1 when there is no such window.
+ */
+int sx_wm_set_menu_box(SxWm *wm, int id, bool on);
+
+/**
+ * @brief Open a window's menu under its menu box: one row per item, a mark on the checked
+ *        ones, greyed ones shown but not chosen. A click on an item (SX_HIT_POPUP_ITEM) or
+ *        anywhere else closes it; so does closing the window.
+ * @param wm      The window manager.
+ * @param id      The window.
+ * @param items   The texts; valid while the menu is open.
+ * @param checked One per item: the current choice; NULL none.
+ * @param greyed  One per item: not there yet; NULL none.
+ * @param count   How many (at most SX_WM_POPUP_MAX are kept).
+ * @return 0, or -1 when there is no such window or items is NULL.
+ */
+int sx_wm_popup_open(SxWm *wm, int id, const char *const *items, const bool *checked,
+                     const bool *greyed, size_t count);
+
+/**
+ * @brief Close the window menu if it is open.
+ * @param wm The window manager.
+ */
+void sx_wm_popup_close(SxWm *wm);
+
+/**
+ * @brief The open window menu's rectangle; empty when none is open.
+ * @param wm The window manager.
+ * @return The rectangle.
+ */
+SxRect sx_wm_popup_rect(const SxWm *wm);
+
+/**
+ * @brief One row of the open window menu; empty when there is none.
+ * @param wm   The window manager.
+ * @param item Which, from 0.
+ * @return Its rectangle.
+ */
+SxRect sx_wm_popup_item_rect(const SxWm *wm, size_t item);
 
 /**
  * @brief Make a window a question box: centred over the window it belongs to, and moved with

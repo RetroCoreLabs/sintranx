@@ -173,6 +173,13 @@ and every later settings window use these controls from the start.
 - The on-screen keyboard window (the K box in a terminal's title bar) has no test that clicks it:
   the window manager's part and the console's part are unit tested, the clicks in main.c are not.
 - A VT100 window (an ssh line) has no on-screen keyboard: RetroTermWeb has only the TDV 2200's.
+- TDV 1200 in the console windows' Terminal menu, after VT100 (owner, 2026-12-09: "and also later
+  tdv 1200 when that is done"). Confirm the model with the owner first: the windows already are
+  TDV 2200 terminals (RetroTermWeb's TDV 2200, the model RetroTerm emulates). A TDV 1200 exists:
+  RetroTerm (C#) lists "TDV1200" as an emulator type (RetroTerm.Core TerminalControlCommands.cs,
+  ConfigurationManager.cs), and DDBTABLES-G06:VTM has types 110 "Tandberg TDV 1200/1 ND-NET" and
+  113 "Tandberg TDV 1200/1 ND-NOTIS". RetroTermWeb (the C terminal sintranx uses) has no TDV 1200;
+  it would be ported there from RetroTerm first, with its tests.
 
 ## Inspector: the debugger tool for SYSTEM (owner, 2026-12-02)
 
@@ -465,3 +472,13 @@ supports it. First an analysis of which emulator makes that capture easiest: nd1
 200B trace and guest trace) or C# RetroCore (where real D02 TCP/IP already ran,
 `Installation/Communication/TCP/RUNNING-TCPIP-ON-RETROCORE.md`, with its MON 200 trace). Queued
 after chat and the XMSG links.
+
+## The real ND-500 monitor (LOW PRIORITY; owner, 2026-12-09)
+
+- Support the real ND-500 monitor (ND-500:PROG / `ND name`) in
+  sintranx, as on real SINTRAN III. This needs the ND-100 side of the ND-500 link: MON 60B N500M and
+  the monitor's own calls (carve: NDInsight .../re/ND500-SYSTEM-MONITOR/). sintranx already runs :DOM
+  files directly on nd500x. sintranx is not an ND-100 with one to four ND-500/5000 CPUs attached: it
+  runs as many virtual ND-5000 CPUs as it needs, one per :DOM program. So the monitor support must not
+  load the swapper or microcode into emulated CPUs, and must not model the CPU-attach hardware. Only
+  the user-visible monitor commands and calls matter.

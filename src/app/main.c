@@ -78,6 +78,10 @@
 /* A TDV 2200 screen as rt_render draws it: 80 x 25 cells of 8 x 14 pixels at scale 1. */
 #define TERM_BASE_W    640
 #define TERM_BASE_H    350
+/* The most pixels a terminal's picture has: a VT100 is 24 rows of 10 scan lines drawn twice
+ * (rt_render_look: scale_y 2), 640 x 480. Shown in the same window area as a TDV 2200's
+ * 640 x 350, as both are the same screen size on the desk. */
+#define TERM_PIX_MAX_H 480
 /* The task manager: 80 x 25 characters of SDL's debug font, rows TASKS_ROW_PX apart (the font's
  * descenders reach its 8th pixel row, so rows 8 apart ran into each other), and a margin of
  * TASKS_MARGIN on every side. */
@@ -127,6 +131,8 @@ typedef struct
     RtPainter painter;
     uint32_t *pixels;
     SDL_Texture *texture;
+    int tex_w; /* the texture's size: rt_render_size of the model's screen (draw_terminal) */
+    int tex_h;
     RtVKeyboard keyboard; /* the on-screen keyboard's state for this terminal (SHIFT, CAPS) */
     int keyboard_window;  /* the window of its on-screen keyboard; 0: not open */
     SxKeyboardUser look;  /* this window's colours (has_colours, colours), from the user's
@@ -406,7 +412,7 @@ static Terminal *terminal_open(SxWm *wm, int number)
     t->number = number;
     t->con = sx_console_create(); /* a TDV 2200 (owner, 2026-12-03) */
     t->screen = SDL_calloc(1, sizeof *t->screen);
-    t->pixels = SDL_calloc((size_t)TERM_BASE_W * TERM_BASE_H, sizeof *t->pixels);
+    t->pixels = SDL_calloc((size_t)TERM_BASE_W * TERM_PIX_MAX_H, sizeof *t->pixels);
     const RtLanguage language = s_user_keys.has_language ? s_user_keys.language : s_language;
     t->keyboard.language = language;
     sx_console_set_language(t->con, language);
@@ -433,6 +439,7 @@ static Terminal *terminal_open(SxWm *wm, int number)
         return NULL;
     }
     (void)sx_wm_set_keyboard_box(wm, id, true); /* opens its on-screen keyboard */
+    (void)sx_wm_set_menu_box(wm, id, true);     /* its Terminal menu (terminal_menu_open) */
     t->session = sx_session_create(s_runner, t->con, login_user_name(), s_login); /* NULL: no runner */
     if (t->session != NULL)
     {
@@ -504,28 +511,43 @@ static void text(SDL_Renderer *r, int x, int y, const char *s)
  * the content rectangle. The cursor is shown in the front window only. */
 static void draw_terminal(SDL_Renderer *r, SxRect area, Terminal *t, bool front)
 {
-    if (t->texture == NULL)
-    {
-        t->texture = SDL_CreateTexture(r, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_STREAMING,
-                                       TERM_BASE_W, TERM_BASE_H);
-        if (t->texture == NULL)
-        {
-            fill(r, area, 0, 0, 0);
-            return;
-        }
-        (void)SDL_SetTextureScaleMode(t->texture, SDL_SCALEMODE_NEAREST);
-        SDL_memset(&t->painter, 0, sizeof t->painter); /* new pixels: draw everything */
-    }
     (void)sx_console_copy(t->con, t->screen);
     if (!front)
     {
         t->screen->state.cursor_visible = false; /* the copy only; the next copy sets it */
     }
-    /* Windows are TDV 2200 consoles: 640 x 350 at scale 1, the size of the pixels. */
-    RtLook look = rt_render_look(sx_console_model(t->con));
+    /* The picture's size is the model's: a TDV 2200 640 x 350, a VT100 640 x 480
+     * (rt_render_size); a switch of model (terminal_set_emulation) makes a new texture. */
+    RtLook look = rt_render_look(t->screen->model);
     sx_keyboard_user_look(&t->look, &look); /* the colours of KEYBOARD:SXCF, if it has some */
-    const RtSurface surface = {t->pixels, TERM_BASE_W, TERM_BASE_H, (size_t)TERM_BASE_W * 4u,
-                               RT_PIXEL_ARGB32};
+    int pw = 0;
+    int ph = 0;
+    rt_render_size(t->screen, &look, &pw, &ph);
+    if (pw <= 0 || ph <= 0 || pw > TERM_BASE_W || ph > TERM_PIX_MAX_H)
+    {
+        fill(r, area, 0, 0, 0);
+        return;
+    }
+    if (t->texture != NULL && (t->tex_w != pw || t->tex_h != ph))
+    {
+        SDL_DestroyTexture(t->texture);
+        t->texture = NULL;
+    }
+    if (t->texture == NULL)
+    {
+        t->texture =
+            SDL_CreateTexture(r, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_STREAMING, pw, ph);
+        if (t->texture == NULL)
+        {
+            fill(r, area, 0, 0, 0);
+            return;
+        }
+        t->tex_w = pw;
+        t->tex_h = ph;
+        (void)SDL_SetTextureScaleMode(t->texture, SDL_SCALEMODE_NEAREST);
+        SDL_memset(&t->painter, 0, sizeof t->painter); /* new pixels: draw everything */
+    }
+    const RtSurface surface = {t->pixels, pw, ph, (size_t)pw * 4u, RT_PIXEL_ARGB32};
     /* The text marked with the mouse is drawn inverted by rt_render (sx_console_selection). */
     RtSelection marked;
     sx_console_selection(t->con, &marked);
@@ -533,7 +555,7 @@ static void draw_terminal(SDL_Renderer *r, SxRect area, Terminal *t, bool front)
                            .now_ms = (uint32_t)SDL_GetTicks()};
     if (rt_render_paint(&t->painter, t->screen, &look, &surface, &paint) > 0)
     {
-        (void)SDL_UpdateTexture(t->texture, NULL, t->pixels, TERM_BASE_W * 4);
+        (void)SDL_UpdateTexture(t->texture, NULL, t->pixels, pw * 4);
     }
     const SDL_FRect dst = {(float)area.x, (float)area.y, (float)area.w, (float)area.h};
     (void)SDL_RenderTexture(r, t->texture, NULL, &dst);
@@ -673,6 +695,12 @@ static void draw_window(SDL_Renderer *r, const SxWindow *win, bool front)
         fill(r, box, 80, 80, 100);
         text(r, box.x + 3, box.y + 3, "K");
     }
+    box = sx_wm_box_rect(win, SX_HIT_WINDOW_MENU);
+    if (box.w > 0)
+    {
+        fill(r, box, 80, 80, 100);
+        text(r, box.x + 3, box.y + 3, "T"); /* the Terminal menu */
+    }
     if (win->kind == SX_CONTENT_TASKS)
     {
         draw_tasks(r, sx_wm_content_rect(win), win->scale);
@@ -696,6 +724,33 @@ static void draw_window(SDL_Renderer *r, const SxWindow *win, bool front)
                         win->frame.h - SX_WM_TITLE_H - (2 * SX_WM_BORDER)};
         fill(r, inner, 0, 0, 0); /* a maximised terminal is centred on black */
         draw_terminal(r, sx_wm_content_rect(win), (Terminal *)win->content, front);
+    }
+}
+
+/* The open window menu: a row per item, "*" before the current choice, greyed rows dim. */
+static void draw_popup(SDL_Renderer *r, const SxWm *wm)
+{
+    if (!wm->popup_open)
+    {
+        return;
+    }
+    fill(r, sx_wm_popup_rect(wm), 55, 55, 65);
+    for (size_t i = 0; i < wm->popup_count; i++)
+    {
+        const SxRect row = sx_wm_popup_item_rect(wm, i);
+        if (wm->popup_checked[i])
+        {
+            text(r, row.x + 6, row.y + 8, "*");
+        }
+        if (wm->popup_greyed[i])
+        {
+            SDL_SetRenderDrawColor(r, 130, 130, 140, 255);
+            SDL_RenderDebugText(r, (float)(row.x + 18), (float)(row.y + 8), wm->popup_items[i]);
+        }
+        else
+        {
+            text(r, row.x + 18, row.y + 8, wm->popup_items[i]);
+        }
     }
 }
 
@@ -785,6 +840,7 @@ static void draw_frame(SDL_Renderer *r, SxWm *wm, bool blink, bool pointer)
         }
     }
     draw_taskbar(r, wm);
+    draw_popup(r, wm);
     if (wm->locked)
     {
         /* a log-out waits: grey over everything but the windows it waits on */
@@ -894,8 +950,10 @@ typedef enum
     UI_MENU_OPEN,       /* a start menu row: name its label */
     UI_WINDOW_LIST,     /* the shown windows into out */
     UI_WINDOW_PLACE,    /* a window by its title (name): frame to place[0..3], x y w h */
-    UI_WINDOW_ACT       /* a desktop tool on a window (window_act): user the action, name the
+    UI_WINDOW_ACT,      /* a desktop tool on a window (window_act): user the action, name the
                          * window, answer the text, keys/key_count, place[] x y clicks button */
+    UI_EMULATION        /* a terminal's emulation: number the terminal, name the emulation
+                         * ("" or NULL: only tell which it is) */
 } UiKind;
 
 typedef struct UiRequest
@@ -2469,6 +2527,7 @@ static int window_place_from_mcp(SxWm *wm, const UiRequest *r)
 }
 
 static int menu_open_from_mcp(SxWm *wm, int *next_number, const UiRequest *r);
+static int emulation_from_mcp(SxWm *wm, const UiRequest *r);
 static void handle_event(const SDL_Event *ev, SxWm *wm, int *next_number);
 
 /* ---- the desktop tools on windows (MCP window_*; every action as the mouse and keys do it) */
@@ -2914,6 +2973,8 @@ static int ui_run_one(SxWm *wm, int *next_number, const UiRequest *r)
         return window_place_from_mcp(wm, r);
     case UI_WINDOW_ACT:
         return window_act_from_mcp(wm, next_number, r);
+    case UI_EMULATION:
+        return emulation_from_mcp(wm, r);
     default:
         return -1;
     }
@@ -3134,6 +3195,15 @@ static int host_menu_open(void *ctx, const char *row, char *out, size_t outn)
     return ui_send(&r);
 }
 
+static int host_terminal_emulation(void *ctx, int number, const char *emulation, char *out,
+                                   size_t outn)
+{
+    (void)ctx;
+    UiRequest r = {.kind = UI_EMULATION, .number = number, .name = emulation, .out = out,
+                   .outn = outn};
+    return ui_send(&r);
+}
+
 static int host_window_list(void *ctx, char *out, size_t outn)
 {
     (void)ctx;
@@ -3180,9 +3250,13 @@ static bool terminal_cell(const SxWindow *win, int x, int y, int *row, int *col)
         return false;
     }
     Terminal *t = win->content;
-    const int px = SDL_clamp((x - rc.x) * TERM_BASE_W / rc.w, 0, TERM_BASE_W - 1);
-    const int py = SDL_clamp((y - rc.y) * TERM_BASE_H / rc.h, 0, TERM_BASE_H - 1);
-    RtLook look = rt_render_look(sx_console_model(t->con));
+    if (t->tex_w <= 0 || t->tex_h <= 0)
+    {
+        return false; /* not drawn yet */
+    }
+    const int px = SDL_clamp((x - rc.x) * t->tex_w / rc.w, 0, t->tex_w - 1);
+    const int py = SDL_clamp((y - rc.y) * t->tex_h / rc.h, 0, t->tex_h - 1);
+    RtLook look = rt_render_look(t->screen->model);
     sx_keyboard_user_look(&t->look, &look);
     return rt_render_cell_at(t->screen, &look, px, py, row, col);
 }
@@ -3270,6 +3344,139 @@ static void terminal_release(SxWm *wm)
  * while a program runs, the bytes the TDV 2200 sends for it (ESCAPE, function keys, cursor
  * keys: rt_keys_tdv_host). A key that types a character comes as text; with CTRL no text
  * comes, so its control byte goes in here. */
+/* ---- a terminal window's emulation: its Terminal menu (owner, 2026-12-09) ----
+ * The window is the terminal on the line, so the window's choice decides what the screen does
+ * with the bytes and what the keys send. On SINTRAN III, SET-TERMINAL-TYPE only associates a
+ * type number with a terminal (ND-60.050 SET-TERMINAL-TYPE, "Associate a terminal type number
+ * with a terminal"); programs read it with MON 16B to know which codes to send. So a switch
+ * here also sets the window's type, the number of that terminal in the system's VTM list
+ * (DDBTABLES-G06:VTM: 103 "Tandberg TDV 2200/9S 25 ND-NOTIS", 6 "DEC VT100 (80 columns)").
+ * A SET-TERMINAL-TYPE typed later changes the number only, as on SINTRAN. */
+typedef struct
+{
+    const char *name; /* the menu row and the MCP name */
+    RtModel model;
+    int32_t type;     /* the SINTRAN terminal type it sets */
+} Emulation;
+
+static const Emulation EMULATIONS[] = {
+    {"TDV 2200", RT_MODEL_TDV2200, SX_WINDOW_TERMINAL_TYPE},
+    {"VT100", RT_MODEL_VT100, SX_VT100_TERMINAL_TYPE},
+};
+#define EMULATION_COUNT (sizeof EMULATIONS / sizeof EMULATIONS[0])
+
+/* The index in EMULATIONS of a terminal's model now. */
+static size_t emulation_of(const Terminal *t)
+{
+    const RtModel m = sx_console_model(t->con);
+    for (size_t i = 0; i < EMULATION_COUNT; i++)
+    {
+        if (EMULATIONS[i].model == m)
+        {
+            return i;
+        }
+    }
+    return 0;
+}
+
+/* Switch a terminal window to emulation i: the console's terminal and the session's type. The
+ * on-screen keyboard is a TDV 2200's (rt_vkeyboard.h): a VT100 window closes it. */
+static int terminal_set_emulation(SxWm *wm, Terminal *t, size_t i)
+{
+    if (t == NULL || i >= EMULATION_COUNT)
+    {
+        return -1;
+    }
+    if (sx_console_set_model(t->con, EMULATIONS[i].model) != 0)
+    {
+        return -1;
+    }
+    if (t->session != NULL)
+    {
+        (void)sx_session_set_terminal_type(s_runner, t->session, EMULATIONS[i].type);
+    }
+    if (EMULATIONS[i].model != RT_MODEL_TDV2200)
+    {
+        keyboard_orphan(wm, t);
+    }
+    for (size_t w = 0; w < wm->count; w++)
+    {
+        if (wm->windows[w].content == t)
+        {
+            /* the K box only on a TDV 2200 window: the keyboard there is a TDV 2200's */
+            (void)sx_wm_set_keyboard_box(wm, wm->windows[w].id,
+                                         EMULATIONS[i].model == RT_MODEL_TDV2200);
+        }
+    }
+    return 0;
+}
+
+/* The window's Terminal menu, opened under its menu box: the emulations, a mark on the one in
+ * use. */
+static void terminal_menu_toggle(SxWm *wm, int id)
+{
+    const SxWindow *win = sx_wm_find(wm, id);
+    if (win == NULL || win->kind != SX_CONTENT_TERMINAL)
+    {
+        return;
+    }
+    if (wm->popup_open && wm->popup_window == id)
+    {
+        sx_wm_popup_close(wm);
+        return;
+    }
+    static const char *rows[EMULATION_COUNT];
+    bool checked[EMULATION_COUNT];
+    const size_t now = emulation_of((const Terminal *)win->content);
+    for (size_t i = 0; i < EMULATION_COUNT; i++)
+    {
+        rows[i] = EMULATIONS[i].name;
+        checked[i] = (i == now);
+    }
+    (void)sx_wm_popup_open(wm, id, rows, checked, NULL, EMULATION_COUNT);
+}
+
+/* UI_EMULATION: the MCP tool terminal_emulation, what the menu does. */
+static int emulation_from_mcp(SxWm *wm, const UiRequest *r)
+{
+    Terminal *t = NULL;
+    for (size_t i = 0; i < wm->count && t == NULL; i++)
+    {
+        const SxWindow *w = &wm->windows[i];
+        if (w->kind == SX_CONTENT_TERMINAL && ((Terminal *)w->content)->number == r->number)
+        {
+            t = w->content;
+        }
+    }
+    if (t == NULL)
+    {
+        (void)snprintf(r->out, r->outn, "no terminal %d", r->number);
+        return -1;
+    }
+    if (r->name != NULL && r->name[0] != '\0')
+    {
+        size_t i = 0;
+        while (i < EMULATION_COUNT && SDL_strcasecmp(EMULATIONS[i].name, r->name) != 0)
+        {
+            i++;
+        }
+        if (i == EMULATION_COUNT)
+        {
+            (void)snprintf(r->out, r->outn, "no emulation %s: TDV 2200 or VT100", r->name);
+            return -1;
+        }
+        if (terminal_set_emulation(wm, t, i) != 0)
+        {
+            (void)snprintf(r->out, r->outn, "TERM %d: the switch failed", r->number);
+            return -1;
+        }
+    }
+    const size_t now = emulation_of(t);
+    (void)snprintf(r->out, r->outn, "TERM %d: %s, terminal type %d", r->number,
+                   EMULATIONS[now].name, (int)EMULATIONS[now].type);
+    return 0;
+}
+
 static void menu_sintran_help(SxWm *wm, int *next_number);
 
 static void terminal_key(SxWm *wm, const SDL_KeyboardEvent *k, int b)
@@ -3300,6 +3507,14 @@ static void terminal_key(SxWm *wm, const SDL_KeyboardEvent *k, int b)
         ((k->mod & SDL_KMOD_ALT) == 0) && k->key == SDLK_H)
     {
         menu_sintran_help(wm, NULL);
+        return;
+    }
+    /* Ctrl+Shift+T switches the window to the next emulation of its Terminal menu (TDV 2200,
+     * VT100); Ctrl+T alone stays the control byte 024. */
+    if (((k->mod & SDL_KMOD_CTRL) != 0) && ((k->mod & SDL_KMOD_SHIFT) != 0) &&
+        ((k->mod & SDL_KMOD_ALT) == 0) && k->key == SDLK_T)
+    {
+        (void)terminal_set_emulation(wm, t, (emulation_of(t) + 1) % EMULATION_COUNT);
         return;
     }
     /* Shift+PageUp / Shift+PageDown move the window's view through the lines that rolled off
@@ -4022,7 +4237,19 @@ static void keyboards_sync(SxWm *wm)
 static void mouse_down(SxWm *wm, int x, int y, int clicks, int *next_number)
 {
     SxHit hit = sx_wm_mouse_down(wm, x, y, clicks);
-    if (hit.kind == SX_HIT_MENU_ITEM && hit.item >= 0 && (size_t)hit.item < s_menu_count)
+    if (hit.kind == SX_HIT_WINDOW_MENU)
+    {
+        terminal_menu_toggle(wm, hit.window_id);
+    }
+    else if (hit.kind == SX_HIT_POPUP_ITEM)
+    {
+        const SxWindow *win = sx_wm_find(wm, hit.window_id);
+        if (hit.item >= 0 && win != NULL && win->kind == SX_CONTENT_TERMINAL)
+        {
+            (void)terminal_set_emulation(wm, (Terminal *)win->content, (size_t)hit.item);
+        }
+    }
+    else if (hit.kind == SX_HIT_MENU_ITEM && hit.item >= 0 && (size_t)hit.item < s_menu_count)
     {
         MENU[s_menu_rows[hit.item]].open(wm, next_number);
     }
@@ -4628,7 +4855,8 @@ int main(int argc, char *argv[])
                             .menu_open = host_menu_open,
                             .window_list = host_window_list,
                             .window_place = host_window_place,
-                            .window_act = host_window_act};
+                            .window_act = host_window_act,
+                            .terminal_emulation = host_terminal_emulation};
     s_ren = ren;
     sx_mcp_set_host(s_mcp, &host);
     if (s_mcp == NULL)

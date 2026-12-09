@@ -665,6 +665,47 @@ static void test_wm_keyboard_box(void)
     CHECK(sx_wm_set_keyboard_box(&g_wm, 999, true) == -1);
 }
 
+/* A window's menu box (the Terminal menu of a terminal window): left of the keyboard box. A
+ * click on it is SX_HIT_WINDOW_MENU; the menu it opens hangs under the box, an item per row; a
+ * greyed item hits as -1; any other click closes it. */
+static void test_wm_window_menu(void)
+{
+    sx_wm_init(&g_wm, 1600, 1000);
+    const int id = open_one("TERM 1");
+    CHECK(sx_wm_box_rect(sx_wm_find(&g_wm, id), SX_HIT_WINDOW_MENU).w == 0);
+    CHECK(sx_wm_set_keyboard_box(&g_wm, id, true) == 0);
+    CHECK(sx_wm_set_menu_box(&g_wm, id, true) == 0);
+    CHECK(sx_wm_set_menu_box(&g_wm, 999, true) == -1);
+    const SxRect mb = sx_wm_box_rect(sx_wm_find(&g_wm, id), SX_HIT_WINDOW_MENU);
+    const SxRect kb = sx_wm_box_rect(sx_wm_find(&g_wm, id), SX_HIT_KEYBOARD);
+    CHECK(mb.w == SX_WM_BOX && mb.x + mb.w < kb.x && mb.y == kb.y);
+    CHECK(sx_wm_mouse_down(&g_wm, mb.x + 2, mb.y + 2, 1).kind == SX_HIT_WINDOW_MENU);
+    CHECK(!g_wm.popup_open);
+    static const char *const items[] = {"TDV 2200", "VT100", "Later"};
+    const bool checked[] = {true, false, false};
+    const bool greyed[] = {false, false, true};
+    CHECK(sx_wm_popup_open(&g_wm, id, items, checked, greyed, 3) == 0);
+    CHECK(sx_wm_popup_open(&g_wm, 999, items, checked, greyed, 3) == -1);
+    CHECK(g_wm.popup_open && g_wm.popup_window == id && g_wm.popup_count == 3);
+    const SxRect pr = sx_wm_popup_rect(&g_wm);
+    CHECK(pr.y >= mb.y + mb.h && pr.h >= 3 * SX_WM_MENU_ITEM_H);
+    const SxRect r1 = sx_wm_popup_item_rect(&g_wm, 1);
+    SxHit h = sx_wm_hit(&g_wm, r1.x + 4, r1.y + 4);
+    CHECK(h.kind == SX_HIT_POPUP_ITEM && h.item == 1 && h.window_id == id);
+    const SxRect r2 = sx_wm_popup_item_rect(&g_wm, 2);
+    h = sx_wm_hit(&g_wm, r2.x + 4, r2.y + 4);
+    CHECK(h.kind == SX_HIT_POPUP_ITEM && h.item == -1); /* greyed: not chosen */
+    h = sx_wm_mouse_down(&g_wm, r1.x + 4, r1.y + 4, 1);
+    CHECK(h.kind == SX_HIT_POPUP_ITEM && h.item == 1);
+    CHECK(!g_wm.popup_open); /* a choice closes it */
+    CHECK(sx_wm_popup_open(&g_wm, id, items, checked, greyed, 3) == 0);
+    (void)sx_wm_mouse_down(&g_wm, 5, 900, 1); /* the desktop */
+    CHECK(!g_wm.popup_open);
+    CHECK(sx_wm_popup_open(&g_wm, id, items, checked, greyed, 3) == 0);
+    CHECK(sx_wm_close(&g_wm, id) == 0);
+    CHECK(!g_wm.popup_open); /* its window went */
+}
+
 /* A window of a program that changes the whole system (the Services tool) wears the system
  * band, as the system's question boxes do, but stays a window: not a box, not moved. A plain
  * window and a program's question box do not wear it. */
@@ -730,6 +771,7 @@ const TestCase wm_tests[] = {
     {"wm_system_band", test_wm_system_band},
     {"wm_no_focus", test_wm_no_focus},
     {"wm_keyboard_box", test_wm_keyboard_box},
+    {"wm_window_menu", test_wm_window_menu},
     {"wm_boxes", test_wm_boxes},
     {"wm_start_menu", test_wm_start_menu},
     {"wm_menu_line", test_wm_menu_line},
