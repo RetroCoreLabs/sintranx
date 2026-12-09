@@ -113,6 +113,15 @@ def lane2(corpus, out):
     os.replace(os.path.join(out, "run", "back"), os.path.join(exp, "files"))
 
 
+# The initial commands of the lane-2 pack (ND5000.IMG), in its order.
+LANE2_INITIAL_COMMANDS = (
+    "ENTER-DIRECTORY PACK-ONE DISC-75MB-1 0",
+    "SET-ERROR-DEVICE 1",
+    "BATCH",
+    "APPEND-BATCH 1 (SYSTEM)LOAD-MODE:BATC SYSTEM-OUTPUT-1",
+)
+
+
 def make_root(user, files):
     """A SINTRAN root of its own: USERS.JSON with SYSTEM and the corpus user, the start files."""
     root = tempfile.mkdtemp(prefix="bakcmp")
@@ -123,6 +132,12 @@ def make_root(user, files):
         json.dump({"users": users}, f)
     for entry in users:
         os.mkdir(os.path.join(root, entry["name"]))
+    # The lane-2 pack's initial commands, as LIST-INITIAL-COMMANDS prints them there (nd-lang
+    # docs/measurements/batch-and-initial-commands-lane2-2026-12-09.md); sintranx carries them out
+    # as SYSTEM at boot (src/services/initial_commands.h).
+    os.mkdir(os.path.join(root, "SINTRANX"))
+    with open(os.path.join(root, "SINTRANX", "initial-commands.txt"), "w", encoding="ascii") as f:
+        f.write("".join(line + "\n" for line in LANE2_INITIAL_COMMANDS))
     for name, text in files:
         owner, _, rest = name.partition("/")
         host = os.path.join(root, owner, rest.replace(":", "."))

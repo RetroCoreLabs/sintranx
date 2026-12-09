@@ -517,10 +517,16 @@ pass. What still differs, each a separate cause:
    (nd-lang `docs/measurements/batch-and-initial-commands-lane2-2026-12-09.md`): a bare BATCH alone gives
    `670  SYSTEM` (no job needed), a second gives `672`. ndmonlib 93c4663 has BATCH, SET-ERROR-DEVICE 1,
    GET-ERROR-DEVICE, LIST-INITIAL-COMMANDS and the system's initial-command list (`mon_batch.h`).
-   Left: sintranx keeping the initial commands (a root file beside `services/`; storage not decided),
-   carrying them out as SYSTEM at boot on the kernel thread, and `tools/bak_compare.py` writing the lane-2
-   pack's four lines into the test root. ENTER-DIRECTORY and APPEND-BATCH (running a job) are not built
-   and stop by name; what real SINTRAN does with a failing initial command is not measured.
+   FIXED 2026-12-09 for WHO-IS-ON: sintranx keeps the initial commands in the root's
+   `SINTRANX/initial-commands.txt` (beside `services/`; `services/initial_commands.c`, guide chapter 5),
+   gives them to ndmonlib's list at boot and carries out each as SYSTEM on the kernel thread, before
+   anyone logs in; `tools/bak_compare.py` writes the lane-2 pack's four lines into the test root.
+   SET-ERROR-DEVICE 1 and BATCH are carried out (batch process 1, `670  SYSTEM`); bak_third and
+   bak_sixth pass (unit test services initial_commands). Still open: ENTER-DIRECTORY and APPEND-BATCH
+   (running the job (SYSTEM)LOAD-MODE:BATC) are not built; each is refused at boot and the log names it
+   ("initial command 1 not carried out: ENTER-DIRECTORY ..."), and sintranx goes on with the next line.
+   What real SINTRAN does when an initial command fails is NOT measured; going on is sintranx's choice,
+   not a copy of SINTRAN.
 2. **Commands not carried out**: for RT/SYSTEM, who pass the class: LIST-RT-PROGRAMS, LIST-RT-ACCOUNT,
    LIST-INITIAL-COMMANDS, GET-ERROR-DEVICE, LIST-SERVERS print `not in sintranx yet`. (RT XYZ and
    LIST-RT-DESCRIPTION XYZ now give lane 2's `ILLEGAL PARAMETER`, ndmonlib 3af8dc9, and no longer differ.)

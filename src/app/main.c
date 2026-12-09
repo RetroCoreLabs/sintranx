@@ -28,6 +28,7 @@
 #include <stdlib.h>
 
 #include "files.h"
+#include "initial_commands.h"
 #include "service_file.h"
 #include "services_tool.h"
 #include "users_tool.h"
@@ -4103,6 +4104,12 @@ int main(int argc, char *argv[])
         SDL_Log("native programs cannot be started");
     }
     const SxSshHost ssh_host = {.runner = s_runner, .tasks = s_tasks, .logins = s_logins};
+    if (s_runner != NULL)
+    {
+        /* SINTRAN's initial commands, as SYSTEM, before anyone logs in (initial_commands.h);
+         * a line not carried out is named in the log. */
+        (void)sx_initial_commands_run(s_runner, NULL, NULL);
+    }
     s_services = sx_services_create(s_tasks);
     if (s_services == NULL)
     {

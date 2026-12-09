@@ -219,7 +219,7 @@ target_link_libraries(sxsession PUBLIC SDL3::SDL3-static PRIVATE house_warnings)
 
 add_library(sxservices STATIC services/services.c)
 # The service records (services/service_file.h): JSON files in SINTRANX/services, cJSON.
-add_library(sxservicefile STATIC services/service_file.c)
+add_library(sxservicefile STATIC services/service_file.c services/initial_commands.c)
 target_include_directories(sxservicefile PUBLIC services)
 target_link_libraries(sxservicefile PUBLIC sxservices sxrun sxconsole mon PRIVATE cjson_objects house_warnings)
 target_include_directories(sxservices PUBLIC services)

@@ -8,9 +8,20 @@
  * the GNU General Public License version 2 as published by the Free Software Foundation.
  * See the LICENSE file in the repository root.
  */
+#define _XOPEN_SOURCE 700 /* nftw, mkdtemp */
+#include <errno.h>
+#include <ftw.h>
+#include <stdint.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
+#include <sys/stat.h>
 
+#include "core.h"
+#include "initial_commands.h"
+#include "kernel.h"
+#include "mon_batch.h"
+#include "run.h"
 #include "services.h"
 #include "tasks.h"
 #include "test.h"
@@ -528,6 +539,93 @@ static void test_service_settings(void)
     sx_services_destroy(s);
 }
 
+/* ---- The initial commands at boot (initial_commands.h): the lane-2 pack's four lines ---- */
+
+typedef struct
+{
+    size_t count;
+    bool batch1;
+    bool batch2;
+    bool device_set;
+    uint16_t device;
+    char first[MON_INITIAL_LEN];
+} InitialSeen;
+
+/* On the kernel thread: what ndmonlib holds after the boot's initial commands. */
+static int initial_seen_call(void *arg)
+{
+    InitialSeen *v = arg;
+    v->count = mon_initial_commands_count();
+    v->batch1 = mon_batch_running(1);
+    v->batch2 = mon_batch_running(2);
+    v->device_set = mon_error_device_get(&v->device);
+    const char *first = mon_initial_commands_at(0);
+    (void)snprintf(v->first, sizeof v->first, "%s", (first != NULL) ? first : "");
+    return 0;
+}
+
+static int initial_remove(const char *path, const struct stat *st, int flag, struct FTW *ftw)
+{
+    (void)st;
+    (void)flag;
+    (void)ftw;
+    return remove(path);
+}
+
+static void test_initial_commands(void)
+{
+    char dir[32] = "/tmp/sxinitXXXXXX";
+    char path[128];
+    char why[512] = "";
+    CHECK(mkdtemp(dir) != NULL);
+    (void)snprintf(path, sizeof path, "%s/USERS.JSON", dir);
+    FILE *f = fopen(path, "w");
+    CHECK(f != NULL &&
+          fputs("{\"users\":[{\"name\":\"SYSTEM\",\"directory_index\":0,\"user_index\":0}]}\n", f) >=
+              0 &&
+          fclose(f) == 0);
+    (void)snprintf(path, sizeof path, "%s/SYSTEM", dir);
+    CHECK(mkdir(path, 0700) == 0);
+    SxKernel *k = sx_kernel_start();
+    CHECK(sx_core_start(k, dir) == 0);
+    SxRunner *r = sx_runner_create(k, dir, why, sizeof why);
+    CHECK(r != NULL);
+    size_t done = 99;
+    size_t total = 99;
+    /* No file: no initial commands, nothing carried out. */
+    CHECK(sx_initial_commands_run(r, &done, &total) == 0 && done == 0 && total == 0);
+    /* The lane-2 pack's list (LIST-INITIAL-COMMANDS, nd-lang
+     * docs/measurements/batch-and-initial-commands-lane2-2026-12-09.md), with CR LF ends. */
+    (void)snprintf(path, sizeof path, "%s/SINTRANX", dir);
+    /* sx_core_start makes it already (core.c, SINTRANX/settings). */
+    CHECK(mkdir(path, 0700) == 0 || errno == EEXIST);
+    (void)snprintf(path, sizeof path, "%s/%s", dir, SX_INITIAL_COMMANDS_FILE);
+    f = fopen(path, "w");
+    CHECK(f != NULL &&
+          fputs("ENTER-DIRECTORY PACK-ONE DISC-75MB-1 0\r\nSET-ERROR-DEVICE 1\r\n\r\nBATCH\r\n"
+                "APPEND-BATCH 1 (SYSTEM)LOAD-MODE:BATC SYSTEM-OUTPUT-1\r\n",
+                f) >= 0 &&
+          fclose(f) == 0);
+    CHECK(sx_initial_commands_run(r, &done, &total) == 0);
+    /* ENTER-DIRECTORY and APPEND-BATCH are not built: refused by name (BUGS S41). */
+    CHECK(total == 4 && done == 2);
+    InitialSeen seen;
+    memset(&seen, 0, sizeof seen);
+    int rc = -1;
+    CHECK(sx_kernel_call(k, initial_seen_call, &seen, &rc) == 0 && rc == 0);
+    CHECK(seen.count == 4 && strcmp(seen.first, "ENTER-DIRECTORY PACK-ONE DISC-75MB-1 0") == 0);
+    CHECK(seen.batch1 && !seen.batch2); /* batch process 1: WHO-IS-ON's 670 SYSTEM */
+    CHECK(seen.device_set && seen.device == 1u);
+    /* A line too long for ndmonlib's list: nothing carried out. */
+    f = fopen(path, "w");
+    CHECK(f != NULL && fprintf(f, "BATCH\n%0*d\n", MON_INITIAL_LEN, 0) > 0 && fclose(f) == 0);
+    CHECK(sx_initial_commands_run(r, &done, &total) == -1 && done == 0);
+    sx_runner_destroy(r);
+    CHECK(sx_core_stop(k) == 0);
+    sx_kernel_stop(k);
+    (void)nftw(dir, initial_remove, 8, FTW_DEPTH | FTW_PHYS);
+}
+
 const TestCase services_tests[] = {
     {"service_settings", test_service_settings},
     {"service_record", test_service_record},
@@ -540,5 +638,6 @@ const TestCase services_tests[] = {
     {"service_set", test_service_set},
     {"service_start_option", test_service_start_option},
     {"service_options", test_service_options},
+    {"initial_commands", test_initial_commands},
     {NULL, NULL},
 };
