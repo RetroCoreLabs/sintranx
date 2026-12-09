@@ -43,7 +43,6 @@
 #include "cliptext.h"
 #include "console.h"
 #include "shell.h"
-#include "batch.h"
 #include "admin.h"
 #include "core.h"
 #include "kernel.h"
@@ -3832,7 +3831,6 @@ static void subsystems_down(void)
     s_subsystems = NULL;
     sx_tad_destroy(sx_runner_tad(s_runner)); /* NULL runner or none: nothing */
     sx_runner_set_tad(s_runner, NULL);
-    sx_batch_stop(); /* the batch sessions use the runner */
     sx_runner_destroy(s_runner);
     s_runner = NULL;
 }
@@ -4933,12 +4931,6 @@ int main(int argc, char *argv[])
     const SxSshHost ssh_host = {.runner = s_runner, .tasks = s_tasks, .logins = s_logins};
     if (s_runner != NULL)
     {
-        /* The batch processes' hidden sessions first: an initial APPEND-BATCH (the start-up
-         * job, as on lane 2) is run by them (batch.h). */
-        if (sx_batch_start(s_runner) != 0)
-        {
-            SDL_Log("batch processes: not started; batch jobs are not run");
-        }
         /* SINTRAN's initial commands, as SYSTEM, before anyone logs in (initial_commands.h);
          * a line not carried out is named in the log. */
         (void)sx_initial_commands_run(s_runner, NULL, NULL);

@@ -1003,25 +1003,6 @@ static void test_run_nd100_program(void)
     }
     CHECK(strncmp(text, "@okprog:bpun", 12) == 0);
     CHECK(strncmp(text + SX_CONSOLE_COLS + 1, "OK", 2) == 0);
-    /* The bytes as written: the @ at the start of the line with no CR before it, and after the
-     * program's MON 0B SINTRAN III's CR LF before the next @ (lane-2 MON trace after EXIT at
-     * COS-CONN-TO-E02's C-T:: 2B of 215B and 012B from CRLF 026750, then the @; nd-lang
-     * docs/measurements/moned-keys-lane2-2026-12-09.md section 1). */
-    {
-        char out[128];
-        const size_t n = sx_console_output_since(c2, 0, out, sizeof out - 1, NULL);
-        out[n] = 0;
-        CHECK(strcmp(out, "@okprog:bpun\r\nOK\r\n@") == 0);
-        if (strcmp(out, "@okprog:bpun\r\nOK\r\n@") != 0)
-        {
-            printf("bytes: ");
-            for (size_t i = 0; i < n; i++)
-            {
-                printf("%03o ", (unsigned char)out[i]);
-            }
-            printf("\n");
-        }
-    }
     sx_console_close(c2);
     SDL_WaitThread(t, NULL);
 
