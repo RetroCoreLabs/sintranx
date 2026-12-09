@@ -666,6 +666,17 @@ static bool run_line(SxConsole *con, SxRunner *runner, SxSession *session, const
     case MON_COMMAND_EMPTY:
     case ANSWER_GONE:
         return false;
+    case MON_COMMAND_BINARY:
+        /* LOAD-BINARY, PLACE-BINARY, GOTO-USER: ndmonlib has read the file, printed SINTRAN III's
+         * texts and says which words go where and where to start (mon_command_binary). On lane 2
+         * they work in the terminal's one background memory, kept between commands (nd-lang
+         * docs/measurements/load-place-goto-2026-12-10.md); sintranx gives each run a fresh CPU,
+         * so there is nowhere to put the words yet. */
+        (void)snprintf(msg, sizeof msg,
+                       "%s: not done: the terminal's ND-100 memory kept between commands is not "
+                       "built in sintranx\r\n",
+                       name);
+        break;
     default:
         (void)snprintf(msg, sizeof msg, "%s: not done: ndmonlib answered %d\r\n", name, rc);
         break;
