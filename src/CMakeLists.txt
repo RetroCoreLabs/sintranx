@@ -78,7 +78,17 @@ add_subdirectory(${SX_NDMONLIB_DIR} ${CMAKE_CURRENT_BINARY_DIR}/external/ndmonli
 # ND100X_CPU_LOCAL: a CPU for each ND-100 program instead of one in the process.
 set(DEBUGGER_ENABLED OFF CACHE BOOL "" FORCE)
 set(ND100X_CPU_LOCAL ON CACHE BOOL "" FORCE)
-add_subdirectory(external/nd100x EXCLUDE_FROM_ALL)
+# SX_ND100X_DIR: the nd100x folder the build uses. The default is the pinned submodule. Another
+# folder (an export of one nd100x commit, or the working tree of an nd100x checkout) builds
+# sintranx against that nd100x without moving the pin, as SX_NDMONLIB_DIR does for ndmonlib.
+set(SX_ND100X_DIR "${CMAKE_CURRENT_SOURCE_DIR}/external/nd100x" CACHE PATH
+    "The nd100x source folder for the build (default: the pinned submodule)")
+get_filename_component(SX_ND100X_DIR "${SX_ND100X_DIR}" ABSOLUTE)
+if(NOT EXISTS "${SX_ND100X_DIR}/CMakeLists.txt")
+    message(FATAL_ERROR "SX_ND100X_DIR: no nd100x in ${SX_ND100X_DIR} (no CMakeLists.txt)")
+endif()
+message(STATUS "nd100x: ${SX_ND100X_DIR}")
+add_subdirectory(${SX_ND100X_DIR} ${CMAKE_CURRENT_BINARY_DIR}/external/nd100x EXCLUDE_FROM_ALL)
 
 # The ssh server (src/net, src/docs/ssh-server.md). A browser build has no listening sockets.
 option(SX_SSH "Build the ssh server (libssh and Mbed TLS from their submodules)" ON)
