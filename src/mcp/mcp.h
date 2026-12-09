@@ -67,6 +67,15 @@ typedef struct
      * out gets the frame it got, "x y w h", or why it was refused. */
     int (*window_place)(void *ctx, const char *title, int x, int y, int w, int h, char *out,
                         size_t outn);
+    /* window_act: the tools that use the desktop's windows as a person does (mouse and keys
+     * made into the events they give). action "list", "raise", "close", "type", "click" or
+     * "read"; window an id in digits or a title ("page": the log-in or change-password page;
+     * "" for type: the window with the keyboard); text what type types; keys key names typed
+     * after it; nums x, y (content pixels), clicks (1, 2) and button (1 left, 3 right) of a
+     * click. out gets the answer, or why it was refused. */
+    int (*window_act)(void *ctx, const char *action, const char *window, const char *text,
+                      const char *const *keys, size_t key_count, const int nums[4], char *out,
+                      size_t outn);
 } SxMcpHost;
 
 /**

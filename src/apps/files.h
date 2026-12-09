@@ -86,6 +86,13 @@ void sx_files_layout(SxRect content, SxRect *users, SxRect *files, SxRect *info)
  */
 void sx_files_click(SxFiles *f, SxRect content, int x, int y, int clicks, SxFilesAction *out);
 
+/**
+ * @brief The mouse wheel at x, y (desktop pixels) over the browser: the list under the point
+ *        scrolls 3 rows a step, steps above 0 towards its top (the wheel turned away from the
+ *        user), and stops at its first and last rows.
+ */
+void sx_files_wheel(SxFiles *f, SxRect content, int x, int y, int steps);
+
 /** @brief Draw the browser in its content rectangle. */
 void sx_files_draw(SDL_Renderer *r, const SxFiles *f, SxRect content);
 
@@ -95,5 +102,18 @@ const char *const *sx_files_info(const SxFiles *f, size_t *count);
 /** @brief The rows of the users and files lists, for tests. */
 const char *const *sx_files_user_rows(const SxFiles *f, size_t *count);
 const char *const *sx_files_file_rows(const SxFiles *f, size_t *count);
+
+/**
+ * @brief The browser as text, for the MCP tool window_read: "list Users", "list <user>" and
+ *        "panel Details", each followed by its rows indented. A list row gives the point a
+ *        click on it takes, x,y in the content rectangle ("-" when scrolled out of view), the
+ *        chosen row marked "> ".
+ * @param f The browser.
+ * @param content The browser window's content rectangle (desktop pixels).
+ * @param out Receives the text.
+ * @param n Room in out.
+ * @return Bytes written.
+ */
+size_t sx_files_read(const SxFiles *f, SxRect content, char *out, size_t n);
 
 #endif /* FILES_H */

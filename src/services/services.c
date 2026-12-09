@@ -18,7 +18,7 @@
 #include <SDL3/SDL.h>
 
 #define WHERE_MAX   24
-#define PROBLEM_MAX 192
+#define PROBLEM_MAX 512 /* the ssh server's refusal for a port below 1024 is 200 */
 
 _Static_assert(SX_SERVICES_MAX <= 32, "the ring search keeps the services seen in 32 bits");
 
@@ -499,11 +499,15 @@ static int start_one(SxServices *s, const char *name, char *why, size_t whyn)
     const SxServiceOps ops = v->ops;
     SDL_UnlockMutex(s->lock);
     char where[WHERE_MAX] = "";
-    const int rc = ops.start(ops.ctx, where, sizeof where, why, whyn);
+    /* The refusal into a buffer as big as the problem kept, not the caller's, so the service's
+     * problem is whole even when the caller's why is small. */
+    char refused[PROBLEM_MAX] = "";
+    const int rc = ops.start(ops.ctx, where, sizeof where, refused, sizeof refused);
+    (void)snprintf(why, whyn, "%s", refused);
     SDL_LockMutex(s->lock);
     v->state = (rc == 0) ? SX_SERVICE_RUNNING : SX_SERVICE_STOPPED;
     (void)snprintf(v->where, sizeof v->where, "%s", (rc == 0) ? where : "");
-    (void)snprintf(v->problem, sizeof v->problem, "%s", (rc == 0) ? "" : why);
+    (void)snprintf(v->problem, sizeof v->problem, "%s", (rc == 0) ? "" : refused);
     s->started += (rc == 0) ? 1u : 0u;
     show(s, v);
     SDL_UnlockMutex(s->lock);

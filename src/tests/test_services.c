@@ -32,6 +32,7 @@ typedef struct
     int starts;
     int stops;
     bool refuse;
+    const char *refuse_text; /* the refusal; NULL: "the port is taken" */
     size_t users;
     char text[64];
 } Fake;
@@ -41,7 +42,8 @@ static int fake_start(void *ctx, char *where, size_t wheren, char *why, size_t w
     Fake *f = ctx;
     if (f->refuse)
     {
-        (void)snprintf(why, whyn, "the port is taken");
+        (void)snprintf(why, whyn, "%s",
+                       (f->refuse_text != NULL) ? f->refuse_text : "the port is taken");
         return -1;
     }
     f->starts++;
@@ -179,6 +181,16 @@ static void test_service_stop_start(void)
     CHECK(sx_services_start(s, "SSH", "SYSTEM", why, sizeof why) == -1);
     CHECK(strstr(why, "the port is taken") != NULL);
     CHECK(sx_services_state(s, "SSH", &st) == 0 && st == SX_SERVICE_STOPPED);
+    /* The ssh server's longest refusal (net/ssh.c, a port below 1024) is kept whole: the end of
+     * it names the port to choose instead. */
+    a.refuse_text = "port 22 on 127.0.0.1 needs extra rights: on Linux a port below 1024 may only "
+                    "be opened by root or a program given the right to (CAP_NET_BIND_SERVICE); "
+                    "choose a port of 1024 or above, such as 2222";
+    char problem[1024] = "";
+    CHECK(sx_services_start(s, "SSH", "SYSTEM", why, sizeof why) == -1);
+    CHECK(sx_services_problem(s, "SSH", problem, sizeof problem) == 0 &&
+          strstr(problem, "such as 2222") != NULL);
+    a.refuse_text = NULL;
     a.refuse = false;
     CHECK(sx_services_start(s, "SSH", "SYSTEM", why, sizeof why) == 0 && a.starts == 2);
     CHECK(sx_services_stop_begin(s, "SSH", "SYSTEM", why, sizeof why) == 0);

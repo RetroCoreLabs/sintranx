@@ -150,6 +150,40 @@ class Sintranx:
         frame may come out smaller on one side. Returns the frame it got: "x y w h"."""
         return self.call("window_place", window=window, x=x, y=y, w=w, h=h)
 
+    def window_rows(self):
+        """The shown windows as (id, kind, state, title) tuples, front last; while the log-in or
+        change-password page covers the desktop it comes first, (0, "page", "focus", heading)."""
+        rows = []
+        for line in self.call("windows").splitlines():
+            wid, kind, state, title = line.split(" ", 3)
+            rows.append((int(wid), kind, state, title))
+        return rows
+
+    def raise_window(self, window):
+        """Bring a window (id or title) to the front."""
+        return self.call("window_raise", window=str(window))
+
+    def close_window(self, window):
+        """Close a window as its close box does; "page" cancels the change-password page."""
+        return self.call("window_close", window=str(window))
+
+    def type_into(self, window=None, text="", keys=None):
+        """Type text, then key names ("Return", "CTRL+S", ...), into a window (id, title or
+        "page"; None: the window with the keyboard)."""
+        args = {"text": text, "keys": keys or []}
+        if window is not None:
+            args["window"] = str(window)
+        return self.call("window_type", **args)
+
+    def click(self, window, x, y, clicks=1, button=1):
+        """Click at x, y of a window's content (desktop pixels for "page")."""
+        return self.call("window_click", window=str(window), x=x, y=y, clicks=clicks,
+                         button=button)
+
+    def read_window(self, window):
+        """What a window shows, as text (see the tool window_read)."""
+        return self.call("window_read", window=str(window))
+
     def quit(self):
         """End sintranx at once."""
         self.call("quit")

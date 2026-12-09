@@ -184,8 +184,69 @@ static void test_browser(void)
     (void)nftw(dir, remove_entry, 16, FTW_DEPTH | FTW_PHYS);
 }
 
+/* The mouse wheel scrolls the list it is over: with more files than rows, the files below the
+ * last shown row can be reached and clicked (before this, nothing scrolled the browser and only
+ * the first rows could ever be chosen). */
+static void test_wheel(void)
+{
+    char dir[] = "/tmp/sxfilXXXXXX";
+    CHECK(mkdtemp(dir) != NULL);
+    CHECK(write_users(dir) == 0);
+    SxKernel *k = sx_kernel_start();
+    CHECK(sx_core_start(k, dir) == 0);
+    char why[512] = "";
+    SxRunner *r = sx_runner_create(k, dir, why, sizeof why);
+    CHECK(r != NULL);
+    SxConsole *c = sx_console_create();
+    SxSession *s = sx_session_create(r, c, "GUEST", 0);
+    for (int i = 0; i < 30; i++)
+    {
+        char spec[32];
+        (void)snprintf(spec, sizeof spec, "SXF%02d:DATA,0", i);
+        CHECK(sx_session_command(r, s, "CREATE-FILE", spec, why, sizeof why) == 0);
+    }
+    SxFiles *f = sx_files_create(r, "GUEST", 0);
+    CHECK(f != NULL);
+    size_t n = 0;
+    const char *const *files = sx_files_file_rows(f, &n);
+    CHECK(n == 30);
+    const SxRect content = {0, 0, 960, 240};
+    SxRect ur;
+    SxRect fr;
+    SxRect ir;
+    sx_files_layout(content, &ur, &fr, &ir);
+    const int visible = sx_ui_list_visible(sx_ui_default_theme(), fr);
+    CHECK(visible > 0 && visible < 30);
+    int x = 0;
+    int y = 0;
+    row_point(fr, 0, &x, &y);
+    sx_files_wheel(f, content, x, y, -100); /* far down: stops at the last row */
+    row_point(fr, visible - 1, &x, &y);
+    SxFilesAction act;
+    sx_files_click(f, content, x, y, 1, &act);
+    size_t lines = 0;
+    const char *const *info = sx_files_info(f, &lines);
+    CHECK(has_line(info, lines, "(GUEST)SXF29:DATA"));
+    row_point(fr, 0, &x, &y);
+    sx_files_wheel(f, content, x, y, 100); /* back to the top */
+    sx_files_click(f, content, x, y, 1, &act);
+    info = sx_files_info(f, &lines);
+    CHECK(has_line(info, lines, "(GUEST)SXF00:DATA"));
+    (void)files;
+
+    sx_files_destroy(r, f);
+    sx_console_close(c);
+    sx_session_destroy(r, s);
+    sx_console_destroy(c);
+    sx_runner_destroy(r);
+    CHECK(sx_core_stop(k) == 0);
+    sx_kernel_stop(k);
+    (void)nftw(dir, remove_entry, 16, FTW_DEPTH | FTW_PHYS);
+}
+
 const TestCase files_tests[] = {
     {"ui_list_hit", test_list_hit},
     {"files_browser", test_browser},
+    {"files_wheel", test_wheel},
     {NULL, NULL},
 };

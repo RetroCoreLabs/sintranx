@@ -10,6 +10,7 @@
  */
 #include "wincall.h"
 
+#include <stdarg.h>
 #include <stdio.h>
 #include <string.h>
 
@@ -3593,4 +3594,146 @@ size_t sx_win_cut_texts(SxWinService *w, uint32_t window, char *out, size_t n)
     }
     SDL_UnlockMutex(w->lock);
     return found;
+}
+
+/* ---- a window's elements as text (the MCP tool window_read) ---- */
+
+/* Append to out at *at: printf-style; stops quietly when out is full. */
+static void read_put(char *out, size_t n, size_t *at, const char *fmt, ...)
+{
+    if (*at + 1u >= n)
+    {
+        return;
+    }
+    va_list ap;
+    va_start(ap, fmt);
+    const int k = vsnprintf(out + *at, n - *at, fmt, ap);
+    va_end(ap);
+    *at = (k < 0) ? *at : SDL_min(n - 1u, *at + (size_t)k);
+}
+
+/* Append ISO 8859-1 bytes as UTF-8, a control character as a dot, so the text is valid JSON
+ * text when the MCP server sends it. */
+static void read_latin1(char *out, size_t n, size_t *at, const uint8_t *text, size_t len)
+{
+    for (size_t i = 0; text != NULL && i < len && *at + 3u < n; i++)
+    {
+        const uint8_t c = text[i];
+        if (c >= 0x80u)
+        {
+            out[(*at)++] = (char)(0xC0u | (c >> 6));
+            out[(*at)++] = (char)(0x80u | (c & 0x3Fu));
+        }
+        else
+        {
+            out[(*at)++] = (c < 0x20u || c == 0x7Fu) ? '.' : (char)c;
+        }
+    }
+    out[*at] = '\0';
+}
+
+static const char *read_kind_name(ObjKind k)
+{
+    switch (k)
+    {
+    case OBJ_LABEL:
+        return "label";
+    case OBJ_BUTTON:
+        return "button";
+    case OBJ_CONTAINER:
+        return "container";
+    case OBJ_MENU_BAR:
+        return "menubar";
+    case OBJ_MENU:
+        return "menu";
+    case OBJ_MENU_ITEM:
+        return "item";
+    case OBJ_TEXT_AREA:
+        return "textarea";
+    case OBJ_TEXT_FIELD:
+        return "field";
+    case OBJ_LIST:
+        return "list";
+    case OBJ_DRAWING:
+        return "drawing";
+    default:
+        return "?";
+    }
+}
+
+size_t sx_win_read(SxWinService *w, uint32_t window, char *out, size_t n)
+{
+    size_t at = 0;
+    if (out == NULL || n == 0)
+    {
+        return 0;
+    }
+    out[0] = '\0';
+    if (w == NULL)
+    {
+        return 0;
+    }
+    SDL_LockMutex(w->lock);
+    const Obj *win = find_any(w, window);
+    if (win == NULL || win->kind != OBJ_WINDOW)
+    {
+        SDL_UnlockMutex(w->lock);
+        return 0;
+    }
+    read_put(out, n, &at, "window %dx%d\n", win->w, win->h);
+    for (size_t i = 1; i < OBJECTS; i++)
+    {
+        const Obj *o = &w->obj[i];
+        if (o->kind == OBJ_FREE || o->kind == OBJ_WINDOW || o->window != (window & SLOT_MASK) ||
+            o->kind == OBJ_CONTAINER || is_hidden(w, o))
+        {
+            continue;
+        }
+        if (is_menu_part(o))
+        {
+            /* Menus are drawn by the bar, not at a place of their own: text only. */
+            read_put(out, n, &at, "%s%s \"", read_kind_name(o->kind),
+                     is_disabled(w, o) ? " disabled" : "");
+        }
+        else
+        {
+            SxRect place;
+            SxRect shown;
+            place_of(w, o, &place, &shown);
+            read_put(out, n, &at, "%s %d,%d,%d,%d%s%s \"", read_kind_name(o->kind), place.x,
+                     place.y, place.w, place.h, is_disabled(w, o) ? " disabled" : "",
+                     ((win->keyboard & SLOT_MASK) == i) ? " keyboard" : "");
+        }
+        read_latin1(out, n, &at, o->text, o->text_len);
+        read_put(out, n, &at, "\"\n");
+        if (o->kind == OBJ_LIST && o->rows != NULL)
+        {
+            for (size_t r = 0; r < o->rows->count; r++)
+            {
+                read_put(out, n, &at, "  %s", ((int)r == o->rows->chosen) ? "> " : "  ");
+                read_latin1(out, n, &at, o->rows->rows[r].text, o->rows->rows[r].len);
+                read_put(out, n, &at, "\n");
+            }
+        }
+        if ((o->kind == OBJ_TEXT_AREA || o->kind == OBJ_TEXT_FIELD) && o->edit != NULL)
+        {
+            /* The text line by line; the caret as its byte offset. */
+            read_put(out, n, &at, "  caret %zu\n", o->edit->caret);
+            size_t from = 0;
+            while (from <= o->edit->len)
+            {
+                size_t end = from;
+                while (end < o->edit->len && o->edit->b[end] != '\n')
+                {
+                    end++;
+                }
+                read_put(out, n, &at, "  | ");
+                read_latin1(out, n, &at, o->edit->b + from, end - from);
+                read_put(out, n, &at, "\n");
+                from = end + 1u;
+            }
+        }
+    }
+    SDL_UnlockMutex(w->lock);
+    return at;
 }

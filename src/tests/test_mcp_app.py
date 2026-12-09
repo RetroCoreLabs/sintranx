@@ -580,6 +580,138 @@ def placing():
     return bad
 
 
+def png_rows(path):
+    """A PNG file SDL_SavePNG wrote (8-bit RGB or RGBA, not interlaced) as rows of (r, g, b)."""
+    import struct
+    import zlib
+    with open(path, "rb") as f:
+        data = f.read()
+    at, idat, width, height, kind = 8, b"", 0, 0, 0
+    while at < len(data):
+        n, tag = struct.unpack(">I4s", data[at:at + 8])
+        body = data[at + 8:at + 8 + n]
+        if tag == b"IHDR":
+            width, height, depth, kind = struct.unpack(">IIBB", body[:10])
+            if depth != 8 or kind not in (2, 6):
+                raise ValueError(f"PNG depth {depth} kind {kind}")
+        elif tag == b"IDAT":
+            idat += body
+        at += 12 + n
+    bpp = 3 if kind == 2 else 4
+    raw = zlib.decompress(idat)
+    stride = width * bpp
+    rows, prev = [], bytearray(stride)
+    for y in range(height):
+        f, line = raw[y * (stride + 1)], bytearray(raw[y * (stride + 1) + 1:(y + 1) * (stride + 1)])
+        for i in range(stride):
+            a = line[i - bpp] if i >= bpp else 0
+            b = prev[i]
+            c = prev[i - bpp] if i >= bpp else 0
+            if f == 1:
+                line[i] = (line[i] + a) & 255
+            elif f == 2:
+                line[i] = (line[i] + b) & 255
+            elif f == 3:
+                line[i] = (line[i] + ((a + b) >> 1)) & 255
+            elif f == 4:
+                pa, pb, pc = abs(b - c), abs(a - c), abs(a + b - 2 * c)
+                line[i] = (line[i] + (a if pa <= pb and pa <= pc else b if pb <= pc else c)) & 255
+        rows.append([tuple(line[x * bpp:x * bpp + 3]) for x in range(width)])
+        prev = line
+    return rows
+
+
+def text_runs(rows, colour, top):
+    """How many separate bands of scanlines (from row top down) hold a pixel of colour."""
+    runs, inside = 0, False
+    for row in rows[top:]:
+        has = colour in row
+        runs += 1 if has and not inside else 0
+        inside = has
+    return runs
+
+
+def desktop_tools():
+    """The window tools (windows, window_raise, window_close, window_type, window_click,
+    window_scroll, window_read) and the one-window screenshot, used as a person uses the desktop:
+    the change-password page is reachable and cancelled through them; window_place brings the
+    window to the front; the task manager's rows have space between them; a covered window's own
+    picture shows that window."""
+    bad = []
+
+    def check(ok, what):
+        if not ok:
+            bad.append(what)
+
+    root = make_root()
+    for i in range(40):
+        open(os.path.join(root, "SYSTEM", f"F{i:02d}.DATA"), "wb").close()
+    proc, sx = start(root, "--user", "SYSTEM")
+    try:
+        for tool in ("windows", "window_raise", "window_close", "window_type", "window_click",
+                     "window_scroll", "window_read"):
+            check(tool in sx.tools(), f"tool {tool} missing")
+        sx.menu_open("Task manager")
+        rows = sx.window_rows()
+        kinds = {title: (kind, state) for _, kind, state, title in rows}
+        check(kinds.get("TERM 1") == ("terminal", "back"), f"windows: {rows}")
+        check(kinds.get("Task manager") == ("tasks", "focus"), f"windows: {rows}")
+        # window_raise: TERM 1 to the front with the keyboard; typing goes there.
+        check(sx.raise_window("TERM 1").endswith("focus"), "window_raise TERM 1")
+        check(sx.window_rows()[-1][3] == "TERM 1", f"after raise: {sx.window_rows()}")
+        sx.waitfor(1, "@", 10000)
+        sx.type_into(None, "who-is-on", ["Return"])
+        sx.waitfor(1, "===>", 10000)
+        check("@who-is-on" in sx.read_window("TERM 1"), "typed line not on TERM 1")
+        # window_place raises the window it places (it did not).
+        sx.place("Task manager", 0, 0, 900, 500)
+        check(sx.window_rows()[-1][3] == "Task manager", f"after place: {sx.window_rows()}")
+        # A covered window's own picture is that window: TERM 1 over the task manager, the
+        # task manager's picture still has its text colour, and it has no terminal green.
+        sx.place("TERM 1", 0, 0, 1000, 700)
+        shot = os.path.join(root, "tm.png")
+        sx.screenshot(shot, window="Task manager")
+        pic = png_rows(shot)
+        check(any((210, 210, 210) in r for r in pic), "covered task manager drawn without its text")
+        # The task manager's text rows have space between them: every row that has text is a
+        # band of its own in the picture (8-pixel rows ran into each other).
+        listed = [r for r in sx.read_window("Task manager").split("\n") if r.strip()]
+        bands = text_runs(pic, (210, 210, 210), 30)
+        check(bands >= len(listed), f"task manager: {len(listed)} text rows drawn as {bands} bands")
+        # The file browser: the wheel scrolls; a double click on a text file opens the editor.
+        sx.menu_open("File browser")
+        files = next(t for _, k, _, t in sx.window_rows() if k == "files")
+        text = sx.read_window(files)
+        check("> " in text and "list Users" in text, "file browser read:\n" + text)
+        sx.call("window_scroll", window=files, x=434, y=100, steps=-100)
+        last = [l for l in sx.read_window(files).split("\n") if "F39:DATA" in l]
+        check(last and not last[0].strip().startswith("-"), "F39:DATA not in view after the wheel")
+        # The change-password page: listed first, read, typed into, cancelled by window_close.
+        sx.menu_open("Change password")
+        rows = sx.window_rows()
+        check(rows[0][:3] == (0, "page", "focus"), f"page not listed: {rows}")
+        check(refused(sx.raise_window, "TERM 1") is not None, "a window raised under the page")
+        sx.type_into("page", "OLDWORD")
+        page = sx.read_window("page")
+        check("Old: *******" in page and "Cancel" in page, "page read:\n" + page)
+        check("OLDWORD" not in page, "a secret field shown in clear")
+        check(sx.close_window("page") == "closed", "window_close page")
+        check(sx.window_rows()[0][1] != "page", f"page still shown: {sx.window_rows()}")
+        # window_close on the task manager closes it; an unknown window is refused.
+        check(sx.close_window("Task manager") == "closed", "window_close Task manager")
+        check(all(t != "Task manager" for _, _, _, t in sx.window_rows()), "task manager stays")
+        check(refused(sx.read_window, "No such window") is not None, "unknown window read")
+        check(refused(sx.type_into, None, "", ["NoSuchKey"]) is not None, "a bad key name taken")
+        sx.quit()
+        check(ends(proc) == 0, f"exit code {proc.returncode}")
+    finally:
+        proc.kill()
+        proc.wait()
+    for what in bad:
+        print("desktop_tools: " + what)
+    return len(bad)
+
+
 def desktop_size():
     """--size WIDTHxHEIGHT: the desktop starts that size (the scene pictures are 1920 x 1080);
     a size that is not two numbers with an x between is refused before anything starts."""
@@ -789,6 +921,7 @@ def main():
     failures += keys_tools()
     failures += pictures()
     failures += placing()
+    failures += desktop_tools()
     failures += desktop_size()
     failures += admin_rows_refused()
     failures += silent_about_passwords(os.path.dirname(os.path.abspath(sys.argv[2])))

@@ -389,3 +389,95 @@ const char *const *sx_files_file_rows(const SxFiles *f, size_t *count)
     *count = (f != NULL) ? f->file_count : 0;
     return (f != NULL) ? f->file_rows : NULL;
 }
+
+/* One list of the browser as text for sx_files_read: its title, then every row with the point
+ * a click on it takes (content pixels), the chosen one marked "> ". Rows scrolled out of view
+ * have no point ("-"). */
+static size_t read_list(char *out, size_t n, size_t at, SxRect content, SxRect area,
+                        const char *title, const char *const *rows, size_t count, int chosen,
+                        int scroll)
+{
+    const SxTheme *t = sx_ui_default_theme();
+    const int rh = sx_ui_row_h(t);
+    const int visible = sx_ui_list_visible(t, area);
+    int k = snprintf(out + at, n - at, "list %s\n", title);
+    at = (k > 0) ? SDL_min(n - 1u, at + (size_t)k) : at;
+    for (size_t i = 0; i < count && at + 1u < n; i++)
+    {
+        const int shown = (int)i - scroll;
+        char where[32] = "-";
+        if (shown >= 0 && shown < visible)
+        {
+            (void)snprintf(where, sizeof where, "%d,%d", area.x - content.x + (area.w / 2),
+                           area.y - content.y + rh + (shown * rh) + (rh / 2));
+        }
+        k = snprintf(out + at, n - at, "  %s%s %s\n", ((int)i == chosen) ? "> " : "  ", where,
+                     rows[i]);
+        at = (k > 0) ? SDL_min(n - 1u, at + (size_t)k) : at;
+    }
+    return at;
+}
+
+size_t sx_files_read(const SxFiles *f, SxRect content, char *out, size_t n)
+{
+    if (out == NULL || n == 0)
+    {
+        return 0;
+    }
+    out[0] = '\0';
+    if (f == NULL)
+    {
+        return 0;
+    }
+    SxRect ur;
+    SxRect fr;
+    SxRect ir;
+    sx_files_layout(content, &ur, &fr, &ir);
+    size_t at = read_list(out, n, 0, content, ur, "Users", f->user_rows, f->user_count,
+                          f->user_sel, f->user_scroll);
+    at = read_list(out, n, at, content, fr, (f->user_sel >= 0) ? f->users[f->user_sel] : "Files",
+                   f->file_rows, f->file_count, f->file_sel, f->file_scroll);
+    if (f->file_count == 0 && at + 1u < n)
+    {
+        const int k = snprintf(out + at, n - at, "  (%s)\n",
+                               (f->user_sel < 0) ? "choose a user" : f->files_note);
+        at = (k > 0) ? SDL_min(n - 1u, at + (size_t)k) : at;
+    }
+    int k = snprintf(out + at, n - at, "panel Details\n");
+    at = (k > 0) ? SDL_min(n - 1u, at + (size_t)k) : at;
+    for (size_t i = 0; i < f->info_count && at + 1u < n; i++)
+    {
+        k = snprintf(out + at, n - at, "  %s\n", f->info_rows[i]);
+        at = (k > 0) ? SDL_min(n - 1u, at + (size_t)k) : at;
+    }
+    return at;
+}
+
+/* A list's first shown row after the wheel: 3 rows a step, kept between the top and the row
+ * that shows the last one at the bottom. */
+static int wheel_scroll(SxRect area, int scroll, size_t count, int steps)
+{
+    const int visible = sx_ui_list_visible(sx_ui_default_theme(), area);
+    const int last = SDL_max(0, (int)count - visible);
+    return SDL_clamp(scroll - (steps * 3), 0, last);
+}
+
+void sx_files_wheel(SxFiles *f, SxRect content, int x, int y, int steps)
+{
+    if (f == NULL || steps == 0)
+    {
+        return;
+    }
+    SxRect ur;
+    SxRect fr;
+    SxRect ir;
+    sx_files_layout(content, &ur, &fr, &ir);
+    if (x >= ur.x && x < ur.x + ur.w && y >= ur.y && y < ur.y + ur.h)
+    {
+        f->user_scroll = wheel_scroll(ur, f->user_scroll, f->user_count, steps);
+    }
+    else if (x >= fr.x && x < fr.x + fr.w && y >= fr.y && y < fr.y + fr.h)
+    {
+        f->file_scroll = wheel_scroll(fr, f->file_scroll, f->file_count, steps);
+    }
+}

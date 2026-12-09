@@ -382,6 +382,49 @@ static const ToolInfo TOOLS[] = {
      "{\"type\":\"object\",\"properties\":{\"window\":{\"type\":\"string\"},"
      "\"x\":{\"type\":\"integer\"},\"y\":{\"type\":\"integer\"},\"w\":{\"type\":\"integer\"},"
      "\"h\":{\"type\":\"integer\"}},\"required\":[\"window\",\"x\",\"y\",\"w\",\"h\"]}"},
+    {"windows",
+     "The desktop's shown windows, one a line, front last: id, kind (terminal, tasks, files, "
+     "program, keyboard), state (focus: it has the keyboard; back; minimized), title. While the "
+     "log-in or change-password page covers the desktop it is the first line, id 0, kind page, "
+     "with its heading; it then has the keyboard and the other tools act only on it.",
+     "{\"type\":\"object\",\"properties\":{}}"},
+    {"window_raise", "Bring a window (id or title) to the front, also from minimised; it gets "
+     "the keyboard unless it never takes it. Says the id and whether it has the keyboard.",
+     "{\"type\":\"object\",\"properties\":{\"window\":{\"type\":\"string\"}},"
+     "\"required\":[\"window\"]}"},
+    {"window_close", "Close a window (id or title) as its close box does: a program's window "
+     "gets a CLOSE event and its program decides (it may ask first: answer \"asked\"), others "
+     "close (\"closed\"). window \"page\" cancels the change-password page.",
+     "{\"type\":\"object\",\"properties\":{\"window\":{\"type\":\"string\"}},"
+     "\"required\":[\"window\"]}"},
+    {"window_type",
+     "Type into a window as the keyboard does: text first (characters), then keys, each a key "
+     "name with modifiers (Return, Escape, Tab, Backspace, Delete, Up, Down, Left, Right, Home, "
+     "End, PageUp, PageDown, F1, CTRL+S, SHIFT+Tab ...). window: id, title or \"page\"; it is "
+     "brought to the front first. No window: the one that has the keyboard.",
+     "{\"type\":\"object\",\"properties\":{\"window\":{\"type\":\"string\"},"
+     "\"text\":{\"type\":\"string\"},\"keys\":{\"type\":\"array\",\"items\":{\"type\":\"string\"}}}}"},
+    {"window_click",
+     "Click in a window as the mouse does: x, y in its content (window_read gives the places), "
+     "the window brought to the front first; clicks 2 a double click; button 3 the right "
+     "button. For window \"page\" x, y are desktop pixels.",
+     "{\"type\":\"object\",\"properties\":{\"window\":{\"type\":\"string\"},"
+     "\"x\":{\"type\":\"integer\"},\"y\":{\"type\":\"integer\"},\"clicks\":{\"type\":\"integer\"},"
+     "\"button\":{\"type\":\"integer\"}},\"required\":[\"window\",\"x\",\"y\"]}"},
+    {"window_scroll",
+     "Turn the mouse wheel over x, y of a window's content: steps above 0 away from the user "
+     "(towards the top of a list or text), below 0 towards the user.",
+     "{\"type\":\"object\",\"properties\":{\"window\":{\"type\":\"string\"},"
+     "\"x\":{\"type\":\"integer\"},\"y\":{\"type\":\"integer\"},\"steps\":{\"type\":\"integer\"}},"
+     "\"required\":[\"window\",\"x\",\"y\",\"steps\"]}"},
+    {"window_read",
+     "What a window shows, as text. A terminal or the task manager: its 25 rows. The file "
+     "browser: its lists with the click point of every row, the chosen one marked \"> \", and "
+     "the details. A program's window (editor, services, users, ...): one line an element, "
+     "`kind x,y,w,h \"text\"`, list rows and text lines under it. The page: fields (secret ones "
+     "as stars), buttons with their click points, error.",
+     "{\"type\":\"object\",\"properties\":{\"window\":{\"type\":\"string\"}},"
+     "\"required\":[\"window\"]}"},
     {"quit", "End sintranx at once.", "{\"type\":\"object\",\"properties\":{}}"},
 };
 
@@ -957,6 +1000,53 @@ static cJSON *tool_picture(SxMcp *m, const char *n, const cJSON *args)
     return text_result(text, rc != 0);
 }
 
+/* The window tools (windows, window_*): done by the program on its UI thread (window_act). */
+static cJSON *tool_window(SxMcp *m, const char *n, const cJSON *args)
+{
+    SDL_LockMutex(m->lock);
+    const SxMcpHost host = m->host;
+    SDL_UnlockMutex(m->lock);
+    static char text[65536]; /* tool calls run one at a time (call_lock) */
+    (void)snprintf(text, sizeof text, "%s is not available", n);
+    const char *action = (strcmp(n, "windows") == 0) ? "list" : n + 7; /* after "window_" */
+    const char *keys[64];
+    size_t key_count = 0;
+    const cJSON *list = cJSON_GetObjectItemCaseSensitive(args, "keys");
+    const cJSON *k = NULL;
+    cJSON_ArrayForEach(k, list)
+    {
+        if (!cJSON_IsString(k) || key_count >= sizeof keys / sizeof keys[0])
+        {
+            return text_result("window_type: keys must be at most 64 key names", true);
+        }
+        keys[key_count++] = k->valuestring;
+    }
+    /* click: x, y, clicks, button; scroll: x, y, steps */
+    const bool scroll = strcmp(action, "scroll") == 0;
+    const char *const names[4] = {"x", "y", scroll ? "steps" : "clicks", "button"};
+    int nums[4] = {0, 0, 1, 1};
+    for (size_t i = 0; i < 4u; i++)
+    {
+        const cJSON *a = cJSON_GetObjectItemCaseSensitive(args, names[i]);
+        if (cJSON_IsNumber(a))
+        {
+            nums[i] = a->valueint;
+        }
+        else if ((i < 2u && (scroll || strcmp(action, "click") == 0)) || (i == 2u && scroll))
+        {
+            (void)snprintf(text, sizeof text, "%s: x, y%s are needed", n,
+                           scroll ? " and steps" : "");
+            return text_result(text, true);
+        }
+    }
+    const int rc = (host.window_act != NULL)
+                       ? host.window_act(host.ctx, action, string_arg(args, "window"),
+                                         string_arg(args, "text"), keys, key_count, nums, text,
+                                         sizeof text)
+                       : -1;
+    return text_result(text, rc != 0);
+}
+
 /* The VM manager's tools: done by the program (SxMcpHost.vm), which calls sx_vm_act. */
 static cJSON *tool_vm(SxMcp *m, const char *n, const cJSON *args)
 {
@@ -1017,6 +1107,13 @@ static cJSON *call_tool(SxMcp *m, const cJSON *params)
              strcmp(n, "window_list") == 0 || strcmp(n, "window_place") == 0)
     {
         res = tool_picture(m, n, args);
+    }
+    else if (strcmp(n, "windows") == 0 || strcmp(n, "window_raise") == 0 ||
+             strcmp(n, "window_close") == 0 || strcmp(n, "window_type") == 0 ||
+             strcmp(n, "window_click") == 0 || strcmp(n, "window_read") == 0 ||
+             strcmp(n, "window_scroll") == 0)
+    {
+        res = tool_window(m, n, args);
     }
     else if (strcmp(n, "mon_log") == 0)
     {

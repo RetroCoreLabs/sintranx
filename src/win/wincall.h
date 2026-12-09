@@ -732,4 +732,19 @@ size_t sx_win_count(SxWinService *w);
  */
 size_t sx_win_cut_texts(SxWinService *w, uint32_t window, char *out, size_t n);
 
+/**
+ * @brief A window's shown elements as text, for the MCP tool window_read: a first line
+ *        "window WxH", then one line an element in the order they were made:
+ *        `kind x,y,w,h [disabled] [keyboard] "text"` (x, y in the window's content; menu
+ *        parts have no place, they are drawn by the menu bar). A list's rows follow, each
+ *        indented, the chosen one marked "> "; a text area's or field's "caret N" and its lines,
+ *        each after "  | ". Text is UTF-8, control characters as dots.
+ * @param w The service.
+ * @param window The window's handle.
+ * @param out Receives the text (cut where it is full).
+ * @param n Room in out.
+ * @return Bytes written; 0 when there is no such window.
+ */
+size_t sx_win_read(SxWinService *w, uint32_t window, char *out, size_t n);
+
 #endif /* WINCALL_H */

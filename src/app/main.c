@@ -25,6 +25,7 @@
 #include <mon_log.h>
 #include <signal.h>
 #include <stdint.h>
+#include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
 
@@ -76,9 +77,13 @@
 /* A TDV 2200 screen as rt_render draws it: 80 x 25 cells of 8 x 14 pixels at scale 1. */
 #define TERM_BASE_W    640
 #define TERM_BASE_H    350
-/* The task manager: 80 x 25 characters of SDL's debug font. */
-#define TASKS_BASE_W   (SX_CONSOLE_COLS * FONT_PX)
-#define TASKS_BASE_H   (SX_CONSOLE_ROWS * FONT_PX)
+/* The task manager: 80 x 25 characters of SDL's debug font, rows TASKS_ROW_PX apart (the font's
+ * descenders reach its 8th pixel row, so rows 8 apart ran into each other), and a margin of
+ * TASKS_MARGIN on every side. */
+#define TASKS_ROW_PX   10
+#define TASKS_MARGIN   4
+#define TASKS_BASE_W   ((SX_CONSOLE_COLS * FONT_PX) + (2 * TASKS_MARGIN))
+#define TASKS_BASE_H   ((SX_CONSOLE_ROWS * TASKS_ROW_PX) + (2 * TASKS_MARGIN))
 #define FILES_BASE_W   960 /* the file browser's contents at scale 1, pixels */
 #define FILES_BASE_H   480
 #define TERM_DEF_SCALE 2.0f /* the default font size: 16 x 16 pixel cells */
@@ -542,14 +547,14 @@ static void draw_tasks(SDL_Renderer *r, SxRect area, float scale)
     SDL_SetRenderScale(r, scale, scale);
     SDL_SetRenderDrawColor(r, 210, 210, 210, 255);
     /* Half a character of margin left and top, so the text does not touch the window's edge. */
-    const float ox = ((float)area.x / scale) + 4.0f;
-    const float oy = ((float)area.y / scale) + 4.0f;
+    const float ox = ((float)area.x / scale) + (float)TASKS_MARGIN;
+    const float oy = ((float)area.y / scale) + (float)TASKS_MARGIN;
     char line[SX_CONSOLE_COLS + 1];
     for (int row = 0; row < SX_CONSOLE_ROWS; row++)
     {
         SDL_memcpy(line, grid[row], SX_CONSOLE_COLS);
         line[SX_CONSOLE_COLS] = '\0';
-        SDL_RenderDebugText(r, ox, oy + (float)(row * 8), line);
+        SDL_RenderDebugText(r, ox, oy + (float)(row * TASKS_ROW_PX), line);
     }
     SDL_SetRenderScale(r, 1.0f, 1.0f);
 }
@@ -887,7 +892,9 @@ typedef enum
     UI_SCREENSHOT,      /* a picture: name the PNG file's path, answer the window title or "" */
     UI_MENU_OPEN,       /* a start menu row: name its label */
     UI_WINDOW_LIST,     /* the shown windows into out */
-    UI_WINDOW_PLACE     /* a window by its title (name): frame to place[0..3], x y w h */
+    UI_WINDOW_PLACE,    /* a window by its title (name): frame to place[0..3], x y w h */
+    UI_WINDOW_ACT       /* a desktop tool on a window (window_act): user the action, name the
+                         * window, answer the text, keys/key_count, place[] x y clicks button */
 } UiKind;
 
 typedef struct UiRequest
@@ -899,6 +906,8 @@ typedef struct UiRequest
     const char *name;   /* UI_SERVICE: the service */
     const char *answer; /* UI_SERVICE: "stop", "cancel", "" none */
     int place[4];     /* UI_WINDOW_PLACE: x, y, w, h of the frame, desktop pixels */
+    const char *const *keys; /* UI_WINDOW_ACT: key names, sent after the text */
+    size_t key_count;
     char *out;        /* gets the answer, or why it was refused; NULL: none */
     size_t outn;
     int result;
@@ -2315,6 +2324,30 @@ static int service_from_mcp(const UiRequest *r)
 }
 
 /* The renderer the desktop is drawn with: the picture tool draws a frame of its own into it. */
+/* A shown window as the MCP tools name it: its id in digits, otherwise its title (the one in
+ * front, when several have that title). NULL when no shown window is that. UI thread. */
+static SxWindow *window_by_spec(SxWm *wm, const char *spec)
+{
+    if (spec == NULL || spec[0] == '\0')
+    {
+        return NULL;
+    }
+    char *end = NULL;
+    const long id = SDL_strtol(spec, &end, 10);
+    const bool by_id = end != spec && *end == '\0';
+    SxWindow *found = NULL;
+    for (size_t i = 0; i < wm->count; i++)
+    {
+        SxWindow *w = &wm->windows[i];
+        if (sx_wm_is_shown(wm, w) &&
+            ((by_id && w->id == id) || (!by_id && SDL_strcmp(w->title, spec) == 0)))
+        {
+            found = w;
+        }
+    }
+    return found;
+}
+
 static SDL_Renderer *s_ren;
 
 /* UI thread: the desktop as drawn now, or one shown window of it, into a PNG file. */
@@ -2326,18 +2359,13 @@ static int screenshot_from_mcp(SxWm *wm, const UiRequest *r)
         return -1;
     }
     SDL_Rect crop = {0, 0, 0, 0};
-    bool one = r->answer != NULL && r->answer[0] != '\0';
+    /* The log-in or change-password page covers the whole desktop: "page" is all of it. */
+    bool one = r->answer != NULL && r->answer[0] != '\0' &&
+               !(page_is_shown() && SDL_strcmp(r->answer, "page") == 0);
+    const SxWindow *found = NULL;
     if (one)
     {
-        const SxWindow *found = NULL;
-        for (size_t i = 0; i < wm->count; i++)
-        {
-            const SxWindow *w = &wm->windows[i];
-            if (sx_wm_is_shown(wm, w) && SDL_strcmp(w->title, r->answer) == 0)
-            {
-                found = w; /* the last one: the one in front */
-            }
-        }
+        found = window_by_spec(wm, r->answer);
         if (found == NULL)
         {
             (void)snprintf(r->out, r->outn, "screenshot: no shown window is called %s", r->answer);
@@ -2355,7 +2383,18 @@ static int screenshot_from_mcp(SxWm *wm, const UiRequest *r)
             return -1;
         }
     }
-    draw_frame(s_ren, wm, true, false);
+    if (found != NULL)
+    {
+        /* That window alone on the desktop's colour: drawn whole even where other windows, the
+         * taskbar or the page cover it on the screen. */
+        SDL_SetRenderDrawColor(s_ren, 20, 60, 90, 255);
+        SDL_RenderClear(s_ren);
+        draw_window(s_ren, found, found == sx_wm_focused(wm));
+    }
+    else
+    {
+        draw_frame(s_ren, wm, true, false);
+    }
     SDL_Surface *shot = SDL_RenderReadPixels(s_ren, one ? &crop : NULL);
     if (shot == NULL)
     {
@@ -2411,19 +2450,420 @@ static int window_place_from_mcp(SxWm *wm, const UiRequest *r)
         (void)snprintf(r->out, r->outn, "window_place: no shown window is called %s", r->name);
         return -1;
     }
-    if (sx_wm_place(wm, found->id, r->place[0], r->place[1], r->place[2], r->place[3]) != 0)
+    const int id = found->id;
+    if (sx_wm_place(wm, id, r->place[0], r->place[1], r->place[2], r->place[3]) != 0)
     {
         (void)snprintf(r->out, r->outn,
                        "window_place: %s is maximised, or %dx%d leaves no room for contents",
                        r->name, r->place[2], r->place[3]);
         return -1;
     }
+    /* A placed window comes to the front, as a window dragged with the mouse does. The raise
+     * reorders the window array, so the window is found again by its id. */
+    (void)sx_wm_raise(wm, id);
+    found = sx_wm_find(wm, id);
     (void)snprintf(r->out, r->outn, "%d %d %d %d", found->frame.x, found->frame.y,
                    found->frame.w, found->frame.h);
     return 0;
 }
 
 static int menu_open_from_mcp(SxWm *wm, int *next_number, const UiRequest *r);
+static void handle_event(const SDL_Event *ev, SxWm *wm, int *next_number);
+
+/* ---- the desktop tools on windows (MCP window_*; every action as the mouse and keys do it) */
+
+static const char *window_kind_name(SxContentKind k)
+{
+    switch (k)
+    {
+    case SX_CONTENT_TERMINAL:
+        return "terminal";
+    case SX_CONTENT_TASKS:
+        return "tasks";
+    case SX_CONTENT_FILES:
+        return "files";
+    case SX_CONTENT_PROGRAM:
+        return "program";
+    case SX_CONTENT_KEYBOARD:
+        return "keyboard";
+    default:
+        return "?";
+    }
+}
+
+/* Append to out at *at, printf-style; stops quietly when out is full. */
+static void act_put(char *out, size_t n, size_t *at, const char *fmt, ...)
+{
+    if (*at + 1u >= n)
+    {
+        return;
+    }
+    va_list ap;
+    va_start(ap, fmt);
+    const int k = SDL_vsnprintf(out + *at, n - *at, fmt, ap);
+    va_end(ap);
+    *at = (k < 0) ? *at : SDL_min(n - 1u, *at + (size_t)k);
+}
+
+/* window_list with kinds: "id kind state title" a line, front last; state is focus (it has
+ * the keyboard), back or minimized. The log-in or change-password page, while it covers the
+ * desktop, is first, as id 0, kind page, title its heading; it then has the keyboard. */
+static int windows_from_mcp(SxWm *wm, const UiRequest *r)
+{
+    size_t at = 0;
+    r->out[0] = '\0';
+    const bool page = page_is_shown();
+    if (page)
+    {
+        act_put(r->out, r->outn, &at, "0 page focus %s\n", s_page.heading);
+    }
+    const SxWindow *front = sx_wm_focused(wm);
+    for (size_t i = 0; i < wm->count; i++)
+    {
+        const SxWindow *w = &wm->windows[i];
+        if (!sx_wm_is_shown(wm, w))
+        {
+            continue;
+        }
+        const char *state = w->minimized ? "minimized" : ((w == front && !page) ? "focus" : "back");
+        act_put(r->out, r->outn, &at, "%d %s %s %s\n", w->id, window_kind_name(w->kind), state,
+                w->title);
+    }
+    return 0;
+}
+
+/* The page as text: heading, fields (a secret one as stars), buttons with the point a click
+ * on them takes (desktop pixels), the focus marked "> ", the error and notes. */
+static int page_read(SxWm *wm, const UiRequest *r)
+{
+    size_t at = 0;
+    r->out[0] = '\0';
+    act_put(r->out, r->outn, &at, "page %s\n", s_page.heading);
+    for (int i = 0; i < s_page.field_count; i++)
+    {
+        const SxPageField *f = &s_page.fields[i];
+        const SxRect rc = sx_page_field_rect(&s_page, wm->desk_w, wm->desk_h, i);
+        act_put(r->out, r->outn, &at, "%sfield %d,%d %s: ", (s_page.focus == i) ? "> " : "  ",
+                rc.x + (rc.w / 2), rc.y + (rc.h / 2), f->label);
+        if (f->secret)
+        {
+            for (size_t c = 0; f->text[c] != '\0'; c++)
+            {
+                act_put(r->out, r->outn, &at, "*");
+            }
+        }
+        else
+        {
+            act_put(r->out, r->outn, &at, "%s", f->text);
+        }
+        act_put(r->out, r->outn, &at, "\n");
+    }
+    for (int i = 0; i < s_page.button_count; i++)
+    {
+        const SxRect rc = sx_page_button_rect(&s_page, wm->desk_w, wm->desk_h, i);
+        act_put(r->out, r->outn, &at, "%sbutton %d,%d %s\n",
+                (s_page.focus == s_page.field_count + i) ? "> " : "  ", rc.x + (rc.w / 2),
+                rc.y + (rc.h / 2), s_page.buttons[i]);
+    }
+    if (s_page.error[0] != '\0')
+    {
+        act_put(r->out, r->outn, &at, "error %s\n", s_page.error);
+    }
+    for (int i = 0; i < SX_PAGE_NOTES_MAX; i++)
+    {
+        if (s_page.notes[i][0] != '\0')
+        {
+            act_put(r->out, r->outn, &at, "note %s\n", s_page.notes[i]);
+        }
+    }
+    return 0;
+}
+
+/* An 80 x 25 grid as text, trailing spaces taken off each row. */
+static void grid_text(const char *grid, char *out, size_t n, size_t *at)
+{
+    for (int row = 0; row < SX_CONSOLE_ROWS; row++)
+    {
+        const char *line = grid + ((size_t)row * SX_CONSOLE_COLS);
+        int len = SX_CONSOLE_COLS;
+        while (len > 0 && line[len - 1] == ' ')
+        {
+            len--;
+        }
+        act_put(out, n, at, "%.*s\n", len, line);
+    }
+}
+
+/* What a window shows, as text (window_read). */
+static int window_read(SxWm *wm, const UiRequest *r, const SxWindow *win)
+{
+    size_t at = 0;
+    r->out[0] = '\0';
+    const SxRect rc = sx_wm_content_rect(win);
+    switch (win->kind)
+    {
+    case SX_CONTENT_TERMINAL:
+    {
+        static char grid[SX_CONSOLE_ROWS][SX_CONSOLE_COLS];
+        (void)sx_console_read_grid(((Terminal *)win->content)->con, grid, NULL, NULL);
+        grid_text(&grid[0][0], r->out, r->outn, &at);
+        break;
+    }
+    case SX_CONTENT_TASKS:
+    {
+        static char grid[SX_CONSOLE_ROWS][SX_CONSOLE_COLS];
+        (void)sx_tasks_format(s_tasks, s_login, login_user_name(), &grid[0][0], SX_CONSOLE_ROWS,
+                              SX_CONSOLE_COLS);
+        grid_text(&grid[0][0], r->out, r->outn, &at);
+        break;
+    }
+    case SX_CONTENT_FILES:
+        (void)sx_files_read(((const FilesWin *)win->content)->files, rc, r->out, r->outn);
+        break;
+    case SX_CONTENT_PROGRAM:
+        if (sx_win_read(s_win, (uint32_t)(uintptr_t)win->content, r->out, r->outn) == 0)
+        {
+            (void)snprintf(r->out, r->outn, "window_read: %s has nothing to read", win->title);
+            return -1;
+        }
+        break;
+    default:
+        (void)snprintf(r->out, r->outn, "window_read: a %s window has no text",
+                       window_kind_name(win->kind));
+        return -1;
+    }
+    (void)wm;
+    return 0;
+}
+
+/* A key name for window_type: modifiers first ("CTRL+S", "SHIFT+TAB"), then an SDL key name
+ * ("Return", "Escape", "Tab", "Backspace", "Delete", "Up", "PageDown", "F1", "S"; any case);
+ * ENTER and ESC as well. false when the name is no key. */
+static bool key_from_name(const char *name, SDL_Keycode *key, SDL_Keymod *mod)
+{
+    *mod = SDL_KMOD_NONE;
+    const char *rest = name;
+    for (;;)
+    {
+        if (SDL_strncasecmp(rest, "CTRL+", 5) == 0)
+        {
+            *mod |= SDL_KMOD_LCTRL;
+            rest += 5;
+        }
+        else if (SDL_strncasecmp(rest, "SHIFT+", 6) == 0)
+        {
+            *mod |= SDL_KMOD_LSHIFT;
+            rest += 6;
+        }
+        else if (SDL_strncasecmp(rest, "ALT+", 4) == 0)
+        {
+            *mod |= SDL_KMOD_LALT;
+            rest += 4;
+        }
+        else
+        {
+            break;
+        }
+    }
+    if (SDL_strcasecmp(rest, "ENTER") == 0)
+    {
+        rest = "Return";
+    }
+    else if (SDL_strcasecmp(rest, "ESC") == 0)
+    {
+        rest = "Escape";
+    }
+    *key = SDL_GetKeyFromName(rest);
+    return *key != SDLK_UNKNOWN;
+}
+
+/* Keys and text into the window with the keyboard, made into the events the keyboard gives. */
+static int window_type(SxWm *wm, int *next_number, const UiRequest *r)
+{
+    for (size_t i = 0; i < r->key_count; i++)
+    {
+        SDL_Keycode key;
+        SDL_Keymod mod;
+        if (!key_from_name(r->keys[i], &key, &mod))
+        {
+            (void)snprintf(r->out, r->outn, "window_type: %s is not a key name", r->keys[i]);
+            return -1;
+        }
+    }
+    if (r->answer != NULL && r->answer[0] != '\0')
+    {
+        SDL_Event ev;
+        SDL_zero(ev);
+        ev.type = SDL_EVENT_TEXT_INPUT;
+        ev.text.text = r->answer;
+        handle_event(&ev, wm, next_number);
+    }
+    for (size_t i = 0; i < r->key_count; i++)
+    {
+        SDL_Event ev;
+        SDL_zero(ev);
+        ev.type = SDL_EVENT_KEY_DOWN;
+        (void)key_from_name(r->keys[i], &ev.key.key, &ev.key.mod);
+        ev.key.scancode = SDL_GetScancodeFromKey(ev.key.key, NULL);
+        ev.key.down = true;
+        handle_event(&ev, wm, next_number);
+        ev.type = SDL_EVENT_KEY_UP;
+        ev.key.down = false;
+        handle_event(&ev, wm, next_number);
+    }
+    (void)snprintf(r->out, r->outn, "typed");
+    return 0;
+}
+
+/* A mouse click at desktop x, y: a move there, then press and release (twice for a double
+ * click), as the mouse gives them. */
+static void click_at(SxWm *wm, int *next_number, int x, int y, int clicks, Uint8 button)
+{
+    SDL_Event ev;
+    SDL_zero(ev);
+    ev.type = SDL_EVENT_MOUSE_MOTION;
+    ev.motion.x = (float)x;
+    ev.motion.y = (float)y;
+    handle_event(&ev, wm, next_number);
+    for (int c = 1; c <= clicks; c++)
+    {
+        SDL_zero(ev);
+        ev.type = SDL_EVENT_MOUSE_BUTTON_DOWN;
+        ev.button.button = button;
+        ev.button.down = true;
+        ev.button.clicks = (Uint8)c;
+        ev.button.x = (float)x;
+        ev.button.y = (float)y;
+        handle_event(&ev, wm, next_number);
+        ev.type = SDL_EVENT_MOUSE_BUTTON_UP;
+        ev.button.down = false;
+        handle_event(&ev, wm, next_number);
+    }
+}
+
+/* UI thread: the window tools (SxMcpHost.window_act). r->user is the action, r->name the
+ * window (id or title; "page" the log-in or change-password page). */
+static int window_act_from_mcp(SxWm *wm, int *next_number, const UiRequest *r)
+{
+    const char *act = r->user;
+    if (SDL_strcmp(act, "list") == 0)
+    {
+        return windows_from_mcp(wm, r);
+    }
+    const bool page = page_is_shown();
+    if (SDL_strcmp(act, "type") == 0 && (r->name == NULL || r->name[0] == '\0'))
+    {
+        return window_type(wm, next_number, r); /* the window that has the keyboard */
+    }
+    const bool to_page = SDL_strcmp(r->name, "page") == 0 || SDL_strcmp(r->name, "0") == 0;
+    if (to_page && !page)
+    {
+        (void)snprintf(r->out, r->outn, "window_%s: no page is shown", act);
+        return -1;
+    }
+    SxWindow *win = to_page ? NULL : window_by_spec(wm, r->name);
+    if (!to_page && win == NULL)
+    {
+        (void)snprintf(r->out, r->outn, "window_%s: no shown window is %s", act, r->name);
+        return -1;
+    }
+    if (!to_page && page && SDL_strcmp(act, "read") != 0)
+    {
+        (void)snprintf(r->out, r->outn, "window_%s: the %s page covers the desktop; act on it "
+                       "(window \"page\") first", act, s_page.heading);
+        return -1;
+    }
+    if (SDL_strcmp(act, "read") == 0)
+    {
+        return to_page ? page_read(wm, r) : window_read(wm, r, win);
+    }
+    if (SDL_strcmp(act, "raise") == 0)
+    {
+        if (to_page)
+        {
+            (void)snprintf(r->out, r->outn, "window_raise: the page is always in front");
+            return 0;
+        }
+        const int id = win->id;
+        (void)sx_wm_raise(wm, id); /* also brings a minimised window back (wm.c raise_one) */
+        const SxWindow *now = sx_wm_focused(wm);
+        (void)snprintf(r->out, r->outn, "%d %s", id,
+                       (now != NULL && now->id == id) ? "focus" : "front, no keyboard");
+        return 0;
+    }
+    if (SDL_strcmp(act, "close") == 0)
+    {
+        if (to_page)
+        {
+            if (s_page_mode != PAGE_CHANGE)
+            {
+                (void)snprintf(r->out, r->outn, "window_close: the log-in page cannot be closed");
+                return -1;
+            }
+            page_press(wm, s_page.button_count - 1); /* Cancel, as its button */
+            (void)snprintf(r->out, r->outn, "closed");
+            return 0;
+        }
+        if (win->kind == SX_CONTENT_PROGRAM)
+        {
+            /* As the close box: the program gets a CLOSE event and decides. */
+            sx_win_close_box(s_win, (uint32_t)(uintptr_t)win->content);
+            (void)snprintf(r->out, r->outn, "asked");
+            return 0;
+        }
+        close_window(wm, win->id);
+        (void)snprintf(r->out, r->outn, "closed");
+        return 0;
+    }
+    if (SDL_strcmp(act, "type") == 0)
+    {
+        if (!to_page)
+        {
+            (void)sx_wm_raise(wm, win->id);
+        }
+        return window_type(wm, next_number, r);
+    }
+    if (SDL_strcmp(act, "click") == 0 || SDL_strcmp(act, "scroll") == 0)
+    {
+        int x = r->place[0];
+        int y = r->place[1];
+        if (!to_page)
+        {
+            const int id = win->id;
+            (void)sx_wm_raise(wm, id);
+            win = sx_wm_find(wm, id);
+            const SxRect rc = sx_wm_content_rect(win);
+            if (x < 0 || y < 0 || x >= rc.w || y >= rc.h)
+            {
+                (void)snprintf(r->out, r->outn, "window_%s: %d,%d is outside the %dx%d "
+                               "content of %s", act, x, y, rc.w, rc.h, win->title);
+                return -1;
+            }
+            x += rc.x;
+            y += rc.y;
+        }
+        if (SDL_strcmp(act, "scroll") == 0)
+        {
+            SDL_Event ev;
+            SDL_zero(ev);
+            ev.type = SDL_EVENT_MOUSE_WHEEL;
+            ev.wheel.mouse_x = (float)x;
+            ev.wheel.mouse_y = (float)y;
+            ev.wheel.y = (float)r->place[2];
+            ev.wheel.integer_y = r->place[2];
+            ev.wheel.direction = SDL_MOUSEWHEEL_NORMAL;
+            handle_event(&ev, wm, next_number);
+            (void)snprintf(r->out, r->outn, "scrolled %d at %d,%d", r->place[2], x, y);
+            return 0;
+        }
+        const int clicks = (r->place[2] == 2) ? 2 : 1;
+        click_at(wm, next_number, x, y, clicks, (r->place[3] == 3) ? SDL_BUTTON_RIGHT : SDL_BUTTON_LEFT);
+        (void)snprintf(r->out, r->outn, "clicked %d,%d", x, y);
+        return 0;
+    }
+    (void)snprintf(r->out, r->outn, "window_act: %s is no action", act);
+    return -1;
+}
 
 static int ui_run_one(SxWm *wm, int *next_number, const UiRequest *r)
 {
@@ -2471,6 +2911,8 @@ static int ui_run_one(SxWm *wm, int *next_number, const UiRequest *r)
         return window_list_from_mcp(wm, r);
     case UI_WINDOW_PLACE:
         return window_place_from_mcp(wm, r);
+    case UI_WINDOW_ACT:
+        return window_act_from_mcp(wm, next_number, r);
     default:
         return -1;
     }
@@ -2695,6 +3137,20 @@ static int host_window_list(void *ctx, char *out, size_t outn)
 {
     (void)ctx;
     UiRequest r = {.kind = UI_WINDOW_LIST, .out = out, .outn = outn};
+    return ui_send(&r);
+}
+
+static int host_window_act(void *ctx, const char *action, const char *window, const char *text,
+                           const char *const *keys, size_t key_count, const int nums[4], char *out,
+                           size_t outn)
+{
+    (void)ctx;
+    UiRequest r = {.kind = UI_WINDOW_ACT, .user = action, .name = window, .answer = text,
+                   .keys = keys, .key_count = key_count, .out = out, .outn = outn};
+    for (size_t i = 0; i < 4u; i++)
+    {
+        r.place[i] = nums[i];
+    }
     return ui_send(&r);
 }
 
@@ -3388,6 +3844,10 @@ static void program_wheel(SxWm *wm, const SDL_MouseWheelEvent *e)
     {
         const SxRect rc = sx_wm_content_rect(win);
         sx_win_wheel(s_win, (uint32_t)(uintptr_t)win->content, x - rc.x, y - rc.y, steps);
+    }
+    else if (win != NULL && win->kind == SX_CONTENT_FILES)
+    {
+        sx_files_wheel(((FilesWin *)win->content)->files, sx_wm_content_rect(win), x, y, steps);
     }
 }
 
@@ -4137,7 +4597,8 @@ int main(int argc, char *argv[])
                             .screenshot = host_screenshot,
                             .menu_open = host_menu_open,
                             .window_list = host_window_list,
-                            .window_place = host_window_place};
+                            .window_place = host_window_place,
+                            .window_act = host_window_act};
     s_ren = ren;
     sx_mcp_set_host(s_mcp, &host);
     if (s_mcp == NULL)

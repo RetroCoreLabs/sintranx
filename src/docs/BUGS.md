@@ -1071,3 +1071,35 @@ server, so *FA-SERVER is no longer named; the service manager has no way to hear
 still shows FASERV running until SYSTEM stops it. Whether a real server keeps serving other conversations after
 such a case is not known. Settled by: the cases built in ndmonlib, and a service manager call for a service that
 ended by itself.
+
+## S66 - The task manager cannot end a program (open, 2026-12-09)
+
+Found using the desktop through the MCP window tools: start QED in TERM 1, open the Task manager.
+QED.PROG is listed, but the window takes no click, no right click and no key (`main.c`
+`mouse_down` has no branch for `SX_CONTENT_TASKS`, the window is "a text list, no keyboard" in
+`wm.h`). A program can only be ended from its terminal (ESCAPE) or by closing that terminal.
+Settled by: rows that can be chosen and an End button (or a named action), built as a program
+window or in `draw_tasks`, with an MCP test that ends a program.
+
+## S67 - The file browser opens only :SYMB, :TEXT and :PLNC in the editor (open, 2026-12-09)
+
+A double click on a text file of another type - `COS-START-E04:MODE`, `LINKER-B01:HELP`,
+`S3-CONFIG-E00:CNFG` - does nothing and says nothing (`files.c` `is_text`). Which types count as
+text is the owner's choice. Settled by: that list decided, and a note in the Details panel when a
+file is neither a program nor a text.
+
+## S68 - File browser: no refresh, unsorted new files, cut details (open, 2026-12-09)
+
+- A file made while the browser is open (CREATE-FILE NOTE:SYMB in TERM 1) shows only after
+  another user is clicked and the first one again; it is then the last row, after XKATTEJAKT,
+  not in name order.
+- The Details panel cuts its lines at the window's edge: "Own RWA-D Friend RWA",
+  "Pages: unknown: the" (window 960 x 480, the default size).
+Settled by: a refresh when the window is clicked or gets the focus, the order checked against
+LIST-FILES on lane 2, and the details wrapped.
+
+## S69 - Users: the Pages field is ignored by Create (open, 2026-12-09)
+
+Name TESTER, Pages 100, Create: the user is made with 0 reserved pages and the note says only
+"User TESTER created."; the pages count is used by Give space. Settled by: either Create gives
+the pages too or the field says it belongs to Give space (owner's choice).
