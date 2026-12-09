@@ -15,6 +15,7 @@ program itself (see [Pictures](#the-pictures-and-the-rule)).
 | 4 | [Desktop tools](04-desktop-tools.md) | task manager, file browser, text editor, the window and drawing demos |
 | 5 | [Administration](05-administration.md) | users, services, log-in over ssh |
 | 6 | [Scripting over MCP](06-scripting.md) | driving sintranx from scripts and tests |
+| 7 | [A test system with the ND programs](07-test-system.md) | ~/sintranx.sh: a sintranx with every ND-100 and ND-500 program, and which ones stop |
 
 What is planned and not built yet, and the chapters still missing a picture, are listed in
 [../plan-user-guide.md](../plan-user-guide.md).
