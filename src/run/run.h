@@ -329,8 +329,10 @@ int sx_session_write_text(SxRunner *r, SxSession *s, const char *text);
  * @param s The session.
  * @param line The line, without its CR.
  * @param step Filled by ndmonlib (prompt, secret, command, why).
+ * The host's own list is sintranx's own commands (shell/own_commands.h): MON_COMMAND_HOST with
+ * step->own_index for one of them, only when the name fits no SINTRAN III command.
  * @return ndmonlib's result (MON_COMMAND_DONE, _ASK, _NOT_SUPPORTED, _NO_ROW, _NO_SUCH, _EMPTY,
- *         _MODE ...); MON_COMMAND_NOT_SUPPORTED with step->why when the call was not made.
+ *         _MODE, _HOST ...); MON_COMMAND_NOT_SUPPORTED with step->why when the call was not made.
  */
 int sx_session_line_begin(SxRunner *r, SxSession *s, const char *line,
                           struct MonCommandStep *step);

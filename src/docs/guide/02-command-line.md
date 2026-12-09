@@ -56,6 +56,19 @@ OUTPUT FILE: answer means the terminal.
 
 A name that is no command runs the program of that name: see [Running programs](03-programs.md).
 
+## EXPLAIN and DESCRIBE
+
+`EXPLAIN <command>` (or `DESCRIBE <command>`, the same command) prints a command's description
+from the SINTRAN help in the console: what it does, its form, its parameters and questions, and
+whether sintranx carries it out yet. The name may be shortened as at the @ prompt
+(`EXPLAIN LI-FI` is LIST-FILES). A name that fits several commands lists them; an unknown name
+says so.
+
+These two are sintranx's own commands; SINTRAN III does not have them. They never change what a
+SINTRAN III command or its short form means: `EXP` is still EXPAND-FILE and `DE` still answers
+AMBIGUOUS COMMAND, so EXPLAIN is reached from `EXPL` on and DESCRIBE from `DES` on. The same text
+is in the [SINTRAN help window](04-desktop-tools.md#sintran-help).
+
 ## Several consoles
 
 "New terminal" in the start menu opens another console. Each has its own command line and its

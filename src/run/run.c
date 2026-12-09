@@ -40,6 +40,7 @@
 #include "nd100.h"
 #include "native_programs.h"
 #include "nd500.h"
+#include "own_commands.h"
 #include "snx.h"
 #include "program.h"
 
@@ -1118,7 +1119,9 @@ static int line_call(void *arg)
     int rc = MON_COMMAND_DONE;
     if (j->begin)
     {
-        rc = mon_command_begin(j->line, NULL, 0, j->step);
+        /* sintranx's own commands (own_commands.h): ndmonlib looks at them only when the name
+         * fits no SINTRAN III command */
+        rc = mon_command_begin(j->line, g_sx_own_commands, g_sx_own_command_count, j->step);
     }
     else if (j->answer != NULL)
     {

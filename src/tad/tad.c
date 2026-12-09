@@ -773,14 +773,19 @@ static int command_call(void *arg)
     return command_core(j->t, j->command, j->params, j->out, sizeof j->out);
 }
 
+bool sx_tad_carries(const char *command)
+{
+    return command != NULL && (strcmp(command, "START-TADADM") == 0 ||
+                               strcmp(command, "STOP-TADADM") == 0 || strcmp(command, "TADADM") == 0);
+}
+
 int sx_tad_command(SxTad *t, const char *command, const char *params, char *out, size_t outn)
 {
     if (command == NULL || out == NULL || outn == 0)
     {
         return -1;
     }
-    if (strcmp(command, "START-TADADM") != 0 && strcmp(command, "STOP-TADADM") != 0 &&
-        strcmp(command, "TADADM") != 0)
+    if (!sx_tad_carries(command))
     {
         return 1;
     }

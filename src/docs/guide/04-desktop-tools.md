@@ -36,6 +36,35 @@ window demo; lines, areas, markers and text drawn by the graphics library in the
 
 ![The drawing demo: lines, filled areas, markers and text in a drawing area.](images/drawing-demo.png)
 
+## SINTRAN help
+
+"SINTRAN help" in the start menu, or Ctrl+Shift+H in a console, opens the help window: every
+SINTRAN III command with its description.
+
+- **Search.** Type in the search field and the list follows at once. It finds the command name,
+  any short form the @ prompt takes (`LI-FI` finds LIST-FILES), part of a name, and words of the
+  descriptions (`passive state` finds ABORT).
+- **List.** Each row is a command and a mark: `yes` sintranx carries it out, `not yet` it does
+  not, `own` a sintranx command (EXPLAIN, DESCRIBE), `file` in the help file but not in this
+  SINTRAN III's command list, `service` a command of the SINTRAN service program, `ND-500` a
+  command of the ND-500 monitor. "Carried out" comes from ndmonlib's command list, the same list
+  the @ prompt uses.
+- **Description.** The chosen command's text: what it does, its form, its parameters and
+  questions, its rules and an example. A command the help file has no section for says so.
+- **Keys.** Enter in the search field goes to the list; Up, Down, Page Up and Page Down there
+  move through it; Enter on a row goes to the description, where the arrows scroll; Tab goes
+  round. Esc goes back to the search field, then empties the search, then closes the window.
+- **Mouse.** Click a row; turn the wheel over the list or the description.
+
+![The SINTRAN help window after typing explain: EXPLAIN chosen, its description beside the list.](images/sintran-help.png)
+
+The text is nd100x's SINTRAN help, the same file its glass terminal shows under View, Help
+(`docs/SINTRAN-Commands.md` in the nd100x repository). Much of it is the wording of the SINTRAN III
+Reference Manual (ND-60.128.5), so sintranx keeps no copy: it reads the file when the help is
+first opened, from the nd100x submodule in the source tree, or from the file the environment
+variable `SX_HELP_FILE` names. Scripts and agents get the same help over MCP: `help_search` and
+`help_show` ([Scripting](06-scripting.md)).
+
 ## Keyboard keys and key list
 
 "Keyboard keys" sets which TDV 2200 key each of the 24 ALT keys sends, for you alone; the choice

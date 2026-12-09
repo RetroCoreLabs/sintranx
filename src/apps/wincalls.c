@@ -248,6 +248,7 @@ bool sx_calls_wait(SxCalls *c, SxCallsEvent *out)
     out->element = sx_win_get32(ev + SX_WE_ELEMENT);
     out->x = sx_win_get16(ev + SX_WE_X);
     out->y = sx_win_get16(ev + SX_WE_Y);
+    out->key = sx_win_get16(ev + SX_WE_KEY);
     out->character = sx_win_get16(ev + SX_WE_CHARACTER);
     out->value = sx_win_get32(ev + SX_WE_VALUE);
     return true;

@@ -288,6 +288,16 @@ def tour(t, docs_images):
               menu_row("Drawing demo", "drawing-demo.png", "Drawing demo (MON 175B)"))
     t.chapter("keyboard keys", menu_row("Keyboard keys", "keyboard-keys.png", "Keyboard keys"))
     t.chapter("key list", menu_row("Key list", "key-list.png", "Key list"))
+    def sintran_help():
+        """The help window with EXPLAIN chosen: its text is sintranx's own. Most descriptions
+        are ND-60.128.5's wording (nd100x docs/SINTRAN-Commands.md), which this repository does
+        not hold, in a picture or otherwise."""
+        sx.menu_open("SINTRAN help")
+        wait_window(sx, "SINTRAN help")
+        sx.call("window_type", window="SINTRAN help", text="explain")
+        t.shot("sintran-help.png", window_shown(sx, "SINTRAN help"), window="SINTRAN help")
+
+    t.chapter("SINTRAN help", sintran_help)
     t.chapter("users", menu_row("Users", "users-tool.png", "Users"))
     t.chapter("services", menu_row("Services", "services-tool.png", "Services"))
     # Real Norsk Data programs. S3-CONFIG-E01 and NOTIS-DS-NO-D04 have no picture: they do not

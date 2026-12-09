@@ -41,6 +41,8 @@
 #include "mon_command_line.h"
 #include "mon_mode.h"
 #include "mon_rt_loader.h"
+#include "own_commands.h"
+#include "sx_help.h"
 #include "tad.h"
 
 #define PROMPT "@"
@@ -393,6 +395,109 @@ static void run_line_alone(SxConsole *con, const char *word)
     put_text(con, msg);
 }
 
+/* EXPLAIN / DESCRIBE <command> (own_commands.h): the command's description from the SINTRAN help
+ * (sx_help.h), cut to the console's width less one, each line ended by CR LF. The name is taken
+ * as ndmonlib takes a command name at the @ prompt (sx_help_find). */
+static void explain(SxConsole *con, SxRunner *runner, SxSession *session, const char *own,
+                    const char *params)
+{
+    char msg[SX_EDIT_MAX + 600];
+    const char *p = (params != NULL) ? params : "";
+    while (*p == ' ' || *p == ',')
+    {
+        p++;
+    }
+    char name[96];
+    size_t n = 0;
+    while (p[n] != '\0' && p[n] != ' ' && p[n] != ',' && n + 1 < sizeof name)
+    {
+        name[n] = p[n];
+        n++;
+    }
+    name[n] = '\0';
+    const SxHelp *h = sx_help_shared();
+    if (n == 0)
+    {
+        (void)snprintf(msg, sizeof msg, "%s: name a command, for example %s LIST-FILES\r\n", own,
+                       own);
+        say(con, runner, session, msg);
+        return;
+    }
+    if (h == NULL)
+    {
+        (void)snprintf(msg, sizeof msg, "%s: not done: no memory for the help\r\n", own);
+        say(con, runner, session, msg);
+        return;
+    }
+    const int at = sx_help_find(h, name);
+    if (at == SX_LOOKUP_NONE)
+    {
+        (void)snprintf(msg, sizeof msg, "%s: no command is called %.80s\r\n", own, name);
+        say(con, runner, session, msg);
+        return;
+    }
+    if (at == SX_LOOKUP_AMBIGUOUS)
+    {
+        /* The names that fit, after the question line, as many on a line as fit in COLS - 1. */
+        const size_t room = 16384; /* every command name, ", " between them */
+        char *fits = malloc(room);
+        if (fits == NULL)
+        {
+            return;
+        }
+        (void)snprintf(msg, sizeof msg, "%s: %.80s fits more than one command:\r\n", own, name);
+        say(con, runner, session, msg);
+        (void)sx_help_fits(h, name, fits, room);
+        const char *f = fits;
+        while (*f != '\0')
+        {
+            size_t len = strlen(f);
+            if (len > COLS - 1)
+            {
+                len = COLS - 1;
+                while (len > 0 && f[len] != ' ')
+                {
+                    len--;
+                }
+                len = (len == 0) ? COLS - 1 : len;
+            }
+            (void)snprintf(msg, sizeof msg, "%.*s\r\n", (int)len, f);
+            say(con, runner, session, msg);
+            f += len;
+            while (*f == ' ')
+            {
+                f++;
+            }
+        }
+        free(fits);
+        return;
+    }
+    const size_t need = sx_help_describe(h, (size_t)at, COLS - 1, NULL, 0);
+    char *text = malloc(need + 1);
+    char *crlf = (text != NULL) ? malloc((2 * need) + 1) : NULL;
+    if (crlf == NULL)
+    {
+        free(text);
+        (void)snprintf(msg, sizeof msg, "%s: not done: no memory for the text\r\n", own);
+        say(con, runner, session, msg);
+        return;
+    }
+    (void)sx_help_describe(h, (size_t)at, COLS - 1, text, need + 1);
+    size_t k = 0;
+    for (size_t i = 0; text[i] != '\0'; i++)
+    {
+        if (text[i] == '\n')
+        {
+            crlf[k++] = '\r';
+        }
+        crlf[k++] = text[i];
+    }
+    crlf[k] = '\0';
+    say(con, runner, session, crlf);
+    free(crlf);
+    free(text);
+}
+
 static bool run_job(SxConsole *con, SxRunner *runner, SxSession *session);
 static void run_loader(SxConsole *con, SxRunner *runner, SxSession *session);
 
@@ -480,6 +585,11 @@ static bool run_line(SxConsole *con, SxRunner *runner, SxSession *session, const
     case MON_COMMAND_NOT_SUPPORTED:
         (void)snprintf(msg, sizeof msg, "%s: not done: %s\r\n", name, step.why);
         break;
+    case MON_COMMAND_HOST:
+        explain(con, runner, session,
+                (step.own_index < g_sx_own_command_count) ? g_sx_own_commands[step.own_index] : word,
+                step.params);
+        return false;
     case MON_COMMAND_MODE:
         return run_job(con, runner, session);
     case MON_COMMAND_RT_LOADER:

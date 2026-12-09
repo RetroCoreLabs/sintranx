@@ -66,6 +66,13 @@ void sx_tad_set_tasks(SxTad *t, SxTasks *tasks);
 int sx_tad_command(SxTad *t, const char *command, const char *params, char *out, size_t outn);
 
 /**
+ * @brief Is the command one of the three sx_tad_command carries out (START-TADADM, STOP-TADADM,
+ *        TADADM)? The help (help/sx_help.h) marks them carried out from this.
+ * @param command The full command name. @return true for one of the three.
+ */
+bool sx_tad_carries(const char *command);
+
+/**
  * @brief Is the service running (START-TADADM went through, nothing stopped it)?
  * @param t The host. @return true when running.
  */

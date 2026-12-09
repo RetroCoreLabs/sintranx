@@ -44,6 +44,7 @@ typedef struct
     uint32_t element;
     uint16_t x;
     uint16_t y;
+    uint16_t key; /* KEY: SxWinKey, 0 for a character */
     uint16_t character;
     uint32_t value;
 } SxCallsEvent;

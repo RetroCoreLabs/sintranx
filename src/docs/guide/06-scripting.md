@@ -14,6 +14,7 @@ The tools, by group:
 | Desktop | `menu_open`, `window_list`, `screenshot`, `tasks_list`, `quit` |
 | Sessions | `session_list`, `login`, `lock`, `logout`, `shutdown` |
 | Services | `service_list`, `service_start`, `service_stop`, `service_set_mode`, `service_depends` |
+| SINTRAN help | `help_search` (a query: names, short forms, words of the descriptions; one line a command with its mark), `help_show` (a command's description; a short form is taken, an unknown or ambiguous name is an error) |
 
 `src/tools/sintranx_mcp.py` is a small Python client:
 

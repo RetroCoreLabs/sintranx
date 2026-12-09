@@ -117,6 +117,13 @@ add_custom_command(OUTPUT ${SX_COMMANDS_C}
     DEPENDS ${SX_NDMONLIB_DIR}/metadata/sintran_commands.txt shell/gen_commands_table.cmake
     COMMENT "Command names from ndmonlib sintran_commands.txt")
 
+# The @ prompt's names and their lookup: ndmonlib's command list (above) and sintranx's own
+# commands (shell/own_commands.h), with the short-form rule (shell/command_lookup.h). No other
+# library is needed, so the runner, the shell and the help all use it.
+add_library(sxlookup STATIC shell/command_lookup.c shell/own_commands.c ${SX_COMMANDS_C})
+target_include_directories(sxlookup PUBLIC shell)
+target_link_libraries(sxlookup PRIVATE house_warnings)
+
 # The subsystems' interface and registry (subsys/subsys.h).
 add_library(sxsubsys STATIC subsys/subsys.c subsys/program.c)
 target_include_directories(sxsubsys PUBLIC subsys)
@@ -150,7 +157,7 @@ target_link_libraries(sxnativesub PUBLIC sxsubsys PRIVATE house_warnings)
 # MON calls queued to the kernel thread (run/run.h).
 add_library(sxrun STATIC run/run.c run/mon175.c session/password.c)
 target_include_directories(sxrun PUBLIC run)
-target_link_libraries(sxrun PUBLIC sxconsole sxkernel sxproc sxsubsys PRIVATE sxnd100 sxnd500 sxsnx sxnativesub mon house_warnings)
+target_link_libraries(sxrun PUBLIC sxconsole sxkernel sxproc sxsubsys sxlookup PRIVATE sxnd100 sxnd500 sxsnx sxnativesub mon house_warnings)
 
 # TADADM: CONNECT-TO from another machine (or this one) logs in on a TAD (tad/tad.h; ndmonlib
 # src/tadadm, its BUGS.md M80).
@@ -166,6 +173,15 @@ target_include_directories(sxrun PUBLIC session)
 # takes seconds, so this one file is always optimised.
 set_source_files_properties(${SX_NDMONLIB_DIR}/src/support/mon_auth_hash.c
                             TARGET_DIRECTORY mon PROPERTIES COMPILE_OPTIONS "-O2")
+
+# The SINTRAN help (help/sx_help.h): the commands and their descriptions, read at run time
+# from nd100x's help file in the submodule (no copy in this repository; the text follows the
+# ND-60.128.5 manual in places), or from the file the environment variable SX_HELP_FILE names.
+add_library(sxhelp STATIC help/sx_help.c)
+target_include_directories(sxhelp PUBLIC help)
+target_compile_definitions(sxhelp PRIVATE
+    SX_HELP_FILE_DEFAULT="${CMAKE_CURRENT_SOURCE_DIR}/external/nd100x/docs/SINTRAN-Commands.md")
+target_link_libraries(sxhelp PUBLIC sxlookup PRIVATE sxrun mon SDL3::SDL3-static house_warnings)
 
 # The MCP server (mcp/mcp.h): TCP port 5800 on 127.0.0.1, MCP over HTTP; cJSON from ndmonlib's
 # submodule (target cjson_objects), the one copy in the program.
@@ -200,9 +216,9 @@ target_link_libraries(sxgfx PUBLIC sxwin PRIVATE house_warnings)
 add_library(sxproc STATIC proc/proc.c)
 target_include_directories(sxproc PUBLIC proc)
 target_link_libraries(sxproc PUBLIC sxwin sxsystem SDL3::SDL3-static PRIVATE house_warnings)
-add_library(sxapps STATIC apps/files.c apps/windemo.c apps/drawdemo.c apps/wincalls.c apps/editdialogs.c apps/editor.c apps/notice.c apps/services_tool.c apps/users_tool.c apps/keys_tool.c apps/vm_tool.c)
+add_library(sxapps STATIC apps/files.c apps/windemo.c apps/drawdemo.c apps/wincalls.c apps/editdialogs.c apps/editor.c apps/notice.c apps/services_tool.c apps/users_tool.c apps/keys_tool.c apps/vm_tool.c apps/help_tool.c)
 target_include_directories(sxapps PUBLIC apps)
-target_link_libraries(sxapps PUBLIC sxnativesub sxproc sxwin sxgfx sxui sxnative sxrun sxconsole sxservices sxvm PRIVATE mon house_warnings)
+target_link_libraries(sxapps PUBLIC sxnativesub sxproc sxwin sxgfx sxui sxnative sxrun sxconsole sxservices sxvm sxhelp PRIVATE mon house_warnings)
 
 # The log-in page (login/page.h).
 add_library(sxlogin STATIC login/page.c login/logout.c)
@@ -216,11 +232,11 @@ target_link_libraries(sxvm PRIVATE cjson_objects house_warnings)
 
 add_library(sxmcp STATIC mcp/mcp.c)
 target_include_directories(sxmcp PUBLIC mcp)
-target_link_libraries(sxmcp PUBLIC sxconsole sxsystem sxrun PRIVATE cjson_objects house_warnings)
+target_link_libraries(sxmcp PUBLIC sxconsole sxsystem sxrun PRIVATE sxhelp cjson_objects house_warnings)
 
-add_library(sxshell STATIC shell/line_editor.c shell/command_lookup.c shell/shell.c ${SX_COMMANDS_C})
+add_library(sxshell STATIC shell/line_editor.c shell/shell.c)
 target_include_directories(sxshell PUBLIC shell)
-target_link_libraries(sxshell PUBLIC sxconsole sxrun PRIVATE mon cjson_objects house_warnings)
+target_link_libraries(sxshell PUBLIC sxconsole sxrun sxlookup sxhelp PRIVATE mon cjson_objects house_warnings)
 
 # Terminals over the network: the ssh server, or only the answer that it is not built in.
 if(TARGET sx_libssh)
@@ -335,9 +351,9 @@ set(SX_TEST_ENV "SX_TEST_SRC=${CMAKE_CURRENT_SOURCE_DIR}"
     "SX_TEST_DOM=${CMAKE_CURRENT_SOURCE_DIR}/tests/data/TRAP2.DOM"
     "SX_TEST_WINDOW_DOM=${CMAKE_CURRENT_SOURCE_DIR}/tests/data/WINDOW.DOM")
 
-list(APPEND SX_SUITES gfx draw admin svcadmin usertool keystool layout pointer snx vm)
-target_sources(sintranx_unit_tests PRIVATE tests/test_gfx.c tests/test_draw.c tests/test_admin.c tests/test_svcadmin.c tests/test_usertool.c tests/test_keystool.c tests/test_layout.c tests/test_pointer.c tests/test_snx.c tests/test_vm.c)
-target_link_libraries(sintranx_unit_tests PRIVATE sxgfx sxpointer sxvm)
+list(APPEND SX_SUITES gfx draw admin svcadmin usertool keystool layout pointer snx vm help)
+target_sources(sintranx_unit_tests PRIVATE tests/test_gfx.c tests/test_draw.c tests/test_admin.c tests/test_svcadmin.c tests/test_usertool.c tests/test_keystool.c tests/test_layout.c tests/test_pointer.c tests/test_snx.c tests/test_vm.c tests/test_help.c)
+target_link_libraries(sintranx_unit_tests PRIVATE sxgfx sxpointer sxvm sxhelp sxlookup)
 
 foreach(suite IN LISTS SX_SUITES)
     add_test(NAME unit_${suite} COMMAND sintranx_unit_tests --suite ${suite})

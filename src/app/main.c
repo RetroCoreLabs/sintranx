@@ -48,6 +48,7 @@
 #include "kernel.h"
 #include "keyboard_setting.h"
 #include "keys_tool.h"
+#include "help_tool.h"
 #include "logout.h"
 #include "mcp.h"
 #include "native_programs.h"
@@ -3269,6 +3270,8 @@ static void terminal_release(SxWm *wm)
  * while a program runs, the bytes the TDV 2200 sends for it (ESCAPE, function keys, cursor
  * keys: rt_keys_tdv_host). A key that types a character comes as text; with CTRL no text
  * comes, so its control byte goes in here. */
+static void menu_sintran_help(SxWm *wm, int *next_number);
+
 static void terminal_key(SxWm *wm, const SDL_KeyboardEvent *k, int b)
 {
     Terminal *t = terminal_focused(wm);
@@ -3289,6 +3292,14 @@ static void terminal_key(SxWm *wm, const SDL_KeyboardEvent *k, int b)
         {
             terminal_paste(t);
         }
+        return;
+    }
+    /* Ctrl+Shift+H opens the SINTRAN help window (help_tool.h), or brings the open one up: as
+     * the menu row does. Ctrl+H alone stays the control byte 010. */
+    if (((k->mod & SDL_KMOD_CTRL) != 0) && ((k->mod & SDL_KMOD_SHIFT) != 0) &&
+        ((k->mod & SDL_KMOD_ALT) == 0) && k->key == SDLK_H)
+    {
+        menu_sintran_help(wm, NULL);
         return;
     }
     /* Shift+PageUp / Shift+PageDown move the window's view through the lines that rolled off
@@ -3506,6 +3517,7 @@ static bool subsystems_up(void)
            sx_native_add(s_subsystems, sx_service_question_program(), &s_svc_ask.answer) == 0 &&
            sx_native_add(s_subsystems, sx_services_tool_program(), &s_svc_host) == 0 &&
            sx_native_add(s_subsystems, sx_users_tool_program(), s_runner) == 0 &&
+           sx_native_add(s_subsystems, sx_help_tool_program(), NULL) == 0 &&
            sx_native_add(s_subsystems, sx_vm_tool_program(), s_runner) == 0 &&
            sx_native_add(s_subsystems, sx_keys_tool_program(), &s_keys_host) == 0 &&
            sx_native_add(s_subsystems, sx_key_list_program(), &s_keys_host) == 0;
@@ -3619,6 +3631,23 @@ static void menu_key_list(SxWm *wm, int *next_number)
     (void)start_native(sx_key_list_program(), "");
 }
 
+/* SINTRAN help, any user's window: the commands and their descriptions (help_tool.h). */
+static void menu_sintran_help(SxWm *wm, int *next_number)
+{
+    (void)next_number;
+    /* One at a time (its row's most = 1): the open one is brought to the front. */
+    for (size_t i = 0; wm != NULL && i < wm->count; i++)
+    {
+        if (wm->windows[i].kind == SX_CONTENT_PROGRAM && wm->windows[i].session == s_login &&
+            SDL_strcmp(wm->windows[i].title, "SINTRAN help") == 0)
+        {
+            (void)sx_wm_raise(wm, wm->windows[i].id);
+            return;
+        }
+    }
+    (void)start_native(sx_help_tool_program(), "");
+}
+
 /* The rows for the log-in session. */
 static void menu_lock(SxWm *wm, int *next_number)
 {
@@ -3669,6 +3698,7 @@ static const MenuEntry MENU[] = {
     {"Virtual machines", menu_virtual_machines, false, true},
     {"Keyboard keys", menu_keyboard_keys, false, false},
     {"Key list", menu_key_list, false, false},
+    {"SINTRAN help", menu_sintran_help, false, false},
     {"Change password", menu_change_password, true, false},
     {"Lock", menu_lock, false, false},
     {"Logout", menu_logout, false, false},

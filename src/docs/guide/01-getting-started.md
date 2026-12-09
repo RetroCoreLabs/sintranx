@@ -30,8 +30,8 @@ closed. A double click on a title bar sets the window back to its first size.
 ## The start menu
 
 The Start button opens the start menu: New terminal, File browser, Text editor, Window demo,
-Drawing demo, Task manager, Services and Users (SYSTEM only), Keyboard keys, Key list, Change
-password, Lock, Logout, Shutdown. (A picture of the open menu is planned: it needs an MCP tool
+Drawing demo, Task manager, Services and Users (SYSTEM only), Keyboard keys, Key list, SINTRAN
+help, Change password, Lock, Logout, Shutdown. (A picture of the open menu is planned: it needs an MCP tool
 that opens the menu, see the plan.)
 
 ## Lock

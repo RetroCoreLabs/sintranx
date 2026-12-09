@@ -500,7 +500,68 @@ static void test_mcp_picture_tools(void)
     sx_mcp_stop(m);
 }
 
+/* help_search and help_show (help/sx_help.h) for scripts and agents: a short form finds the
+ * command, words find it in the descriptions, the description comes with the carried-out line,
+ * and an unknown or ambiguous name is an error that says so. */
+static void test_mcp_help_tools(void)
+{
+    char why[256] = "";
+    SxMcp *m = sx_mcp_start(0, NULL, why, sizeof why);
+    CHECK(m != NULL);
+    const int fd = connect_to(sx_mcp_port(m));
+    CHECK(fd >= 0);
+    static char out[262144];
+
+    memset(out, 0, sizeof out);
+    CHECK(post(fd, "/mcp",
+               "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/list\",\"params\":{}}", out,
+               sizeof out) == 200);
+    CHECK(strstr(out, "\"help_search\"") != NULL && strstr(out, "\"help_show\"") != NULL);
+
+    memset(out, 0, sizeof out);
+    CHECK(post(fd, "/mcp",
+               "{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"tools/call\",\"params\":{\"name\":"
+               "\"help_search\",\"arguments\":{\"query\":\"li-fi\"}}}",
+               out, sizeof out) == 200);
+    CHECK(strstr(out, "LIST-FILES") != NULL && strstr(out, "\"isError\":true") == NULL);
+
+    memset(out, 0, sizeof out);
+    CHECK(post(fd, "/mcp",
+               "{\"jsonrpc\":\"2.0\",\"id\":3,\"method\":\"tools/call\",\"params\":{\"name\":"
+               "\"help_search\",\"arguments\":{\"query\":\"passive state\"}}}",
+               out, sizeof out) == 200);
+    CHECK(strstr(out, "ABORT") != NULL);
+
+    memset(out, 0, sizeof out);
+    CHECK(post(fd, "/mcp",
+               "{\"jsonrpc\":\"2.0\",\"id\":4,\"method\":\"tools/call\",\"params\":{\"name\":"
+               "\"help_show\",\"arguments\":{\"name\":\"abort\"}}}",
+               out, sizeof out) == 200);
+    CHECK(strstr(out, "Stops an RT-program by setting it in the passive state.") != NULL);
+    CHECK(strstr(out, "Carried out by sintranx:") != NULL);
+
+    memset(out, 0, sizeof out);
+    CHECK(post(fd, "/mcp",
+               "{\"jsonrpc\":\"2.0\",\"id\":5,\"method\":\"tools/call\",\"params\":{\"name\":"
+               "\"help_show\",\"arguments\":{\"name\":\"LIST-F\"}}}",
+               out, sizeof out) == 200);
+    CHECK(strstr(out, "fits more than one command") != NULL &&
+          strstr(out, "\"isError\":true") != NULL);
+
+    memset(out, 0, sizeof out);
+    CHECK(post(fd, "/mcp",
+               "{\"jsonrpc\":\"2.0\",\"id\":6,\"method\":\"tools/call\",\"params\":{\"name\":"
+               "\"help_show\",\"arguments\":{\"name\":\"XYZZY\"}}}",
+               out, sizeof out) == 200);
+    CHECK(strstr(out, "no command is called XYZZY") != NULL &&
+          strstr(out, "\"isError\":true") != NULL);
+
+    (void)close(fd);
+    sx_mcp_stop(m);
+}
+
 const TestCase mcp_tests[] = {
+    {"mcp_help_tools", test_mcp_help_tools},
     {"mcp_picture_tools", test_mcp_picture_tools},
     {"mcp_desktop_tools", test_mcp_desktop_tools},
     {"mcp_protocol", test_mcp_protocol},

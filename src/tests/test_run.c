@@ -36,6 +36,8 @@
 #include "mon_session.h"
 #include "mon_rt.h"
 #include "mon_xmsg.h"
+#include "ndmon/mon_command_line.h"
+#include "own_commands.h"
 #include "proc.h"
 #include "program.h"
 #include "reaper.h"
@@ -2996,7 +2998,136 @@ static void test_rt_repeat_ports(void)
     remove_tree(dir);
 }
 
+/* EXPLAIN and DESCRIBE (shell/own_commands.h) print a command's description from the SINTRAN help
+ * (help/sx_help.h) in the terminal; the name is taken with the @ prompt's short forms; an unknown
+ * or ambiguous name gets an answer that says so. DE stays SINTRAN III's AMBIGUOUS COMMAND. */
+static void test_shell_explain(void)
+{
+    char dir[] = "/tmp/sxexplXXXXXX";
+    CHECK(mkdtemp(dir) != NULL);
+    CHECK(write_users(dir) == 0);
+    SxKernel *k = sx_kernel_start();
+    CHECK(sx_core_start(k, dir) == 0);
+    char why[512] = "";
+    SxRunner *r = sx_runner_create(k, dir, why, sizeof why);
+    CHECK(r != NULL);
+    SxConsole *c = sx_console_create();
+    SxSession *s = sx_session_create(r, c, "GUEST", 0);
+    CHECK(s != NULL);
+    ShellArgs a = {c, r, s};
+    SDL_Thread *t = SDL_CreateThread(shell_thread, "shell", &a);
+    CHECK(t != NULL);
+    char text[SX_CONSOLE_ROWS * (SX_CONSOLE_COLS + 1) + 1];
+
+    shell_line(c, s, "EXPLAIN LIST-FILES");
+    screen_text(c, text, sizeof text);
+    const char *at = strstr(text, "@EXPLAIN LIST-FILES");
+    CHECK(at != NULL && strstr(at, "LIST-FILES") != NULL &&
+          strstr(at, "Carried out by sintranx: yes.") != NULL);
+    /* The last lines of ABORT's section (nd100x docs/SINTRAN-Commands.md): its example. */
+    shell_line(c, s, "DES ABORT");
+    screen_text(c, text, sizeof text);
+    CHECK(strstr(text, "The RT-program KLOKK is aborted.") != NULL);
+    shell_line(c, s, "EXPL LI-FI");
+    screen_text(c, text, sizeof text);
+    at = strstr(text, "@EXPL LI-FI");
+    CHECK(at != NULL && strstr(at, "LIST-FILES") != NULL);
+    shell_line(c, s, "EXPLAIN LIST-F");
+    screen_text(c, text, sizeof text);
+    CHECK(strstr(text, "EXPLAIN: LIST-F fits more than one command:") != NULL);
+    shell_line(c, s, "EXPLAIN XYZZY");
+    screen_text(c, text, sizeof text);
+    CHECK(strstr(text, "EXPLAIN: no command is called XYZZY") != NULL);
+    shell_line(c, s, "DESCRIBE");
+    screen_text(c, text, sizeof text);
+    CHECK(strstr(text, "DESCRIBE: name a command, for example DESCRIBE LIST-FILES") != NULL);
+    shell_line(c, s, "DE");
+    screen_text(c, text, sizeof text);
+    at = strstr(text, "@DE");
+    CHECK(at != NULL && strstr(at, "AMBIGUOUS COMMAND") != NULL);
+    if (strstr(text, "AMBIGUOUS COMMAND") == NULL)
+    {
+        printf("%s\n", text);
+    }
+
+    sx_console_close(c);
+    SDL_WaitThread(t, NULL);
+    sx_session_destroy(r, s);
+    sx_console_destroy(c);
+    sx_runner_destroy(r);
+    CHECK(sx_core_stop(k) == 0);
+    sx_kernel_stop(k);
+    remove_tree(dir);
+}
+
+/* Every form that could reach an own command (each start of EXPLAIN and of DESCRIBE: the own
+ * names have one part, so no other form fits them) goes through ndmonlib's command lookup as it
+ * did without the own list: a form SINTRAN III's list finds (mon_command_find) is that command
+ * (EXP is EXPAND-FILE), an ambiguous one is AMBIGUOUS COMMAND, and only a form that fits no
+ * SINTRAN III command reaches the own one. With test_help's check of every short form of every
+ * command, no real command's resolution changes. */
+static void test_shell_own_forms(void)
+{
+    char dir[] = "/tmp/sxownXXXXXX";
+    CHECK(mkdtemp(dir) != NULL);
+    CHECK(write_users(dir) == 0);
+    SxKernel *k = sx_kernel_start();
+    CHECK(sx_core_start(k, dir) == 0);
+    char why[512] = "";
+    SxRunner *r = sx_runner_create(k, dir, why, sizeof why);
+    CHECK(r != NULL);
+    SxConsole *c = sx_console_create();
+    SxSession *s = sx_session_create(r, c, "GUEST", 0);
+    CHECK(s != NULL);
+    size_t to_own = 0;
+    for (size_t o = 0; o < g_sx_own_command_count; o++)
+    {
+        const char *own = g_sx_own_commands[o];
+        for (size_t len = 1; len <= strlen(own); len++)
+        {
+            char form[40];
+            (void)snprintf(form, sizeof form, "%.*s", (int)len, own);
+            const char *found = NULL;
+            const int sintran = mon_command_find(0, form, len, &found);
+            MonCommandStep step;
+            const int rc = sx_session_line_begin(r, s, form, &step);
+            if (rc == MON_COMMAND_ASK)
+            {
+                (void)sx_session_line_answer(r, s, NULL, &step);
+            }
+            if (sintran == 0)
+            {
+                CHECK(rc != MON_COMMAND_HOST && step.command != NULL &&
+                      strcmp(step.command, found) == 0);
+            }
+            else if (sintran == MON_COMMAND_AMBIGUOUS)
+            {
+                CHECK(rc == MON_COMMAND_DONE && step.command == NULL);
+            }
+            else
+            {
+                CHECK(rc == MON_COMMAND_HOST && step.own_index == o);
+                to_own++;
+            }
+            if (strcmp(form, "EXP") == 0)
+            {
+                CHECK(sintran == 0 && strcmp(found, "EXPAND-FILE") == 0);
+            }
+        }
+    }
+    /* EXPL..EXPLAIN (4) and DES..DESCRIBE (6) */
+    CHECK(to_own == 10);
+    sx_session_destroy(r, s);
+    sx_console_destroy(c);
+    sx_runner_destroy(r);
+    CHECK(sx_core_stop(k) == 0);
+    sx_kernel_stop(k);
+    remove_tree(dir);
+}
+
 const TestCase run_tests[] = {
+    {"shell_explain", test_shell_explain},
+    {"shell_own_forms", test_shell_own_forms},
     {"rt_programs", test_rt_programs},
     {"rt_repeat", test_rt_repeat},
     {"rt_repeat_ports", test_rt_repeat_ports},

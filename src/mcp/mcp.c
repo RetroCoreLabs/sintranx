@@ -30,7 +30,9 @@
 #include <SDL3/SDL.h>
 
 #include "cJSON.h"
+#include "command_lookup.h"
 #include "retroterm/rt_keys.h"
+#include "sx_help.h"
 
 #define MAX_TERMINALS 64
 #define MAX_REQUEST (1024 * 1024) /* largest request body taken */
@@ -425,6 +427,18 @@ static const ToolInfo TOOLS[] = {
      "as stars), buttons with their click points, error.",
      "{\"type\":\"object\",\"properties\":{\"window\":{\"type\":\"string\"}},"
      "\"required\":[\"window\"]}"},
+    {"help_search",
+     "Search the SINTRAN help: commands whose name is the query, whose name the query is a short "
+     "form of (as the @ prompt takes it: LI-FI is LIST-FILES), whose name holds it, or whose "
+     "description holds every word of it. One line a command: the name, then yes / not yet (sintranx carries it out or not), own (a sintranx command), file only, service or ND-500. An "
+     "empty query lists all.",
+     "{\"type\":\"object\",\"properties\":{\"query\":{\"type\":\"string\"}}}"},
+    {"help_show",
+     "A command's description from the SINTRAN help: the name, what it is, whether sintranx "
+     "carries it out, then the text. The name may be a short form; an unknown or ambiguous "
+     "name is an error that says so.",
+     "{\"type\":\"object\",\"properties\":{\"name\":{\"type\":\"string\"}},"
+     "\"required\":[\"name\"]}"},
     {"quit", "End sintranx at once.", "{\"type\":\"object\",\"properties\":{}}"},
 };
 
@@ -1061,6 +1075,66 @@ static cJSON *tool_vm(SxMcp *m, const char *n, const cJSON *args)
     return text_result(text, rc != 0);
 }
 
+/* help_search and help_show: the SINTRAN help (sx_help.h), read only, no desktop needed. */
+static cJSON *tool_help(const char *n, const cJSON *args)
+{
+    const SxHelp *h = sx_help_shared();
+    if (h == NULL)
+    {
+        return text_result("the help could not be made: no memory", true);
+    }
+    static char text[131072]; /* tool calls run one at a time (call_lock) */
+    if (strcmp(n, "help_search") == 0)
+    {
+        const char *query = string_arg(args, "query");
+        static size_t found[4096];
+        const size_t count = sx_help_search(h, (query != NULL) ? query : "", found, 4096);
+        size_t at = 0;
+        text[0] = '\0';
+        for (size_t i = 0; i < count && at + 128 < sizeof text; i++)
+        {
+            char row[128];
+            (void)sx_help_row(sx_help_at(h, found[i]), row, sizeof row);
+            const int w = snprintf(text + at, sizeof text - at, "%s\n", row);
+            at += (w > 0) ? (size_t)w : 0;
+        }
+        if (count == 0)
+        {
+            (void)snprintf(text, sizeof text, "nothing found");
+        }
+        return text_result(text, false);
+    }
+    const char *name = string_arg(args, "name");
+    if (name == NULL || name[0] == '\0')
+    {
+        return text_result("help_show: give the name of a command", true);
+    }
+    const int at = sx_help_find(h, name);
+    if (at == SX_LOOKUP_NONE)
+    {
+        /* not a command of the @ prompt: a service program or ND-500 monitor command by its name */
+        size_t found = 0;
+        if (sx_help_search(h, name, &found, 1) == 1 &&
+            strcasecmp(sx_help_at(h, found)->name, name) == 0)
+        {
+            (void)sx_help_describe(h, found, 0, text, sizeof text);
+            return text_result(text, false);
+        }
+        (void)snprintf(text, sizeof text, "help_show: no command is called %.80s", name);
+        return text_result(text, true);
+    }
+    if (at == SX_LOOKUP_AMBIGUOUS)
+    {
+        char fits[4096];
+        (void)sx_help_fits(h, name, fits, sizeof fits);
+        (void)snprintf(text, sizeof text, "help_show: %.80s fits more than one command: %s", name,
+                       fits);
+        return text_result(text, true);
+    }
+    (void)sx_help_describe(h, (size_t)at, 0, text, sizeof text);
+    return text_result(text, false);
+}
+
 static bool is_session_tool(const char *n)
 {
     return strcmp(n, "session_list") == 0 || strcmp(n, "lock") == 0 || strcmp(n, "login") == 0 ||
@@ -1094,6 +1168,10 @@ static cJSON *call_tool(SxMcp *m, const cJSON *params)
              strcmp(n, "quit") == 0)
     {
         res = tool_desktop(m, n, args);
+    }
+    else if (strcmp(n, "help_search") == 0 || strcmp(n, "help_show") == 0)
+    {
+        res = tool_help(n, args);
     }
     else if (strncmp(n, "vm_", 3) == 0)
     {
