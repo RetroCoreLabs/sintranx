@@ -1,27 +1,30 @@
 # sintranx plan
 
-Next (owner, 2026-12-07): work in phases, in this order.
+Next (owner, 2026-12-09): the phases run top to bottom; inside a phase, top to bottom.
 
-Phase 2 - links to other machines over TCP
+Phase 1 - a test sintranx for the owner (now)
+- [ ] one sintranx built from master, in its own folder with its own SINTRAN root and MCP port, that the owner
+  starts himself: every ND-100 and ND-500 program from the ND archive in the root (src/tools/fill-run-root.sh),
+  plus the COSMOS programs (CONNECT-TO = COS-CONN-TO-E02.PROG, the file server and file-transfer programs);
+  a short page in the user guide saying which program is where and how to start it (owner 2026-12-09)
+Phase 2 - CONNECT-TO and the COSMOS file server against real SINTRAN (the private D100 copy, HDLC)
+- [ ] a message to a closed port ends the whole link: real SINTRAN answers XEIMA; needs a libxmsg change
+  (requested from hdlcgw 2026-12-09; ndmonlib BUGS M79 item 6)
 - [ ] sintranx link faults found in the RetroServer run (nd-lang docs/measurements/retroserver-sintranx-2026-12-08.md):
-  a dropped TCP connection ends the listener for good; a message to a closed port ends the whole link; both
+  a dropped TCP connection ends the listener for good (the closed-port fault is the item above); both
   sides answer the idle link poll forever
 - [ ] COSMOS file server and client against real SINTRAN on nd100x (HDLC, then Ethernet), both directions,
   before RetroServer
-- [ ] TADADM's FD poll: sintranx sends FD every 57.00-57.07 s, lane 2 57.10-57.20 s (BUGS S63); the poll FD
-  to a partner on this system is not built (which TADs the walk takes, 110006B, not read; ndmonlib BUGS M79)
-- [ ] lane 2: role 80h/C4h; what sets role 40h/54h and frame flags 92h/96h (ndmonlib BUGS M79)
-- [ ] sintranx <-> RetroServer (CONNECT-TO with a real SINTRAN on nd100x passes both ways, ctest link_real_app);
-  after CONNECT-TO and the COSMOS file server work against real SINTRAN on nd100x (owner 2026-12-09)
-Phase 3 - telnet log-in (MTAD terminals via the TCP/IP card mailbox; check the ndinsight brief first)
-Phase 4 - COSMOS file server: the built-in server is service FASERV (cosmos/fa.h, off by default); left:
+- [ ] COSMOS file server: the built-in server is service FASERV (cosmos/fa.h, off by default); left:
   the cases it stops by name (BUGS S64, ndmonlib BUGS M90), a run against real SINTRAN on nd100x; switch to the
   real FSART/COS-FA-SERV; lane-2 capture when hdlcgw asks
   Also the COSMOS client side (owner 2026-12-09): sintranx as a client of a remote file server -
   COPY-FILE/LIST-FILES naming a remote system (D100(SYSTEM)NAME:TYPE), and the FILE-TRANSFER program
   (ND's own program, or ours on libxmsg fa_client), working against real SINTRAN on the D100 copy first
-Phase 4b - directories, disc images, apps (owner 2026-12-09; starts after the COSMOS file server works against
-  real SINTRAN), in this order:
+- [ ] TADADM's FD poll: sintranx sends FD every 57.00-57.07 s, lane 2 57.10-57.20 s (BUGS S63); the poll FD
+  to a partner on this system is not built (which TADs the walk takes, 110006B, not read; ndmonlib BUGS M79)
+- [ ] lane 2: role 80h/C4h; what sets role 40h/54h and frame flags 92h/96h (ndmonlib BUGS M79)
+Phase 3 - directories, disc images and the file apps (owner 2026-12-09), in this order:
   1) ENTER-DIRECTORY / RELEASE-DIRECTORY: several host folders and .IMG disc images as SINTRAN directories
      (design: plan-directories.md; ndfs library needs partial writes W1-W14)
   2) LIST-DIRECTORIES-ENTERED, DIRECTORY-STATISTICS; then RESERVE-/UNRESERVE-DIRECTORY
@@ -31,7 +34,11 @@ Phase 4b - directories, disc images, apps (owner 2026-12-09; starts after the CO
   4a) ND Commander (owner 2026-12-09): a two-pane file manager, left and right, each pane a local directory or
      a COSMOS host, to copy files back and forth easily (model: RetroCommander); copy, view, open, delete,
      rename through the same SINTRAN commands and COSMOS calls as the file browser
-  5) Control Panel (owner 2026-12-09). Rule: every Control Panel window works through SINTRAN as SINTRAN
+  5) for .IMG directories: CREATE-, RENAME-, COPY-, SAVE-, TEST-, REGENERATE-DIRECTORY,
+     DUMP-/CHANGE-DIRECTORY-ENTRY (owner: build them for images)
+  6) UNLOCK-DIRECTORY, SET-DIRECTORY-UNAVAILABLE/-AVAILABLE: not in the manuals; measure on lane 2 first
+Phase 4 - the Control Panel (owner 2026-12-09)
+  Rule: every Control Panel window works through SINTRAN as SINTRAN
      works: what it changes is what the matching SINTRAN commands and tables change (printers and print
      queues through the spooling commands, users through the user commands and USERS.JSON, directories
      through ENTER/RELEASE-DIRECTORY, terminals through the terminal tables, and so on). A setting SINTRAN
@@ -58,9 +65,6 @@ Phase 4b - directories, disc images, apps (owner 2026-12-09; starts after the CO
        variant, how host keys map to the ND terminal's function keys (per terminal type, through VTM's
        tables, never hard-coded), repeat rate
      - Sound window: output device, volume, mute, test sound
-  6) for .IMG directories: CREATE-, RENAME-, COPY-, SAVE-, TEST-, REGENERATE-DIRECTORY,
-     DUMP-/CHANGE-DIRECTORY-ENTRY (owner: build them for images)
-  7) UNLOCK-DIRECTORY, SET-DIRECTORY-UNAVAILABLE/-AVAILABLE: not in the manuals; measure on lane 2 first
 Phase 5 - printing over XMSG/COSMOS, built in and switchable to the real ND programs; later in the emulators
   - print queue manager app and the Printers window of the Control Panel; commands APPEND-SPOOLING-FILE,
     LIST-SPOOLING-QUEUE, REMOVE-FROM-SPOOLING-QUEUE/DELETE-SPOOLING-FILE, MOVE-SPOOLING-QUEUE-ENTRY,
@@ -70,13 +74,19 @@ Phase 5 - printing over XMSG/COSMOS, built in and switchable to the real ND prog
     Existing code to learn from: RetroCore Emulation.Abstractions src/Printing (PdfFolderPrintOutput,
     PrinterPdf, TextPrinterCapture, Epson/LaserJet printers) and RetroTerm src/RetroTerm.Core/Terminal/Printing
     (C#; sintranx needs it in C)
-Phase 6 - the other XMSG services: user environment, SIBAS, and every one found
-Phase 7 - defects and desktop: ndmonlib M67-M80, M84 and M87 (named stops lane 2 cannot show: 503B and
+Phase 6 - links further out
+- [ ] sintranx <-> RetroServer (CONNECT-TO with a real SINTRAN on nd100x passes both ways, ctest link_real_app);
+  after CONNECT-TO and the COSMOS file server work against real SINTRAN on nd100x (owner 2026-12-09)
+- [ ] telnet log-in (MTAD terminals via the TCP/IP card mailbox; check the ndinsight brief first)
+- [ ] Ethernet: XMSG over the COSMOS Ethernet hub (libxmsg has no Ethernet transport yet: request to hdlcgw)
+Phase 7 - the other XMSG services: user environment, SIBAS, and every one found
+Phase 8 - defects and desktop: ndmonlib M67-M80, M84 and M87 (named stops lane 2 cannot show: 503B and
   the ND-500 form of the handlers, a terminal other than 1), S41, S48, S50, S55-S59; S3-CONFIG and NOTIS-DS back on
   the screenshots page; the overview picture (NOTIS/Tektronix, layout); form controls, terminal emulation,
   Inspector, shell at 100%, RT programs
 - [ ] S41 initial commands: ENTER-DIRECTORY and APPEND-BATCH (running the job (SYSTEM)LOAD-MODE:BATC) are not
   built and are refused by name at boot; what real SINTRAN does when an initial command fails is not measured
+- [ ] LIST-RT-PROGRAMS, LIST-RT-ACCOUNT, LIST-SERVERS (bak_fourth, bak_fifth fail on them; wait for the RT work)
 Later - several monitors, virtual ND machines, the .snx chat client, Technostation.
 - [ ] Later (low priority): sound in the window/graphics MON call (175B): extend it with sound functions (play
   sample buffers on several channels, volume, pitch/rate) for ND-100, ND-500 and native programs. Goal: a tracker
@@ -89,6 +99,7 @@ Later - several monitors, virtual ND machines, the .snx chat client, Technostati
   events; (2) brainstorm the jingles with another AI model from that list, then create them (our own sounds);
   (3) play them automatically on each event. The Control Panel Sound window gets: a master volume for all event
   sounds, a volume per event, and per event an 'off' (no sound for this event) (owner 2026-12-09).
+
 
 Outstanding work only; finished items are deleted. The overall plan and its background are in
 nd-lang `docs/plan-modern-sintran.md`.
