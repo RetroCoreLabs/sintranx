@@ -8,12 +8,17 @@
  * the GNU General Public License version 2 as published by the Free Software Foundation.
  * See the LICENSE file in the repository root.
  *
- * The line is edited by line_editor.c. A key that adds a character at the end of the line is
- * echoed once, and BS at the end is echoed as BS, blank, BS: SINTRAN III echoes each key it
- * reads and nothing more (lane 2, the .expected folders in src/tests/bak-corpus;
- * src/docs/BUGS.md S32). Any other edit (cursor keys, history, TAB, a change inside the line)
- * draws the line again: CR, the prompt, the line, blanks over what is left of a longer line
- * drawn before, then BS back to the cursor. BS moves the console cursor left without erasing (console.h).
+ * The line is edited by line_editor.c, SINTRAN III's EDIT (S3IMED 026060) with PC keys on top.
+ * For a key EDIT handles, the shell writes exactly what EDIT prints (the editor's echo): each
+ * typed character once, as SINTRAN III echoes it (lane 2, the .expected folders in
+ * src/tests/bak-corpus; src/docs/BUGS.md S32), and the ^ _ \ % < > of the control keys. Any PC
+ * edit (cursor keys, history, completion, a change inside the line) draws the line again: CR,
+ * the prompt, the line, blanks over what is left of a longer line drawn before, then BS back to
+ * the cursor. BS moves the console cursor left without erasing (console.h). A line is drawn on
+ * one row; past column 80 the console overwrites the last column (TDV EOL STOP, console.h).
+ *
+ * Who gets TAB and BACKSPACE (SINTRAN's tab stops and CTRL-H, or the PC's completion and
+ * delete) is the setting SINTRANX/settings/LINE-EDITOR.json, read when the shell starts.
  *
  * Texts that are sintranx's own, not SINTRAN III's, and are to be replaced by what lane 2
  * prints (src/docs/BUGS.md S4): the answer for a command not built yet, and the answer for a
@@ -21,11 +26,15 @@
  */
 #include "shell.h"
 
+#include <errno.h>
+#include <limits.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <strings.h>
+#include <sys/stat.h>
 
+#include "cJSON.h"
 #include "command_lookup.h"
 #include "commands_table.h"
 #include "line_editor.h"
@@ -82,6 +91,42 @@ static void show_candidates(SxConsole *con, const SxEditor *ed);
 static void echo_key(SxConsole *con, const SxEditor *ed, SxEditResult res, const char *before,
                      size_t before_len, size_t before_pos, size_t *drawn_len)
 {
+    if (ed->echoed)
+    {
+        /* EDIT works at the end of the line: when the cursor stood inside it, the rest of the
+         * line is written first, which moves the console cursor to the end. */
+        if (before_pos < before_len)
+        {
+            (void)sx_console_write(con, &before[before_pos], before_len - before_pos);
+        }
+        (void)sx_console_write(con, ed->echo, ed->echo_len);
+        /* What stands on the row after the prompt now, for the next redraw's blanks. */
+        size_t col = before_len;
+        size_t extent = (*drawn_len > before_len) ? *drawn_len : before_len;
+        for (size_t i = 0; i < ed->echo_len; i++)
+        {
+            const unsigned char ch = (unsigned char)ed->echo[i];
+            if (ch == '\b')
+            {
+                col = (col > 0) ? col - 1 : 0;
+            }
+            else if (ch == '\r')
+            {
+                col = 0;
+            }
+            else if (ch == '\n')
+            {
+                extent = 0; /* a new row */
+            }
+            else if (ch >= 040)
+            {
+                col++;
+                extent = (col > extent) ? col : extent;
+            }
+        }
+        *drawn_len = extent;
+        return;
+    }
     const bool was_at_end = (before_pos == before_len);
     const bool same_start = (memcmp(before, ed->text,
                                     (before_len < ed->len) ? before_len : ed->len) == 0);
@@ -540,6 +585,71 @@ static void run_loader(SxConsole *con, SxRunner *runner, SxSession *session)
     }
 }
 
+/* The line editor setting (owner, 2026-12-09): a named record with a comment in the host folder
+ * SINTRANX/settings, beside XMSG.json, made with the default when missing (the pattern of
+ * core.c's XMSG setting). "line_editor_shared_keys" is "sintran" (the default) or "pc". */
+#define LINE_EDITOR_SETTING_DIR  "SINTRANX/settings"
+#define LINE_EDITOR_SETTING_FILE "SINTRANX/settings/LINE-EDITOR.json"
+#define LINE_EDITOR_SETTING_TEXT                                                                \
+    "{\n"                                                                                       \
+    "  \"line_editor_shared_keys\": \"sintran\",\n"                                             \
+    "  \"comment\": \"Who gets TAB and BACKSPACE at the @ prompt. sintran: SINTRAN III's "      \
+    "meaning (TAB fills with spaces to the tab stops 8, 14, 30, 40, 50, 60, 70, 80; BACKSPACE " \
+    "is CTRL-H, which copies the rest of the previous line; DEL takes the last character "     \
+    "off). pc: TAB completes command names and BACKSPACE and DEL delete left of the cursor. "  \
+    "Read when a terminal window's shell starts.\"\n"                                          \
+    "}\n"
+
+static SxSharedKeys shared_keys_setting(const char *root)
+{
+    const char *r = (root != NULL) ? root : ".";
+    char path[PATH_MAX];
+    if (snprintf(path, sizeof path, "%s/" LINE_EDITOR_SETTING_FILE, r) >= (int)sizeof path)
+    {
+        return SX_SHARED_SINTRAN;
+    }
+    char text[2048];
+    FILE *f = fopen(path, "r");
+    if (f == NULL)
+    {
+        char dir[PATH_MAX];
+        (void)snprintf(dir, sizeof dir, "%s/SINTRANX", r);
+        (void)mkdir(dir, 0755);
+        (void)snprintf(dir, sizeof dir, "%s/" LINE_EDITOR_SETTING_DIR, r);
+        if (mkdir(dir, 0755) != 0 && errno != EEXIST)
+        {
+            return SX_SHARED_SINTRAN;
+        }
+        FILE *w = fopen(path, "w");
+        if (w != NULL)
+        {
+            (void)fputs(LINE_EDITOR_SETTING_TEXT, w);
+            (void)fclose(w);
+        }
+        return SX_SHARED_SINTRAN;
+    }
+    const size_t got = fread(text, 1, sizeof text - 1, f);
+    const bool bad = ferror(f) || !feof(f);
+    (void)fclose(f);
+    text[bad ? 0 : got] = '\0';
+    cJSON *j = cJSON_Parse(text);
+    const cJSON *v = cJSON_GetObjectItemCaseSensitive(j, "line_editor_shared_keys");
+    SxSharedKeys keys = SX_SHARED_SINTRAN;
+    if (cJSON_IsString(v) && strcmp(v->valuestring, "pc") == 0)
+    {
+        keys = SX_SHARED_PC;
+    }
+    else if (!cJSON_IsString(v) || strcmp(v->valuestring, "sintran") != 0)
+    {
+        (void)fprintf(stderr,
+                      "sintranx: %s: \"line_editor_shared_keys\" is not \"sintran\" or \"pc\"; "
+                      "SINTRAN's meaning is used\n",
+                      path);
+    }
+    cJSON_Delete(j);
+    return keys;
+}
+
 int sx_shell_run(SxConsole *con, SxRunner *runner, SxSession *session)
 {
     if (con == NULL)
@@ -548,6 +658,10 @@ int sx_shell_run(SxConsole *con, SxRunner *runner, SxSession *session)
     }
     static _Thread_local SxEditor ed; /* large (the history): not on the thread's stack */
     sx_editor_init(&ed, complete_commands, NULL);
+    if (runner != NULL)
+    {
+        ed.shared = shared_keys_setting(sx_runner_root(runner));
+    }
     for (;;)
     {
         /* A program can end in the middle of a line (its last output had no CR LF). The prompt
@@ -576,7 +690,11 @@ int sx_shell_run(SxConsole *con, SxRunner *runner, SxSession *session)
             echo_key(con, &ed, res, before, before_len, before_pos, &drawn);
         }
         sx_session_line_taken(session); /* NULL session: nothing */
-        put_text(con, "\r\n");
+        if (!ed.echoed)
+        {
+            put_text(con, "\r\n"); /* EDIT ends every line itself: RETURN's CR LF is ETCI's
+                                    * (027200), CTRL-D's and CTRL-L's their own, CTRL-F none */
+        }
         char word[SX_EDIT_MAX + 1];
         command_word(ed.text, word, sizeof word);
         if (strcasecmp(word, EXIT_WORD) == 0)

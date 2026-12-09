@@ -385,6 +385,15 @@ static void fill_root(const char *dir)
     CHECK(write_bpun(sub, "FLOOD.BPUN", FLOOD_PROGRAM, sizeof FLOOD_PROGRAM / 2) == 0);
     CHECK(copy_file(getenv("SX_TEST_DOM"), sub, "TRAP2.DOM") == 0);
     CHECK(copy_file(getenv("SX_TEST_WINDOW_DOM"), sub, "WINDOW.DOM") == 0);
+    /* TAB and BACKSPACE with the PC meaning (shell.c, LINE-EDITOR.json): test_ssh_client.py's
+     * test_size lists the command names with TAB TAB. SINTRAN's meaning, the default, is tested
+     * in test_shell.c. */
+    (void)snprintf(sub, sizeof sub, "%s/SINTRANX", dir);
+    CHECK(mkdir(sub, 0755) == 0);
+    (void)snprintf(sub, sizeof sub, "%s/SINTRANX/settings", dir);
+    CHECK(mkdir(sub, 0755) == 0);
+    CHECK(write_text(dir, "SINTRANX/settings/LINE-EDITOR.json",
+                     "{\"line_editor_shared_keys\": \"pc\"}\n") == 0);
 }
 
 /* A SINTRAN system to log in to. */

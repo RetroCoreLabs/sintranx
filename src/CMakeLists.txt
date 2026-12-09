@@ -210,7 +210,7 @@ target_link_libraries(sxmcp PUBLIC sxconsole sxsystem sxrun PRIVATE cjson_object
 
 add_library(sxshell STATIC shell/line_editor.c shell/command_lookup.c shell/shell.c ${SX_COMMANDS_C})
 target_include_directories(sxshell PUBLIC shell)
-target_link_libraries(sxshell PUBLIC sxconsole sxrun PRIVATE mon house_warnings)
+target_link_libraries(sxshell PUBLIC sxconsole sxrun PRIVATE mon cjson_objects house_warnings)
 
 # Terminals over the network: the ssh server, or only the answer that it is not built in.
 if(TARGET sx_libssh)

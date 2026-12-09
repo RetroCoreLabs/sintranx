@@ -1,6 +1,6 @@
 /*
- * line_editor.h - the sintranx shell's command line: a modern line editor with history and
- * TAB completion.
+ * line_editor.h - the sintranx shell's command line: SINTRAN III's line editor (S3IMED EDIT),
+ * with the PC keys SINTRAN does not use (arrows, history, TAB completion) on top.
  *
  * SPDX-License-Identifier: GPL-2.0-only
  * Copyright (C) 2026 RetroCore Labs
@@ -9,16 +9,33 @@
  * the GNU General Public License version 2 as published by the Free Software Foundation.
  * See the LICENSE file in the repository root.
  *
- * Owner decision, 2026-12-01: the shell's own line is modern, not SINTRAN III's. Backspace and
- * Delete, arrow left and right, Home and End move and edit inside the line; arrow up and down
- * walk the history; TAB completes. A program the shell runs reads its terminal through
- * ndmonlib's SINTRAN III terminal driver instead, never through this editor.
+ * Owner decision, 2026-12-09: the @ prompt gets SINTRAN III's own line editor, ported exactly
+ * from S3IMED EDIT 026060 (SINTRAN III VSX/500 L; NDInsight tools/sintran-segment-carver
+ * versions/L-VSX-500/re/command-processor/S3CP-PARSER/EDIT.md, and the disassembly
+ * re/segments-ref/041-S3IMED/041-S3IMED.asm). The new line is edited against the OLD line, the
+ * line typed before it, with the 32 control keys of the table at 026016. The PC keys that
+ * SINTRAN does not use stay: arrow left and right, Home, End and Delete move and edit inside
+ * the line; arrow up and down walk the history. Where both want the same key (TAB and
+ * BACKSPACE), the setting shared decides: SX_SHARED_SINTRAN (the default) gives TAB the tab
+ * stops and BACKSPACE (010, CTRL-H) the copy of the rest of the old line; SX_SHARED_PC gives TAB
+ * the completion and BACKSPACE (and DEL) the PC delete. The setting is
+ * SINTRANX/settings/LINE-EDITOR.json, key "line_editor_shared_keys" (shell.c).
  *
- * The editor only keeps state; it writes nothing. The shell draws the line from text, len and
- * pos after each key, and prints the candidates when a key answers SX_EDIT_LIST.
+ * The editor writes nothing itself. For the keys SINTRAN handles it leaves the bytes SINTRAN
+ * prints in echo / echo_len (the terminal driver's echo of a typed character included) and sets
+ * echoed; the shell writes them as they are. For the PC keys echoed is false and the shell draws
+ * the line from text, len and pos.
  *
- * A line is at most SX_EDIT_MAX characters so that the prompt and the line fit on one 80
- * column row; the shell does not wrap a line it is editing.
+ * How the PC keys and EDIT fit together (sintranx's own, SINTRAN has no cursor keys):
+ * - EDIT's new-line position (B-145) is always the end of the line. A SINTRAN control key
+ *   typed with the cursor inside the line first moves the cursor to the end.
+ * - A printing character typed with the cursor inside the line is put in at the cursor; at the
+ *   end it is EDIT's CWRIT. Either way the old-line position moves on by one in overwrite mode.
+ * - Arrow keys, history and completion do not move the old-line position.
+ *
+ * A line is at most SX_EDIT_MAX characters. EDIT's buffer holds 104 bytes with the CR (CREAD /
+ * CWRIT check index 150 at 027257); what EDIT does on the 105th byte (a text through B-35 and a
+ * CR stored) is not ported: the character is refused (src/docs/BUGS.md S65).
  *
  * No locks: one editor belongs to the one thread that runs that terminal's shell.
  */
@@ -29,9 +46,10 @@
 #include <stddef.h>
 #include <stdint.h>
 
-#define SX_EDIT_MAX     78  /* characters in a line: prompt + line < 80 columns */
+#define SX_EDIT_MAX     103 /* characters in a line; with its CR 104 (EDIT 027257, index 150) */
 #define SX_HISTORY_MAX  100 /* lines kept in the history */
 #define SX_CANDS_MAX    256 /* completion candidates kept for one TAB */
+#define SX_ECHO_MAX     512 /* bytes one key can print (CTRL-R: LF, old line, CR LF, new line) */
 
 /**
  * Completion source: the names that can complete word. first is true when word is the first
@@ -42,18 +60,39 @@
 typedef size_t (*SxCompleteFn)(void *ctx, const char *word, bool first, const char **out,
                                size_t max);
 
+/** Who gets the keys both SINTRAN and the PC want: TAB (011) and BACKSPACE (010). */
+typedef enum
+{
+    SX_SHARED_SINTRAN = 0, /* TAB = tab stops (026255), BACKSPACE = CTRL-H (026237), DEL = CTRL-A */
+    SX_SHARED_PC           /* TAB = completion, BACKSPACE and DEL = delete left of the cursor */
+} SxSharedKeys;
+
 typedef enum
 {
     SX_EDIT_MORE = 0, /* the key was taken; the line goes on */
-    SX_EDIT_DONE,     /* RETURN: the line is complete in text */
+    SX_EDIT_DONE,     /* the line is complete in text */
     SX_EDIT_LIST      /* TAB twice with several candidates: show cands[0..cand_count) */
 } SxEditResult;
 
 typedef struct
 {
-    char text[SX_EDIT_MAX + 1]; /* the line, NUL-terminated */
+    char text[SX_EDIT_MAX + 1]; /* the new line (EDIT's 144744), NUL-terminated, no CR */
     size_t len;
     size_t pos; /* cursor: 0..len */
+
+    /* EDIT's old line (145116) and its position B-144. old_len is the index of its CR. */
+    char old[SX_EDIT_MAX + 1];
+    size_t old_len;
+    size_t old_pos;
+    bool insert;       /* B-32: CTRL-E insert mode */
+    int pending;       /* 0, or the control key (CTRL-O, P, V, X, Z) waiting for its character */
+    bool display;      /* VDUTT 026655: terminal word -17 bits 13 and 14 both set */
+    bool keep_lower;   /* ETCI 027160: terminal word 3 bit 5 and word -22 bit 7 both set */
+    SxSharedKeys shared;
+
+    char echo[SX_ECHO_MAX]; /* what the last key printed, when echoed */
+    size_t echo_len;
+    bool echoed;
 
     char history[SX_HISTORY_MAX][SX_EDIT_MAX + 1]; /* history[0] is the oldest */
     size_t history_count;
@@ -68,7 +107,8 @@ typedef struct
 } SxEditor;
 
 /**
- * @brief Make an editor with an empty history.
+ * @brief Make an editor with an empty history and an empty old line; shared keys SINTRAN's,
+ *        not a display terminal, lower case changed to upper.
  * @param ed       The editor.
  * @param complete The completion source; NULL for no completion.
  * @param ctx      Passed to complete.
@@ -76,7 +116,8 @@ typedef struct
 void sx_editor_init(SxEditor *ed, SxCompleteFn complete, void *ctx);
 
 /**
- * @brief Start a new empty line; the history stays.
+ * @brief Start a new empty line. The line ended last becomes the old line (EDIT 026111: the
+ *        command buffer is copied into the old buffer up to its CR); the history stays.
  * @param ed The editor; NULL does nothing.
  */
 void sx_editor_begin(SxEditor *ed);
@@ -84,14 +125,12 @@ void sx_editor_begin(SxEditor *ed);
 /**
  * @brief Take one key.
  *
- * Printing characters (040..176) are put in at the cursor while the line has room.
- * Backspace (010) and DEL (177) remove the character left of the cursor; SX_KEY_DELETE the one
- * under it. SX_KEY_LEFT/RIGHT/HOME/END move the cursor. SX_KEY_UP/DOWN show the previous/next
- * history line; going down past the newest gives back the line that was being typed.
- * TAB completes the word before the cursor: one candidate replaces the word (a first word gets
- * a blank after it); several candidates extend the word to what they all start with, and a
- * second TAB in a row answers SX_EDIT_LIST. RETURN ends the line and puts it in the history
- * (not when empty or the same as the newest history line). Other keys are not taken.
+ * Bytes 0..255 are SINTRAN's (bit 7 dropped, ETCI 027157): 040..176 are stored, a-} as A-]
+ * unless keep_lower; DEL (177) is CTRL-A (026126); 000..037 go through EDIT's control table
+ * (026016) unless the shared-key setting gives TAB, BACKSPACE and DEL to the PC.
+ * SX_KEY_LEFT/RIGHT/HOME/END move the cursor; SX_KEY_DELETE removes the character under it;
+ * SX_KEY_UP/DOWN show the previous/next history line. A line that ends goes into the history
+ * (not when empty or the same as the newest history line).
  *
  * @param ed  The editor.
  * @param key The key: a byte 0..255 or an SX_KEY_ code from console.h.

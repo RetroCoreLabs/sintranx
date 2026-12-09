@@ -1072,6 +1072,29 @@ still shows FASERV running until SYSTEM stops it. Whether a real server keeps se
 such a case is not known. Settled by: the cases built in ndmonlib, and a service manager call for a service that
 ended by itself.
 
+## S65 - The @ line editor: three parts of SINTRAN's EDIT not ported (open, 2026-12-09)
+
+The @ prompt runs a port of S3IMED EDIT 026060 (`shell/line_editor.c`, owner decision 2026-12-09).
+Three parts are not ported because what they do, or where their input comes from, is not known:
+
+- **The 105th byte of a line.** CREAD and CWRIT (027257) check the index against 150 (104): at 150
+  a text is printed through B-35 and a CR is stored. Which text, and where the CR goes, was not
+  read. sintranx keeps at most 103 characters and refuses (does not store, does not echo) a
+  character past that.
+- **A display terminal.** CTRL-A, CTRL-Q and CTRL-W rub out with BS SP BS on a display terminal
+  and print `^`, `_` CR LF and `\` on other terminals (VDUTT 026655: terminal word -17 bits 13 and
+  14). Lane 2 terminal 1 is not a display (vectors V2, V3, V8). What sets those bits for a TDV 2200
+  (the window's type 103) is not known, and ndmonlib does not keep that word. sintranx windows use
+  the measured lane-2 form; the display form is ported and tested but not switched on.
+- **Lower case kept.** ETCI (027160) keeps lower case only when terminal word 3 bit 5 and word -22
+  bit 7 are both set; what sets them (a TERMINAL-MODE form) is not known and ndmonlib does not keep
+  those words. sintranx always changes a-} to A-] (measured V4 for the default).
+
+Also not measured: the terminal driver's echo of the character read after CTRL-O, -P, -V, -X, -Z
+(sintranx echoes a printing character, as for a typed one; with CTRL-V that character then shows
+twice, once from the driver and once from EDIT's TCO 026527). Settled by: lane-2 probes with these
+keys, and reading 027257-027311 and the terminal-mode commands that set the three bits.
+
 ## S66 - The task manager cannot end a program (open, 2026-12-09)
 
 Found using the desktop through the MCP window tools: start QED in TERM 1, open the Task manager.

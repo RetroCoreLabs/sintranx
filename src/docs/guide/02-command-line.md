@@ -3,9 +3,46 @@
 [Guide index](README.md)
 
 Each console window runs its own @ command line on its own thread. Command names are found with
-SINTRAN III's abbreviation rule (`LI-FI` is LIST-FILES), and the line can be edited the modern
-way: arrow up and down for the history, left and right, Home, End, Delete, backspace, and TAB to
-complete a command name.
+SINTRAN III's abbreviation rule (`LI-FI` is LIST-FILES).
+
+## Editing the line
+
+The @ prompt has SINTRAN III's own line editor: each new line is edited against the line typed
+before it (the "old line"), with the control keys below. Letters are stored as capitals as you
+type them (the screen shows what you typed). A line holds at most 103 characters.
+
+| Key | What it does |
+|---|---|
+| CTRL-A, DEL | take the last character off (shows `^`) |
+| CTRL-Q | throw the whole line away (shows `_` and starts a new row) |
+| CTRL-W | take the last word off (shows `\`) |
+| CTRL-C | copy one character of the old line |
+| CTRL-B | skip one character of the old line (shows `%`) |
+| CTRL-H (BACKSPACE) | copy the rest of the old line; the line goes on |
+| CTRL-D | copy the rest of the old line and run it |
+| CTRL-F | the same, without showing it |
+| CTRL-O *x* / CTRL-Z *x* | copy the old line up to the next *x* (without / with *x*) |
+| CTRL-P *x* / CTRL-X *x* | skip the old line up to the next *x* (without / with *x*), `%` for each |
+| CTRL-U | copy the old line up to the next tab stop |
+| TAB | spaces to the next tab stop: 8, 14, 30, 40, 50, 60, 70, 80 |
+| CTRL-E | insert mode on (`<`) and off (`>`): in insert mode what you type does not use up the old line |
+| CTRL-R | show the rest of the old line, then your line again |
+| CTRL-T | the same, with your line lined up under it |
+| CTRL-V *x* | put the key *x* in as it is, even a control key (shown `&` and a letter) |
+| CTRL-Y | finish the line from the old line without running it; it becomes the old line |
+| CTRL-L | end the line with a form feed |
+
+So, to run the last command again, press CTRL-D. To fix a typing error early in a long command,
+type the line up to the error again and press CTRL-H for the rest.
+
+The PC keys SINTRAN does not use work as well: arrow up and down walk the history, left and
+right, Home, End and Delete move and edit inside the line.
+
+TAB and BACKSPACE are wanted by both. By default they do what SINTRAN does (above). To give them
+the PC meaning instead (TAB completes a command name, BACKSPACE takes off the character left of
+the cursor), set `"line_editor_shared_keys": "pc"` in `SINTRANX/settings/LINE-EDITOR.json` in the
+SINTRAN root and open a new console. The file is made with `"sintran"` the first time a console
+starts.
 
 ## SINTRAN commands
 
