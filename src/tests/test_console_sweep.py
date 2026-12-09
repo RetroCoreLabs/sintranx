@@ -399,6 +399,19 @@ def part_everyday():
         how, s2 = m.run("LIST-FILES SWEEPC")
         check("DELETE-FILE SWEEPC:SYMB", "SWEEPC" not in s2.replace("LIST-FILES SWEEPC", ""),
               s + s2, "SWEEPC gone")
+        # An empty output parameter on the line is the terminal, an empty file name all the user's
+        # files (lane 2, nd-lang docs/measurements/command-params-lane2-2026-12-09.md: li-fi a,,
+        # lists the files that start A, li-fi ,, every file). Both lines once gave "not done" and
+        # NO SUCH FILE NAME here.
+        how, s = m.run("CREATE-FILE VTPSWEEP:SYMB,0")
+        how, s = m.run("LIST-FILES VTP,,")
+        bad = "NOT DONE" in s.upper() or "NO SUCH" in s.upper()
+        check("LIST-FILES VTP,,", "VTPSWEEP:SYMB" in s and "SWEEPA" not in s and not bad, s,
+              "the files that start VTP on the terminal (VTPSWEEP:SYMB, not SWEEPA)")
+        how, s = m.run("LIST-FILES ,,", timeout_ms=30000)
+        bad = "NOT DONE" in s.upper() or "NO SUCH" in s.upper()
+        check("LIST-FILES ,,", "VTPSWEEP:SYMB" in s and "SWEEPA:SYMB" in s and not bad, s,
+              "every file of the user on the terminal")
         how, s = m.run("li-fi")
         check("li-fi (abbreviation)", how == "command" and "NO SUCH" not in s.upper(), s,
               "a file list")
