@@ -3024,10 +3024,12 @@ static void test_shell_explain(void)
     const char *at = strstr(text, "@EXPLAIN LIST-FILES");
     CHECK(at != NULL && strstr(at, "LIST-FILES") != NULL &&
           strstr(at, "Carried out by sintranx: yes.") != NULL);
-    /* The last lines of ABORT's section (nd100x docs/SINTRAN-Commands.md): its example. */
-    shell_line(c, s, "DES ABORT");
+    /* LIST-FILES from commands.json: the manual's format first, the help file's text after it. */
+    shell_line(c, s, "DES LIST-FILES");
     screen_text(c, text, sizeof text);
-    CHECK(strstr(text, "The RT-program KLOKK is aborted.") != NULL);
+    const char *manual = strstr(text, "Format (manual ND-60.128.5, page 172): @LIST-FILES");
+    const char *file = strstr(text, "From the nd100x help file");
+    CHECK(manual != NULL && file != NULL && manual < file);
     shell_line(c, s, "EXPL LI-FI");
     screen_text(c, text, sizeof text);
     at = strstr(text, "@EXPL LI-FI");
@@ -3126,8 +3128,6 @@ static void test_shell_own_forms(void)
 }
 
 const TestCase run_tests[] = {
-    {"shell_explain", test_shell_explain},
-    {"shell_own_forms", test_shell_own_forms},
     {"rt_programs", test_rt_programs},
     {"rt_repeat", test_rt_repeat},
     {"rt_repeat_ports", test_rt_repeat_ports},
@@ -3165,5 +3165,7 @@ const TestCase run_tests[] = {
     {"session_users", test_session_users},
     {"reaper", test_reaper},
     {"logout_reservations", test_logout_reservations},
+    {"shell_explain", test_shell_explain},
+    {"shell_own_forms", test_shell_own_forms},
     {NULL, NULL},
 };

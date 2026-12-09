@@ -9,9 +9,10 @@
  * the GNU General Public License version 2 as published by the Free Software Foundation.
  * See the LICENSE file in the repository root.
  *
- * The help file is nd100x's docs/SINTRAN-Commands.md in the submodule (the build's default);
- * its ABORT section reads "Stops an RT-program by setting it in the passive state." (nd100x
- * 06950da, line 431).
+ * The data is ndmonlib's test/commands/commands.json in the build's ndmonlib (the build's
+ * default; ndmonlib b334fd0 on): LIST-FILES has the manual's page 172 with its format and
+ * parameters and the help file's "Lists files"; MODE has lane-2 questions; SET-TERMINAL-TYPE a
+ * difference; START only the help file's section; START-SERVERS no text at all.
  */
 #include <stdio.h>
 #include <stdlib.h>
@@ -114,21 +115,34 @@ static void test_help_short_forms(void)
     sx_help_free(h);
 }
 
-/* The description: the name, what it is, the text as plain text, lines cut at the width. */
+/* The description from commands.json: the manual's format, parameters and rules first, what lane 2
+ * measured next, the nd100x help file's text last and marked as such; plain text, cut at the
+ * width. A name only the help file has is not called a SINTRAN III command. */
 static void test_help_description(void)
 {
     SxHelp *h = load();
     static char out[65536];
-    const int abort_at = index_of(h, "ABORT");
-    CHECK(abort_at >= 0);
-    const size_t need = sx_help_describe(h, (size_t)abort_at, 0, out, sizeof out);
+    const int lf = index_of(h, "LIST-FILES");
+    CHECK(lf >= 0);
+    const size_t need = sx_help_describe(h, (size_t)lf, 0, out, sizeof out);
     CHECK(need > 0 && need < sizeof out);
-    CHECK(strncmp(out, "ABORT\n", 6) == 0);
-    CHECK(strstr(out, "Stops an RT-program by setting it in the passive state.") != NULL);
-    CHECK(strstr(out, "Format: @ABORT <program>") != NULL);
-    CHECK(strstr(out, "**") == NULL && strchr(out, '`') == NULL && strstr(out, "](#") == NULL);
+    CHECK(strncmp(out, "LIST-FILES\n", 11) == 0);
+    const char *manual =
+        strstr(out, "Format (manual ND-60.128.5, page 172): @LIST-FILES <file name>,<output file>");
+    const char *param = strstr(out, "- <output file>: destination of the list (default = TERMINAL).");
+    const char *file = strstr(out, "From the nd100x help file (not the manual");
+    const char *file_text = strstr(out, "Description: Lists files");
+    CHECK(manual != NULL && param != NULL && file != NULL && file_text != NULL);
+    CHECK(manual < param && param < file && file < file_text);
+    CHECK(strstr(out, "**") == NULL && strchr(out, '`') == NULL);
+    /* Lane 2: MODE's questions; SET-TERMINAL-TYPE: where the help file is wrong. */
+    (void)sx_help_describe(h, (size_t)index_of(h, "MODE"), 0, out, sizeof out);
+    CHECK(strstr(out, "Questions it asks (measured on lane 2):") != NULL &&
+          strstr(out, "- INPUT FILE: ") != NULL);
+    (void)sx_help_describe(h, (size_t)index_of(h, "SET-TERMINAL-TYPE"), 0, out, sizeof out);
+    CHECK(strstr(out, "Where the nd100x help file is wrong (lane 2 decides):") != NULL);
     /* Cut at 40: no line longer. */
-    (void)sx_help_describe(h, (size_t)abort_at, 40, out, sizeof out);
+    (void)sx_help_describe(h, (size_t)lf, 40, out, sizeof out);
     size_t run = 0;
     size_t longest = 0;
     for (const char *p = out; *p != '\0'; p++)
@@ -137,14 +151,23 @@ static void test_help_description(void)
         longest = (run > longest) ? run : longest;
     }
     CHECK(longest <= 40);
-    /* LOGOUT has no section in the help file: said so. */
-    const int logout_at = index_of(h, "LOGOUT");
-    CHECK(logout_at >= 0 && sx_help_at(h, (size_t)logout_at)->text == NULL);
-    (void)sx_help_describe(h, (size_t)logout_at, 0, out, sizeof out);
-    CHECK(strstr(out, "The help file has no description of LOGOUT") != NULL);
-    /* A file that cannot be read still gives every command, without a text, and says why. */
+    /* START is only in the help file: not a SINTRAN III command. */
+    const int start = index_of(h, "START");
+    CHECK(start >= 0 && sx_help_at(h, (size_t)start)->kind == SX_HELP_FILE_ONLY);
+    CHECK(!sx_help_at(h, (size_t)start)->carried_out);
+    (void)sx_help_describe(h, (size_t)start, 0, out, sizeof out);
+    CHECK(strstr(out, "Only in the nd100x help file, not a SINTRAN III command") != NULL);
+    CHECK(strstr(out, "SINTRAN III command.") == NULL);
+    CHECK(sx_help_find(h, "START") != start);
+    /* START-SERVERS: no manual page, no help-file section, nothing from lane 2: said so. */
+    const int ss = index_of(h, "START-SERVERS");
+    CHECK(ss >= 0);
+    (void)sx_help_describe(h, (size_t)ss, 0, out, sizeof out);
+    CHECK(strstr(out, "The manual ND-60.128.5 has no page found for it.") != NULL);
+    CHECK(strstr(out, "From the nd100x help file") == NULL);
+    /* Data that cannot be read still gives every command, without a text, and says why. */
     char why[400] = "";
-    SxHelp *none = sx_help_load("/nonexistent/SINTRAN-Commands.md", why, sizeof why);
+    SxHelp *none = sx_help_load("/nonexistent/commands.json", why, sizeof why);
     CHECK(none != NULL && strstr(why, "cannot be read") != NULL);
     CHECK(sx_help_count(none) == g_sx_command_count + g_sx_own_command_count);
     sx_help_free(none);

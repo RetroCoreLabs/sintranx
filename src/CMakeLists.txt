@@ -174,14 +174,15 @@ target_include_directories(sxrun PUBLIC session)
 set_source_files_properties(${SX_NDMONLIB_DIR}/src/support/mon_auth_hash.c
                             TARGET_DIRECTORY mon PROPERTIES COMPILE_OPTIONS "-O2")
 
-# The SINTRAN help (help/sx_help.h): the commands and their descriptions, read at run time
-# from nd100x's help file in the submodule (no copy in this repository; the text follows the
-# ND-60.128.5 manual in places), or from the file the environment variable SX_HELP_FILE names.
+# The SINTRAN help (help/sx_help.h): the commands and their descriptions, read at run time from
+# ndmonlib's test/commands/commands.json in the ndmonlib of this build (lane 2, the manual
+# ND-60.128.5 and nd100x's help file; no copy in this repository), or from the file the
+# environment variable SX_HELP_FILE names.
 add_library(sxhelp STATIC help/sx_help.c)
 target_include_directories(sxhelp PUBLIC help)
 target_compile_definitions(sxhelp PRIVATE
-    SX_HELP_FILE_DEFAULT="${CMAKE_CURRENT_SOURCE_DIR}/external/nd100x/docs/SINTRAN-Commands.md")
-target_link_libraries(sxhelp PUBLIC sxlookup PRIVATE sxrun mon SDL3::SDL3-static house_warnings)
+    SX_HELP_FILE_DEFAULT="${SX_NDMONLIB_DIR}/test/commands/commands.json")
+target_link_libraries(sxhelp PUBLIC sxlookup PRIVATE sxrun mon cjson_objects SDL3::SDL3-static house_warnings)
 
 # The MCP server (mcp/mcp.h): TCP port 5800 on 127.0.0.1, MCP over HTTP; cJSON from ndmonlib's
 # submodule (target cjson_objects), the one copy in the program.

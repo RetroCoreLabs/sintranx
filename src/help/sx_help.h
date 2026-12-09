@@ -8,20 +8,21 @@
  * the GNU General Public License version 2 as published by the Free Software Foundation.
  * See the LICENSE file in the repository root.
  *
- * Where the text comes from. nd100x's glass terminal shows "SINTRAN help" (View -> Help) from
- * nd100x's docs/SINTRAN-Commands.md (its HTML twin is made from it). Much of that text is the
- * wording of the SINTRAN III Reference Manual ND-60.128.5 (ABORT, for one, follows the manual's
- * page almost word for word), so sintranx keeps no copy of it: the file is read at run time,
- * from nd100x's copy in the submodule src/external/nd100x (SX_HELP_FILE_DEFAULT, set by the
- * build) or from the file named by the environment variable SX_HELP_FILE.
+ * Where the text comes from: ndmonlib's test/commands/commands.json, one entry a command, read at
+ * run time through the ndmonlib in the build (SX_HELP_FILE_DEFAULT, set by the build to the
+ * submodule's copy, or to NDMONLIB's) or from the file the environment variable SX_HELP_FILE names.
+ * sintranx keeps no copy. It holds, per command, what lane 2 measured (questions, refusals, where
+ * the help file is wrong), the manual ND-60.128.5's format, parameters and rules, and the text of
+ * nd100x's help file (docs/SINTRAN-Commands.md, the one its glass terminal shows), which is not
+ * the manual: 102 of its 162 formats differ from the manual's and 76 of the 252 commands are not
+ * in it (ndmonlib test/commands/README.md). A description shows lane 2 and the manual first and the
+ * help file's text last, marked as the help file's.
  *
  * The entries: every command of ndmonlib's list (metadata/sintran_commands.txt, the 252 HELP,,,
- * printed on lane 2), sintranx's own commands (shell/own_commands.h), the help file's other
- * commands (its "Commands" section names some that list does not have), the SINTRAN service
- * program's commands and the ND-500 monitor's commands. A command of the list with no section in
- * the file is still there, without a description. "Carried out" is read from ndmonlib's command
- * list (mon_command_row_at, the @ prompt's door) and from TADADM's three (tad/tad.h); it is never
- * kept here.
+ * printed on lane 2), sintranx's own commands (shell/own_commands.h), the names only the help file
+ * has (not shown as SINTRAN III commands), the SINTRAN service program's commands and the ND-500
+ * monitor's commands. "Carried out" is read from ndmonlib's command list (mon_command_row_at, the
+ * @ prompt's door) and from TADADM's three (tad/tad.h); it is never kept here.
  *
  * Threads: an SxHelp is read only after sx_help_load; sx_help_shared is loaded once, by whichever
  * thread asks first.
@@ -36,7 +37,7 @@ typedef enum
 {
     SX_HELP_COMMAND = 0, /* a SINTRAN III command at the @ prompt (ndmonlib's list) */
     SX_HELP_OWN,         /* a command sintranx has and SINTRAN III does not */
-    SX_HELP_FILE_ONLY,   /* in the help file's Commands section, not in ndmonlib's list */
+    SX_HELP_FILE_ONLY,   /* only in the nd100x help file: not a SINTRAN III command of HELP,,, */
     SX_HELP_SERVICE,     /* a command of the SINTRAN service program (*NAME) */
     SX_HELP_ND500        /* a command of the ND-500 monitor */
 } SxHelpKind;
@@ -45,7 +46,7 @@ typedef struct
 {
     const char *name;  /* upper case */
     SxHelpKind kind;
-    const char *text;  /* the description, cleaned (sx_help.c clean_line); NULL: none */
+    const char *text;  /* the description from commands.json (sx_help.c take_entry); NULL: none */
     bool carried_out;  /* sintranx carries it out at the @ prompt */
 } SxHelpEntry;
 
@@ -58,7 +59,7 @@ typedef struct SxHelp SxHelp;
 const char *sx_help_path(void);
 
 /**
- * @brief Read a help file. A file that cannot be read still gives every command of ndmonlib's list
+ * @brief Read a help file. A commands.json that cannot be read still gives every command of ndmonlib's list
  *        and the own commands, with no description; why says so.
  * @param path The file; NULL: sx_help_path().
  * @param why  Gets "" or why the file gave nothing; may be NULL.

@@ -45,12 +45,12 @@ SINTRAN III command with its description.
   any short form the @ prompt takes (`LI-FI` finds LIST-FILES), part of a name, and words of the
   descriptions (`passive state` finds ABORT).
 - **List.** Each row is a command and a mark: `yes` sintranx carries it out, `not yet` it does
-  not, `own` a sintranx command (EXPLAIN, DESCRIBE), `file` in the help file but not in this
-  SINTRAN III's command list, `service` a command of the SINTRAN service program, `ND-500` a
+  not, `own` a sintranx command (EXPLAIN, DESCRIBE), `file` only in the nd100x help file, not a
+  SINTRAN III command, `service` a command of the SINTRAN service program, `ND-500` a
   command of the ND-500 monitor. "Carried out" comes from ndmonlib's command list, the same list
   the @ prompt uses.
-- **Description.** The chosen command's text: what it does, its form, its parameters and
-  questions, its rules and an example. A command the help file has no section for says so.
+- **Description.** The chosen command's text: its form, parameters and rules from the manual,
+  what was measured on a real SINTRAN III, then the nd100x help file's text, marked as such.
 - **Keys.** Enter in the search field goes to the list; Up, Down, Page Up and Page Down there
   move through it; Enter on a row goes to the description, where the arrows scroll; Tab goes
   round. Esc goes back to the search field, then empties the search, then closes the window.
@@ -58,12 +58,17 @@ SINTRAN III command with its description.
 
 ![The SINTRAN help window after typing explain: EXPLAIN chosen, its description beside the list.](images/sintran-help.png)
 
-The text is nd100x's SINTRAN help, the same file its glass terminal shows under View, Help
-(`docs/SINTRAN-Commands.md` in the nd100x repository). Much of it is the wording of the SINTRAN III
-Reference Manual (ND-60.128.5), so sintranx keeps no copy: it reads the file when the help is
-first opened, from the nd100x submodule in the source tree, or from the file the environment
-variable `SX_HELP_FILE` names. Scripts and agents get the same help over MCP: `help_search` and
-`help_show` ([Scripting](06-scripting.md)).
+The text comes from ndmonlib's command data (`test/commands/commands.json` in the ndmonlib
+repository), read when the help is first opened, or from the file the environment variable
+`SX_HELP_FILE` names; sintranx keeps no copy. A description shows, in this order: the manual's
+format, parameters and rules (SINTRAN III Reference Manual ND-60.128.5, with its page); what was
+measured on a real SINTRAN III (the questions a command asks, its refusals, and where the nd100x
+help file is wrong); and last the text of nd100x's help file (the one its glass terminal shows
+under View, Help), marked as such. That help file is not the manual: many of its formats differ
+from the manual's, and where they differ the manual and the measurements win. A name only that
+help file has (START, STOP, ...) is marked `file` and is not shown as a SINTRAN III command.
+Scripts and agents get the same help over MCP: `help_search` and `help_show`
+([Scripting](06-scripting.md)).
 
 ## Keyboard keys and key list
 

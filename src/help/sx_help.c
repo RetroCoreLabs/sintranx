@@ -8,11 +8,14 @@
  * the GNU General Public License version 2 as published by the Free Software Foundation.
  * See the LICENSE file in the repository root.
  *
- * The help file's form, as nd100x docs/SINTRAN-Commands.md has it (read 2026-12-09, nd100x
- * 06950da): "## " starts a section ("Index", "Commands", "Sintran-Service-Program", "ND-500
- * Monitor commands", then the appendices); in the three command sections "### NAME" starts a
- * command and a line "---" ends it; the text is Markdown with **bold**, `code` and
- * [NAME](#name) links; the lines end in CR LF. A command may be in it twice; the first is taken.
+ * The data is ndmonlib's test/commands/commands.json (ndmonlib b334fd0 on; its README there names
+ * every field's source): {"commands": [...]}, one object a command with "name", "group" ("sintran",
+ * "service-program", "nd500-monitor"), "help_list" {"listed", "mark"} (HELP,,, on lane 2),
+ * "manual" {"page", "format", "parameters" [{"name", "text", "default"}], "rules" [...]}
+ * (ND-60.128.5), "questions", "refusals", "differences", "abbreviation", "notes" (lane 2) and
+ * "help_file" {"description", "format", "parameters", "rules"} (nd100x docs/SINTRAN-Commands.md,
+ * which decides nothing). The description shows them in that order: lane 2 decides, then the
+ * manual; the help file's text comes last, marked as the help file's.
  */
 #include "sx_help.h"
 
@@ -23,6 +26,7 @@
 
 #include <SDL3/SDL.h>
 
+#include "cJSON.h"
 #include "command_lookup.h"
 #include "commands_table.h"
 #include "ndmon/mon_command_line.h"
@@ -30,10 +34,10 @@
 #include "tad.h"
 
 #ifndef SX_HELP_FILE_DEFAULT
-#define SX_HELP_FILE_DEFAULT "SINTRAN-Commands.md"
+#define SX_HELP_FILE_DEFAULT "commands.json"
 #endif
 
-#define HELP_FILE_MAX (8u * 1024u * 1024u) /* the file is about 450 KB */
+#define HELP_FILE_MAX (16u * 1024u * 1024u) /* commands.json is about 480 KB */
 
 typedef struct
 {
@@ -278,100 +282,253 @@ static void clean_line(const char *s, size_t n, Text *out)
     }
 }
 
-typedef enum
+/* A string member, or NULL. */
+static const char *str_of(const cJSON *o, const char *name)
 {
-    SEC_OTHER = 0,
-    SEC_COMMANDS,
-    SEC_SERVICE,
-    SEC_ND500
-} Section;
+    const cJSON *v = cJSON_GetObjectItemCaseSensitive(o, name);
+    return (cJSON_IsString(v) && v->valuestring != NULL) ? v->valuestring : NULL;
+}
 
-/* The text gathered for one command; blank lines at the ends dropped, runs of them made one. */
-typedef struct
+/* A line of text: the words, then "\n". */
+static void put_line(Text *t, const char *s)
 {
-    char name[96];
-    Section section;
-    Text text;
-    bool open;
-    bool blank_waiting;
-} Gather;
+    text_put(t, s, strlen(s));
+    text_put(t, "\n", 1);
+}
 
-static void gather_end(SxHelp *h, Gather *g)
+/* A line of the nd100x help file: Markdown taken out (clean_line), then "\n". */
+static void put_clean(Text *t, const char *prefix, const char *s)
 {
-    if (!g->open)
+    text_put(t, prefix, strlen(prefix));
+    clean_line(s, strlen(s), t);
+    text_put(t, "\n", 1);
+}
+
+/* The manual's part of an entry: format with its page, parameters, rules (commands.json "manual",
+ * copied from ND-60.128.5 by ndmonlib's tools/gen_command_tests.py). */
+static void render_manual(Text *t, const cJSON *e, bool listed)
+{
+    const cJSON *m = cJSON_GetObjectItemCaseSensitive(e, "manual");
+    char line[1200];
+    if (!cJSON_IsObject(m))
+    {
+        if (listed)
+        {
+            put_line(t, "The manual ND-60.128.5 has no page found for it.");
+            text_put(t, "\n", 1);
+        }
+        return;
+    }
+    const cJSON *page = cJSON_GetObjectItemCaseSensitive(m, "page");
+    const char *format = str_of(m, "format");
+    if (cJSON_IsNumber(page))
+    {
+        (void)snprintf(line, sizeof line, "Format (manual ND-60.128.5, page %d): %s",
+                       page->valueint, (format != NULL && format[0] != '\0') ? format : "not read");
+    }
+    else
+    {
+        (void)snprintf(line, sizeof line, "Format (manual ND-60.128.5): %s",
+                       (format != NULL && format[0] != '\0') ? format : "not read");
+    }
+    put_line(t, line);
+    const cJSON *params = cJSON_GetObjectItemCaseSensitive(m, "parameters");
+    if (cJSON_GetArraySize(params) > 0)
+    {
+        put_line(t, "Parameters (manual):");
+        const cJSON *p = NULL;
+        cJSON_ArrayForEach(p, params)
+        {
+            const char *name = str_of(p, "name");
+            const char *text = str_of(p, "text");
+            (void)snprintf(line, sizeof line, "- %s: %s", (name != NULL) ? name : "?",
+                           (text != NULL) ? text : "");
+            put_line(t, line);
+        }
+    }
+    const cJSON *rules = cJSON_GetObjectItemCaseSensitive(m, "rules");
+    if (cJSON_GetArraySize(rules) > 0)
+    {
+        put_line(t, "Rules (manual):");
+        const cJSON *r = NULL;
+        cJSON_ArrayForEach(r, rules)
+        {
+            if (cJSON_IsString(r))
+            {
+                put_line(t, r->valuestring);
+            }
+        }
+    }
+    text_put(t, "\n", 1);
+}
+
+/* What was measured on lane 2 (commands.json "questions", "refusals", "differences",
+ * "abbreviation", "notes"; each item names its source there). */
+static void render_lane2(Text *t, const cJSON *e)
+{
+    char line[2400];
+    bool any = false;
+    const cJSON *q = cJSON_GetObjectItemCaseSensitive(e, "questions");
+    const cJSON *r = cJSON_GetObjectItemCaseSensitive(e, "refusals");
+    const cJSON *d = cJSON_GetObjectItemCaseSensitive(e, "differences");
+    const cJSON *n = cJSON_GetObjectItemCaseSensitive(e, "notes");
+    const char *abbrev = str_of(e, "abbreviation");
+    const cJSON *it = NULL;
+    if (cJSON_GetArraySize(q) > 0)
+    {
+        put_line(t, "Questions it asks (measured on lane 2):");
+        cJSON_ArrayForEach(it, q)
+        {
+            const char *prompt = str_of(it, "prompt");
+            const char *what = str_of(it, "for");
+            (void)snprintf(line, sizeof line, "- %s%s%s", (prompt != NULL) ? prompt : "?",
+                           (what != NULL) ? " for " : "", (what != NULL) ? what : "");
+            put_line(t, line);
+        }
+        any = true;
+    }
+    if (cJSON_GetArraySize(r) > 0)
+    {
+        put_line(t, "Refusals (measured on lane 2):");
+        cJSON_ArrayForEach(it, r)
+        {
+            const char *text = str_of(it, "text");
+            const char *when = str_of(it, "when");
+            (void)snprintf(line, sizeof line, "- %s%s%s", (text != NULL) ? text : "?",
+                           (when != NULL) ? ", " : "", (when != NULL) ? when : "");
+            put_line(t, line);
+        }
+        any = true;
+    }
+    if (cJSON_GetArraySize(d) > 0)
+    {
+        put_line(t, "Where the nd100x help file is wrong (lane 2 decides):");
+        cJSON_ArrayForEach(it, d)
+        {
+            const char *what = str_of(it, "what");
+            const char *lane2 = str_of(it, "lane2");
+            (void)snprintf(line, sizeof line, "- %s: %s", (what != NULL) ? what : "?",
+                           (lane2 != NULL) ? lane2 : "");
+            put_line(t, line);
+        }
+        any = true;
+    }
+    if (abbrev != NULL && abbrev[0] != '\0')
+    {
+        (void)snprintf(line, sizeof line, "Short form (measured on lane 2): %s", abbrev);
+        put_line(t, line);
+        any = true;
+    }
+    if (cJSON_GetArraySize(n) > 0)
+    {
+        cJSON_ArrayForEach(it, n)
+        {
+            const char *text = cJSON_IsString(it) ? it->valuestring : str_of(it, "text");
+            if (text != NULL)
+            {
+                (void)snprintf(line, sizeof line, "Note: %s", text);
+                put_line(t, line);
+                any = true;
+            }
+        }
+    }
+    if (any)
+    {
+        text_put(t, "\n", 1);
+    }
+}
+
+/* The nd100x help file's part, marked as such: it decides nothing (commands.json README). */
+static void render_help_file(Text *t, const cJSON *e)
+{
+    const cJSON *h = cJSON_GetObjectItemCaseSensitive(e, "help_file");
+    if (!cJSON_IsObject(h))
     {
         return;
     }
-    g->open = false;
-    char *text = g->text.failed ? NULL : g->text.p;
-    g->text.p = NULL;
-    g->text.len = 0;
-    g->text.room = 0;
-    g->text.failed = false;
-    Entry *e = NULL;
-    if (g->section == SEC_COMMANDS)
+    put_line(t, "From the nd100x help file (not the manual; where they differ, the manual and lane 2 "
+                "win):");
+    const char *desc = str_of(h, "description");
+    const char *format = str_of(h, "format");
+    if (desc != NULL && desc[0] != '\0')
     {
-        e = entry_named(h, g->name);
-        if (e != NULL && e->text != NULL)
+        put_clean(t, "Description: ", desc);
+    }
+    if (format != NULL && format[0] != '\0')
+    {
+        put_clean(t, "Format: ", format);
+    }
+    const cJSON *params = cJSON_GetObjectItemCaseSensitive(h, "parameters");
+    const cJSON *it = NULL;
+    if (cJSON_GetArraySize(params) > 0)
+    {
+        put_line(t, "Parameters:");
+        cJSON_ArrayForEach(it, params)
         {
-            e = NULL; /* in the file twice: the first is kept */
+            if (cJSON_IsString(it))
+            {
+                put_clean(t, "- ", it->valuestring);
+            }
         }
-        else if (e == NULL)
+    }
+    const cJSON *rules = cJSON_GetObjectItemCaseSensitive(h, "rules");
+    if (cJSON_GetArraySize(rules) > 0)
+    {
+        put_line(t, "Rules:");
+        cJSON_ArrayForEach(it, rules)
         {
-            e = entry_add(h, g->name, SX_HELP_FILE_ONLY);
+            if (cJSON_IsString(it))
+            {
+                put_clean(t, "- ", it->valuestring);
+            }
+        }
+    }
+}
+
+/* One entry of commands.json: where it goes, and its text. */
+static void take_entry(SxHelp *h, const cJSON *e)
+{
+    const char *name = str_of(e, "name");
+    const char *group = str_of(e, "group");
+    if (name == NULL || group == NULL || name[0] == '\0')
+    {
+        return;
+    }
+    const cJSON *hl = cJSON_GetObjectItemCaseSensitive(e, "help_list");
+    const bool listed = cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(hl, "listed"));
+    Entry *at = NULL;
+    if (strcmp(group, "sintran") == 0)
+    {
+        at = listed ? entry_named(h, name) : NULL;
+        if (at == NULL)
+        {
+            at = entry_add(h, name, SX_HELP_FILE_ONLY); /* not in HELP,,,: not shown as SINTRAN's */
         }
     }
     else
     {
-        e = entry_add(h, g->name, (g->section == SEC_SERVICE) ? SX_HELP_SERVICE : SX_HELP_ND500);
+        at = entry_add(h, name,
+                       (strcmp(group, "service-program") == 0) ? SX_HELP_SERVICE : SX_HELP_ND500);
     }
-    if (e != NULL && e->text == NULL && text != NULL && text[0] != '\0')
+    if (at == NULL || at->text != NULL)
     {
-        e->text = text;
-        text = NULL;
-    }
-    free(text);
-}
-
-static void gather_line(Gather *g, const char *s, size_t n)
-{
-    size_t lead = 0;
-    while (lead < n && (s[lead] == ' ' || s[lead] == '\t'))
-    {
-        lead++;
-    }
-    if (lead == n || (n - lead == 3 && strncmp(s + lead, "```", 3) == 0))
-    {
-        g->blank_waiting = g->text.len > 0; /* a code fence counts as a blank line */
         return;
     }
-    if (g->blank_waiting)
+    Text t;
+    memset(&t, 0, sizeof t);
+    render_manual(&t, e, listed && strcmp(group, "sintran") == 0);
+    render_lane2(&t, e);
+    render_help_file(&t, e);
+    while (t.len > 0 && t.p[t.len - 1] == '\n')
     {
-        text_put(&g->text, "\n\n", 2);
-        g->blank_waiting = false;
+        t.p[--t.len] = '\0';
     }
-    else if (g->text.len > 0)
+    if (t.failed || t.len == 0)
     {
-        text_put(&g->text, "\n", 1);
+        free(t.p);
+        return;
     }
-    clean_line(s, n, &g->text);
-}
-
-static Section section_of(const char *s, size_t n)
-{
-    if (n == 8 && strncmp(s, "Commands", 8) == 0)
-    {
-        return SEC_COMMANDS;
-    }
-    if (n == 23 && strncmp(s, "Sintran-Service-Program", 23) == 0)
-    {
-        return SEC_SERVICE;
-    }
-    if (n == 23 && strncmp(s, "ND-500 Monitor commands", 23) == 0)
-    {
-        return SEC_ND500;
-    }
-    return SEC_OTHER;
+    at->text = t.p;
 }
 
 static void read_file(SxHelp *h, const char *path)
@@ -379,7 +536,7 @@ static void read_file(SxHelp *h, const char *path)
     FILE *f = fopen(path, "rb");
     if (f == NULL)
     {
-        (void)snprintf(h->why, sizeof h->why, "the help file %s cannot be read", path);
+        (void)snprintf(h->why, sizeof h->why, "the command data %s cannot be read", path);
         return;
     }
     char *buf = malloc(HELP_FILE_MAX + 1);
@@ -387,73 +544,26 @@ static void read_file(SxHelp *h, const char *path)
     (void)fclose(f);
     if (buf == NULL || got > HELP_FILE_MAX)
     {
-        (void)snprintf(h->why, sizeof h->why, "the help file %s is too large", path);
+        (void)snprintf(h->why, sizeof h->why, "the command data %s is too large", path);
         free(buf);
         return;
     }
-    Gather g;
-    memset(&g, 0, sizeof g);
-    Section sec = SEC_OTHER;
-    size_t at = 0;
-    while (at < got)
-    {
-        const char *line = buf + at;
-        const char *nl = memchr(line, '\n', got - at);
-        size_t n = (nl != NULL) ? (size_t)(nl - line) : got - at;
-        at += n + ((nl != NULL) ? 1 : 0);
-        if (n > 0 && line[n - 1] == '\r')
-        {
-            n--;
-        }
-        if (n >= 3 && strncmp(line, "## ", 3) == 0)
-        {
-            gather_end(h, &g);
-            size_t len = n - 3;
-            while (len > 0 && line[3 + len - 1] == ' ')
-            {
-                len--;
-            }
-            sec = section_of(line + 3, len);
-            continue;
-        }
-        if (sec == SEC_OTHER)
-        {
-            continue;
-        }
-        if (n >= 4 && strncmp(line, "### ", 4) == 0)
-        {
-            gather_end(h, &g);
-            size_t len = n - 4;
-            while (len > 0 && line[4 + len - 1] == ' ')
-            {
-                len--;
-            }
-            if (len > 0 && len < sizeof g.name)
-            {
-                for (size_t i = 0; i < len; i++)
-                {
-                    g.name[i] = (char)toupper((unsigned char)line[4 + i]);
-                }
-                g.name[len] = '\0';
-                g.section = sec;
-                g.open = true;
-                g.blank_waiting = false;
-            }
-            continue;
-        }
-        if (n == 3 && strncmp(line, "---", 3) == 0)
-        {
-            gather_end(h, &g);
-            continue;
-        }
-        if (g.open)
-        {
-            gather_line(&g, line, n);
-        }
-    }
-    gather_end(h, &g);
-    free(g.text.p);
+    buf[got] = '\0';
+    cJSON *root = cJSON_Parse(buf);
     free(buf);
+    const cJSON *list = cJSON_GetObjectItemCaseSensitive(root, "commands");
+    if (!cJSON_IsArray(list))
+    {
+        (void)snprintf(h->why, sizeof h->why, "the command data %s is not a commands.json", path);
+        cJSON_Delete(root);
+        return;
+    }
+    const cJSON *e = NULL;
+    cJSON_ArrayForEach(e, list)
+    {
+        take_entry(h, e);
+    }
+    cJSON_Delete(root);
 }
 
 static int entry_cmp(const void *a, const void *b)
@@ -793,7 +903,7 @@ const char *sx_help_kind_text(SxHelpKind kind)
     case SX_HELP_OWN:
         return "sintranx command (SINTRAN III does not have it)";
     case SX_HELP_FILE_ONLY:
-        return "In the help file, not in this SINTRAN III's command list";
+        return "Only in the nd100x help file, not a SINTRAN III command (HELP,,, does not list it)";
     case SX_HELP_SERVICE:
         return "Command of the SINTRAN service program";
     case SX_HELP_ND500:
@@ -893,7 +1003,7 @@ size_t sx_help_describe(const SxHelp *h, size_t i, int width, char *out, size_t 
     text_put(&t, "\n", 1);
     if (e->text == NULL)
     {
-        (void)snprintf(line, sizeof line, "The help file has no description of %s%s%s", e->name,
+        (void)snprintf(line, sizeof line, "The command data has no text for %s%s%s", e->name,
                        (h->why[0] != '\0') ? ": " : ".", h->why);
         put_wrapped(&t, line, strlen(line), width);
     }
