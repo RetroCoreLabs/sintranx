@@ -235,7 +235,7 @@ add_library(sxmcp STATIC mcp/mcp.c)
 target_include_directories(sxmcp PUBLIC mcp)
 target_link_libraries(sxmcp PUBLIC sxconsole sxsystem sxrun PRIVATE sxhelp cjson_objects house_warnings)
 
-add_library(sxshell STATIC shell/line_editor.c shell/shell.c)
+add_library(sxshell STATIC shell/line_editor.c shell/shell.c shell/batch.c)
 target_include_directories(sxshell PUBLIC shell)
 target_link_libraries(sxshell PUBLIC sxconsole sxrun sxlookup sxhelp mon PRIVATE cjson_objects house_warnings)
 

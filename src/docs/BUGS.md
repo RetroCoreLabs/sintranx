@@ -522,8 +522,18 @@ pass. What still differs, each a separate cause:
    gives them to ndmonlib's list at boot and carries out each as SYSTEM on the kernel thread, before
    anyone logs in; `tools/bak_compare.py` writes the lane-2 pack's four lines into the test root.
    SET-ERROR-DEVICE 1 and BATCH are carried out (batch process 1, `670  SYSTEM`); bak_third and
-   bak_sixth pass (unit test services initial_commands). Still open: ENTER-DIRECTORY and APPEND-BATCH
-   (running the job (SYSTEM)LOAD-MODE:BATC) are not built; each is refused at boot and the log names it
+   bak_sixth pass (unit test services initial_commands).
+   FIXED 2026-12-10 for APPEND-BATCH: batch jobs as measured on lane 2 (nd-lang
+   `docs/measurements/batch-jobs-2026-12-09.md`), built in ndmonlib cb07378, c683fce (the queue, @ENTER, the
+   job's lines run as a MODE job, the output file appended to with SINTRAN's heading and end, APPEND-BATCH,
+   LIST-BATCH-QUEUE, DELETE-BATCH-QUEUE-ENTRY). sintranx `shell/batch.c` gives each batch process a hidden
+   session with no window on terminal 670 (672 for process 2); it runs the job's commands and programs
+   through the shell like a terminal does. A headless run of a test-root copy with the start-up
+   `BATCH` + `APPEND-BATCH 1 (SYSTEM)XMSG-STARTEX:BATC SYSTEM-OUTPUT-1` ran XMSG-COMMAND from the job (each
+   line `Ok`, WHO-IS-ON inside the job `===>    670  SYSTEM`), and `LIST-SYSTEMS` at `C-T:` on the desktop
+   terminal (1) listed 100 LANE2, 200 LANEB, 900 SINTRANX, 901 RETROIO. Differences left: the job heading's
+   second line (the system's name text) is missing; forms not measured stop by name (nd-lang
+   not-implemented-stops.md row C8). Still open: ENTER-DIRECTORY is not built; it is refused at boot and the log names it
    ("initial command 1 not carried out: ENTER-DIRECTORY ..."), and sintranx goes on with the next line.
    What real SINTRAN does when an initial command fails is NOT measured; going on is sintranx's choice,
    not a copy of SINTRAN.

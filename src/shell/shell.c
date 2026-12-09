@@ -713,6 +713,26 @@ static bool run_job(SxConsole *con, SxRunner *runner, SxSession *session)
     return out;
 }
 
+int sx_shell_job_lines(SxConsole *con, SxRunner *runner, SxSession *session, char *why,
+                       size_t why_max)
+{
+    /* A batch job's lines: the loop of run_job, but the job is ended by the caller
+     * (ndmonlib mon_batch_job_end ends the job and writes the batch end after it). A LOGOUT in
+     * a batch job is ILLEGAL COMMAND in ndmonlib, so no line logs the session out. */
+    char line[SX_EDIT_MAX + 1];
+    int next = MON_MODE_END;
+    if (why != NULL && why_max > 0)
+    {
+        why[0] = '\0';
+    }
+    while ((next = sx_session_mode_next(runner, session, line, sizeof line, why, why_max)) ==
+           MON_MODE_RUN)
+    {
+        (void)run_line(con, runner, session, line);
+    }
+    return next;
+}
+
 /* RT-LOADER: ndmonlib has begun the loader (MON_COMMAND_RT_LOADER) and written its start text and
  * prompt "*". Each line typed is echoed with its CR LF and given to the loader, which writes its
  * answer and the next prompt (mon_rt_loader.h), until EXIT-LOADER or a form it has not measured.

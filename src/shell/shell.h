@@ -36,4 +36,18 @@
  */
 int sx_shell_run(SxConsole *con, SxRunner *runner, SxSession *session);
 
+/**
+ * @brief Carry out the lines of the job running in the session (a batch job, begun by ndmonlib's
+ *        mon_batch_job_begin), each as if typed at the @ prompt, until the job's end. The job
+ *        is not ended here: the caller ends it (mon_batch_job_end).
+ * @param con     The session's console (a batch session's has no window).
+ * @param runner  Runs programs.
+ * @param session The session.
+ * @param why     Gets why, when the result is MON_MODE_STOP (a form not measured).
+ * @param why_max Size of why.
+ * @return MON_MODE_END or MON_MODE_STOP.
+ */
+int sx_shell_job_lines(SxConsole *con, SxRunner *runner, SxSession *session, char *why,
+                       size_t why_max);
+
 #endif

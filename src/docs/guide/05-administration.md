@@ -54,7 +54,7 @@ skipped; at most 32 lines of under 120 characters. At boot sintranx reads the fi
 list to `LIST-INITIAL-COMMANDS`, and carries out each line in order as SYSTEM, in a session of
 its own whose output is not shown. No file: no initial commands.
 
-A line sintranx cannot carry out (today `ENTER-DIRECTORY` and `APPEND-BATCH`, and any command
+A line sintranx cannot carry out (today `ENTER-DIRECTORY`, and any command
 that asks a question) is not done; the log names it and says why (BUGS S41), and sintranx goes
 on with the next line. What real SINTRAN does when an initial command fails has not been
 measured. Example, the lane-2 pack's list:
@@ -66,8 +66,60 @@ BATCH
 APPEND-BATCH 1 (SYSTEM)LOAD-MODE:BATC SYSTEM-OUTPUT-1
 ```
 
-Here `SET-ERROR-DEVICE 1` and `BATCH` are carried out: batch process 1 starts and `WHO-IS-ON`
-lists it as `670  SYSTEM`, as on lane 2.
+Here `SET-ERROR-DEVICE 1`, `BATCH` and `APPEND-BATCH` are carried out: batch process 1 starts,
+`WHO-IS-ON` lists it as `670  SYSTEM`, as on lane 2, and it runs the job `(SYSTEM)LOAD-MODE:BATC`.
+
+## Batch jobs and the start-up job
+
+A batch job is a file whose first line is `@ENTER <user>,<password>,<project>,` and that ends with two
+ESC characters. Between them are commands, and the lines programs read, as in a mode file. A batch process
+(started with `BATCH`) runs the jobs given to it with `APPEND-BATCH <batch no.>,<input file>,<output file>`,
+one after the other, in a session of its own with no window (terminal 670 for process 1). What the job
+prints is added to the end of the output file (it must exist; a name without type is `:SYMB`), after a
+heading with the user and time, and followed by the log-out lines. `LIST-BATCH-QUEUE 1` shows the jobs
+waiting; `LIST-BATCH-PROCESS` shows the one running.
+
+Norsk Data's own example, on the SINTRAN packs, is a pair of files: a mode file with the work, and a batch
+job that runs it. For the XMSG names and routes of the next section:
+
+`SYSTEM/XMSG-STARTEX.MODE` (the work):
+
+```
+@XMSG-COMMAND
+DEFINE-LOCAL-SYSTEM,900
+DEFINE-REMOTE-NAME,,LANE2,100
+DEFINE-REMOTE-NAME,,LANEB,200
+DEFINE-REMOTE-NAME,,RETROIO,901
+DEFINE-SYSTEM-ROUTE,,LANEB,LANE2
+EXIT
+```
+
+`SYSTEM/XMSG-STARTEX.BATC` (the job; the last line is two ESC characters, written here as `<ESC><ESC>`):
+
+```
+@ENTER SYSTEM,,,
+@MODE (SYSTEM)XMSG-STARTEX:MODE,,
+<ESC><ESC>
+```
+
+Two ways to run it:
+
+1. **By hand**, logged in as SYSTEM: `@MODE (SYSTEM)XMSG-STARTEX:MODE,TERMINAL` - the lines run at once
+   and print on your terminal.
+2. **At every start**, as SINTRAN installs do: create the output file once (for example an empty
+   `SYSTEM/SYSTEM-OUTPUT-1.SYMB`), and end `SINTRANX/initial-commands.txt` with
+
+   ```
+   SET-ERROR-DEVICE 1
+   BATCH
+   APPEND-BATCH 1 (SYSTEM)XMSG-STARTEX:BATC SYSTEM-OUTPUT-1
+   ```
+
+   At boot batch process 1 runs the job; its output is in `(SYSTEM)SYSTEM-OUTPUT-1:SYMB`. After start-up,
+   `CONNECT-TO` and `LIST-SYSTEMS` at `C-T:` list 100 LANE2, 200 LANEB, 900 (this system) and 901 RETROIO.
+
+Not yet (each stops by name): an input file that does not exist, `TERMINAL` as the output, a job with a
+password or project on its `@ENTER`, another user than SYSTEM giving `APPEND-BATCH`.
 
 ## XMSG systems: names and routes
 
@@ -96,9 +148,8 @@ Each line answers `Ok`. Leave the first field of `DEFINE-REMOTE-NAME` and `DEFIN
 a system no link reaches shows `UNAVAIL.` (or an empty status when it has a route), and `CONNECT-TO` it
 answers `Remote system <name> not available`, as on SINTRAN III.
 
-Not yet: running this file by itself at start. Real SINTRAN III does it from its start-up batch job
-(the last initial command is `APPEND-BATCH 1 (SYSTEM)LOAD-MODE:BATC ...`); sintranx has no batch jobs
-yet and its initial commands cannot run a program (BUGS S41). Also not yet: XMSG-COMMAND's own
+To run it at every start, put it in a batch job given by the initial commands (section "Batch jobs and
+the start-up job"). Not yet: XMSG-COMMAND's own
 `LIST-SYSTEMS` (stops by name, XMSG function XFSIN), a route via a system with no name, and a second
 route for the same system.
 
