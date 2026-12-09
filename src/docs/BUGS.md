@@ -1139,7 +1139,7 @@ is no longer the stop (ndmonlib bdbefa9: a file never opened was opened 0 times,
 fa_link_app stays red on this until it is settled. Settled by: the owner's rule for the dates of a
 host file never opened through SINTRAN (the 2026-12-02 rule stores them at the first open only).
 
-## S71 - unit_run shell_mode_job red since the ndmonlib pin carries the MODE port (open, 2026-12-09)
+## S71 - unit_run shell_mode_job red since the ndmonlib pin carries the MODE port (fixed 2026-12-09)
 
 ndmonlib d5157b9 ported MODE from SINTRAN III L07 step by step: in a job the input is switched
 before the output parameter is fetched, so the OUTPUT FILE: of a MODE in a job is read from the
@@ -1150,3 +1150,10 @@ still feeds the old form (TERMINAL as the outer job's next line) and fails at te
 to the measured form is uncommitted in the shared checkout by another session and still fails there
 (OUTPUT FILE: TERMINAL, then ILLEGAL COMMAND). Settled by: that test brought to the Q1 form and
 green against the pin.
+
+Fixed: the rewritten test still failed because the program in the job (ECHOPROG) closed the job's
+file when it ended: ndmonlib's program end closed every file but the scratch file, so the inner
+MODE got the same file number and read the ended file. On lane 2 a job's input and output files
+stay open after a program in the job ends and after @CLOSE-FILE -1 in the job (nd-lang
+docs/measurements/program-exit-open-files-2026-12-09.md); ndmonlib 36672d1 does the same. With the
+test in the Q1 form, the ndmonlib pin at e5c9951 and the nd100x pin at a932406, unit_run passes.

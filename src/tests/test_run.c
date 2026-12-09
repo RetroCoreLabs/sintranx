@@ -2182,7 +2182,7 @@ static int write_text(const char *dir, const char *name, const char *text)
 
 /* MODE at the @ prompt: the job's lines are carried out as if typed (ndmonlib mon_mode.h); a
  * program started from the job reads the job's next bytes; a question inside the job (the OUTPUT
- * FILE: of a MODE in it) is answered by the job's next line; after the job the prompt reads the
+ * FILE: of a MODE in it) is answered by the new job file's first line; after the job the prompt reads the
  * window again. Before this, the shell printed "MODE: not in sintranx yet". */
 static void test_shell_mode_job(void)
 {
@@ -2194,9 +2194,12 @@ static void test_shell_mode_job(void)
     (void)snprintf(path, sizeof path, "%s/SYSTEM/ECHOPROG.BPUN", dir);
     CHECK(write_bpun(path, ECHO_PROGRAM, (uint16_t)SDL_arraysize(ECHO_PROGRAM)) == 0);
     CHECK(write_users(dir) == 0);
-    static const char job[] = "@WHO-IS-ON\r@ECHOPROG:BPUN\rQ\r@MODE INNER\rTERMINAL\r";
+    /* The outer job ends with @MODE INNER: its OUTPUT FILE: is read from the NEW file, whose first
+     * line answers it (MODE 102640B switches the input before the output parameter is fetched;
+     * vector Q1 of NDInsight re/command-processor/MODE-BATCH/TEST-VECTORS.md, lane 2). */
+    static const char job[] = "@WHO-IS-ON\r@ECHOPROG:BPUN\rQ\r@MODE INNER\r";
     CHECK(write_text(dir, "SYSTEM/JOB.MODE", job) == 0);
-    CHECK(write_text(dir, "SYSTEM/INNER.MODE", "@CC INNER LINE\r") == 0);
+    CHECK(write_text(dir, "SYSTEM/INNER.MODE", "@TERMINAL\r@CC INNER LINE\r") == 0);
     SxKernel *k = sx_kernel_start();
     CHECK(sx_core_start(k, dir) == 0);
     char why[512] = "";
@@ -2216,7 +2219,7 @@ static void test_shell_mode_job(void)
     const bool ran = strstr(text, "not in sintranx") == NULL &&
                      strstr(text, "not carried out") == NULL && strstr(text, "===>") != NULL &&
                      strstr(text, "@ECHOPROG:BPUN") != NULL && strstr(text, "?Q") != NULL &&
-                     strstr(text, "OUTPUT FILE: TERMINAL") != NULL &&
+                     strstr(text, "OUTPUT FILE: @TERMINAL") != NULL &&
                      strstr(text, "@CC INNER LINE") != NULL;
     CHECK(ran);
     if (!ran)
