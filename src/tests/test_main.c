@@ -37,6 +37,9 @@ static const Suite SUITES[] = {
 #ifdef SX_HAVE_SSH
     {"ssh", ssh_tests},
 #endif
+#ifdef SX_HAVE_FA
+    {"fa", fa_tests},
+#endif
     {"subsys", SUBSYS_TESTS},   {"session", SESSION_TESTS},   {"page", PAGE_TESTS},
     {"logout", LOGOUT_TESTS},   {"password", PASSWORD_TESTS}, {"gfx", gfx_tests},
     {"draw", draw_tests},       {"admin", admin_tests},     {"services", services_tests},

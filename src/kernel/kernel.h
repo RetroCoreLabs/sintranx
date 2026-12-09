@@ -82,4 +82,29 @@ typedef void (*SxKernelAfterFn)(void *ctx);
  */
 void sx_kernel_set_after(SxKernel *k, SxKernelAfterFn fn, void *ctx);
 
+/* More functions run after every call, after the one of sx_kernel_set_after, in the order added:
+ * one for each part that serves XMSG letters on the kernel thread besides TADADM (the COSMOS file
+ * server, cosmos/fa.h). */
+#define SX_KERNEL_AFTER_MORE 4
+
+/**
+ * @brief Add a function the kernel thread runs after every call, after the sx_kernel_set_after
+ *        one. The same rules: fn may not call sx_kernel_call.
+ * @param k   The kernel.
+ * @param fn  The function.
+ * @param ctx Passed to fn.
+ * @return 0, or -1: k or fn NULL, SX_KERNEL_AFTER_MORE already there.
+ */
+int sx_kernel_add_after(SxKernel *k, SxKernelAfterFn fn, void *ctx);
+
+/**
+ * @brief Take a function added by sx_kernel_add_after away again (fn and ctx both equal). Called
+ *        on the kernel thread (inside a call), fn is not running then and never runs again; from
+ *        another thread it may still be running when this returns.
+ * @param k   The kernel; NULL does nothing.
+ * @param fn  The function.
+ * @param ctx Its ctx.
+ */
+void sx_kernel_remove_after(SxKernel *k, SxKernelAfterFn fn, void *ctx);
+
 #endif

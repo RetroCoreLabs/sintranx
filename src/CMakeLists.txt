@@ -258,6 +258,16 @@ if(TARGET mon_xmsg_net AND TARGET xmsg::tcp)
     target_link_libraries(sintranx PRIVATE sxxlink)
     target_compile_definitions(sintranx PRIVATE SX_HAVE_XLINK)
 endif()
+# The COSMOS file server *FA-SERVER (cosmos/fa.h): ndmonlib's mon_fa_service, built when ndmonlib is
+# built with libxmsg (NDMONLIB_WITH_LIBXMSG); a service, off until SYSTEM starts it.
+if(TARGET mon_fa_service)
+    add_library(sxfa STATIC cosmos/fa.c)
+    target_include_directories(sxfa PUBLIC cosmos)
+    target_link_libraries(sxfa PUBLIC sxkernel sxservices sxservicefile PRIVATE mon mon_fa_service
+                          SDL3::SDL3-static house_warnings)
+    target_link_libraries(sintranx PRIVATE sxfa)
+    target_compile_definitions(sintranx PRIVATE SX_HAVE_FA)
+endif()
 
 # The graphics measurements (docs/analysis-graphics-architecture.md section 6): a tool, run by
 # hand, not a test - its numbers depend on the machine.
@@ -282,6 +292,15 @@ endif()
 set(SX_SUITES console shell wm tasks kernel core run mcp native files wincall proc tek editor subsys session page logout password services tad)
 if(TARGET sx_libssh)
     list(APPEND SX_SUITES ssh)
+endif()
+# The file server's captured read and write (tests/test_fa.c), libxmsg's vectors.
+if(TARGET sxfa)
+    target_sources(sintranx_unit_tests PRIVATE tests/test_fa.c)
+    target_include_directories(sintranx_unit_tests PRIVATE
+        ${CMAKE_CURRENT_SOURCE_DIR}/external/ndmonlib/external/libxmsg/extras/tests)
+    target_compile_definitions(sintranx_unit_tests PRIVATE SX_HAVE_FA)
+    target_link_libraries(sintranx_unit_tests PRIVATE sxfa mon_fa_service)
+    list(APPEND SX_SUITES fa)
 endif()
 # Test data (tests/data/README.md), handed to the tests by environment.
 set(SX_TEST_ENV "SX_TEST_SRC=${CMAKE_CURRENT_SOURCE_DIR}"

@@ -19,6 +19,32 @@ asks first; each user is told, their program ends and they are logged out.
 
 ![The Services tool: the SSH service, stopped, start mode manual.](images/services-tool.png)
 
+### The COSMOS file server
+
+The service `FASERV` (row "COSMOS file server") is the COSMOS file server `*FA-SERVER`: other
+systems on the XMSG link read and write files in this sintranx's root through it, the files
+opened as the user the client names. It is off at first: its record
+`SINTRANX/services/FASERV.json` is made with start mode manual and no settings, and while it is
+stopped nothing is named `*FA-SERVER`. (A service name is at most 7 letters and digits, so the
+longer name COSMOS-FILE-SERVER cannot be one.)
+
+To switch it on, as SYSTEM in the Services tool, give it two settings in its Settings field and
+press Start (or set the start mode to automatic to start it at every boot):
+
+```
+token=90BB conversation=42
+```
+
+- `token` (hexadecimal, required): the word the server puts on its replies. Real servers were
+  seen using 90BB (D102) and 9081 (D100); how a real server picks it is not known, so sintranx
+  has no default.
+- `conversation` (hexadecimal, required): the number of the first conversation; it counts
+  up by one per conversation. Real servers' numbers were small (0004, 003F, 0042 to 0046).
+
+When it runs, the row says `*FA-SERVER port XXXX`, and each open conversation shows as a user
+of the service. A request the server cannot answer yet (a directory listing, for one) stops the
+whole server; the log names the case.
+
 ## Initial commands
 
 SINTRAN III carries out its initial commands (start-up commands) as SYSTEM when it starts.

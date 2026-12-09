@@ -151,7 +151,7 @@ def records(root, env):
     app, sx, log = desktop(root, env, "--user", "SYSTEM")
     try:
         listed = sx.call("service_list")
-        client.check(listed == "SSH stopped manual\n", "not at boot: " + listed)
+        client.check(listed == "SSH stopped manual\nFASERV stopped manual\n", "not at boot: " + listed)
         said = sx.call("service_set_mode", name="SSH", mode="automatic")
         client.check(said == "service SSH: saved", "set_mode: " + said)
         sx.quit()
@@ -263,7 +263,7 @@ def service(root, env):
         code, out, _ = client.refused("lane1", PASSWORD)
         client.check(code == 255 and out == "", "nobody gets in while it is stopped")
         listed = sx.call("service_list")
-        client.check(listed == "SSH stopped boot\n", listed)
+        client.check(listed == "SSH stopped boot\nFASERV stopped manual\n", listed)
         client.check(not any(k == "ssh" for _, _, k, _ in sx.sessions()), "logged out")
         said = sx.call("service_start", name="SSH")
         client.check(said == "started 127.0.0.1:%d" % client.PORT, "start: " + said)

@@ -37,6 +37,8 @@ struct SxKernel
     unsigned long runs;
     SxKernelAfterFn after; /* sx_kernel_set_after: run after every call, on this thread */
     void *after_ctx;
+    SxKernelAfterFn more[SX_KERNEL_AFTER_MORE]; /* sx_kernel_add_after, NULL a free place */
+    void *more_ctx[SX_KERNEL_AFTER_MORE];
     SDL_ThreadID thread_id;
     SDL_Thread *thread;
 };
@@ -71,6 +73,19 @@ static int SDLCALL kernel_thread(void *data)
         if (after != NULL)
         {
             after(after_ctx);
+        }
+        /* The added ones, each looked up again under the lock: one may have taken itself or
+         * another away (sx_kernel_remove_after inside a call). */
+        for (size_t i = 0; i < SX_KERNEL_AFTER_MORE; i++)
+        {
+            SDL_LockMutex(k->lock);
+            const SxKernelAfterFn more = k->more[i];
+            void *const more_ctx = k->more_ctx[i];
+            SDL_UnlockMutex(k->lock);
+            if (more != NULL)
+            {
+                more(more_ctx);
+            }
         }
         SDL_LockMutex(k->lock);
         rq->result = res;
@@ -196,5 +211,44 @@ void sx_kernel_set_after(SxKernel *k, SxKernelAfterFn fn, void *ctx)
     SDL_LockMutex(k->lock);
     k->after = fn;
     k->after_ctx = ctx;
+    SDL_UnlockMutex(k->lock);
+}
+
+int sx_kernel_add_after(SxKernel *k, SxKernelAfterFn fn, void *ctx)
+{
+    if (k == NULL || fn == NULL)
+    {
+        return -1;
+    }
+    int rc = -1;
+    SDL_LockMutex(k->lock);
+    for (size_t i = 0; i < SX_KERNEL_AFTER_MORE && rc != 0; i++)
+    {
+        if (k->more[i] == NULL)
+        {
+            k->more[i] = fn;
+            k->more_ctx[i] = ctx;
+            rc = 0;
+        }
+    }
+    SDL_UnlockMutex(k->lock);
+    return rc;
+}
+
+void sx_kernel_remove_after(SxKernel *k, SxKernelAfterFn fn, void *ctx)
+{
+    if (k == NULL)
+    {
+        return;
+    }
+    SDL_LockMutex(k->lock);
+    for (size_t i = 0; i < SX_KERNEL_AFTER_MORE; i++)
+    {
+        if (k->more[i] == fn && k->more_ctx[i] == ctx)
+        {
+            k->more[i] = NULL;
+            k->more_ctx[i] = NULL;
+        }
+    }
     SDL_UnlockMutex(k->lock);
 }

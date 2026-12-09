@@ -61,6 +61,9 @@
 #include "ssh.h"
 #include "tasks.h"
 #include "wm.h"
+#ifdef SX_HAVE_FA
+#include "fa.h"
+#endif
 #ifdef SX_HAVE_XLINK
 #include "xlink.h"
 #endif
@@ -4127,6 +4130,13 @@ int main(int argc, char *argv[])
     }
     s_svc_host = (SxSvcHost){.services = s_services, .stop = tool_stop, .ctx = NULL};
     (void)sx_ssh_service_add(s_services, s_svc_files, argc, argv, &ssh_host); /* -1: said why */
+#ifdef SX_HAVE_FA
+    /* The COSMOS file server (cosmos/fa.h): off until SYSTEM starts it or its record says BOOT. */
+    if (core_up)
+    {
+        (void)sx_fa_service_add(s_services, s_svc_files, kernel); /* -1: said why */
+    }
+#endif
     services_from_line(argc, argv);
     (void)sx_services_boot(s_services); /* those that do not start say why */
     machine_lines_add();

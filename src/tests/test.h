@@ -58,6 +58,7 @@ extern const TestCase draw_tests[];
 extern const TestCase admin_tests[];
 extern const TestCase services_tests[];
 extern const TestCase svcadmin_tests[];
+extern const TestCase fa_tests[]; /* only with SX_HAVE_FA */
 extern const TestCase usertool_tests[];
 extern const TestCase vm_tests[];
 extern const TestCase keystool_tests[];

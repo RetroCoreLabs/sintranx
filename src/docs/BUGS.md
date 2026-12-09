@@ -1054,3 +1054,20 @@ wake times, every wake on a whole 3 s, FDs exactly 57.000 s apart), sintranx `un
 with the fake clock). The link thread still reads the line every SX_XLINK_POLL_MS (20 ms), so the time
 ndmonlib records for an acknowledgement can be up to 20 ms late. Still to do: the relay rerun against the real
 SINTRAN, more than 4 rounds, with the gaps written here.
+
+## S64 - COSMOS file server: a case it stops by name stops the whole server, and the Services tool still says running (open, 2026-12-09)
+
+Built: the service FASERV (cosmos/fa.h, row "COSMOS file server", record `SINTRANX/services/FASERV.json`)
+hosts ndmonlib's `mon_fa_service` (ndmonlib 2d5bd01, its BUGS M90) on the one XMSG kernel, on the kernel
+thread after every call (`sx_kernel_add_after`). Off by default; settings `token` and `conversation`,
+both hexadecimal and both required: the token real servers used was 90BB (D102) and 9081 (D100), and how a
+real server picks it is not known (ndmonlib BUGS M90), so there is no default. Test `unit_fa` replays
+libxmsg's captured read (PATCH-FILE:OUT) and write (WRTEST1:OUT) through sintranx's kernel thread; every
+server message equals the real D102's.
+
+Open: when `mon_fa_service_run` stops a case by name (today the directory walk, the object entry words and
+anything the five captures do not show), fa.c logs the text, keeps it (`sx_fa_stop_text`) and stops the whole
+server, so *FA-SERVER is no longer named; the service manager has no way to hear that, so the Services tool
+still shows FASERV running until SYSTEM stops it. Whether a real server keeps serving other conversations after
+such a case is not known. Settled by: the cases built in ndmonlib, and a service manager call for a service that
+ended by itself.

@@ -14,8 +14,9 @@ Phase 2 - links to other machines over TCP
 - [ ] sintranx <-> RetroServer (CONNECT-TO with a real SINTRAN on nd100x passes both ways, ctest link_real_app);
   after CONNECT-TO and the COSMOS file server work against real SINTRAN on nd100x (owner 2026-12-09)
 Phase 3 - telnet log-in (MTAD terminals via the TCP/IP card mailbox; check the ndinsight brief first)
-Phase 4 - COSMOS file server: hdlcgw's libcosmos design (owner reads first); built-in server on
-  ndmonlib's file layer; switch to the real FSART/COS-FA-SERV; lane-2 capture when hdlcgw asks
+Phase 4 - COSMOS file server: the built-in server is service FASERV (cosmos/fa.h, off by default); left:
+  the cases it stops by name (BUGS S64, ndmonlib BUGS M90), a run against real SINTRAN on nd100x; switch to the
+  real FSART/COS-FA-SERV; lane-2 capture when hdlcgw asks
 Phase 4b - directories, disc images, apps (owner 2026-12-09; starts after the COSMOS file server works against
   real SINTRAN), in this order:
   1) ENTER-DIRECTORY / RELEASE-DIRECTORY: several host folders and .IMG disc images as SINTRAN directories
