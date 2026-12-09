@@ -328,10 +328,44 @@ int sx_console_column(SxConsole *c);
  *        rt_render or reading its cells and lamps. Leaves the "changed" flag alone.
  * @param c      The console.
  * @param screen The copy; zero it before its first use.
+ * While the view is scrolled back (sx_console_scroll_view) the copy holds that page of the
+ * kept lines and the screen's top rows below them, with no cursor shown.
  * @return true when anything changed since the copy was last brought up to date; false when
  *         nothing did, or an argument is NULL.
  */
 bool sx_console_copy(SxConsole *c, RtScreen *screen);
+
+/* Lines that rolled off the top of the screen and are kept for scrolling back in the window
+ * (sx_console_scroll_view); older ones are dropped. A real TDV 2200 keeps none: on the real
+ * machine the operator read along at 9600 bps or used TERMINAL-MODE's stop on a full page
+ * (nd-lang docs/measurements/page-stop-lane2-2026-12-09.md). The screen stays 80 x 25. */
+#define SX_CONSOLE_HISTORY 1000
+
+/**
+ * @brief How many rolled-off lines the console keeps (at most SX_CONSOLE_HISTORY).
+ * @param c The console.
+ * @return The number of lines; 0 when c is NULL.
+ */
+int sx_console_history_lines(SxConsole *c);
+
+/**
+ * @brief Move the window's view back into the kept lines or forward again. Only what
+ *        sx_console_copy gives changes: the terminal, its cursor and what a program reads stay
+ *        as they are. While the view is back, new output keeps the same lines in view.
+ * @param c     The console.
+ * @param lines Lines to move: above 0 back (up), below 0 forward (down). The view stops at
+ *              the oldest kept line and at the live screen.
+ * @return The view's distance from the live screen in lines after the move (0: the live
+ *         screen); 0 when c is NULL.
+ */
+int sx_console_scroll_view(SxConsole *c, int lines);
+
+/**
+ * @brief The view's distance from the live screen in lines (0: the live screen).
+ * @param c The console.
+ * @return The distance; 0 when c is NULL.
+ */
+int sx_console_view_offset(SxConsole *c);
 
 /**
  * @brief The screen as UTF-8 text: each row with its trailing blanks cut and an LF after it,

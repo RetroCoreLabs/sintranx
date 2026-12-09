@@ -21,6 +21,7 @@
  */
 #include <SDL3/SDL.h>
 #include <SDL3/SDL_main.h>
+#include <limits.h>
 #include <mon_log.h>
 #include <signal.h>
 #include <stdint.h>
@@ -2834,6 +2835,29 @@ static void terminal_key(SxWm *wm, const SDL_KeyboardEvent *k, int b)
         }
         return;
     }
+    /* Shift+PageUp / Shift+PageDown move the window's view through the lines that rolled off
+     * the top (sx_console_scroll_view), a page less one line at a time, as Linux terminal
+     * programs do; unless the user's key map has a key of its own in that slot. Any other key
+     * brings the live screen back first. */
+    if ((k->key == SDLK_PAGEUP || k->key == SDLK_PAGEDOWN) &&
+        (k->mod & (SDL_KMOD_SHIFT | SDL_KMOD_CTRL | SDL_KMOD_ALT | SDL_KMOD_GUI)) ==
+            (k->mod & SDL_KMOD_SHIFT) &&
+        (k->mod & SDL_KMOD_SHIFT) != 0)
+    {
+        RtKeymap map;
+        sx_console_keymap(t->con, &map);
+        if (rt_keymap_plain(&map, sdl_host_key(k->key), RT_MOD_SHIFT) == RT_KEYMAP_DEFAULT)
+        {
+            const int page = sx_console_rows(t->con) - 1;
+            (void)sx_console_scroll_view(t->con, (k->key == SDLK_PAGEUP) ? page : -page);
+            return;
+        }
+    }
+    if (k->key != SDLK_LSHIFT && k->key != SDLK_RSHIFT && k->key != SDLK_LCTRL &&
+        k->key != SDLK_RCTRL && k->key != SDLK_LALT && k->key != SDLK_RALT)
+    {
+        (void)sx_console_scroll_view(t->con, INT_MIN / 2); /* back to the live screen */
+    }
     const int host = sdl_host_key(k->key);
     /* Shift+Insert pastes too (owner, 2026-12-05), unless the user's key map has a key of its
      * own in the Shift+Insert slot: then that key is sent, as the map says. */
@@ -2867,6 +2891,7 @@ static void terminal_text(SxWm *wm, const char *utf8)
     {
         return;
     }
+    (void)sx_console_scroll_view(t->con, INT_MIN / 2); /* back to the live screen */
     const RtModel model = sx_console_model(t->con);
     const RtLanguage lang = (model == RT_MODEL_VT100) ? RT_LANG_USASCII : sx_console_language(t->con);
     const char *p = utf8;
@@ -3332,6 +3357,25 @@ static void program_release(SxWm *wm, int x, int y, Uint8 button)
     }
 }
 
+/* The wheel over a terminal window's content moves its view through the lines that rolled off
+ * the top (sx_console_scroll_view), three lines a step. Returns true when it was a terminal. */
+static bool terminal_wheel(SxWm *wm, const SDL_MouseWheelEvent *e)
+{
+    const SxHit hit = sx_wm_hit(wm, (int)e->mouse_x, (int)e->mouse_y);
+    const SxWindow *win = (hit.kind == SX_HIT_CONTENT) ? sx_wm_find(wm, hit.window_id) : NULL;
+    if (win == NULL || win->kind != SX_CONTENT_TERMINAL)
+    {
+        return false;
+    }
+    const int steps = (e->direction == SDL_MOUSEWHEEL_FLIPPED) ? -e->integer_y : e->integer_y;
+    if (steps != 0)
+    {
+        Terminal *t = win->content;
+        (void)sx_console_scroll_view(t->con, steps * 3); /* wheel up: back */
+    }
+    return true;
+}
+
 /* The wheel over a program window's content. */
 static void program_wheel(SxWm *wm, const SDL_MouseWheelEvent *e)
 {
@@ -3706,7 +3750,10 @@ static void handle_event(const SDL_Event *ev, SxWm *wm, int *next_number)
         terminal_drag(wm, (int)ev->motion.x, (int)ev->motion.y);
         break;
     case SDL_EVENT_MOUSE_WHEEL:
-        program_wheel(wm, &ev->wheel);
+        if (!terminal_wheel(wm, &ev->wheel))
+        {
+            program_wheel(wm, &ev->wheel);
+        }
         break;
     case SDL_EVENT_MOUSE_BUTTON_UP:
         sx_wm_mouse_up(wm);

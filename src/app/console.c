@@ -50,7 +50,32 @@ struct SxConsole
     uint8_t *paste;     /* sx_console_paste: the bytes that did not fit in the key ring yet */
     size_t paste_len;   /* bytes in paste */
     size_t paste_pos;   /* paste[paste_pos] is the next one to go into the ring */
+    RtCell (*history)[RT_MAX_COLS]; /* SX_CONSOLE_HISTORY rolled-off lines, a ring */
+    int history_next;   /* history[history_next] is where the next rolled-off line goes */
+    int history_count;  /* lines kept, at most SX_CONSOLE_HISTORY */
+    int view;           /* sx_console_scroll_view: lines back from the live screen */
+    bool view_shown;    /* the last sx_console_copy gave a page of the past */
+    uint32_t view_stamp; /* row versions of copied pages of the past, counted down */
 };
+
+/* RtCallbacks.line_off: a line rolled off the top of the screen; keep it for scrolling back.
+ * Runs inside rt_term_feed, with the console's lock held. */
+static void term_line_off(void *ctx, const RtCell *cells, int cols)
+{
+    SxConsole *c = ctx;
+    RtCell *slot = c->history[c->history_next];
+    memset(slot, 0, sizeof(RtCell) * RT_MAX_COLS);
+    memcpy(slot, cells, sizeof(RtCell) * (size_t)((cols < RT_MAX_COLS) ? cols : RT_MAX_COLS));
+    c->history_next = (c->history_next + 1) % SX_CONSOLE_HISTORY;
+    if (c->history_count < SX_CONSOLE_HISTORY)
+    {
+        c->history_count++;
+    }
+    if (c->view > 0 && c->view < c->history_count)
+    {
+        c->view++; /* the same lines stay in view */
+    }
+}
 
 /* Move waiting pasted bytes into the key ring while it has room (sx_console_paste). Called with
  * the lock held, after a key was taken and after a paste. */
@@ -118,10 +143,13 @@ SxConsole *sx_console_create_as(RtModel model, bool answers)
     memset(&callbacks, 0, sizeof callbacks);
     callbacks.ctx = c;
     callbacks.send = answers ? term_send : NULL; /* NULL: the terminal is silent */
+    callbacks.line_off = term_line_off;
     c->term = rt_term_create(model, NULL, &callbacks);
     c->log = malloc(SX_CONSOLE_OUTPUT_KEEP);
+    c->history = calloc(SX_CONSOLE_HISTORY, sizeof *c->history);
+    c->view_stamp = UINT32_MAX;
     if (c->lock == NULL || c->key_ready == NULL || c->grid_changed == NULL || c->term == NULL ||
-        c->log == NULL)
+        c->log == NULL || c->history == NULL)
     {
         sx_console_destroy(c);
         return NULL;
@@ -153,6 +181,7 @@ void sx_console_destroy(SxConsole *c)
     }
     rt_term_destroy(c->term);
     free(c->log);
+    free(c->history);
     free(c->paste);
     if (c->key_ready != NULL)
     {
@@ -824,9 +853,101 @@ bool sx_console_copy(SxConsole *c, RtScreen *screen)
         return false;
     }
     SDL_LockMutex(c->lock);
-    const bool changed = rt_term_copy(c->term, screen);
+    bool changed;
+    if (c->view == 0)
+    {
+        if (c->view_shown)
+        {
+            /* Back from a page of the past: every row differs from the terminal's, so
+             * rt_term_copy copies them all again. */
+            screen->version = rt_term_version(c->term) ^ 1u;
+            for (int r = 0; r < RT_MAX_ROWS; r++)
+            {
+                screen->row_version[r] = rt_term_row_version(c->term, r) ^ 1u;
+            }
+            c->view_shown = false;
+        }
+        changed = rt_term_copy(c->term, screen);
+    }
+    else
+    {
+        /* A page of the past: rows of kept lines, then the screen's top rows. The first copy
+         * gives the terminal's model, size and lamps. */
+        (void)rt_term_copy(c->term, screen);
+        const int rows = rt_term_rows(c->term);
+        const uint32_t stamp = c->view_stamp--;
+        for (int r = 0; r < rows && r < RT_MAX_ROWS; r++)
+        {
+            const int back = c->view - r; /* 1: the newest kept line */
+            if (back > 0)
+            {
+                const int slot =
+                    (c->history_next - back + SX_CONSOLE_HISTORY) % SX_CONSOLE_HISTORY;
+                memcpy(screen->cells[r], c->history[slot], sizeof screen->cells[r]);
+            }
+            else
+            {
+                const RtCell *cells = rt_term_row(c->term, -back);
+                if (cells != NULL)
+                {
+                    memset(screen->cells[r], 0, sizeof screen->cells[r]);
+                    memcpy(screen->cells[r], cells, sizeof(RtCell) * (size_t)rt_term_cols(c->term));
+                }
+            }
+            screen->sizes[r] = (back > 0) ? RT_LINE_SINGLE : rt_term_line_size(c->term, -back);
+            screen->row_version[r] = stamp; /* the painter draws the row again */
+        }
+        screen->state.cursor_visible = false;
+        c->view_shown = true;
+        changed = true;
+    }
     SDL_UnlockMutex(c->lock);
     return changed;
+}
+
+int sx_console_history_lines(SxConsole *c)
+{
+    if (c == NULL)
+    {
+        return 0;
+    }
+    SDL_LockMutex(c->lock);
+    const int n = c->history_count;
+    SDL_UnlockMutex(c->lock);
+    return n;
+}
+
+int sx_console_scroll_view(SxConsole *c, int lines)
+{
+    if (c == NULL)
+    {
+        return 0;
+    }
+    SDL_LockMutex(c->lock);
+    long v = (long)c->view + lines;
+    v = (v < 0) ? 0 : ((v > c->history_count) ? c->history_count : v);
+    if ((int)v != c->view)
+    {
+        c->view = (int)v;
+        c->changed = true;
+        c->generation++;
+        SDL_BroadcastCondition(c->grid_changed);
+    }
+    const int view = c->view;
+    SDL_UnlockMutex(c->lock);
+    return view;
+}
+
+int sx_console_view_offset(SxConsole *c)
+{
+    if (c == NULL)
+    {
+        return 0;
+    }
+    SDL_LockMutex(c->lock);
+    const int view = c->view;
+    SDL_UnlockMutex(c->lock);
+    return view;
 }
 
 /* Put one Unicode character as UTF-8; returns the bytes written (1 to 4). */

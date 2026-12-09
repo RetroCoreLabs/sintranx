@@ -12,6 +12,7 @@
 #include "test.h"
 
 #include <SDL3/SDL.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -721,7 +722,93 @@ static void test_console_output_log(void)
     sx_console_destroy(c);
 }
 
+
+/* Row `row` of a copied screen as text, trailing blanks cut. */
+static const char *screen_row(const RtScreen *s, int row)
+{
+    static char line[SX_CONSOLE_COLS + 1];
+    int n = 0;
+    for (int k = 0; k < SX_CONSOLE_COLS; k++)
+    {
+        const uint32_t code = s->cells[row][k].codepoint;
+        line[k] = (code >= 0x20u && code < 0x7Fu) ? (char)code : ' ';
+        if (line[k] != ' ')
+        {
+            n = k + 1;
+        }
+    }
+    line[n] = '\0';
+    return line;
+}
+
+/* Lines written past the bottom are kept: the window can scroll back to them and forward again
+ * while the screen itself stays 80 x 25. */
+static void test_console_scrollback(void)
+{
+    SxConsole *c = sx_console_create();
+    static RtScreen screen; /* large: not on the stack */
+    char line[16];
+    CHECK(sx_console_history_lines(c) == 0);
+    CHECK(sx_console_scroll_view(c, 5) == 0); /* nothing kept: nowhere to go */
+    for (int i = 0; i < 40; i++)
+    {
+        snprintf(line, sizeof line, "L%02d\r\n", i);
+        write_str(c, line);
+    }
+    /* 40 lines and the empty line of the cursor: 41 rows, 25 on the screen, 16 rolled off. */
+    CHECK(sx_console_history_lines(c) == 16);
+    memset(&screen, 0, sizeof screen);
+    (void)sx_console_copy(c, &screen);
+    CHECK(strcmp(screen_row(&screen, 0), "L16") == 0);
+    CHECK(screen.rows == SX_CONSOLE_ROWS);
+
+    CHECK(sx_console_scroll_view(c, 5) == 5);
+    CHECK(sx_console_view_offset(c) == 5);
+    CHECK(sx_console_copy(c, &screen));
+    CHECK(strcmp(screen_row(&screen, 0), "L11") == 0);
+    CHECK(strcmp(screen_row(&screen, 5), "L16") == 0);
+    CHECK(strcmp(screen_row(&screen, 24), "L35") == 0);
+    CHECK(!screen.state.cursor_visible); /* the cursor is not in a page of the past */
+
+    /* Up past the oldest line stops at it. */
+    CHECK(sx_console_scroll_view(c, 100) == 16);
+    (void)sx_console_copy(c, &screen);
+    CHECK(strcmp(screen_row(&screen, 0), "L00") == 0);
+
+    /* Output while scrolled back keeps the same lines in view. */
+    write_str(c, "L40\r\n");
+    CHECK(sx_console_history_lines(c) == 17);
+    CHECK(sx_console_view_offset(c) == 17);
+    (void)sx_console_copy(c, &screen);
+    CHECK(strcmp(screen_row(&screen, 0), "L00") == 0);
+
+    /* Down past the screen stops at it, and the live screen comes back whole. */
+    CHECK(sx_console_scroll_view(c, -100) == 0);
+    CHECK(sx_console_copy(c, &screen));
+    CHECK(strcmp(screen_row(&screen, 0), "L17") == 0);
+    CHECK(strcmp(screen_row(&screen, 23), "L40") == 0);
+    CHECK(strcmp(screen_row(&screen, 24), "") == 0);
+    sx_console_destroy(c);
+
+    /* The history keeps SX_CONSOLE_HISTORY lines; older ones are dropped. */
+    c = sx_console_create();
+    for (int i = 0; i < SX_CONSOLE_HISTORY + 100; i++)
+    {
+        snprintf(line, sizeof line, "M%04d\r\n", i);
+        write_str(c, line);
+    }
+    CHECK(sx_console_history_lines(c) == SX_CONSOLE_HISTORY);
+    CHECK(sx_console_scroll_view(c, SX_CONSOLE_HISTORY) == SX_CONSOLE_HISTORY);
+    (void)sx_console_copy(c, &screen);
+    /* 2100 lines and the cursor line: 2076 rolled off, the last 1000 kept, the oldest M1076. */
+    snprintf(line, sizeof line, "M%04d", (SX_CONSOLE_HISTORY + 100 + 1) - SX_CONSOLE_ROWS - SX_CONSOLE_HISTORY);
+    CHECK(strcmp(screen_row(&screen, 0), line) == 0);
+    CHECK(sx_console_history_lines(NULL) == 0 && sx_console_scroll_view(NULL, 1) == 0);
+    sx_console_destroy(c);
+}
+
 const TestCase console_tests[] = {
+    {"console_scrollback", test_console_scrollback},
     {"console_output_log", test_console_output_log},
     {"console_read_grid_keeps_changed", test_console_read_grid_keeps_changed},
     {"console_wait_change", test_console_wait_change},
