@@ -439,6 +439,10 @@ OK_WORDS = (0o171001, 0o170400 | ord("O"), 0o153002, 0o170400, 0o170400 | ord("K
             0o170400, 0o153000)
 
 
+# Stops at once: MON 377B, a monitor call no handler serves, then MON 0B.
+STOP_WORDS = (0o153377, 0o153000)
+
+
 def silent_about_passwords(folder):
     """Nothing the screens and the network say may tell that a user has no password (owner). Every
     string in the code of the screens, ssh and MCP is looked at; the two exceptions are log lines."""
@@ -676,6 +680,8 @@ def main():
     root = make_root()
     with open(os.path.join(root, "SYSTEM", "OKPROG.BPUN"), "wb") as f:
         f.write(bpun(OK_WORDS))
+    with open(os.path.join(root, "SYSTEM", "STOPPROG.BPUN"), "wb") as f:
+        f.write(bpun(STOP_WORDS))
     proc, sx = start(root, "--user", "SYSTEM")
     failures = 0
     try:
@@ -743,6 +749,14 @@ def main():
         if (not first.startswith(os.path.join(root, "MON-LOG") + "/") or "#1 ND-100 MON 2B " not in log
                 or "#3 ND-100 MON 0B " not in log):
             print("mon_log read gave:\n" + log)
+            failures += 1
+        # run on a program that stops at a monitor call: the reason is on the "program stopped:"
+        # line itself (the run libraries' stop texts begin with a line end), and the full text
+        # follows on the screen.
+        out = refused(lambda: sx.call("run", terminal=1, line="STOPPROG:BPUN", timeout_ms=20000)) or ""
+        first = out.split("\n", 1)[0]
+        if not first.startswith("program stopped: [STOP] ") or "[STOP]" not in out.split("\n", 1)[-1]:
+            print("run on a stopping program gave:\n" + out)
             failures += 1
         # A second window, opened and closed from here; then the program is told to end and
         # must end by itself, with exit code 0.

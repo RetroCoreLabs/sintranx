@@ -113,6 +113,10 @@ class Machine:
         except SintranxError as e:
             text = str(e)
         how, _, screen = text.partition("\n")
+        if how.startswith("program stopped:") and not how[len("program stopped:"):].strip():
+            # An older sintranx put the reason on the next line: take the first line with text.
+            rest = [l for l in screen.replace("\r", "").split("\n") if l.strip()]
+            how = "program stopped: " + (rest[0].strip() if rest else "")
         return how, self.since(start, line) or ""
 
     def since(self, start, line=""):

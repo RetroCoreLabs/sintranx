@@ -695,7 +695,15 @@ static cJSON *tool_run(SxMcp *m, SxConsole *con, SxSession *session, const cJSON
     }
     else
     {
-        (void)snprintf(out, sizeof out, "program stopped: %s\n%s", now.text, screen);
+        /* The run libraries' stop texts begin with a line end ("\n[STOP] ...", nd100x
+         * nd100x_ndmon.c and nd100_run.c); left in, the reason would land on the line after
+         * "program stopped:" and that line would read empty. The text itself is kept whole. */
+        const char *why = now.text;
+        while (*why == '\r' || *why == '\n')
+        {
+            why++;
+        }
+        (void)snprintf(out, sizeof out, "program stopped: %s\n%s", why, screen);
     }
     return text_result(out, now.ran_program && !now.program_ok);
 }
