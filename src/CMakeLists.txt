@@ -393,6 +393,14 @@ if(Python3_Interpreter_FOUND)
                                   $<TARGET_FILE:sintranx> ${CMAKE_CURRENT_SOURCE_DIR}/tools)
     set_tests_properties(mcp_app PROPERTIES LABELS run TIMEOUT 120 RUN_SERIAL TRUE
                                              ENVIRONMENT PYTHONDONTWRITEBYTECODE=1)
+    # Every SINTRAN III command of ndmonlib's data file (test/commands/commands.json in the ndmonlib this
+    # build uses) typed at the console through MCP (tests/test_commands_console.py). NOT RUN when that
+    # ndmonlib has no data file.
+    add_test(NAME commands_console COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/test_commands_console.py
+                                           $<TARGET_FILE:sintranx> ${CMAKE_CURRENT_SOURCE_DIR}/tools
+                                           ${SX_NDMONLIB_DIR}/test/commands/commands.json)
+    set_tests_properties(commands_console PROPERTIES LABELS run TIMEOUT 600 RUN_SERIAL TRUE SKIP_RETURN_CODE 77
+                                                     ENVIRONMENT PYTHONDONTWRITEBYTECODE=1)
     # The real CONNECT-TO on this machine through MCP (tests/test_connect_to_app.py, PLAN.md Phase 1):
     # ESCAPE, log-in on TAD 768, WHO-IS-ON, LOGOUT and back. It needs COS-CONN-TO-E02:PROG, a Norsk
     # Data file not in this repository, named in SX_COS_CONN_TO_PROG; without it the test is NOT RUN.
