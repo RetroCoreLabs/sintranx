@@ -1028,6 +1028,83 @@ static void test_run_nd100_program(void)
     remove_tree(dir);
 }
 
+/* A word at @ that names a reentrant subsystem runs the subsystem from its segment, not a file
+ * (nd-lang docs/measurements/reentrant-subsystem-start-2026-12-09.md: NOTIS-DS, FILE-RESTORE-A and
+ * BATCH-PG ran their subsystems on lane 2). Segment 132B (OKSEG), one page at LOGAD 100B (program
+ * page 0) with PROGRAM's words from address 0, the subsystem OKSUB starting at 0B, as ndmonlib's
+ * SEGMENTS.JSON and SEGMENTS/132.SEG keep them. */
+static void test_reentrant_subsystem(void)
+{
+    char dir[] = "/tmp/sxrunXXXXXX";
+    CHECK(mkdtemp(dir) != NULL);
+    char path[600];
+    (void)snprintf(path, sizeof path, "%s/SYSTEM", dir);
+    CHECK(mkdir(path, 0755) == 0);
+    CHECK(write_users(dir) == 0);
+    (void)snprintf(path, sizeof path, "%s/SEGMENTS.JSON", dir);
+    FILE *f = fopen(path, "w");
+    CHECK(f != NULL);
+    if (f != NULL)
+    {
+        (void)fputs("{\"first_free\": 91, \"segments\": [{\"name\": \"OKSEG\", \"number\": 90, \"file\": \"(SYSTEM)OKPROG\", \"pages\": 1, \"logad\": 64, \"sgsta\": 57344}], \"reentrant\": [{\"name\": \"OKSUB\", \"start\": 0, \"restart\": 1, \"segment\": 90}]}\n", f);
+        (void)fclose(f);
+    }
+    (void)snprintf(path, sizeof path, "%s/SEGMENTS", dir);
+    CHECK(mkdir(path, 0755) == 0);
+    (void)snprintf(path, sizeof path, "%s/SEGMENTS/132.SEG", dir);
+    f = fopen(path, "wb");
+    CHECK(f != NULL);
+    if (f != NULL)
+    {
+        const size_t n = sizeof PROGRAM / sizeof PROGRAM[0];
+        for (size_t w = 0; w < 1024u; w++)
+        {
+            const uint16_t v = (w < n) ? PROGRAM[w] : 0u;
+            (void)fputc(v >> 8, f);
+            (void)fputc(v & 0377, f);
+        }
+        (void)fclose(f);
+    }
+
+    SxKernel *k = sx_kernel_start();
+    CHECK(k != NULL);
+    CHECK(sx_core_start(k, dir) == 0);
+    char why[512] = "";
+    SxRunner *r = sx_runner_create(k, dir, why, sizeof why);
+    CHECK(r != NULL);
+    Procs procs;
+    procs_up(&procs, r);
+    SxConsole *c = sx_console_create();
+    SxSession *s = sx_session_create(r, c, "SYSTEM", 0);
+    CHECK(s != NULL);
+
+    char found[1024] = "";
+    const char *args = NULL;
+    const int rc = sx_session_program(r, s, "OKS", found, sizeof found, &args, why, sizeof why);
+    if (rc != 2)
+    {
+        printf("OKS: %d %s\n", rc, why);
+    }
+    CHECK(rc == 2 && strcmp(found, "OKSUB") == 0 && args != NULL);
+    char msg[1024] = "";
+    const int ran = sx_run_subsystem(r, s, "", msg, sizeof msg);
+    if (ran != 0)
+    {
+        printf("run: %s\n", msg);
+    }
+    CHECK(ran == 0);
+    char text[SX_CONSOLE_ROWS * (SX_CONSOLE_COLS + 1) + 1];
+    CHECK(strncmp(screen_text(c, text, sizeof text), "OK", 2) == 0);
+
+    sx_session_destroy(r, s);
+    sx_console_destroy(c);
+    sx_runner_destroy(r);
+    procs_check_and_free(&procs, 1);
+    CHECK(sx_core_stop(k) == 0);
+    sx_kernel_stop(k);
+    remove_tree(dir);
+}
+
 /* A real ND-500 run: the :DOM named by SX_TEST_DOM (tests/data/TRAP2.DOM: nd-lang's TRAP2 PLANC
  * program built by our own tools, tests/data/README.md) runs on nd500x with every MON call and
  * every ndmonlib step of the run library on the kernel thread. Its expected output is nd-lang's
@@ -1799,9 +1876,10 @@ static void test_nd100_abort_while_waiting(void)
 }
 
 /* BUGS S61: ESCAPE while the program waits in 1B is a user break, not a stop. SINTRAN III prints
- * CR LF, USER BREAK AT, the address of the MON right-aligned in 8 characters, B, CR LF, then the
- * prompt (nd-lang docs/measurements/terminal-settings-program-end-2026-12-07.md: MON 1 at 1B
- * gave "USER BREAK AT       1B"). ECHO_PROGRAM's MON 1 is at 001005B. */
+ * CR LF, USER BREAK AT, the address of the MON right-aligned in 8 characters straight after AT,
+ * B, CR LF, then the prompt (nd-lang docs/measurements/terminal-settings-program-end-2026-12-07.md:
+ * MON 1 at 1B gave "USER BREAK AT       1B"; nd100-calling-forms-batch4-2026-12-09.md: MON 134B
+ * gave "USER BREAK AT      12B"). ECHO_PROGRAM's MON 1 is at 001005B. */
 static void test_nd100_user_break(void)
 {
     char dir[] = "/tmp/sxrunXXXXXX";
@@ -1850,7 +1928,7 @@ static void test_nd100_user_break(void)
     CHECK(sx_console_put_key(c, 033) == 0);
 
     /* The text, then the prompt on the line after it. */
-    static const char text[] = "USER BREAK AT     1005B";
+    static const char text[] = "USER BREAK AT    1005B";
     int row = -1;
     bool prompt_after = false;
     for (int i = 0; i < 500 && !prompt_after; i++)
@@ -2952,6 +3030,7 @@ const TestCase run_tests[] = {
     {"shell_user_commands", test_shell_user_commands},
     {"run_nd500_program", test_run_nd500_program},
     {"run_nd100_program", test_run_nd100_program},
+    {"reentrant_subsystem", test_reentrant_subsystem},
     {"session_users", test_session_users},
     {"reaper", test_reaper},
     {"logout_reservations", test_logout_reservations},

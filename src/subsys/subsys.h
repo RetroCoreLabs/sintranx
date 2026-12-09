@@ -56,7 +56,11 @@ typedef struct
     SxProcTable *procs;     /* where its record is */
     uint32_t number;        /* its number in there */
     struct MonSession *mon; /* its terminal session in ndmonlib; its console is the terminal */
-    char path[1024];        /* the program file, or a native program's name */
+    char path[1024];        /* the program file, a native program's name, or a reentrant
+                             * subsystem's name (reentrant) */
+    bool reentrant;         /* a reentrant subsystem (SxProgramWhere.reentrant): no file */
+    unsigned reentrant_segment; /* its segment */
+    uint16_t reentrant_start;   /* its start address (P) */
     char args[1024];        /* the rest of the command line */
     char user[SX_PROC_USER_MAX + 1]; /* the user it runs as */
     uint32_t session;       /* its log-in session (session.h); 0: none */

@@ -159,9 +159,10 @@ void sx_session_abort(SxSession *s);
  * @param args  Receives the rest of the line (a pointer into line).
  * @param why   Receives why, when the result is -1.
  * @param whyn  Size of why.
- * @return 1 found (path, args set); 0 refused, and SINTRAN III's text ("NAME", NO SUCH FILE
- *         NAME or AMBIGUOUS FILE NAME) is already printed; -1 a form not measured, or a bad
- *         argument (why says which).
+ * @return 1 found (path, args set); 2 the word names a reentrant subsystem (path its name, args
+ *         set; start it with sx_run_subsystem); 0 refused, and SINTRAN III's text ("NAME", NO SUCH
+ *         FILE NAME, AMBIGUOUS FILE NAME or AMBIGUOUS SUBSYSTEM) is already printed; -1 a form not
+ *         measured, or a bad argument (why says which).
  */
 int sx_session_program(SxRunner *r, SxSession *s, const char *line, char *path, size_t pathn,
                        const char **args, char *why, size_t whyn);
@@ -258,6 +259,14 @@ void sx_session_result(SxSession *s, SxLineResult *out);
  */
 int sx_run_program(SxRunner *r, SxSession *s, const char *path, const char *args, char *msg,
                    size_t msgn);
+
+/**
+ * @brief Run the reentrant subsystem the last sx_session_program of this session found (it
+ *        returned 2), as sx_run_program runs a file: on the ND-100 subsystem, from the
+ *        subsystem's segment (nd100x nd100_run_load_reentrant), P its start, the registers the
+ *        program before left. Same answers as sx_run_program; -1 when none was found.
+ */
+int sx_run_subsystem(SxRunner *r, SxSession *s, const char *args, char *msg, size_t msgn);
 
 /**
  * @brief Run fn on the kernel thread with session s served: ndmonlib's logged-in user, open

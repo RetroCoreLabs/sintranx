@@ -32,6 +32,7 @@
 #include "mon_mode.h"
 #include "mon_password.h"
 #include "mon_rt_loader.h"
+#include "mon_segments.h"
 #include "mon_session.h"
 #include "mon_terminal_state.h"
 #include "mon_xmsg.h"
@@ -71,6 +72,10 @@ struct SxSession
     bool mon_log_once;         /* the next program run only (MON-LOG typed before it) */
     char mon_log_path[1024];   /* the last log file written; "" none */
     FILE *mon_log_file;        /* open while a logged program runs */
+
+    /* The reentrant subsystem the last sx_session_program found (it returned 2): written on the
+     * kernel thread in program_call, read by the same terminal's thread after that call. */
+    MonReentrant found;
 };
 
 struct SxRunner
@@ -562,6 +567,20 @@ static int program_call(void *arg)
     ProgramJob *j = arg;
     MonSession *before = mon_session_serve(&j->s->mon);
     const int rc = mon_command_program(j->line, j->path, j->pathn, &j->args, j->why, j->whyn);
+    if (rc == MON_COMMAND_START_REENTRANT)
+    {
+        const MonReentrant *f = mon_command_reentrant_found();
+        if (f != NULL)
+        {
+            j->s->found = *f;
+        }
+        else
+        {
+            (void)snprintf(j->why, j->whyn, "ndmonlib named a reentrant subsystem and gave none");
+            (void)mon_session_serve(before);
+            return MON_COMMAND_NOT_SUPPORTED;
+        }
+    }
     (void)mon_session_serve(before);
     return rc;
 }
@@ -591,6 +610,15 @@ int sx_session_program(SxRunner *r, SxSession *s, const char *line, char *path, 
     {
         *args = (j.args != NULL) ? j.args : "";
         return 1;
+    }
+    if (rc == MON_COMMAND_START_REENTRANT)
+    {
+        /* RECOVER found the word in the reentrant subsystem table (ndmonlib reentrant_lookup):
+         * the subsystem runs, no file is looked at (nd-lang
+         * docs/measurements/reentrant-subsystem-start-2026-12-09.md section 2). */
+        (void)snprintf(path, pathn, "%s", s->found.name);
+        *args = (j.args != NULL) ? j.args : "";
+        return 2;
     }
     return (rc == MON_COMMAND_DONE) ? 0 : -1;
 }
@@ -863,11 +891,11 @@ int sx_session_mon_log_path(SxSession *s, char *out, size_t n)
 }
 
 static int start_and_wait_plain(SxRunner *r, SxSession *s, const char *path, const char *args,
-                                 char *msg, size_t msgn, const WhoJob *j);
+                                 const MonReentrant *sub, char *msg, size_t msgn, const WhoJob *j);
 
 /* Start the program and wait for its end; with a call log when one is asked for. */
 static int start_and_wait(SxRunner *r, SxSession *s, const char *path, const char *args,
-                          char *msg, size_t msgn)
+                          const MonReentrant *reent, char *msg, size_t msgn)
 {
     WhoJob j = {.s = s};
     if (sx_kernel_call(r->kernel, who_call, &j, NULL) != 0)
@@ -881,14 +909,14 @@ static int start_and_wait(SxRunner *r, SxSession *s, const char *path, const cha
     SDL_UnlockMutex(s->result_lock);
     if (!logged)
     {
-        return start_and_wait_plain(r, s, path, args, msg, msgn, &j);
+        return start_and_wait_plain(r, s, path, args, reent, msg, msgn, &j);
     }
-    const SxSubsystem *sub = sx_subsystems_for(r->subsystems, path, NULL);
+    const SxSubsystem *sub = (reent != NULL) ? NULL : sx_subsystems_for(r->subsystems, path, NULL);
     MonLogJob lj = {.r = r,
                     .s = s,
                     .path = path,
                     .args = args,
-                    .machine = (sub != NULL) ? sub->name : "unknown",
+                    .machine = (reent != NULL) ? "ND-100" : ((sub != NULL) ? sub->name : "unknown"),
                     .terminal = j.terminal};
     int opened = -1;
     if (sx_kernel_call(r->kernel, mon_log_open_call, &lj, &opened) != 0 || opened != 0)
@@ -896,7 +924,7 @@ static int start_and_wait(SxRunner *r, SxSession *s, const char *path, const cha
         static const char said[] = "MON-LOG: the log file could not be made\r\n";
         (void)sx_console_put_bytes(s->con, (const uint8_t *)said, sizeof said - 1);
     }
-    const int rc = start_and_wait_plain(r, s, path, args, msg, msgn, &j);
+    const int rc = start_and_wait_plain(r, s, path, args, reent, msg, msgn, &j);
     if (opened == 0)
     {
         lj.end = (rc == 0) ? "by itself" : msg;
@@ -918,7 +946,7 @@ static int xmsg_end_call(void *arg)
 }
 
 static int start_and_wait_plain(SxRunner *r, SxSession *s, const char *path, const char *args,
-                                 char *msg, size_t msgn, const WhoJob *wj)
+                                 const MonReentrant *reent, char *msg, size_t msgn, const WhoJob *wj)
 {
     const WhoJob j = *wj;
     const SxProgramWhere where = {.mon = &s->mon,
@@ -930,7 +958,10 @@ static int start_and_wait_plain(SxRunner *r, SxSession *s, const char *path, con
                                   .wake = program_wake,
                                   .reads = program_reads,
                                   .known = program_known,
-                                  .host = s};
+                                  .host = s,
+                                  .reentrant = (reent != NULL),
+                                  .reentrant_segment = (reent != NULL) ? reent->segment : 0u,
+                                  .reentrant_start = (reent != NULL) ? (uint16_t)reent->start : 0u};
     const uint32_t number = sx_program_start(r->subsystems, &where, path, args, msg, msgn);
     if (number == 0)
     {
@@ -943,8 +974,8 @@ static int start_and_wait_plain(SxRunner *r, SxSession *s, const char *path, con
     return rc;
 }
 
-int sx_run_program(SxRunner *r, SxSession *s, const char *path, const char *args, char *msg,
-                   size_t msgn)
+static int run_one(SxRunner *r, SxSession *s, const char *path, const char *args,
+                   const MonReentrant *reent, char *msg, size_t msgn)
 {
     if (r == NULL || s == NULL || path == NULL || msg == NULL || msgn == 0)
     {
@@ -953,7 +984,7 @@ int sx_run_program(SxRunner *r, SxSession *s, const char *path, const char *args
     msg[0] = '\0';
     SDL_SetAtomicInt(&s->abort, 0);
     sx_console_set_bytes_only(s->con, true);
-    const int rc = start_and_wait(r, s, path, (args != NULL) ? args : "", msg, msgn);
+    const int rc = start_and_wait(r, s, path, (args != NULL) ? args : "", reent, msg, msgn);
     sx_console_set_bytes_only(s->con, false);
     SDL_LockMutex(s->result_lock);
     s->pending.ran_program = true;
@@ -961,6 +992,26 @@ int sx_run_program(SxRunner *r, SxSession *s, const char *path, const char *args
     (void)snprintf(s->pending.text, sizeof s->pending.text, "%s", (rc == 0) ? "" : msg);
     SDL_UnlockMutex(s->result_lock);
     return rc;
+}
+
+int sx_run_program(SxRunner *r, SxSession *s, const char *path, const char *args, char *msg,
+                   size_t msgn)
+{
+    return run_one(r, s, path, args, NULL, msg, msgn);
+}
+
+int sx_run_subsystem(SxRunner *r, SxSession *s, const char *args, char *msg, size_t msgn)
+{
+    if (s == NULL || s->found.name[0] == '\0')
+    {
+        if (msg != NULL && msgn != 0)
+        {
+            (void)snprintf(msg, msgn, "no reentrant subsystem was found on this terminal");
+        }
+        return -1;
+    }
+    const MonReentrant found = s->found;
+    return run_one(r, s, found.name, args, &found, msg, msgn);
 }
 
 typedef struct

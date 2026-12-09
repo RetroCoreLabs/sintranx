@@ -45,6 +45,9 @@ typedef struct
     struct MonSession *mon;
     const char *path;
     const char *args;
+    bool reentrant;             /* a reentrant subsystem: path is its name */
+    unsigned reentrant_segment;
+    uint16_t reentrant_start;
     Nd100Loaded loaded;
     Nd100LoadResult result;
     char why[512];
@@ -56,7 +59,9 @@ static int load_call(void *arg)
     MonSession *before = mon_session_serve(j->mon);
     Nd100Cpu *cpu_before = cpu_bind(j->cpu);
     nd100x_ndmon_set_command_text(j->args);
-    j->result = nd100_run_load(j->path, false, &j->loaded, j->why, sizeof j->why);
+    j->result = j->reentrant ? nd100_run_load_reentrant(j->path, j->reentrant_segment, j->reentrant_start,
+                                                        &j->loaded, j->why, sizeof j->why)
+                             : nd100_run_load(j->path, false, &j->loaded, j->why, sizeof j->why);
     (void)cpu_bind(cpu_before);
     (void)mon_session_serve(before);
     return 0;
@@ -181,8 +186,10 @@ static SxProgramEnd tell_end(const Nd100RunResult *res, char *msg, size_t msgn)
         return SX_END_MON_STOP;
     case ND100_RUN_USER_BREAK:
         /* nd-lang docs/measurements/terminal-settings-program-end-2026-12-07.md: CR LF, the
-         * text, the MON's address right-aligned in 8 characters, B, CR LF; then the prompt. */
-        (void)snprintf(msg, msgn, "\r\nUSER BREAK AT %8oB\r\n", (unsigned)res->at);
+         * text, the MON's address right-aligned in 8 characters straight after AT, B, CR LF;
+         * then the prompt ("USER BREAK AT       1B" for a MON at 1B; "USER BREAK AT      12B",
+         * nd100-calling-forms-batch4-2026-12-09.md). */
+        (void)snprintf(msg, msgn, "\r\nUSER BREAK AT%8oB\r\n", (unsigned)res->at);
         return SX_END_USER_BREAK;
     case ND100_RUN_WATCHPOINT:
         (void)snprintf(msg, msgn, "%s", res->text);
@@ -206,6 +213,9 @@ static bool load_program(Run100 *m, const SxProgram *p, char *msg, size_t msgn)
     job->mon = p->mon;
     job->path = p->path;
     job->args = p->args;
+    job->reentrant = p->reentrant;
+    job->reentrant_segment = p->reentrant_segment;
+    job->reentrant_start = p->reentrant_start;
     if (sx_kernel_call(p->kernel, load_call, job, NULL) != 0)
     {
         (void)snprintf(msg, msgn, "the kernel thread is stopping");

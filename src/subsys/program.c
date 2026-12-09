@@ -164,10 +164,25 @@ static int entry_for(const SxSubsystems *ss, const char *path)
     return -1;
 }
 
+/* The entry of the subsystem of a machine, -1 none. */
+static int entry_for_machine(const SxSubsystems *ss, SxMachine machine)
+{
+    for (size_t i = 0; i < ss->count; i++)
+    {
+        if (ss->entries[i].sub->machine == machine)
+        {
+            return (int)i;
+        }
+    }
+    return -1;
+}
+
 static Running *new_running(SxSubsystems *ss, const SxProgramWhere *where, const char *path,
                             const char *args, char *why, size_t whyn)
 {
-    const int entry = entry_for(ss, path);
+    /* A reentrant subsystem has no file to claim: its segment holds ND-100 pages (ndmonlib
+     * mon_nd100_reentrant_enter), so the ND-100 subsystem runs it. */
+    const int entry = where->reentrant ? entry_for_machine(ss, SX_MACHINE_ND100) : entry_for(ss, path);
     if (entry < 0)
     {
         (void)snprintf(why, whyn, "%s: not a program", path);
@@ -192,6 +207,9 @@ static Running *new_running(SxSubsystems *ss, const SxProgramWhere *where, const
     r->p.mon = where->mon;
     (void)snprintf(r->p.user, sizeof r->p.user, "%s", where->user);
     r->p.session = where->session;
+    r->p.reentrant = where->reentrant;
+    r->p.reentrant_segment = where->reentrant_segment;
+    r->p.reentrant_start = where->reentrant_start;
     r->ss = ss;
     r->where = *where;
     r->entry = (size_t)entry;

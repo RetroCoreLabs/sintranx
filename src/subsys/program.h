@@ -42,6 +42,11 @@ typedef struct
     bool (*reads)(void *host);                 /* is it waiting for a key? */
     void (*known)(void *host, SxProgram *p);   /* before it runs; NULL p: it has ended */
     void *host;
+    /* A reentrant subsystem started from @ (ndmonlib MON_COMMAND_START_REENTRANT): path is its
+     * name, the ND-100 subsystem runs it from segment reentrant_segment at reentrant_start. */
+    bool reentrant;
+    unsigned reentrant_segment;
+    uint16_t reentrant_start;
 } SxProgramWhere;
 
 /**

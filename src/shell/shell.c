@@ -272,7 +272,8 @@ static bool run_program(SxConsole *con, SxRunner *runner, SxSession *session, co
         say(con, runner, session, msg);
         return true;
     }
-    const int ran = sx_run_program(runner, session, path, args, msg, sizeof msg);
+    const int ran = (found == 2) ? sx_run_subsystem(runner, session, args, msg, sizeof msg)
+                                 : sx_run_program(runner, session, path, args, msg, sizeof msg);
     if (ran == -2)
     {
         /* A user break: SINTRAN III's own text, as it is (BUGS S61). */
