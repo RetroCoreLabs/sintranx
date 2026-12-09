@@ -119,6 +119,34 @@ recorded answers; red while a difference listed in `src/docs/BUGS.md` is open, s
 its own daily workflow, `SINTRAN parity`, not on every push). Run one label with `ctest --test-dir build -L memcheck </dev/null`.
 The host is chosen in `src/cmake/platform.cmake`; only Linux is built so far.
 
+### Building against another ndmonlib
+
+The CMake setting `SX_NDMONLIB_DIR` names the ndmonlib folder the whole build uses; the default
+is the pinned submodule `src/external/ndmonlib`. It is the one ndmonlib in the build: nd100x and
+nd500x find the `mon` target sintranx made from it and do not add their own copy. This builds and
+tests sintranx against an ndmonlib commit without moving the pin, in a build folder of your own
+(never `build/`, which keeps the pinned ndmonlib):
+
+```bash
+# a) one commit, exported with its submodules (cJSON, libxmsg); git archive leaves them out
+SHA=abc1234; D=/tmp/me/ndmonlib-$SHA; R=~/repos/ndmonlib
+mkdir -p $D && git -C $R archive $SHA | tar -x -C $D
+git -C $R ls-tree -r $SHA | awk '$2=="commit"{print $3, $4}' | while read s p; do
+    mkdir -p $D/$p && git -C $R/$p archive $s | tar -x -C $D/$p; done
+make test NDMONLIB=$D BUILD_DIR=/tmp/me/build
+
+# b) the working tree of an ndmonlib checkout, as it is (uncommitted changes included)
+make test NDMONLIB=~/repos/ndmonlib BUILD_DIR=/tmp/me/build
+
+# without make (PATH without the Windows folders, as the Makefile does)
+PATH=$(echo "$PATH" | tr ':' '\n' | grep -v '^/mnt/' | paste -sd:) \
+    cmake -S src -B /tmp/me/build -G Ninja -DCMAKE_BUILD_TYPE=Debug -DSX_NDMONLIB_DIR=$D
+```
+
+CMake prints `-- ndmonlib: <folder>` when it sets up, and stops when the folder holds no
+ndmonlib. The export is a set of source files for one build, not a checkout: delete it with the
+build folder when done.
+
 ## Console windows: keys and mouse
 
 - **ALT keys.** ALT with one of 24 PC keys sends a TDV 2200 key (Alt+H HJELP, Alt+S SLUTT, ...).

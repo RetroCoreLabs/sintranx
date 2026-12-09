@@ -61,6 +61,21 @@ CONFIGURE_DEBUG    := -G $(GENERATOR) -DCMAKE_BUILD_TYPE=Debug
 CONFIGURE_RELEASE  := -G $(GENERATOR) -DCMAKE_BUILD_TYPE=Release
 CONFIGURE_SANITIZE := -G $(GENERATOR) -DCMAKE_BUILD_TYPE=Debug -DSX_SANITIZE=ON
 
+# NDMONLIB=<folder>: build against that ndmonlib instead of the pinned src/external/ndmonlib,
+# without moving the pin (CMake setting SX_NDMONLIB_DIR; it is the one ndmonlib in the build,
+# nd100x and nd500x use it too). The folder is an ndmonlib working tree or an export of one commit
+# with its submodules (README, "Building against another ndmonlib"). It needs its own build
+# folder, BUILD_DIR=<folder>: build/ is the shared one and keeps the pinned ndmonlib. The setting
+# is given again on every build, so a build folder follows the NDMONLIB it was last given.
+NDMONLIB ?=
+ifneq ($(NDMONLIB),)
+ifeq ($(BUILD_DIR),build)
+$(error NDMONLIB=<folder> needs its own build folder: add BUILD_DIR=<folder>, e.g. /tmp/<you>/build)
+endif
+NDMONLIB_SET := $(CMAKE) -S $(SRC) -B $(BUILD_DIR) -DSX_NDMONLIB_DIR=$(abspath $(NDMONLIB))
+CONFIGURE_DEBUG += -DSX_NDMONLIB_DIR=$(abspath $(NDMONLIB))
+endif
+
 $(BUILD_DIR)/CMakeCache.txt:
 	$(CMAKE) -S $(SRC) -B $(BUILD_DIR) $(CONFIGURE_DEBUG)
 
@@ -70,7 +85,8 @@ $(BUILD_DIR_RELEASE)/CMakeCache.txt:
 $(BUILD_DIR_SANITIZE)/CMakeCache.txt:
 	$(CMAKE) -S $(SRC) -B $(BUILD_DIR_SANITIZE) $(CONFIGURE_SANITIZE)
 
-debug: $(BUILD_DIR)/CMakeCache.txt ## Debug build in build/ (the default)
+debug: $(BUILD_DIR)/CMakeCache.txt ## Debug build in build/ (the default); NDMONLIB=<dir> BUILD_DIR=<dir> for another ndmonlib
+	$(NDMONLIB_SET)
 	$(CMAKE) --build $(BUILD_DIR) -j$(JOBS)
 
 release: $(BUILD_DIR_RELEASE)/CMakeCache.txt ## Release build in build-release/
@@ -146,3 +162,6 @@ help: ## This list
 		awk 'BEGIN {FS = ":.*## "} {printf "  %-14s %s\n", $$1, $$2}'
 	@echo ""
 	@echo "Variables: ROOT=<folder> (make run), JOBS=<n>, GENERATOR=<cmake generator>"
+	@echo "           NDMONLIB=<folder> BUILD_DIR=<folder>: debug build and tests against that ndmonlib"
+	@echo "           (a working tree or an export of one commit), the pin is not moved, e.g."
+	@echo "           make test NDMONLIB=/tmp/me/ndmonlib-abc1234 BUILD_DIR=/tmp/me/build"

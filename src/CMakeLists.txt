@@ -57,7 +57,19 @@ if(NOT PLATFORM_WASM)
     set(NDMONLIB_WITH_LIBXMSG ON CACHE BOOL "" FORCE)
     set(XMSG_WITH_TCP ON CACHE BOOL "" FORCE)
 endif()
-add_subdirectory(external/ndmonlib EXCLUDE_FROM_ALL)
+# SX_NDMONLIB_DIR: the ndmonlib folder the whole build uses. The default is the pinned submodule.
+# Another folder (an export of one ndmonlib commit, git archive <sha> | tar -x, or the working
+# tree of an ndmonlib checkout) builds sintranx against that commit without moving the pin.
+# It is the only ndmonlib in the build: nd100x and nd500x see the mon target made here and use it
+# instead of their own external/ndmonlib.
+set(SX_NDMONLIB_DIR "${CMAKE_CURRENT_SOURCE_DIR}/external/ndmonlib" CACHE PATH
+    "The ndmonlib source folder for the whole build (default: the pinned submodule)")
+get_filename_component(SX_NDMONLIB_DIR "${SX_NDMONLIB_DIR}" ABSOLUTE)
+if(NOT EXISTS "${SX_NDMONLIB_DIR}/CMakeLists.txt")
+    message(FATAL_ERROR "SX_NDMONLIB_DIR: no ndmonlib in ${SX_NDMONLIB_DIR} (no CMakeLists.txt)")
+endif()
+message(STATUS "ndmonlib: ${SX_NDMONLIB_DIR}")
+add_subdirectory(${SX_NDMONLIB_DIR} ${CMAKE_CURRENT_BINARY_DIR}/external/ndmonlib EXCLUDE_FROM_ALL)
 
 # nd100x: the ND-100 CPU and machine with its run-one-program libraries nd100_mon and
 # nd100_run, and inside it nd500x with nd500_mon and nd500_run (docs/RUN-PROGRAM-LIBRARY.md
@@ -90,9 +102,9 @@ target_link_libraries(sxconsole PUBLIC SDL3::SDL3-static retroterm PRIVATE house
 # The command names: made at build time from ndmonlib's measured list (metadata/sintran_commands.txt).
 set(SX_COMMANDS_C ${CMAKE_CURRENT_BINARY_DIR}/commands_table.c)
 add_custom_command(OUTPUT ${SX_COMMANDS_C}
-    COMMAND ${CMAKE_COMMAND} -DIN=${CMAKE_CURRENT_SOURCE_DIR}/external/ndmonlib/metadata/sintran_commands.txt
+    COMMAND ${CMAKE_COMMAND} -DIN=${SX_NDMONLIB_DIR}/metadata/sintran_commands.txt
             -DOUT=${SX_COMMANDS_C} -P ${CMAKE_CURRENT_SOURCE_DIR}/shell/gen_commands_table.cmake
-    DEPENDS external/ndmonlib/metadata/sintran_commands.txt shell/gen_commands_table.cmake
+    DEPENDS ${SX_NDMONLIB_DIR}/metadata/sintran_commands.txt shell/gen_commands_table.cmake
     COMMENT "Command names from ndmonlib sintran_commands.txt")
 
 # The subsystems' interface and registry (subsys/subsys.h).
@@ -142,7 +154,7 @@ target_include_directories(sxrun PUBLIC session)
 
 # The password hash is made slow on purpose (600000 rounds). In an unoptimised build one check
 # takes seconds, so this one file is always optimised.
-set_source_files_properties(${CMAKE_CURRENT_SOURCE_DIR}/external/ndmonlib/src/support/mon_auth_hash.c
+set_source_files_properties(${SX_NDMONLIB_DIR}/src/support/mon_auth_hash.c
                             TARGET_DIRECTORY mon PROPERTIES COMPILE_OPTIONS "-O2")
 
 # The MCP server (mcp/mcp.h): TCP port 5800 on 127.0.0.1, MCP over HTTP; cJSON from ndmonlib's
@@ -297,7 +309,7 @@ endif()
 if(TARGET sxfa)
     target_sources(sintranx_unit_tests PRIVATE tests/test_fa.c)
     target_include_directories(sintranx_unit_tests PRIVATE
-        ${CMAKE_CURRENT_SOURCE_DIR}/external/ndmonlib/external/libxmsg/extras/tests)
+        ${SX_NDMONLIB_DIR}/external/libxmsg/extras/tests)
     target_compile_definitions(sintranx_unit_tests PRIVATE SX_HAVE_FA)
     target_link_libraries(sintranx_unit_tests PRIVATE sxfa mon_fa_service)
     list(APPEND SX_SUITES fa)
