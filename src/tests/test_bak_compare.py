@@ -46,6 +46,38 @@ finally:
 check(user == "U1" and files == [("U1/A:SYMB", "X\r\n")], "parse user, files")
 check(lines == [" LI-FI", ""], f"parse lines {lines}")
 
+# An expected NN.out's "#= " header: taken off before the compare, its "#= lane 2: " lines kept.
+check(bak_compare.body(b"#= why\n#= lane 2: A\nX\n#= Y\n") == b"X\n#= Y\n", "body")
+check(bak_compare.lane2_text(b"#= why\n#= lane 2: A\n#= lane 2: \nX\n") == b"A\n\n", "lane2_text")
+check(bak_compare.body(b"X\n") == b"X\n" and bak_compare.lane2_text(b"X\n") == b"", "no header")
+
+# LIST-SERVERS (fourth.expected/09.out): sintranx prints its own, empty server table in lane 2's
+# layout (owner's decision 2026-12-09, ndmonlib BUGS M106). The layout against the lane-2 text in
+# the file's header: the typed line and the heading byte for byte, the same end (a blank line and
+# @), and every lane-2 entry under the heading's columns - INDEX's value ends one column before
+# INDEX ends,
+# PROGRAM and VERSION start where their headings start, START-CODE's value ends in column 17 on
+# every line (measured: "      0B       2B         NKSERV     C02 ...").
+ls_path = os.path.join(sys.argv[1], "..", "tests", "bak-corpus", "fourth.expected", "09.out")
+with open(ls_path, "rb") as f:
+    ls_data = f.read()
+ours = bak_compare.body(ls_data).split(b"\n")
+lane = bak_compare.lane2_text(ls_data).split(b"\n")
+check(len(lane) > 4 and ours[:2] == lane[:2], f"LIST-SERVERS heading {ours[:2]} {lane[:2]}")
+check(ours[2:] == lane[-3:], f"LIST-SERVERS end {ours[2:]} {lane[-3:]}")
+head = lane[1]
+c_index_end = head.find(b"INDEX") + len(b"INDEX")
+c_program = head.find(b"PROGRAM")
+c_version = head.find(b"VERSION")
+entries = lane[2:-3]
+check(len(entries) == 6, f"LIST-SERVERS lane-2 entries {len(entries)}")
+for e in entries:
+    check(e[:c_index_end].rstrip().endswith(b"B") and len(e[:c_index_end].rstrip()) == c_index_end - 1,
+          f"INDEX column {e}")
+    check(e[15:17].endswith(b"B") and e[17:18] == b" " and e[14:15] == b" ", f"START-CODE column {e}")
+    check(e[c_program - 1:c_program] == b" " and e[c_program:c_program + 1] != b" ", f"PROGRAM column {e}")
+    check(e[c_version - 1:c_version] == b" " and e[c_version:c_version + 1] != b" ", f"VERSION column {e}")
+
 for what in bad:
     print("test_bak_compare: " + what)
 print(f"test_bak_compare: {len(bad)} failed")

@@ -229,6 +229,35 @@ def show(data):
     return repr(data)[2:-1]
 
 
+# An expected NN.out may start with a header of lines that begin with "#= ". The header is not
+# console output: it says why that file holds sintranx's own correct output instead of lane 2's
+# bytes (a command whose contents are this system's own by the owner's decision, such as
+# LIST-SERVERS: lane 2's layout, sintranx's own table), and it may keep lane 2's text in lines
+# "#= lane 2: ..." for a layout test (tests/test_bak_compare.py). Console output never starts
+# with "#= " here: every NN.out starts with the echo of the typed line.
+HEADER = b"#= "
+LANE2 = b"#= lane 2: "
+
+
+def body(data):
+    """The console bytes of an expected NN.out: the "#= " header lines taken off."""
+    while data.startswith(HEADER):
+        end = data.find(b"\n")
+        data = b"" if end < 0 else data[end + 1:]
+    return data
+
+
+def lane2_text(data):
+    """Lane 2's console text kept in an expected NN.out's header ("#= lane 2: " lines)."""
+    out = []
+    for line in data.split(b"\n"):
+        if not line.startswith(HEADER):
+            break
+        if line.startswith(LANE2):
+            out.append(line[len(LANE2):])
+    return b"\n".join(out) + b"\n" if out else b""
+
+
 def compare(a, b):
     bad = 0
     for root, _, names in os.walk(a):
@@ -241,7 +270,7 @@ def compare(a, b):
                 bad += 1
                 continue
             with open(pa, "rb") as fa, open(pb, "rb") as fb:
-                da, db = fa.read(), fb.read()
+                da, db = body(fa.read()), fb.read()
             if da != db:
                 print(f"differs: {rel}\n  lane 2:   {show(da)}\n  sintranx: {show(db)}")
                 bad += 1

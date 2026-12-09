@@ -1,10 +1,22 @@
+#= This file holds sintranx's own correct output, not lane 2's bytes. LIST-SERVERS lists the
+#= server table of the command processor (S3CP 106660B: RT description and start code, fixed when
+#= the system is generated; NDInsight re/command-processor/LIST-RT/README.md section 4a, ndmonlib
+#= BUGS M106). By the owner's decision of 2026-12-09 the layout is SINTRAN III's and the contents
+#= are this system's own: sintranx has no server RT programs, so its table is empty and only the
+#= heading and the line end are printed. The lane-2 text (SYSTEM, SINTRAN III VSX/500 L) is kept
+#= below; tests/test_bak_compare.py checks the heading and the column positions against it.
+#= The lines after this header are compared byte for byte (tools/bak_compare.py body()).
+#= lane 2: TERMINAL
+#= lane 2:     INDEX   START-CODE    PROGRAM    VERSION
+#= lane 2:       0B       2B         NKSERV     C02 September 26, 1988
+#= lane 2:       1B       0B         NKNAME     C02 September 22, 1988
+#= lane 2:       2B       2B         PROMAN     C02 September 26, 1988
+#= lane 2:       3B       0B         EVMESG     ?
+#= lane 2:       4B       2B         BOPCOM     VERSION C02 SEPTEMBER 22, 1988
+#= lane 2:       5B       2B         MTSERV     MTAD-SERVER. B03 September 28, 1988 
+#= lane 2: 
+#= lane 2: @
 TERMINAL
     INDEX   START-CODE    PROGRAM    VERSION
-      0B       2B         NKSERV     C02 September 26, 1988
-      1B       0B         NKNAME     C02 September 22, 1988
-      2B       2B         PROMAN     C02 September 26, 1988
-      3B       0B         EVMESG     ?
-      4B       2B         BOPCOM     VERSION C02 SEPTEMBER 22, 1988
-      5B       2B         MTSERV     MTAD-SERVER. B03 September 28, 1988 
 
 @
