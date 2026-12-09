@@ -878,7 +878,7 @@ static void test_run_texts(void)
     static const uint16_t PRIVILEGED[] = {0150401, 0153000}; /* IOF */
     (void)snprintf(path, sizeof path, "%s/PRIV.BPUN", dir);
     CHECK(write_bpun(path, PRIVILEGED, 2) == 0);
-    text_of_run(r, s, path, "\n[STOP] privileged instruction 150401B at P=001000B\n\n-- dump PRIV",
+    text_of_run(r, s, path, "\n  ERROR 24 AT   1001; PRIVILEGED INSTRUCTION\n\n-- dump PRIV",
                 NULL);
     static const uint16_t ILLEGAL[] = {0140177, 0153000};
     (void)snprintf(path, sizeof path, "%s/ILLEG.BPUN", dir);
