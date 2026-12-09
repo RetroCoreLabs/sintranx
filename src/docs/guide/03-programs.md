@@ -3,7 +3,13 @@
 [Guide index](README.md)
 
 Type a program's name at the @ prompt. sintranx looks in your own folder first, then in SYSTEM's.
-A name without a type runs a :PROG file; give the type for the others (`NAME:DOM`, `NAME:SNX`).
+A name without a type (a shortened name too) is looked for in this order: :PROG, then :BPUN, then
+:SNX, then :DOM, each in your own folder and then in SYSTEM's. Only the :PROG step is SINTRAN III's:
+on a real ND-500 system a bare name with only a :BPUN or a :DOM gives NO SUCH FILE NAME, and a :DOM
+is started with `ND NAME` (nd-lang docs/measurements/bare-name-dom-2026-12-09.md). Finding :BPUN,
+:SNX and :DOM by name is the owner's addition in sintranx. A command's name or short form is always
+the command (`WHO` is WHO-IS-ON even with a WHO:DOM there). Give the type to choose one file
+(`NAME:DOM`, `NAME:SNX`).
 The file type chooses the machine: :PROG and :BPUN run on an emulated ND-100 (nd100x), :DOM on an
 emulated ND-500 (nd500x), :SNX on a WebAssembly engine. Every monitor call the program makes is
 answered by ndmonlib, and its terminal is the console window. Up to 16 ND-100 and 16 ND-500

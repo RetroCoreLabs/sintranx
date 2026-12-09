@@ -23,6 +23,7 @@
 #include "cJSON.h"
 #include "mon.h"
 #include "mon_config.h"
+#include "mon_file_table.h"
 #include "mon_session.h"
 #include "mon_xmsg.h"
 
@@ -237,6 +238,14 @@ static int core_start_call(void *arg)
     }
     mon_config_set_sintran_root((const char *)arg); /* NULL: ndmonlib's default */
     mon_init();
+    /* The owner's decision (2026-12-09), not SINTRAN III's behaviour: a program name with no type
+     * that finds no :PROG also finds a NAME:BPUN, then a NAME:SNX, then a NAME:DOM (same folders,
+     * order and shortening as :PROG); the nd100 subsystem runs a :BPUN, the nd500 one a :DOM. On
+     * lane 2 a bare name with only a :BPUN or a :DOM gave NO SUCH FILE NAME and a :DOM ran with
+     * ND NAME (nd-lang docs/measurements/bare-name-dom-2026-12-09.md; ndmonlib
+     * mon_file_set_program_bpun, mon_file_set_program_dom, docs/INTEGRATION.md). */
+    mon_file_set_program_bpun(1);
+    mon_file_set_program_dom(1);
     /* Nobody sits at ndmonlib's console session: off the list, so terminal 1 (the first of the
      * system's list, BAK01 and SCRATCH01) is free for the first window (mon_session.h,
      * mon_session_remove). */
