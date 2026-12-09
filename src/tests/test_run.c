@@ -3019,21 +3019,20 @@ static void test_shell_explain(void)
     CHECK(t != NULL);
     char text[SX_CONSOLE_ROWS * (SX_CONSOLE_COLS + 1) + 1];
 
-    shell_line(c, s, "EXPLAIN LIST-FILES");
+    /* CC's page fits the 25 lines: the typed line, the name, the manual's page, nothing of ours
+     * (sintranx carries CC out) */
+    shell_line(c, s, "EXPLAIN CC");
     screen_text(c, text, sizeof text);
-    const char *at = strstr(text, "@EXPLAIN LIST-FILES");
-    CHECK(at != NULL && strstr(at, "LIST-FILES") != NULL &&
-          strstr(at, "Carried out by sintranx: yes.") != NULL);
-    /* LIST-FILES from commands.json: the manual's format first, the help file's text after it. */
-    shell_line(c, s, "DES LIST-FILES");
-    screen_text(c, text, sizeof text);
-    const char *manual = strstr(text, "Format (manual ND-60.128.5, page 172): @LIST-FILES");
-    const char *file = strstr(text, "From the nd100x help file");
-    CHECK(manual != NULL && file != NULL && manual < file);
+    const char *at = strstr(text, "@EXPLAIN CC");
+    CHECK(at != NULL && strstr(at, "Comment. The command or text which follows has no effect.") != NULL &&
+          strstr(at, "2. There should be a space between the second C and the text.") != NULL);
+    CHECK(strstr(text, "sintranx") == NULL && strstr(text, "nd100x") == NULL);
+    /* LIST-FILES by its short form: the end of the manual's page, rule 3 with what follows its ':' */
     shell_line(c, s, "EXPL LI-FI");
     screen_text(c, text, sizeof text);
-    at = strstr(text, "@EXPL LI-FI");
-    CHECK(at != NULL && strstr(at, "LIST-FILES") != NULL);
+    at = strstr(text, "may contain the following parameters:");
+    CHECK(at != NULL &&
+          strstr(at, "system(user(password:project)).(directory:user)file:type;version") != NULL);
     shell_line(c, s, "EXPLAIN LIST-F");
     screen_text(c, text, sizeof text);
     CHECK(strstr(text, "EXPLAIN: LIST-F fits more than one command:") != NULL);

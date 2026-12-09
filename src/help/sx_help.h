@@ -11,17 +11,15 @@
  * Where the text comes from: ndmonlib's test/commands/commands.json, one entry a command, read at
  * run time through the ndmonlib in the build (SX_HELP_FILE_DEFAULT, set by the build to the
  * submodule's copy, or to NDMONLIB's) or from the file the environment variable SX_HELP_FILE names.
- * sintranx keeps no copy. It holds, per command, what lane 2 measured (questions, refusals, where
- * the help file is wrong), the manual ND-60.128.5's format, parameters and rules, and the text of
- * nd100x's help file (docs/SINTRAN-Commands.md, the one its glass terminal shows), which is not
- * the manual: 102 of its 162 formats differ from the manual's and 76 of the 252 commands are not
- * in it (ndmonlib test/commands/README.md). A description shows lane 2 and the manual first and the
- * help file's text last, marked as the help file's.
+ * sintranx keeps no copy. A description is the command's page of the SINTRAN III Reference Manual
+ * ND-60.128.5 ("manual" "text"), whole and in the manual's order, under the name and, for a
+ * command sintranx does not carry out yet, one line that says so. Nothing else of the file is
+ * shown (owner 2026-12-09: the help follows the manual 100 percent).
  *
- * The entries: every command of ndmonlib's list (metadata/sintran_commands.txt, the 252 HELP,,,
- * printed on lane 2), sintranx's own commands (shell/own_commands.h), the names only the help file
- * has (not shown as SINTRAN III commands), the SINTRAN service program's commands and the ND-500
- * monitor's commands. "Carried out" is read from ndmonlib's command list (mon_command_row_at, the
+ * The entries: every command of ndmonlib's list (metadata/sintran_commands.txt, the 252 that
+ * HELP,,, prints on real SINTRAN III), sintranx's own commands (shell/own_commands.h), the SINTRAN
+ * service program's commands and the ND-500 monitor's commands. Names that only nd100x's help file
+ * has are left out. "Carried out" is read from ndmonlib's command list (mon_command_row_at, the
  * @ prompt's door) and from TADADM's three (tad/tad.h); it is never kept here.
  *
  * Threads: an SxHelp is read only after sx_help_load; sx_help_shared is loaded once, by whichever
@@ -37,7 +35,7 @@ typedef enum
 {
     SX_HELP_COMMAND = 0, /* a SINTRAN III command at the @ prompt (ndmonlib's list) */
     SX_HELP_OWN,         /* a command sintranx has and SINTRAN III does not */
-    SX_HELP_FILE_ONLY,   /* only in the nd100x help file: not a SINTRAN III command of HELP,,, */
+    SX_HELP_FILE_ONLY,   /* not a SINTRAN III command (no entry is made of this kind) */
     SX_HELP_SERVICE,     /* a command of the SINTRAN service program (*NAME) */
     SX_HELP_ND500        /* a command of the ND-500 monitor */
 } SxHelpKind;

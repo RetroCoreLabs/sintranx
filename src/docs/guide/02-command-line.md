@@ -59,9 +59,9 @@ A name that is no command runs the program of that name: see [Running programs](
 ## EXPLAIN and DESCRIBE
 
 `EXPLAIN <command>` (or `DESCRIBE <command>`, the same command) prints a command's description
-from the SINTRAN help in the console: its form, parameters and rules from the manual
-ND-60.128.5, what was measured on a real SINTRAN III (questions, refusals), the nd100x help
-file's text marked as such, and whether sintranx carries it out yet. The name may be shortened as at the @ prompt
+from the SINTRAN help in the console: the command's page of the SINTRAN III Reference Manual
+ND-60.128.5, whole and in the manual's order, cut at 80 columns, and, for a command sintranx does
+not carry out yet, the line "Not available yet in sintranx." above it. The name may be shortened as at the @ prompt
 (`EXPLAIN LI-FI` is LIST-FILES). A name that fits several commands lists them; an unknown name
 says so.
 

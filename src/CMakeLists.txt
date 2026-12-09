@@ -354,6 +354,10 @@ set(SX_TEST_ENV "SX_TEST_SRC=${CMAKE_CURRENT_SOURCE_DIR}"
 
 list(APPEND SX_SUITES gfx draw admin svcadmin usertool keystool layout pointer snx vm help)
 target_sources(sintranx_unit_tests PRIVATE tests/test_gfx.c tests/test_draw.c tests/test_admin.c tests/test_svcadmin.c tests/test_usertool.c tests/test_keystool.c tests/test_layout.c tests/test_pointer.c tests/test_snx.c tests/test_vm.c tests/test_help.c)
+# test_help.c reads commands.json itself to compare each description with the manual page in it:
+# cJSON.h only (its objects come in through sxhelp once).
+target_include_directories(sintranx_unit_tests PRIVATE
+    $<TARGET_PROPERTY:cjson_objects,INTERFACE_INCLUDE_DIRECTORIES>)
 target_link_libraries(sintranx_unit_tests PRIVATE sxgfx sxpointer sxvm sxhelp sxlookup)
 
 foreach(suite IN LISTS SX_SUITES)

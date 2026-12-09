@@ -45,12 +45,14 @@ SINTRAN III command with its description.
   any short form the @ prompt takes (`LI-FI` finds LIST-FILES), part of a name, and words of the
   descriptions (`passive state` finds ABORT).
 - **List.** Each row is a command and a mark: `yes` sintranx carries it out, `not yet` it does
-  not, `own` a sintranx command (EXPLAIN, DESCRIBE), `file` only in the nd100x help file, not a
-  SINTRAN III command, `service` a command of the SINTRAN service program, `ND-500` a
+  not, `own` a sintranx command (EXPLAIN, DESCRIBE), `service` a command of the SINTRAN
+  service program, `ND-500` a
   command of the ND-500 monitor. "Carried out" comes from ndmonlib's command list, the same list
   the @ prompt uses.
-- **Description.** The chosen command's text: its form, parameters and rules from the manual,
-  what was measured on a real SINTRAN III, then the nd100x help file's text, marked as such.
+- **Description.** The chosen command's page of the SINTRAN III Reference Manual ND-60.128.5,
+  whole and in the manual's order: function, related commands, format, parameters, rules and
+  example. Above it, for a command sintranx does not carry out yet, the line "Not available yet in
+  sintranx."
 - **Keys.** Enter in the search field goes to the list; Up, Down, Page Up and Page Down there
   move through it; Enter on a row goes to the description, where the arrows scroll; Tab goes
   round. Esc goes back to the search field, then empties the search, then closes the window.

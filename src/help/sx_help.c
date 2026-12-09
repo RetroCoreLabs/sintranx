@@ -8,14 +8,14 @@
  * the GNU General Public License version 2 as published by the Free Software Foundation.
  * See the LICENSE file in the repository root.
  *
- * The data is ndmonlib's test/commands/commands.json (ndmonlib b334fd0 on; its README there names
- * every field's source): {"commands": [...]}, one object a command with "name", "group" ("sintran",
- * "service-program", "nd500-monitor"), "help_list" {"listed", "mark"} (HELP,,, on lane 2),
- * "manual" {"page", "format", "parameters" [{"name", "text", "default"}], "rules" [...]}
- * (ND-60.128.5), "questions", "refusals", "differences", "abbreviation", "notes" (lane 2) and
- * "help_file" {"description", "format", "parameters", "rules"} (nd100x docs/SINTRAN-Commands.md,
- * which decides nothing). The description shows them in that order: lane 2 decides, then the
- * manual; the help file's text comes last, marked as the help file's.
+ * The data is ndmonlib's test/commands/commands.json (its README there names every field's
+ * source): {"commands": [...]}, one object a command with "name", "group" ("sintran",
+ * "service-program", "nd500-monitor"), "help_list" {"listed", "mark"} and "manual" {"page", ...,
+ * "text"}: the command's page of the SINTRAN III Reference Manual ND-60.128.5, line by line.
+ * A description is that page and nothing else (owner 2026-12-09: the help follows the manual
+ * 100 percent), under the name and, for a SINTRAN III command sintranx does not carry out yet, one
+ * line that says so. The file's other fields (the help file's text, the measured questions,
+ * refusals and notes) are for ndmonlib's tests and are not shown.
  */
 #include "sx_help.h"
 
@@ -214,71 +214,74 @@ static void text_put(Text *t, const char *s, size_t n)
     t->p[t->len] = '\0';
 }
 
-/* One line of the file as plain text into out: no **, no `, a link [NAME](#name) as NAME, the
- * dashes U+2013 and U+2014 as '-', U+2026 as "...", any other non-ASCII character as '?'. */
+/* One line of the manual's text as plain ASCII into out: the quotes U+2018/U+2019 as ', the
+ * dashes U+2013 and U+2014 as '-', U+2026 as "...", a run of subscript digits (the manual's base,
+ * 100 with a subscript 8) as the digits in brackets, 100(8); any other non-ASCII character as '?'. */
 static void clean_line(const char *s, size_t n, Text *out)
 {
     size_t i = 0;
+    bool sub = false; /* inside a run of subscript digits */
     while (i < n)
     {
         const unsigned char c = (unsigned char)s[i];
-        if (c == '*' && i + 1 < n && s[i + 1] == '*')
+        if (c < 0x80)
         {
-            i += 2;
-            continue;
-        }
-        if (c == '`')
-        {
+            if (sub)
+            {
+                text_put(out, ")", 1);
+                sub = false;
+            }
+            text_put(out, (const char *)&s[i], 1);
             i++;
             continue;
         }
-        if (c == '[')
+        /* One UTF-8 character: its lead byte and continuation bytes. */
+        size_t len = 1;
+        while (i + len < n && ((unsigned char)s[i + len] & 0xC0) == 0x80)
         {
-            const char *close = memchr(s + i, ']', n - i);
-            if (close != NULL && (size_t)(close - s) + 2 < n && close[1] == '(' && close[2] == '#')
-            {
-                const char *end = memchr(close, ')', n - (size_t)(close - s));
-                if (end != NULL)
-                {
-                    text_put(out, s + i + 1, (size_t)(close - (s + i + 1)));
-                    i = (size_t)(end - s) + 1;
-                    continue;
-                }
-            }
+            len++;
         }
-        if (c >= 0x80)
+        const unsigned char b1 = (len == 3) ? (unsigned char)s[i + 1] : 0;
+        const unsigned char b2 = (len == 3) ? (unsigned char)s[i + 2] : 0;
+        if (c == 0xE2 && b1 == 0x82 && b2 >= 0x80 && b2 <= 0x89)
         {
-            /* One UTF-8 character: its lead byte and continuation bytes. */
-            size_t len = 1;
-            while (i + len < n && ((unsigned char)s[i + len] & 0xC0) == 0x80)
+            /* U+2080..U+2089, subscript 0..9 */
+            if (!sub)
             {
-                len++;
+                text_put(out, "(", 1);
+                sub = true;
             }
-            if (len == 3 && c == 0xE2 && (unsigned char)s[i + 1] == 0x80)
-            {
-                const unsigned char d = (unsigned char)s[i + 2];
-                if (d == 0x93 || d == 0x94)
-                {
-                    text_put(out, "-", 1);
-                }
-                else if (d == 0xA6)
-                {
-                    text_put(out, "...", 3);
-                }
-                else
-                {
-                    text_put(out, "?", 1);
-                }
-            }
-            else
-            {
-                text_put(out, "?", 1);
-            }
+            const char d = (char)('0' + (b2 - 0x80));
+            text_put(out, &d, 1);
             i += len;
             continue;
         }
-        text_put(out, (const char *)&s[i], 1);
-        i++;
+        if (sub)
+        {
+            text_put(out, ")", 1);
+            sub = false;
+        }
+        if (c == 0xE2 && b1 == 0x80 && (b2 == 0x93 || b2 == 0x94))
+        {
+            text_put(out, "-", 1);
+        }
+        else if (c == 0xE2 && b1 == 0x80 && (b2 == 0x98 || b2 == 0x99))
+        {
+            text_put(out, "'", 1);
+        }
+        else if (c == 0xE2 && b1 == 0x80 && b2 == 0xA6)
+        {
+            text_put(out, "...", 3);
+        }
+        else
+        {
+            text_put(out, "?", 1);
+        }
+        i += len;
+    }
+    if (sub)
+    {
+        text_put(out, ")", 1);
     }
 }
 
@@ -289,203 +292,27 @@ static const char *str_of(const cJSON *o, const char *name)
     return (cJSON_IsString(v) && v->valuestring != NULL) ? v->valuestring : NULL;
 }
 
-/* A line of text: the words, then "\n". */
-static void put_line(Text *t, const char *s)
-{
-    text_put(t, s, strlen(s));
-    text_put(t, "\n", 1);
-}
-
-/* A line of the nd100x help file: Markdown taken out (clean_line), then "\n". */
-static void put_clean(Text *t, const char *prefix, const char *s)
-{
-    text_put(t, prefix, strlen(prefix));
-    clean_line(s, strlen(s), t);
-    text_put(t, "\n", 1);
-}
-
-/* The manual's part of an entry: format with its page, parameters, rules (commands.json "manual",
- * copied from ND-60.128.5 by ndmonlib's tools/gen_command_tests.py). */
-static void render_manual(Text *t, const cJSON *e, bool listed)
+/* The manual's page for a command (commands.json "manual" "text": the page of ND-60.128.5 line
+ * by line, in the manual's order, written by ndmonlib's tools/gen_command_tests.py). Nothing
+ * else is shown: the owner's rule is that the help is the manual, whole and exact. */
+static void render_manual(Text *t, const cJSON *e)
 {
     const cJSON *m = cJSON_GetObjectItemCaseSensitive(e, "manual");
-    char line[1200];
-    if (!cJSON_IsObject(m))
+    const cJSON *lines = cJSON_GetObjectItemCaseSensitive(m, "text");
+    const cJSON *l = NULL;
+    cJSON_ArrayForEach(l, lines)
     {
-        if (listed)
+        if (cJSON_IsString(l))
         {
-            put_line(t, "The manual ND-60.128.5 has no page found for it.");
+            clean_line(l->valuestring, strlen(l->valuestring), t);
             text_put(t, "\n", 1);
         }
-        return;
-    }
-    const cJSON *page = cJSON_GetObjectItemCaseSensitive(m, "page");
-    const char *format = str_of(m, "format");
-    if (cJSON_IsNumber(page))
-    {
-        (void)snprintf(line, sizeof line, "Format (manual ND-60.128.5, page %d): %s",
-                       page->valueint, (format != NULL && format[0] != '\0') ? format : "not read");
-    }
-    else
-    {
-        (void)snprintf(line, sizeof line, "Format (manual ND-60.128.5): %s",
-                       (format != NULL && format[0] != '\0') ? format : "not read");
-    }
-    put_line(t, line);
-    const cJSON *params = cJSON_GetObjectItemCaseSensitive(m, "parameters");
-    if (cJSON_GetArraySize(params) > 0)
-    {
-        put_line(t, "Parameters (manual):");
-        const cJSON *p = NULL;
-        cJSON_ArrayForEach(p, params)
-        {
-            const char *name = str_of(p, "name");
-            const char *text = str_of(p, "text");
-            (void)snprintf(line, sizeof line, "- %s: %s", (name != NULL) ? name : "?",
-                           (text != NULL) ? text : "");
-            put_line(t, line);
-        }
-    }
-    const cJSON *rules = cJSON_GetObjectItemCaseSensitive(m, "rules");
-    if (cJSON_GetArraySize(rules) > 0)
-    {
-        put_line(t, "Rules (manual):");
-        const cJSON *r = NULL;
-        cJSON_ArrayForEach(r, rules)
-        {
-            if (cJSON_IsString(r))
-            {
-                put_line(t, r->valuestring);
-            }
-        }
-    }
-    text_put(t, "\n", 1);
-}
-
-/* What was measured on lane 2 (commands.json "questions", "refusals", "differences",
- * "abbreviation", "notes"; each item names its source there). */
-static void render_lane2(Text *t, const cJSON *e)
-{
-    char line[2400];
-    bool any = false;
-    const cJSON *q = cJSON_GetObjectItemCaseSensitive(e, "questions");
-    const cJSON *r = cJSON_GetObjectItemCaseSensitive(e, "refusals");
-    const cJSON *d = cJSON_GetObjectItemCaseSensitive(e, "differences");
-    const cJSON *n = cJSON_GetObjectItemCaseSensitive(e, "notes");
-    const char *abbrev = str_of(e, "abbreviation");
-    const cJSON *it = NULL;
-    if (cJSON_GetArraySize(q) > 0)
-    {
-        put_line(t, "Questions it asks (measured on lane 2):");
-        cJSON_ArrayForEach(it, q)
-        {
-            const char *prompt = str_of(it, "prompt");
-            const char *what = str_of(it, "for");
-            (void)snprintf(line, sizeof line, "- %s%s%s", (prompt != NULL) ? prompt : "?",
-                           (what != NULL) ? " for " : "", (what != NULL) ? what : "");
-            put_line(t, line);
-        }
-        any = true;
-    }
-    if (cJSON_GetArraySize(r) > 0)
-    {
-        put_line(t, "Refusals (measured on lane 2):");
-        cJSON_ArrayForEach(it, r)
-        {
-            const char *text = str_of(it, "text");
-            const char *when = str_of(it, "when");
-            (void)snprintf(line, sizeof line, "- %s%s%s", (text != NULL) ? text : "?",
-                           (when != NULL) ? ", " : "", (when != NULL) ? when : "");
-            put_line(t, line);
-        }
-        any = true;
-    }
-    if (cJSON_GetArraySize(d) > 0)
-    {
-        put_line(t, "Where the nd100x help file is wrong (lane 2 decides):");
-        cJSON_ArrayForEach(it, d)
-        {
-            const char *what = str_of(it, "what");
-            const char *lane2 = str_of(it, "lane2");
-            (void)snprintf(line, sizeof line, "- %s: %s", (what != NULL) ? what : "?",
-                           (lane2 != NULL) ? lane2 : "");
-            put_line(t, line);
-        }
-        any = true;
-    }
-    if (abbrev != NULL && abbrev[0] != '\0')
-    {
-        (void)snprintf(line, sizeof line, "Short form (measured on lane 2): %s", abbrev);
-        put_line(t, line);
-        any = true;
-    }
-    if (cJSON_GetArraySize(n) > 0)
-    {
-        cJSON_ArrayForEach(it, n)
-        {
-            const char *text = cJSON_IsString(it) ? it->valuestring : str_of(it, "text");
-            if (text != NULL)
-            {
-                (void)snprintf(line, sizeof line, "Note: %s", text);
-                put_line(t, line);
-                any = true;
-            }
-        }
-    }
-    if (any)
-    {
-        text_put(t, "\n", 1);
     }
 }
 
-/* The nd100x help file's part, marked as such: it decides nothing (commands.json README). */
-static void render_help_file(Text *t, const cJSON *e)
-{
-    const cJSON *h = cJSON_GetObjectItemCaseSensitive(e, "help_file");
-    if (!cJSON_IsObject(h))
-    {
-        return;
-    }
-    put_line(t, "From the nd100x help file (not the manual; where they differ, the manual and lane 2 "
-                "win):");
-    const char *desc = str_of(h, "description");
-    const char *format = str_of(h, "format");
-    if (desc != NULL && desc[0] != '\0')
-    {
-        put_clean(t, "Description: ", desc);
-    }
-    if (format != NULL && format[0] != '\0')
-    {
-        put_clean(t, "Format: ", format);
-    }
-    const cJSON *params = cJSON_GetObjectItemCaseSensitive(h, "parameters");
-    const cJSON *it = NULL;
-    if (cJSON_GetArraySize(params) > 0)
-    {
-        put_line(t, "Parameters:");
-        cJSON_ArrayForEach(it, params)
-        {
-            if (cJSON_IsString(it))
-            {
-                put_clean(t, "- ", it->valuestring);
-            }
-        }
-    }
-    const cJSON *rules = cJSON_GetObjectItemCaseSensitive(h, "rules");
-    if (cJSON_GetArraySize(rules) > 0)
-    {
-        put_line(t, "Rules:");
-        cJSON_ArrayForEach(it, rules)
-        {
-            if (cJSON_IsString(it))
-            {
-                put_clean(t, "- ", it->valuestring);
-            }
-        }
-    }
-}
-
-/* One entry of commands.json: where it goes, and its text. */
+/* One entry of commands.json: a command of the @ prompt with a page in the manual gets the page.
+ * A name the help file has and HELP,,, does not list is no SINTRAN III command and is left out;
+ * the service program's and the ND-500 monitor's commands keep their names in the list. */
 static void take_entry(SxHelp *h, const cJSON *e)
 {
     const char *name = str_of(e, "name");
@@ -497,12 +324,14 @@ static void take_entry(SxHelp *h, const cJSON *e)
     const cJSON *hl = cJSON_GetObjectItemCaseSensitive(e, "help_list");
     const bool listed = cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(hl, "listed"));
     Entry *at = NULL;
-    if (strcmp(group, "sintran") == 0)
+    /* HELP,,, decides what is a SINTRAN III command: "group" comes from nd100x's help file, which
+     * files WHO-IS-ON, TIME-USED, CONTINUE, OPEN-FILE, LOOK-AT and others under the ND-500 monitor */
+    if (listed || strcmp(group, "sintran") == 0)
     {
         at = listed ? entry_named(h, name) : NULL;
         if (at == NULL)
         {
-            at = entry_add(h, name, SX_HELP_FILE_ONLY); /* not in HELP,,,: not shown as SINTRAN's */
+            return;
         }
     }
     else
@@ -516,9 +345,7 @@ static void take_entry(SxHelp *h, const cJSON *e)
     }
     Text t;
     memset(&t, 0, sizeof t);
-    render_manual(&t, e, listed && strcmp(group, "sintran") == 0);
-    render_lane2(&t, e);
-    render_help_file(&t, e);
+    render_manual(&t, e);
     while (t.len > 0 && t.p[t.len - 1] == '\n')
     {
         t.p[--t.len] = '\0';
@@ -903,7 +730,7 @@ const char *sx_help_kind_text(SxHelpKind kind)
     case SX_HELP_OWN:
         return "sintranx command (SINTRAN III does not have it)";
     case SX_HELP_FILE_ONLY:
-        return "Only in the nd100x help file, not a SINTRAN III command (HELP,,, does not list it)";
+        return "Not a SINTRAN III command";
     case SX_HELP_SERVICE:
         return "Command of the SINTRAN service program";
     case SX_HELP_ND500:
@@ -946,19 +773,42 @@ size_t sx_help_row(const SxHelpEntry *e, char *out, size_t n)
     return (w > 0) ? SDL_min((size_t)w, n - 1) : 0;
 }
 
-/* Put one line, cut at spaces into lines of at most width characters (0: not cut). */
+/* A line of ours, cut at the width. */
+static void put_wrapped(Text *t, const char *s, size_t n, int width);
+static void put_line_w(Text *t, const char *s, int width)
+{
+    put_wrapped(t, s, strlen(s), width);
+}
+
+/* Put one line, cut at spaces into lines of at most width characters (0: not cut); a cut-off part
+ * starts under the line's own first character (its leading spaces repeated). */
 static void put_wrapped(Text *t, const char *s, size_t n, int width)
 {
-    while (width > 0 && n > (size_t)width)
+    size_t indent = 0;
+    while (indent < n && s[indent] == ' ')
     {
-        size_t cut = (size_t)width;
+        indent++;
+    }
+    if (width > 0 && indent * 2 > (size_t)width)
+    {
+        indent = 0;
+    }
+    size_t lead = 0; /* spaces put before this part */
+    while (width > 0 && lead + n > (size_t)width)
+    {
+        const size_t room = (size_t)width - lead;
+        size_t cut = room;
         while (cut > 0 && s[cut] != ' ')
+        {
+            cut--;
+        }
+        while (cut > 0 && s[cut - 1] == ' ')
         {
             cut--;
         }
         if (cut == 0)
         {
-            cut = (size_t)width; /* one word longer than the line */
+            cut = room; /* one word longer than the line */
         }
         text_put(t, s, cut);
         text_put(t, "\n", 1);
@@ -968,6 +818,11 @@ static void put_wrapped(Text *t, const char *s, size_t n, int width)
         {
             s++;
             n--;
+        }
+        lead = indent;
+        for (size_t k = 0; k < lead; k++)
+        {
+            text_put(t, " ", 1);
         }
     }
     text_put(t, s, n);
@@ -987,25 +842,30 @@ size_t sx_help_describe(const SxHelp *h, size_t i, int width, char *out, size_t 
     }
     Text t;
     memset(&t, 0, sizeof t);
-    char line[1024]; /* the name (95), why (400) and words */
+    char line[600];
     put_wrapped(&t, e->name, strlen(e->name), width);
-    if (e->kind == SX_HELP_COMMAND || e->kind == SX_HELP_OWN)
+    if (e->kind == SX_HELP_COMMAND && !e->carried_out)
     {
-        (void)snprintf(line, sizeof line, "%s. Carried out by sintranx: %s.",
-                       sx_help_kind_text(e->kind), e->carried_out ? "yes" : "not yet");
+        put_line_w(&t, "Not available yet in sintranx.", width);
     }
-    else
+    else if (e->kind == SX_HELP_SERVICE || e->kind == SX_HELP_ND500)
     {
-        (void)snprintf(line, sizeof line, "%s. Not a command of the @ prompt.",
-                       sx_help_kind_text(e->kind));
+        (void)snprintf(line, sizeof line, "%s.", sx_help_kind_text(e->kind));
+        put_line_w(&t, line, width);
     }
-    put_wrapped(&t, line, strlen(line), width);
     text_put(&t, "\n", 1);
     if (e->text == NULL)
     {
-        (void)snprintf(line, sizeof line, "The command data has no text for %s%s%s", e->name,
-                       (h->why[0] != '\0') ? ": " : ".", h->why);
-        put_wrapped(&t, line, strlen(line), width);
+        if (h->why[0] != '\0')
+        {
+            (void)snprintf(line, sizeof line, "No text: %s.", h->why);
+        }
+        else
+        {
+            (void)snprintf(line, sizeof line, "The manual ND-60.128.5 has no page for %s.",
+                           e->name);
+        }
+        put_line_w(&t, line, width);
     }
     else
     {

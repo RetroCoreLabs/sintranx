@@ -430,12 +430,13 @@ static const ToolInfo TOOLS[] = {
     {"help_search",
      "Search the SINTRAN help: commands whose name is the query, whose name the query is a short "
      "form of (as the @ prompt takes it: LI-FI is LIST-FILES), whose name holds it, or whose "
-     "description holds every word of it. One line a command: the name, then yes / not yet (sintranx carries it out or not), own (a sintranx command), file only, service or ND-500. An "
+     "description holds every word of it. One line a command: the name, then yes / not yet (sintranx carries it out or not), own (a sintranx command), service or ND-500. An "
      "empty query lists all.",
      "{\"type\":\"object\",\"properties\":{\"query\":{\"type\":\"string\"}}}"},
     {"help_show",
-     "A command's description from the SINTRAN help: the name, what it is, whether sintranx "
-     "carries it out, then the text. The name may be a short form; an unknown or ambiguous "
+     "A command's page of the SINTRAN III Reference Manual ND-60.128.5, whole: the name, one "
+     "line if sintranx does not carry it out yet, then the manual's text. The name may be a "
+     "short form; an unknown or ambiguous "
      "name is an error that says so.",
      "{\"type\":\"object\",\"properties\":{\"name\":{\"type\":\"string\"}},"
      "\"required\":[\"name\"]}"},

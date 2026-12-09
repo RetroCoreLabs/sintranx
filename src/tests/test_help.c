@@ -10,14 +10,15 @@
  * See the LICENSE file in the repository root.
  *
  * The data is ndmonlib's test/commands/commands.json in the build's ndmonlib (the build's
- * default; ndmonlib b334fd0 on): LIST-FILES has the manual's page 172 with its format and
- * parameters and the help file's "Lists files"; MODE has lane-2 questions; SET-TERMINAL-TYPE a
- * difference; START only the help file's section; START-SERVERS no text at all.
+ * default; ndmonlib 753fbd6 on, with each command's manual page as "manual" "text"): the
+ * description of every command is compared with that page line by line.
  */
+#include <ctype.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
+#include "cJSON.h"
 #include "command_lookup.h"
 #include "commands_table.h"
 #include "ndmon/mon_command_line.h"
@@ -115,62 +116,241 @@ static void test_help_short_forms(void)
     sx_help_free(h);
 }
 
-/* The description from commands.json: the manual's format, parameters and rules first, what lane 2
- * measured next, the nd100x help file's text last and marked as such; plain text, cut at the
- * width. A name only the help file has is not called a SINTRAN III command. */
+/* The whole file read into memory (malloc); NULL when it cannot be read. */
+static char *read_whole(const char *path)
+{
+    FILE *f = fopen(path, "rb");
+    if (f == NULL)
+    {
+        return NULL;
+    }
+    char *buf = malloc(16u * 1024u * 1024u + 1u);
+    const size_t got = (buf != NULL) ? fread(buf, 1, 16u * 1024u * 1024u, f) : 0;
+    (void)fclose(f);
+    if (buf != NULL)
+    {
+        buf[got] = '\0';
+    }
+    return buf;
+}
+
+/* Does the line hold only ASCII? */
+static bool ascii(const char *s)
+{
+    for (; *s != '\0'; s++)
+    {
+        if ((unsigned char)*s >= 0x80)
+        {
+            return false;
+        }
+    }
+    return true;
+}
+
+/* Words a user must never see: names for the tools and ways of working behind the help. */
+/* (The manual itself says "measured" of histograms and program logs: only the forms of ours.) */
+static const char *const INTERNAL[] = {"LANE 2",    "LANE2",       "LANE-2",   "PROBE",
+                                       "CARVE",     "ND100X",      "MEASURED ON", "HELP FILE",
+                                       "NDMONLIB",  "GOLDEN",      "ORACLE",   "NOT BUILT"};
+
+static void no_internal_word(const char *name, const char *out)
+{
+    for (size_t w = 0; w < sizeof INTERNAL / sizeof INTERNAL[0]; w++)
+    {
+        const size_t n = strlen(INTERNAL[w]);
+        for (const char *p = out; *p != '\0'; p++)
+        {
+            size_t k = 0;
+            while (k < n && p[k] != '\0' && toupper((unsigned char)p[k]) == INTERNAL[w][k])
+            {
+                k++;
+            }
+            if (k == n)
+            {
+                printf("help: %s shows the word %s\n", name, INTERNAL[w]);
+                CHECK(k != n);
+                break;
+            }
+        }
+    }
+    /* an M-number of ndmonlib's BUGS.md: M and two or three digits standing alone */
+    for (const char *p = out; *p != '\0'; p++)
+    {
+        if (*p == 'M' && (p == out || !isalnum((unsigned char)p[-1])) &&
+            isdigit((unsigned char)p[1]) && isdigit((unsigned char)p[2]) &&
+            (!isdigit((unsigned char)p[3]) || !isalnum((unsigned char)p[4])) &&
+            !isalnum((unsigned char)p[isdigit((unsigned char)p[3]) ? 4 : 3]))
+        {
+            printf("help: %s shows an M-number at %.10s\n", name, p);
+            CHECK(false);
+            break;
+        }
+    }
+}
+
+/* The description of every SINTRAN III command is the manual's page, whole and in the manual's
+ * order (commands.json "manual" "text"), under the name and at most one line of ours; nothing
+ * of the other fields, no internal word, nothing cut; cut at 79 columns, the same words. */
 static void test_help_description(void)
 {
     SxHelp *h = load();
-    static char out[65536];
-    const int lf = index_of(h, "LIST-FILES");
-    CHECK(lf >= 0);
-    const size_t need = sx_help_describe(h, (size_t)lf, 0, out, sizeof out);
-    CHECK(need > 0 && need < sizeof out);
-    CHECK(strncmp(out, "LIST-FILES\n", 11) == 0);
-    const char *manual =
-        strstr(out, "Format (manual ND-60.128.5, page 172): @LIST-FILES <file name>,<output file>");
-    const char *param = strstr(out, "- <output file>: destination of the list (default = TERMINAL).");
-    const char *file = strstr(out, "From the nd100x help file (not the manual");
-    const char *file_text = strstr(out, "Description: Lists files");
-    CHECK(manual != NULL && param != NULL && file != NULL && file_text != NULL);
-    CHECK(manual < param && param < file && file < file_text);
-    CHECK(strstr(out, "**") == NULL && strchr(out, '`') == NULL);
-    /* Lane 2: MODE's questions; SET-TERMINAL-TYPE: where the help file is wrong. */
-    (void)sx_help_describe(h, (size_t)index_of(h, "MODE"), 0, out, sizeof out);
-    CHECK(strstr(out, "Questions it asks (measured on lane 2):") != NULL &&
-          strstr(out, "- INPUT FILE: ") != NULL);
-    (void)sx_help_describe(h, (size_t)index_of(h, "SET-TERMINAL-TYPE"), 0, out, sizeof out);
-    CHECK(strstr(out, "Where the nd100x help file is wrong (lane 2 decides):") != NULL);
-    /* Cut at 40: no line longer. */
-    (void)sx_help_describe(h, (size_t)lf, 40, out, sizeof out);
-    size_t run = 0;
-    size_t longest = 0;
-    for (const char *p = out; *p != '\0'; p++)
+    static char out[262144];
+    static char wide[262144];
+    char *json = read_whole(sx_help_path());
+    cJSON *root = (json != NULL) ? cJSON_Parse(json) : NULL;
+    CHECK(root != NULL);
+    size_t compared = 0;
+    const cJSON *e = NULL;
+    cJSON_ArrayForEach(e, cJSON_GetObjectItemCaseSensitive(root, "commands"))
     {
-        run = (*p == '\n') ? 0 : run + 1;
-        longest = (run > longest) ? run : longest;
+        const cJSON *name = cJSON_GetObjectItemCaseSensitive(e, "name");
+        const cJSON *grp = cJSON_GetObjectItemCaseSensitive(e, "group");
+        /* a name can be both a SINTRAN III command and an ND-500 monitor command (WHO-IS-ON) */
+        const bool listed = cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(
+            cJSON_GetObjectItemCaseSensitive(e, "help_list"), "listed"));
+        const SxHelpKind want = listed ? SX_HELP_COMMAND
+                                : (strcmp(grp->valuestring, "service-program") == 0) ? SX_HELP_SERVICE
+                                : (strcmp(grp->valuestring, "nd500-monitor") == 0) ? SX_HELP_ND500
+                                                                                   : SX_HELP_COMMAND;
+        int at = -1;
+        for (size_t k = 0; k < sx_help_count(h); k++)
+        {
+            if (strcmp(sx_help_at(h, k)->name, name->valuestring) == 0 &&
+                sx_help_at(h, k)->kind == want)
+            {
+                at = (int)k;
+                break;
+            }
+        }
+        if (strcmp(grp->valuestring, "sintran") == 0 && !listed)
+        {
+            CHECK(at < 0); /* not a SINTRAN III command: not shown as one */
+            continue;
+        }
+        CHECK(at >= 0);
+        if (at < 0)
+        {
+            continue;
+        }
+        const size_t need = sx_help_describe(h, (size_t)at, 0, out, sizeof out);
+        CHECK(need > 0 && need < sizeof out);
+        no_internal_word(name->valuestring, out);
+        const SxHelpEntry *he = sx_help_at(h, (size_t)at);
+        /* the head: the name, one line of ours at most, a blank line */
+        char head[300];
+        (void)snprintf(head, sizeof head, "%s\n%s\n", name->valuestring,
+                       (he->kind == SX_HELP_COMMAND && !he->carried_out)
+                           ? "Not available yet in sintranx.\n"
+                       : (he->kind == SX_HELP_SERVICE)
+                           ? "Command of the SINTRAN service program.\n"
+                       : (he->kind == SX_HELP_ND500) ? "Command of the ND-500 monitor.\n"
+                                                     : "");
+        CHECK(strncmp(out, head, strlen(head)) == 0);
+        const cJSON *lines =
+            cJSON_GetObjectItemCaseSensitive(cJSON_GetObjectItemCaseSensitive(e, "manual"), "text");
+        if (cJSON_GetArraySize(lines) > 0)
+        {
+            /* every line of the manual, in order, as it stands (ASCII lines exactly; a line with
+             * the manual's own characters up to the first of them) and nothing after the last */
+            const char *p = out + strlen(head);
+            const cJSON *l = NULL;
+            cJSON_ArrayForEach(l, lines)
+            {
+                const char *s = l->valuestring;
+                const char *nl = strchr(p, '\n');
+                const size_t len = (nl != NULL) ? (size_t)(nl - p) : strlen(p);
+                size_t k = strlen(s);
+                if (!ascii(s))
+                {
+                    k = 0;
+                    while ((unsigned char)s[k] < 0x80)
+                    {
+                        k++;
+                    }
+                    CHECK(len >= k);
+                }
+                else
+                {
+                    CHECK(len == k);
+                }
+                if (strncmp(p, s, k) != 0)
+                {
+                    printf("help: %s differs from the manual at: %s\n", name->valuestring, s);
+                    CHECK(false);
+                    break;
+                }
+                p += len + ((nl != NULL) ? 1 : 0);
+            }
+            CHECK(*p == '\0');
+            /* no line ends with ':' and nothing after it */
+            size_t n = strlen(out);
+            while (n > 0 && (out[n - 1] == '\n' || out[n - 1] == ' '))
+            {
+                n--;
+            }
+            if (n > 0 && out[n - 1] == ':')
+            {
+                printf("help: %s ends with ':' and nothing after it\n", name->valuestring);
+                CHECK(false);
+            }
+            compared++;
+        }
+        /* cut at 79: no line longer, and the same words in the same order */
+        (void)sx_help_describe(h, (size_t)at, 79, wide, sizeof wide);
+        size_t run = 0;
+        for (const char *q = wide; *q != '\0'; q++)
+        {
+            run = (*q == '\n') ? 0 : run + 1;
+            CHECK(run <= 79);
+            if (run > 79)
+            {
+                break;
+            }
+        }
+        const char *a = out;
+        const char *b = wide;
+        for (;;)
+        {
+            while (*a == ' ' || *a == '\n')
+            {
+                a++;
+            }
+            while (*b == ' ' || *b == '\n')
+            {
+                b++;
+            }
+            if (*a == '\0' || *b == '\0' || *a != *b)
+            {
+                break;
+            }
+            a++;
+            b++;
+        }
+        CHECK(*a == '\0' && *b == '\0');
     }
-    CHECK(longest <= 40);
-    /* START is only in the help file: not a SINTRAN III command. */
-    const int start = index_of(h, "START");
-    CHECK(start >= 0 && sx_help_at(h, (size_t)start)->kind == SX_HELP_FILE_ONLY);
-    CHECK(!sx_help_at(h, (size_t)start)->carried_out);
-    (void)sx_help_describe(h, (size_t)start, 0, out, sizeof out);
-    CHECK(strstr(out, "Only in the nd100x help file, not a SINTRAN III command") != NULL);
-    CHECK(strstr(out, "SINTRAN III command.") == NULL);
-    CHECK(sx_help_find(h, "START") != start);
-    /* START-SERVERS: no manual page, no help-file section, nothing from lane 2: said so. */
-    const int ss = index_of(h, "START-SERVERS");
-    CHECK(ss >= 0);
-    (void)sx_help_describe(h, (size_t)ss, 0, out, sizeof out);
-    CHECK(strstr(out, "The manual ND-60.128.5 has no page found for it.") != NULL);
-    CHECK(strstr(out, "From the nd100x help file") == NULL);
+    CHECK(compared >= 240); /* 245 pages of the manual (ndmonlib 753fbd6) */
+    /* LIST-FILES: rule 3 whole, with the file specification after its ':' */
+    (void)sx_help_describe(h, (size_t)index_of(h, "LIST-FILES"), 0, out, sizeof out);
+    CHECK(strncmp(out, "LIST-FILES\n\nFunction:\n", 22) == 0);
+    CHECK(strstr(out, "contain the following parameters:\n\n   "
+                      "system(user(password:project)).(directory:user)file:type;version") != NULL);
+    /* WHO-IS-ON: the help file calls it an ND-500 monitor command; HELP,,, lists it: the manual's page */
+    (void)sx_help_describe(h, (size_t)index_of(h, "WHO-IS-ON"), 0, out, sizeof out);
+    CHECK(strstr(out, "List logical device numbers and name of users logged in.") != NULL);
+    /* START-SERVERS: HELP,,, lists it, the manual has no page: said so, nothing else */
+    (void)sx_help_describe(h, (size_t)index_of(h, "START-SERVERS"), 0, out, sizeof out);
+    CHECK(strstr(out, "The manual ND-60.128.5 has no page for START-SERVERS.") != NULL);
+    /* the own commands: their text, no internal word */
+    (void)sx_help_describe(h, (size_t)index_of(h, "EXPLAIN"), 79, out, sizeof out);
+    no_internal_word("EXPLAIN", out);
     /* Data that cannot be read still gives every command, without a text, and says why. */
     char why[400] = "";
     SxHelp *none = sx_help_load("/nonexistent/commands.json", why, sizeof why);
     CHECK(none != NULL && strstr(why, "cannot be read") != NULL);
     CHECK(sx_help_count(none) == g_sx_command_count + g_sx_own_command_count);
     sx_help_free(none);
+    cJSON_Delete(root);
+    free(json);
     sx_help_free(h);
 }
 

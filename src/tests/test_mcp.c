@@ -537,8 +537,9 @@ static void test_mcp_help_tools(void)
                "{\"jsonrpc\":\"2.0\",\"id\":4,\"method\":\"tools/call\",\"params\":{\"name\":"
                "\"help_show\",\"arguments\":{\"name\":\"abort\"}}}",
                out, sizeof out) == 200);
-    CHECK(strstr(out, "ABORT") != NULL && strstr(out, "From the nd100x help file") != NULL);
-    CHECK(strstr(out, "Carried out by sintranx:") != NULL);
+    CHECK(strstr(out, "ABORT") != NULL &&
+          strstr(out, "Stops an RT-program by setting it in the passive state") != NULL);
+    CHECK(strstr(out, "nd100x") == NULL && strstr(out, "lane") == NULL);
 
     memset(out, 0, sizeof out);
     CHECK(post(fd, "/mcp",
