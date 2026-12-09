@@ -69,6 +69,39 @@ APPEND-BATCH 1 (SYSTEM)LOAD-MODE:BATC SYSTEM-OUTPUT-1
 Here `SET-ERROR-DEVICE 1` and `BATCH` are carried out: batch process 1 starts and `WHO-IS-ON`
 lists it as `670  SYSTEM`, as on lane 2.
 
+## XMSG systems: names and routes
+
+The names of other systems, used by `LIST-SYSTEMS` and `CONNECT-TO` in the COSMOS program
+`COS-CONN-TO-E02`, are set the way a SINTRAN III operator sets them: with the real program
+`XMSG-COMMAND`, logged in as SYSTEM. This system's own number is the setting `system_number` in
+`SINTRANX/settings/XMSG.json` (900 unless changed); `DEFINE-LOCAL-SYSTEM` must give that same number,
+another number is refused ("Local system number already defined"), as on a real SINTRAN III.
+
+The usual way is a mode file, as in the COSMOS Operator Guide (ND-30.025.02, `XMSG-START:MODE`). Put the
+lines in a file such as `SYSTEM/XMSG-START.MODE` and type `MODE XMSG-START,TERMINAL` as SYSTEM:
+
+```
+@CC XMSG start-up for this sintranx: system 900, the lane-2 and RetroIO systems
+@XMSG-COMMAND
+DEFINE-LOCAL-SYSTEM,900
+DEFINE-REMOTE-NAME,,LANE2,100
+DEFINE-REMOTE-NAME,,LANEB,200
+DEFINE-REMOTE-NAME,,RETROIO,901
+DEFINE-SYSTEM-ROUTE,,LANEB,LANE2
+EXIT
+```
+
+Each line answers `Ok`. Leave the first field of `DEFINE-REMOTE-NAME` and `DEFINE-SYSTEM-ROUTE` empty
+(this system) or give this system's own number. Afterwards `LIST-SYSTEMS` at `C-T:` lists every name;
+a system no link reaches shows `UNAVAIL.` (or an empty status when it has a route), and `CONNECT-TO` it
+answers `Remote system <name> not available`, as on SINTRAN III.
+
+Not yet: running this file by itself at start. Real SINTRAN III does it from its start-up batch job
+(the last initial command is `APPEND-BATCH 1 (SYSTEM)LOAD-MODE:BATC ...`); sintranx has no batch jobs
+yet and its initial commands cannot run a program (BUGS S41). Also not yet: XMSG-COMMAND's own
+`LIST-SYSTEMS` (stops by name, XMSG function XFSIN), a route via a system with no name, and a second
+route for the same system.
+
 ## Log in over ssh
 
 `--ssh` (or starting the SSH service) runs an ssh server inside sintranx, on 127.0.0.1:2222 unless
