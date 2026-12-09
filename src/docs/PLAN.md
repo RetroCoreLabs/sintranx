@@ -17,13 +17,20 @@ Phase 3 - telnet log-in (MTAD terminals via the TCP/IP card mailbox; check the n
 Phase 4 - COSMOS file server: the built-in server is service FASERV (cosmos/fa.h, off by default); left:
   the cases it stops by name (BUGS S64, ndmonlib BUGS M90), a run against real SINTRAN on nd100x; switch to the
   real FSART/COS-FA-SERV; lane-2 capture when hdlcgw asks
+  Also the COSMOS client side (owner 2026-12-09): sintranx as a client of a remote file server -
+  COPY-FILE/LIST-FILES naming a remote system (D100(SYSTEM)NAME:TYPE), and the FILE-TRANSFER program
+  (ND's own program, or ours on libxmsg fa_client), working against real SINTRAN on the D100 copy first
 Phase 4b - directories, disc images, apps (owner 2026-12-09; starts after the COSMOS file server works against
   real SINTRAN), in this order:
   1) ENTER-DIRECTORY / RELEASE-DIRECTORY: several host folders and .IMG disc images as SINTRAN directories
      (design: plan-directories.md; ndfs library needs partial writes W1-W14)
   2) LIST-DIRECTORIES-ENTERED, DIRECTORY-STATISTICS; then RESERVE-/UNRESERVE-DIRECTORY
   3) a menu bar (drop-down menus) inside app windows
-  4) file browser: switch directory, browse a COSMOS machine (libxmsg fa_client)
+  4) file browser: a selector for DIRECTORY (the entered directories and images) and COSMOS HOST (the
+     systems XMSG knows); open, view and copy files through the same file layer and the COSMOS file transfer
+  4a) ND Commander (owner 2026-12-09): a two-pane file manager, left and right, each pane a local directory or
+     a COSMOS host, to copy files back and forth easily (model: RetroCommander); copy, view, open, delete,
+     rename through the same SINTRAN commands and COSMOS calls as the file browser
   5) Control Panel (owner 2026-12-09). Rule: every Control Panel window works through SINTRAN as SINTRAN
      works: what it changes is what the matching SINTRAN commands and tables change (printers and print
      queues through the spooling commands, users through the user commands and USERS.JSON, directories
