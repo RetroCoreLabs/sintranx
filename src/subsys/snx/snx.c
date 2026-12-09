@@ -189,6 +189,58 @@ static uint32_t snx_get_i1(void *cpu)
     return r->w1;
 }
 
+/* ---- The window call's view of the module's memory (MON 175B) ---------------------------
+ * run/mon175.c gets the call's MonContext (the door's, above) and reads and writes the request
+ * block through these. Unlike the callbacks above, an address outside memory does not mark the
+ * run: the window call answers it with BAD-ADDRESS (window-call-design.md section 17), the
+ * program goes on. Addresses are byte addresses relative to base, as for every other call. */
+
+static uint8_t *window_at(const MonContext *ctx, uint32_t address, size_t length)
+{
+    const SnxRun *r = ctx->cpu;
+    const uint64_t a = (uint64_t)r->base + address;
+    if (r->mem == NULL || a + length > r->mem_size)
+    {
+        return NULL;
+    }
+    return r->mem + a;
+}
+
+static bool snx_window_read(void *context, uint32_t address, size_t length, uint8_t *to)
+{
+    const uint8_t *p = window_at(context, address, length);
+    if (p == NULL)
+    {
+        return false;
+    }
+    if (length > 0)
+    {
+        memcpy(to, p, length);
+    }
+    return true;
+}
+
+static bool snx_window_write(void *context, uint32_t address, size_t length, const uint8_t *from)
+{
+    uint8_t *p = window_at(context, address, length);
+    if (p == NULL)
+    {
+        return false;
+    }
+    if (length > 0)
+    {
+        memcpy(p, from, length);
+    }
+    return true;
+}
+
+/* SxSubsystem.window_memory: call is the MonContext of the monitor call (mon175.c nd500_entry). */
+static SxWinMemory snx_window_memory(void *call)
+{
+    const SxWinMemory mem = {call, snx_window_read, snx_window_write};
+    return mem;
+}
+
 /* ---- Steps on the kernel thread -------------------------------------------------------- */
 
 /* Before the first instruction (nd500_run.c run_mon_begin): arguments, the program record, the
@@ -785,7 +837,8 @@ static const SxSubsystem SUBSYSTEM = {.name = ".snx",
                                       .bring_up = snx_bring_up,
                                       .take_down = snx_take_down,
                                       .run = run_snx,
-                                      .stop = sx_program_wake_window};
+                                      .stop = sx_program_wake_window,
+                                      .window_memory = snx_window_memory};
 
 const SxSubsystem *sx_snx_subsystem(void)
 {

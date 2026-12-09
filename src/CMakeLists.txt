@@ -472,6 +472,13 @@ if(Python3_Interpreter_FOUND)
                                  $<TARGET_FILE:sintranx> ${CMAKE_CURRENT_SOURCE_DIR}/tools)
     set_tests_properties(vm_app PROPERTIES LABELS run TIMEOUT 120
                                            ENVIRONMENT PYTHONDONTWRITEBYTECODE=1)
+    # The .snx programs of snx-apps/ (XMSG-SYSTEMS:SNX) built with wasi-sdk and run in the real program
+    # through MCP (tests/test_snx_apps_app.py), on a free port. Without WASI_SDK in the environment NOT RUN.
+    add_test(NAME snx_apps_app COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/test_snx_apps_app.py
+                                       $<TARGET_FILE:sintranx> ${CMAKE_CURRENT_SOURCE_DIR}/tools
+                                       ${CMAKE_CURRENT_SOURCE_DIR}/snx-apps)
+    set_tests_properties(snx_apps_app PROPERTIES LABELS run TIMEOUT 120 SKIP_RETURN_CODE 77
+                                                 ENVIRONMENT PYTHONDONTWRITEBYTECODE=1)
     # The command-line comparison with lane 2 (tools/bak_compare.py, tests/bak-corpus): the tool's
     # own parts, then each corpus typed at a headless sintranx and compared byte for byte with the
     # console bytes and files lane 2 gave. No allowed differences: every difference fails the
