@@ -367,6 +367,17 @@ int sx_session_line_answer(SxRunner *r, SxSession *s, const char *answer,
                            struct MonCommandStep *step);
 
 /**
+ * @brief The end of the wait HOLD asked for (MON_COMMAND_WAIT; mon_command_wait_end), on the
+ *        kernel thread: what SINTRAN III prints after the wait goes to the session's console.
+ * @param r The runner.
+ * @param s The session.
+ * @param escaped true when an ESCAPE typed on the terminal ended the wait before its time.
+ * @param step The step MON_COMMAND_WAIT came with.
+ * @return MON_COMMAND_DONE, or MON_COMMAND_NOT_SUPPORTED with step->why.
+ */
+int sx_session_line_wait_end(SxRunner *r, SxSession *s, bool escaped, struct MonCommandStep *step);
+
+/**
  * @brief MODE: the innermost job ends (mon_mode.h mon_mode_end), on the kernel thread; the
  *        session's console is the job around it, or its window again.
  * @param r The runner.

@@ -10,6 +10,7 @@
 # Starts sintranx with SDL's dummy video driver (no window) on a root of its own, logged in as LANE2 (the user of
 # the lane-2 measurements), and for each enabled command types each case of the data at terminal 1:
 #   - a case with no answers that ends at the prompt goes through the MCP tool "run";
+#   - a case with "escape" (a HOLD wait an ESCAPE ends) is typed, then ESCAPE a second later;
 #   - a case with answers, or one that ends at a question, is typed key by key (terminal_send), and a question
 #     left open is ended by closing the window (a new one is opened for the next case).
 # What the console printed must be the line, CR LF, then the case's text (the questions, the answers echoed and
@@ -108,7 +109,13 @@ def main():
                     continue
                 start, _ = sx.output(term)
                 answers = c.get("answers", [])
-                if not answers and c["result"] == "done":
+                if c.get("escape"):
+                    # a wait (HOLD) that an ESCAPE ends: the line, a second for the wait to begin, then ESCAPE
+                    sx.send(term, c["line"], ["RETURN"])
+                    sx.settle(term, quiet_ms=1000)
+                    sx.send(term, "", ["ESCAPE"])
+                    sx.settle(term, quiet_ms=500)
+                elif not answers and c["result"] == "done":
                     try:
                         sx.call("run", terminal=term, line=c["line"], timeout_ms=15000)
                     except SintranxError as err:

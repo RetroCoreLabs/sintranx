@@ -1257,6 +1257,44 @@ int sx_session_line_answer(SxRunner *r, SxSession *s, const char *answer, MonCom
     return line_step(r, &j);
 }
 
+/* HOLD's wait is over (MON_COMMAND_WAIT): ndmonlib prints what SINTRAN III prints after it. */
+typedef struct
+{
+    SxSession *s;
+    bool escaped;
+    MonCommandStep *step;
+} WaitEndJob;
+
+static int wait_end_call(void *arg)
+{
+    WaitEndJob *j = arg;
+    MonSession *before = mon_session_serve(&j->s->mon);
+    const int rc = mon_command_wait_end(j->escaped, j->step);
+    (void)mon_session_serve(before);
+    return rc;
+}
+
+int sx_session_line_wait_end(SxRunner *r, SxSession *s, bool escaped, MonCommandStep *step)
+{
+    if (step == NULL)
+    {
+        return MON_COMMAND_NOT_SUPPORTED;
+    }
+    if (r == NULL || s == NULL)
+    {
+        (void)snprintf(step->why, sizeof step->why, "no SINTRAN session for this terminal");
+        return MON_COMMAND_NOT_SUPPORTED;
+    }
+    WaitEndJob j = {s, escaped, step};
+    int rc = MON_COMMAND_NOT_SUPPORTED;
+    if (sx_kernel_call(r->kernel, wait_end_call, &j, &rc) != 0)
+    {
+        (void)snprintf(step->why, sizeof step->why, "the kernel thread did not take the call");
+        return MON_COMMAND_NOT_SUPPORTED;
+    }
+    return rc;
+}
+
 static int mode_end_call(void *arg)
 {
     SxSession *s = arg;

@@ -34,6 +34,8 @@
 #include <strings.h>
 #include <sys/stat.h>
 
+#include <SDL3/SDL.h>
+
 #include "cJSON.h"
 #include "command_lookup.h"
 #include "commands_table.h"
@@ -373,6 +375,54 @@ static int ask_questions(SxConsole *con, SxRunner *runner, SxSession *session, i
     return rc;
 }
 
+/* HOLD (MON_COMMAND_WAIT): the wait runs on sintranx's clock in slices of 20 ms, the length of one SINTRAN III
+ * basic time unit, and ends early at an ESCAPE typed on the terminal, as HOLD 40,2, HOLD 1,4, HOLD 40000,2 and
+ * HOLD 65535,1 ended at ESCAPE on lane 2 (nd-lang docs/measurements/hold-2026-12-09.md). The ESCAPE is taken from
+ * the keys; keys typed before it during the wait were not measured, and the wait ends with that named. Keys typed
+ * during the wait without an ESCAPE stay for the next line. The window closing ends the wait, and nothing more is
+ * printed. Returns mon_command_wait_end's result, or ANSWER_GONE. */
+static int hold_wait(SxConsole *con, SxRunner *runner, SxSession *session, MonCommandStep *step)
+{
+    char grid[SX_CONSOLE_ROWS][SX_CONSOLE_COLS]; /* only the change count is used */
+    uint64_t seen = sx_console_read_grid(con, grid, NULL, NULL);
+    const Uint64 end = SDL_GetTicks() + (Uint64)step->wait_ms;
+    for (;;)
+    {
+        uint16_t keys[64];
+        const size_t n = sx_console_peek_keys(con, keys, 64);
+        size_t at = 0;
+        while (at < n && at < 64 && keys[at] != 033)
+        {
+            at++;
+        }
+        if (at < n && at < 64)
+        {
+            if (at > 0)
+            {
+                (void)snprintf(step->why, sizeof step->why,
+                               "HOLD: keys typed before an ESCAPE during the wait (not measured)");
+                return MON_COMMAND_NOT_SUPPORTED;
+            }
+            (void)sx_console_poll_key(con); /* the ESCAPE */
+            return sx_session_line_wait_end(runner, session, true, step);
+        }
+        const Uint64 now = SDL_GetTicks();
+        if (now >= end)
+        {
+            return sx_session_line_wait_end(runner, session, false, step);
+        }
+        const int w = sx_console_wait_change(con, seen, (uint32_t)((end - now) < 20u ? (end - now) : 20u));
+        if (w < 0)
+        {
+            return ANSWER_GONE; /* the window closed */
+        }
+        if (w == 0)
+        {
+            seen = sx_console_read_grid(con, grid, NULL, NULL);
+        }
+    }
+}
+
 /* The line without a session (the unit tests of the editor): the command list alone. */
 static void run_line_alone(SxConsole *con, const char *word)
 {
@@ -551,6 +601,10 @@ static bool run_line(SxConsole *con, SxRunner *runner, SxSession *session, const
     MonCommandStep step;
     int rc = sx_session_line_begin(runner, session, line, &step);
     rc = ask_questions(con, runner, session, rc, &step);
+    if (rc == MON_COMMAND_WAIT)
+    {
+        rc = hold_wait(con, runner, session, &step);
+    }
     const char *name = (step.command != NULL) ? step.command : word;
     switch (rc)
     {
