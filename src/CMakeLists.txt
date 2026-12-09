@@ -424,6 +424,15 @@ if(Python3_Interpreter_FOUND)
                                          $<TARGET_FILE:sintranx> ${CMAKE_CURRENT_SOURCE_DIR}/tools)
     set_tests_properties(connect_to_app PROPERTIES LABELS run TIMEOUT 300 RUN_SERIAL TRUE SKIP_RETURN_CODE 77
                                                    ENVIRONMENT PYTHONDONTWRITEBYTECODE=1)
+    # The same program's C-T: commands and the local character (tests/test_connect_to_commands_app.py): HELP,,,,
+    # LIST-LOCAL-CHARACTER, LIST-TIMEOUT-VALUES, EXIT, the connect lines, one local character (stays) and two
+    # (disconnects), with the texts lane 2 printed (nd-lang docs/measurements/cosmos-user-commands-lane2-2026-12-09.md).
+    # Same Norsk Data program as connect_to_app; without it NOT RUN.
+    add_test(NAME connect_to_commands_app COMMAND ${Python3_EXECUTABLE}
+                  ${CMAKE_CURRENT_SOURCE_DIR}/tests/test_connect_to_commands_app.py
+                  $<TARGET_FILE:sintranx> ${CMAKE_CURRENT_SOURCE_DIR}/tools)
+    set_tests_properties(connect_to_commands_app PROPERTIES LABELS run TIMEOUT 300 RUN_SERIAL TRUE
+                         SKIP_RETURN_CODE 77 ENVIRONMENT PYTHONDONTWRITEBYTECODE=1)
     # Two sintranx linked over TCP on 127.0.0.1 (net/xlink.h, tests/test_link_app.py, PLAN.md Phase 2):
     # the real CONNECT-TO from each to the other. Same Norsk Data program as connect_to_app; without
     # it NOT RUN. BUGS.md S62 (fixed 2026-12-08).
