@@ -1127,7 +1127,7 @@ Name TESTER, Pages 100, Create: the user is made with 0 reserved pages and the n
 "User TESTER created."; the pages count is used by Give space. Settled by: either Create gives
 the pages too or the field says it belongs to Give space (owner's choice).
 
-## S70 - Remote LIST-FILES stops at a host file never opened: it has no creation date (open, 2026-12-09)
+## S70 - Remote LIST-FILES stops at a host file never opened: it has no creation date (fixed 2026-12-09)
 
 `li-fi sxa(sys).` from SXB to SXA (tests/test_fa_link_app.py) ends with libxmsg -6 (no answer in
 time). SXA's file server ends the conversation at the first file of the walk, by name:
@@ -1138,6 +1138,13 @@ is no longer the stop (ndmonlib bdbefa9: a file never opened was opened 0 times,
 2026-12-09); the dates are the next missing fact. The COPY-FILEs both ways are byte-equal.
 fa_link_app stays red on this until it is settled. Settled by: the owner's rule for the dates of a
 host file never opened through SINTRAN (the 2026-12-02 rule stores them at the first open only).
+
+Fixed: the owner's decision 2026-12-09 - the first listing of such a file stores its dates as a
+first open does. ndmonlib e5c9951: mon_file_info (FILE-STATISTICS, LIST-FILES and the file
+server's walk entry) calls file_dates_sync, the same routine the first open calls, so the side file
+gets ndfs.date_created, ndfs.last_read_date, ndfs.last_write_date and ndfs.host_created (the host
+time 30 years back), and the created date does not change after that. The pin is at e5c9951
+(74f70d0); fa_link_app passes, remote `li-fi sxa(sys).` included.
 
 ## S71 - unit_run shell_mode_job red since the ndmonlib pin carries the MODE port (fixed 2026-12-09)
 
