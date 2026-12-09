@@ -131,7 +131,9 @@ def main():
                 want_head = c["line"] + NL
                 ok = got.startswith(want_head)
                 if "output" in c:
-                    want = want_head + c["output"] + ("\r@" if c["result"] == "done" else "")
+                    # SINTRAN III writes the @ with no CR before it (lane 2's raw console: "@START-TADADM",
+                    # CR LF CR LF, "@"; nd-lang docs/measurements/moned-keys-lane2-2026-12-09.md section 1)
+                    want = want_head + c["output"] + ("@" if c["result"] == "done" else "")
                     ok = got == want
                 else:
                     want = want_head + "(the rest not checked)"

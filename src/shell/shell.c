@@ -80,12 +80,18 @@ static void put_n(SxConsole *con, char ch, size_t n)
 /* Draw the line; drawn_len is how long the line drawn last time was, and is updated. */
 static void redraw(SxConsole *con, const SxEditor *ed, size_t *drawn_len)
 {
-    put_text(con, "\r" PROMPT);
-    (void)sx_console_write(con, ed->text, ed->len);
-    size_t blanks = (*drawn_len > ed->len) ? *drawn_len - ed->len : 0;
+    /* SINTRAN III prints the @ at the start of the line with no CR before it (lane 2: CR LF then
+     * @ after a program); the CR is only for drawing the line again over itself. */
+    if (sx_console_column(con) > 0)
+    {
+        put_text(con, "\r");
+    }
+    put_text(con, PROMPT);
+    (void)sx_console_write(con, ed->e->text, ed->e->len);
+    size_t blanks = (*drawn_len > ed->e->len) ? *drawn_len - ed->e->len : 0;
     put_n(con, ' ', blanks);
-    put_n(con, '\b', blanks + (ed->len - ed->pos));
-    *drawn_len = ed->len;
+    put_n(con, '\b', blanks + (ed->e->len - ed->e->pos));
+    *drawn_len = ed->e->len;
 }
 
 static void show_candidates(SxConsole *con, const SxEditor *ed);
@@ -95,7 +101,7 @@ static void show_candidates(SxConsole *con, const SxEditor *ed);
 static void echo_key(SxConsole *con, const SxEditor *ed, SxEditResult res, const char *before,
                      size_t before_len, size_t before_pos, size_t *drawn_len)
 {
-    if (ed->echoed)
+    if (ed->e->echoed)
     {
         /* EDIT works at the end of the line: when the cursor stood inside it, the rest of the
          * line is written first, which moves the console cursor to the end. */
@@ -103,13 +109,13 @@ static void echo_key(SxConsole *con, const SxEditor *ed, SxEditResult res, const
         {
             (void)sx_console_write(con, &before[before_pos], before_len - before_pos);
         }
-        (void)sx_console_write(con, ed->echo, ed->echo_len);
+        (void)sx_console_write(con, ed->e->echo, ed->e->echo_len);
         /* What stands on the row after the prompt now, for the next redraw's blanks. */
         size_t col = before_len;
         size_t extent = (*drawn_len > before_len) ? *drawn_len : before_len;
-        for (size_t i = 0; i < ed->echo_len; i++)
+        for (size_t i = 0; i < ed->e->echo_len; i++)
         {
-            const unsigned char ch = (unsigned char)ed->echo[i];
+            const unsigned char ch = (unsigned char)ed->e->echo[i];
             if (ch == '\b')
             {
                 col = (col > 0) ? col - 1 : 0;
@@ -132,27 +138,27 @@ static void echo_key(SxConsole *con, const SxEditor *ed, SxEditResult res, const
         return;
     }
     const bool was_at_end = (before_pos == before_len);
-    const bool same_start = (memcmp(before, ed->text,
-                                    (before_len < ed->len) ? before_len : ed->len) == 0);
+    const bool same_start = (memcmp(before, ed->e->text,
+                                    (before_len < ed->e->len) ? before_len : ed->e->len) == 0);
     if (res == SX_EDIT_LIST)
     {
         show_candidates(con, ed);
         *drawn_len = 0;
         redraw(con, ed, drawn_len);
     }
-    else if (ed->len == before_len && ed->pos == before_pos && same_start)
+    else if (ed->e->len == before_len && ed->e->pos == before_pos && same_start)
     {
         /* nothing changed (RETURN, or a key that was not taken): nothing to echo */
     }
-    else if (was_at_end && ed->len == before_len + 1 && ed->pos == ed->len && same_start)
+    else if (was_at_end && ed->e->len == before_len + 1 && ed->e->pos == ed->e->len && same_start)
     {
-        (void)sx_console_write(con, &ed->text[before_len], 1); /* one key, echoed once */
-        *drawn_len = ed->len;
+        (void)sx_console_write(con, &ed->e->text[before_len], 1); /* one key, echoed once */
+        *drawn_len = ed->e->len;
     }
-    else if (was_at_end && ed->len + 1 == before_len && ed->pos == ed->len && same_start)
+    else if (was_at_end && ed->e->len + 1 == before_len && ed->e->pos == ed->e->len && same_start)
     {
         put_text(con, "\b \b"); /* the last character taken off */
-        *drawn_len = ed->len;
+        *drawn_len = ed->e->len;
     }
     else
     {
@@ -278,6 +284,14 @@ static bool run_program(SxConsole *con, SxRunner *runner, SxSession *session, co
     }
     const int ran = (found == 2) ? sx_run_subsystem(runner, session, args, msg, sizeof msg)
                                  : sx_run_program(runner, session, path, args, msg, sizeof msg);
+    if (ran == 0 && found == 1)
+    {
+        /* After the program's MON 0B, SINTRAN III's command loop prints CR LF (S3IMED CRLF
+         * 026750: 2B of 215B and 012B at P=027011B) and then the @: lane-2 MON trace after EXIT at
+         * COS-CONN-TO-E02's C-T: (nd-lang docs/measurements/moned-keys-lane2-2026-12-09.md section
+         * 1): 0B, 122B, 122B, 123B, 43B, 200B, then those two 2B, then 2B of the @. */
+        say(con, runner, session, "\r\n");
+    }
     if (ran == -2)
     {
         /* A user break: SINTRAN III's own text, as it is (BUGS S61). */
@@ -827,6 +841,13 @@ int sx_shell_run(SxConsole *con, SxRunner *runner, SxSession *session)
     {
         ed.shared = shared_keys_setting(sx_runner_root(runner));
     }
+    /* The session's one SINTRAN line editor (ndmonlib MonSession.line_edit): MONED edits a
+     * program's device-0 line against the same old line, as SINTRAN III does (nd-lang
+     * docs/measurements/moned-keys-lane2-2026-12-09.md section 2). */
+    if (session != NULL)
+    {
+        sx_editor_attach(&ed, sx_session_line_edit(session));
+    }
     /* A line carried out whose end is not yet published (sx_session_line_done): it is published
      * once the next @ prompt is on the screen, so whoever waits for the line's end (the MCP tool
      * run, BUGS S51) sees the prompt too. Published before the prompt, "\r@" came after the
@@ -858,9 +879,9 @@ int sx_shell_run(SxConsole *con, SxRunner *runner, SxSession *session)
                 return 0; /* the window closed */
             }
             char before[SX_EDIT_MAX + 1];
-            const size_t before_len = ed.len;
-            const size_t before_pos = ed.pos;
-            memcpy(before, ed.text, before_len + 1);
+            const size_t before_len = ed.e->len;
+            const size_t before_pos = ed.e->pos;
+            memcpy(before, ed.e->text, before_len + 1);
             res = sx_editor_key(&ed, key);
             echo_key(con, &ed, res, before, before_len, before_pos, &drawn);
         }
@@ -868,20 +889,20 @@ int sx_shell_run(SxConsole *con, SxRunner *runner, SxSession *session)
         /* the command processor waited for this line and its RETURN broke: the time slicer's break
          * bit (TSTBA; lane 2 gave BAK01 55B after a line typed at 40B) */
         sx_session_line_typed(runner, session);
-        if (!ed.echoed)
+        if (!ed.e->echoed)
         {
             put_text(con, "\r\n"); /* EDIT ends every line itself: RETURN's CR LF is ETCI's
                                     * (027200), CTRL-D's and CTRL-L's their own, CTRL-F none */
         }
         char word[SX_EDIT_MAX + 1];
-        command_word(ed.text, word, sizeof word);
+        command_word(ed.e->text, word, sizeof word);
         if (strcasecmp(word, EXIT_WORD) == 0)
         {
             sx_session_line_done(session); /* NULL session: nothing */
             return 1;
         }
         sx_session_wait_room(session);
-        const bool out = run_line(con, runner, session, ed.text);
+        const bool out = run_line(con, runner, session, ed.e->text);
         if (out)
         {
             sx_session_line_done(session);

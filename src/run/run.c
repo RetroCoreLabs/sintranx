@@ -1504,3 +1504,8 @@ char *sx_session_mode_question(SxRunner *r, SxSession *s, const char *prompt)
     }
     return j.answer;
 }
+
+struct MonLineEdit *sx_session_line_edit(SxSession *s)
+{
+    return (s != NULL) ? &s->mon.line_edit : NULL;
+}

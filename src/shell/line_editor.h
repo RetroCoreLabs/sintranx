@@ -21,6 +21,10 @@
  * the completion and BACKSPACE (and DEL) the PC delete. The setting is
  * SINTRANX/settings/LINE-EDITOR.json, key "line_editor_shared_keys" (shell.c).
  *
+ * The SINTRAN part is ndmonlib's (mon_line_edit.c, moved there from this file with the owner's
+ * permission), so the @ prompt and MONED (a program's device-0 read) run the one port on the
+ * session's one old line, as SINTRAN III does.
+ *
  * The editor writes nothing itself. For the keys SINTRAN handles it leaves the bytes SINTRAN
  * prints in echo / echo_len (the terminal driver's echo of a typed character included) and sets
  * echoed; the shell writes them as they are. For the PC keys echoed is false and the shell draws
@@ -46,10 +50,12 @@
 #include <stddef.h>
 #include <stdint.h>
 
-#define SX_EDIT_MAX     103 /* characters in a line; with its CR 104 (EDIT 027257, index 150) */
+#include "ndmon/mon_line_edit.h"
+
+#define SX_EDIT_MAX     MON_EDIT_MAX /* characters in a line; with its CR 104 (EDIT 027257, index 150) */
 #define SX_HISTORY_MAX  100 /* lines kept in the history */
 #define SX_CANDS_MAX    256 /* completion candidates kept for one TAB */
-#define SX_ECHO_MAX     512 /* bytes one key can print (CTRL-R: LF, old line, CR LF, new line) */
+#define SX_ECHO_MAX     MON_EDIT_ECHO_MAX /* bytes one key can print (CTRL-R: LF, old line, CR LF, new line) */
 
 /**
  * Completion source: the names that can complete word. first is true when word is the first
@@ -76,23 +82,12 @@ typedef enum
 
 typedef struct
 {
-    char text[SX_EDIT_MAX + 1]; /* the new line (EDIT's 144744), NUL-terminated, no CR */
-    size_t len;
-    size_t pos; /* cursor: 0..len */
-
-    /* EDIT's old line (145116) and its position B-144. old_len is the index of its CR. */
-    char old[SX_EDIT_MAX + 1];
-    size_t old_len;
-    size_t old_pos;
-    bool insert;       /* B-32: CTRL-E insert mode */
-    int pending;       /* 0, or the control key (CTRL-O, P, V, X, Z) waiting for its character */
-    bool display;      /* VDUTT 026655: terminal word -17 bits 13 and 14 both set */
-    bool keep_lower;   /* ETCI 027160: terminal word 3 bit 5 and word -22 bit 7 both set */
+    /* SINTRAN III's EDIT (ndmonlib mon_line_edit.h): the new line, its cursor, the old line, the
+     * echo of the last key. e points at the terminal session's one editor (sx_editor_attach),
+     * which ndmonlib's MONED shares for a program's device-0 read; own until attached. */
+    MonLineEdit *e;
+    MonLineEdit own;
     SxSharedKeys shared;
-
-    char echo[SX_ECHO_MAX]; /* what the last key printed, when echoed */
-    size_t echo_len;
-    bool echoed;
 
     char history[SX_HISTORY_MAX][SX_EDIT_MAX + 1]; /* history[0] is the oldest */
     size_t history_count;
@@ -114,6 +109,14 @@ typedef struct
  * @param ctx      Passed to complete.
  */
 void sx_editor_init(SxEditor *ed, SxCompleteFn complete, void *ctx);
+
+/**
+ * @brief Edit on the given SINTRAN editor (the terminal session's, MonSession.line_edit) instead
+ *        of the editor's own. The display and lower-case settings of the own one are copied.
+ * @param ed   The editor.
+ * @param core The session's editor; NULL goes back to the own one.
+ */
+void sx_editor_attach(SxEditor *ed, MonLineEdit *core);
 
 /**
  * @brief Start a new empty line. The line ended last becomes the old line (EDIT 026111: the

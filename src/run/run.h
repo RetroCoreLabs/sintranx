@@ -147,6 +147,11 @@ void sx_session_destroy(SxRunner *r, SxSession *s);
  */
 void sx_session_abort(SxSession *s);
 
+/* The session's SINTRAN line editor (ndmonlib MonSession.line_edit), the one MONED uses for a
+ * program's device-0 read. The shell's @ prompt uses it only while no program of the session
+ * runs; the kernel thread uses it only while one does. NULL for NULL. */
+struct MonLineEdit *sx_session_line_edit(SxSession *s);
+
 /**
  * @brief Find the program a line names, as SINTRAN III did at the @ prompt (ndmonlib
  *        mon_command_program: the logged-in user's files, then SYSTEM's; no type: :PROG only;

@@ -94,127 +94,17 @@ static void test_editor_cursor_keys(void)
     const int left2[] = {(int)SX_KEY_LEFT, (int)SX_KEY_LEFT};
     (void)type_keys(&g_ed, left2, 2);
     (void)type_text(&g_ed, "-");
-    CHECK(strcmp(g_ed.text, "LI-ST") == 0 && g_ed.pos == 3);
+    CHECK(strcmp(g_ed.e->text, "LI-ST") == 0 && g_ed.e->pos == 3);
     const int home_del[] = {(int)SX_KEY_HOME, (int)SX_KEY_DELETE};
     (void)type_keys(&g_ed, home_del, 2);
-    CHECK(strcmp(g_ed.text, "I-ST") == 0 && g_ed.pos == 0);
+    CHECK(strcmp(g_ed.e->text, "I-ST") == 0 && g_ed.e->pos == 0);
     const int end_bs[] = {(int)SX_KEY_END, 0x08, 0x7F};
     (void)type_keys(&g_ed, end_bs, 3);
-    CHECK(strcmp(g_ed.text, "I-") == 0 && g_ed.pos == 2);
+    CHECK(strcmp(g_ed.e->text, "I-") == 0 && g_ed.e->pos == 2);
     const int edges[] = {(int)SX_KEY_RIGHT, (int)SX_KEY_HOME, (int)SX_KEY_LEFT, 0x08};
     (void)type_keys(&g_ed, edges, 4);
-    CHECK(strcmp(g_ed.text, "I-") == 0 && g_ed.pos == 0); /* nothing past either end */
+    CHECK(strcmp(g_ed.e->text, "I-") == 0 && g_ed.e->pos == 0); /* nothing past either end */
     CHECK(type_text(&g_ed, "\r") == SX_EDIT_DONE);
-}
-
-static void test_editor_line_limit(void)
-{
-    sx_editor_init(&g_ed, NULL, NULL);
-    sx_editor_begin(&g_ed);
-    for (int i = 0; i < SX_EDIT_MAX + 10; i++)
-    {
-        (void)sx_editor_key(&g_ed, 'x');
-    }
-    CHECK(SX_EDIT_MAX == 103); /* 104 bytes with the CR: EDIT 027257 index 150 */
-    CHECK(g_ed.len == SX_EDIT_MAX && g_ed.text[SX_EDIT_MAX] == '\0');
-    (void)sx_editor_key(&g_ed, 0x02); /* CTRL-B with no old line: BELL, nothing stored */
-    CHECK(g_ed.len == SX_EDIT_MAX);
-    CHECK(g_ed.echo_len == 1 && g_ed.echo[0] == '\a');
-}
-
-/* Type text then key into a fresh line whose old line is old; the echo of the LAST key. */
-static const char *edit_after(const char *old, const char *text, int key, bool display)
-{
-    static char echo[SX_ECHO_MAX + 1];
-    sx_editor_init(&g_ed, NULL, NULL);
-    g_ed.display = display;
-    sx_editor_begin(&g_ed);
-    (void)type_text(&g_ed, old);
-    (void)type_text(&g_ed, "\r");
-    sx_editor_begin(&g_ed);
-    (void)type_text(&g_ed, text);
-    (void)sx_editor_key(&g_ed, key);
-    memcpy(echo, g_ed.echo, g_ed.echo_len);
-    echo[g_ed.echo_len] = '\0';
-    return echo;
-}
-
-/* The control keys of table 026016 not covered by a lane-2 vector, each against its address
- * (derived from the code, not measured). */
-static void test_editor_sintran_copy_keys(void)
-{
-    /* CTRL-C 026176: one old character copied and printed. */
-    CHECK(strcmp(edit_after("WXYZ", "A", 003, false), "X") == 0 && strcmp(g_ed.text, "AX") == 0);
-    /* CTRL-B 026434 (and CTRL-S): one old character skipped, % printed. */
-    CHECK(strcmp(edit_after("WXYZ", "A", 002, false), "%") == 0 && g_ed.old_pos == 2);
-    CHECK(strcmp(edit_after("WXYZ", "A", 023, false), "%") == 0 && strcmp(g_ed.text, "A") == 0);
-    /* CTRL-H 026237: the rest of the old line copied, not its CR; the line goes on. */
-    CHECK(strcmp(edit_after("WXYZ", "A", 010, false), "XYZ") == 0 && strcmp(g_ed.text, "AXYZ") == 0);
-    CHECK(strcmp(edit_after("WX", "AB", 010, false), "\a") == 0); /* old position on the CR */
-    /* CTRL-F 026230: the rest copied, nothing printed, the line ends. */
-    sx_editor_init(&g_ed, NULL, NULL);
-    sx_editor_begin(&g_ed);
-    (void)type_text(&g_ed, "WXYZ\r");
-    sx_editor_begin(&g_ed);
-    (void)type_text(&g_ed, "A");
-    CHECK(sx_editor_key(&g_ed, 006) == SX_EDIT_DONE && g_ed.echo_len == 0);
-    CHECK(strcmp(g_ed.text, "AXYZ") == 0);
-    /* CTRL-L 026303: 014 stored, CR LF, the line ends. */
-    sx_editor_begin(&g_ed);
-    (void)type_text(&g_ed, "A");
-    CHECK(sx_editor_key(&g_ed, 014) == SX_EDIT_DONE && strcmp(g_ed.text, "A\014") == 0);
-    /* CTRL-U 026456: the old line copied to the next tab stop (stop 8: 7 characters). */
-    CHECK(strcmp(edit_after("ABCDEFGHIJ", "", 025, false), "ABCDEFG") == 0);
-    CHECK(strcmp(edit_after("ABC", "", 025, false), "ABC\a") == 0); /* the old CR first: BELL */
-}
-
-static void test_editor_sintran_search_keys(void)
-{
-    /* CTRL-O 026311 then x: copy up to, not including, x. */
-    (void)edit_after("WXYZ", "", 017, false);
-    CHECK(g_ed.pending == 017 && g_ed.echo_len == 0);
-    (void)sx_editor_key(&g_ed, 'y'); /* ETCI makes it Y; the driver echoes y */
-    CHECK(strcmp(g_ed.text, "WX") == 0 && g_ed.old_pos == 2);
-    CHECK(g_ed.echo_len == 3 && memcmp(g_ed.echo, "yWX", 3) == 0);
-    /* CTRL-Z 032: up to and including x. */
-    (void)edit_after("WXYZ", "", 032, false);
-    (void)sx_editor_key(&g_ed, 'Y');
-    CHECK(strcmp(g_ed.text, "WXY") == 0 && g_ed.old_pos == 3);
-    /* CTRL-P 020: skip up to, not including, x; % each. CTRL-X 030: including x. */
-    (void)edit_after("WXYZ", "", 020, false);
-    (void)sx_editor_key(&g_ed, 'Y');
-    CHECK(g_ed.len == 0 && g_ed.old_pos == 2 && memcmp(g_ed.echo, "Y%%", 3) == 0);
-    (void)edit_after("WXYZ", "", 030, false);
-    (void)sx_editor_key(&g_ed, 'Y');
-    CHECK(g_ed.len == 0 && g_ed.old_pos == 3 && memcmp(g_ed.echo, "Y%%%", 4) == 0);
-    /* Not in the rest of the old line: BELL (SRCHO 026711). */
-    (void)edit_after("WXYZ", "", 017, false);
-    (void)sx_editor_key(&g_ed, 'Q');
-    CHECK(g_ed.len == 0 && g_ed.echo_len == 2 && g_ed.echo[1] == '\a');
-    /* CTRL-V 026522: x stored as it is; a control character printed & and x + 100. */
-    (void)edit_after("", "A", 026, false);
-    (void)sx_editor_key(&g_ed, 001);
-    CHECK(strcmp(g_ed.text, "A\001") == 0 && g_ed.echo_len == 2 && memcmp(g_ed.echo, "&A", 2) == 0);
-}
-
-static void test_editor_sintran_retype_keys(void)
-{
-    /* CTRL-R 026402: LF, the rest of the old line, CR LF, the new line. */
-    CHECK(strcmp(edit_after("WXYZ", "AB", 022, false), "\nYZ\r\nAB") == 0);
-    /* CTRL-T 026443: CR LF, a space for each new character, then as CTRL-R from 026404. */
-    CHECK(strcmp(edit_after("WXYZ", "AB", 024, false), "\r\n  YZ\r\nAB") == 0);
-}
-
-static void test_editor_sintran_display_terminal(void)
-{
-    /* VDUTT 026655 set: CTRL-A, CTRL-Q and CTRL-W rub out with BS SP BS (VDUBS 026667). */
-    CHECK(strcmp(edit_after("", "XYZ", 001, true), "\b \b") == 0 && strcmp(g_ed.text, "XY") == 0);
-    CHECK(strcmp(edit_after("", "XY", 021, true), "\b \b\b \b") == 0 && g_ed.len == 0);
-    CHECK(strcmp(edit_after("", "A BC", 027, true), "\b \b\b \b") == 0 &&
-          strcmp(g_ed.text, "A ") == 0);
-    /* Not a display terminal: CTRL-A on an empty line is BELL (026165). */
-    CHECK(strcmp(edit_after("", "", 001, false), "\a") == 0);
-    CHECK(strcmp(edit_after("", "X", 0177, false), "^") == 0 && g_ed.len == 0); /* DEL 026126 */
 }
 
 /* The setting "pc": BACKSPACE and DEL delete left of the cursor, TAB completes; the SINTRAN
@@ -225,11 +115,11 @@ static void test_editor_pc_shared_keys(void)
     g_ed.shared = SX_SHARED_PC;
     sx_editor_begin(&g_ed);
     (void)type_text(&g_ed, "FOX\bO");
-    CHECK(strcmp(g_ed.text, "FOO") == 0);
+    CHECK(strcmp(g_ed.e->text, "FOO") == 0);
     (void)sx_editor_key(&g_ed, 001); /* CTRL-A stays SINTRAN's */
-    CHECK(strcmp(g_ed.text, "FO") == 0 && g_ed.echoed && g_ed.echo[0] == '^');
+    CHECK(strcmp(g_ed.e->text, "FO") == 0 && g_ed.e->echoed && g_ed.e->echo[0] == '^');
     (void)sx_editor_key(&g_ed, '\t');
-    CHECK(strcmp(g_ed.text, "FO") == 0 && !g_ed.echoed);
+    CHECK(strcmp(g_ed.e->text, "FO") == 0 && !g_ed.e->echoed);
 }
 
 static void test_editor_history(void)
@@ -250,16 +140,16 @@ static void test_editor_history(void)
     const int up[] = {(int)SX_KEY_UP};
     const int down[] = {(int)SX_KEY_DOWN};
     (void)type_keys(&g_ed, up, 1);
-    CHECK(strcmp(g_ed.text, "TWO") == 0 && g_ed.pos == 3);
+    CHECK(strcmp(g_ed.e->text, "TWO") == 0 && g_ed.e->pos == 3);
     (void)type_keys(&g_ed, up, 1);
-    CHECK(strcmp(g_ed.text, "ONE") == 0);
+    CHECK(strcmp(g_ed.e->text, "ONE") == 0);
     (void)type_keys(&g_ed, up, 1); /* nothing older */
-    CHECK(strcmp(g_ed.text, "ONE") == 0);
+    CHECK(strcmp(g_ed.e->text, "ONE") == 0);
     (void)type_keys(&g_ed, down, 1);
     (void)type_keys(&g_ed, down, 1);
-    CHECK(strcmp(g_ed.text, "DRA") == 0); /* the line being typed comes back (ETCI: upper case) */
+    CHECK(strcmp(g_ed.e->text, "DRA") == 0); /* the line being typed comes back (ETCI: upper case) */
     (void)type_keys(&g_ed, down, 1);
-    CHECK(strcmp(g_ed.text, "DRA") == 0);
+    CHECK(strcmp(g_ed.e->text, "DRA") == 0);
 }
 
 static void test_editor_history_drops_oldest(void)
@@ -305,16 +195,16 @@ static void test_editor_tab_one_candidate(void)
     g_ed.shared = SX_SHARED_PC; /* TAB completes, BACKSPACE and DEL delete */
     sx_editor_begin(&g_ed);
     (void)type_text(&g_ed, "de\t");
-    CHECK(strcmp(g_ed.text, "DELETE-FILE ") == 0 && g_ed.pos == 12);
+    CHECK(strcmp(g_ed.e->text, "DELETE-FILE ") == 0 && g_ed.e->pos == 12);
     sx_editor_begin(&g_ed);
     (void)type_text(&g_ed, "lo\t"); /* an abbreviation: LO matches LOGOUT only */
-    CHECK(strcmp(g_ed.text, "LOGOUT ") == 0);
+    CHECK(strcmp(g_ed.e->text, "LOGOUT ") == 0);
     sx_editor_begin(&g_ed);
     (void)type_text(&g_ed, "li-fi\t"); /* LI-FI: LIST-FILES only (FRIENDS does not start FI) */
-    CHECK(strcmp(g_ed.text, "LIST-FILES ") == 0);
+    CHECK(strcmp(g_ed.e->text, "LIST-FILES ") == 0);
     sx_editor_begin(&g_ed);
     (void)type_text(&g_ed, "li-f\t"); /* LI-F: both; not a plain prefix, so nothing changes */
-    CHECK(strcmp(g_ed.text, "LI-F") == 0);
+    CHECK(strcmp(g_ed.e->text, "LI-F") == 0);
     CHECK(calls == 4);
 }
 
@@ -325,11 +215,11 @@ static void test_editor_tab_extends_then_lists(void)
     g_ed.shared = SX_SHARED_PC; /* TAB completes, BACKSPACE and DEL delete */
     sx_editor_begin(&g_ed);
     CHECK(type_text(&g_ed, "list\t") == SX_EDIT_MORE);
-    CHECK(strcmp(g_ed.text, "LIST-F") == 0); /* both candidates start with LIST-F */
+    CHECK(strcmp(g_ed.e->text, "LIST-F") == 0); /* both candidates start with LIST-F */
     CHECK(type_text(&g_ed, "\t") == SX_EDIT_LIST); /* second TAB in a row: list them */
     CHECK(g_ed.cand_count == 2);
     (void)type_text(&g_ed, "R\t");
-    CHECK(strcmp(g_ed.text, "LIST-FRIENDS ") == 0);
+    CHECK(strcmp(g_ed.e->text, "LIST-FRIENDS ") == 0);
 }
 
 static void test_editor_tab_later_word(void)
@@ -339,7 +229,7 @@ static void test_editor_tab_later_word(void)
     g_ed.shared = SX_SHARED_PC; /* TAB completes, BACKSPACE and DEL delete */
     sx_editor_begin(&g_ed);
     (void)type_text(&g_ed, "LIST-FILES de\t"); /* not the first word: no commands */
-    CHECK(strcmp(g_ed.text, "LIST-FILES DE") == 0);
+    CHECK(strcmp(g_ed.e->text, "LIST-FILES DE") == 0);
 }
 
 /* Row `row` of the console grid without trailing blanks. */
@@ -560,7 +450,6 @@ const TestCase shell_tests[] = {
     {"lookup_full_name_wins", test_lookup_full_name_wins},
     {"lookup_real_table", test_lookup_real_table},
     {"editor_cursor_keys", test_editor_cursor_keys},
-    {"editor_line_limit", test_editor_line_limit},
     {"editor_history", test_editor_history},
     {"editor_history_drops_oldest", test_editor_history_drops_oldest},
     {"editor_tab_one_candidate", test_editor_tab_one_candidate},
@@ -571,10 +460,6 @@ const TestCase shell_tests[] = {
     {"shell_echo_once", test_shell_echo_once},
     {"shell_bare_return", test_shell_bare_return},
     {"shell_leading_blank", test_shell_leading_blank},
-    {"editor_sintran_copy_keys", test_editor_sintran_copy_keys},
-    {"editor_sintran_search_keys", test_editor_sintran_search_keys},
-    {"editor_sintran_retype_keys", test_editor_sintran_retype_keys},
-    {"editor_sintran_display_terminal", test_editor_sintran_display_terminal},
     {"editor_pc_shared_keys", test_editor_pc_shared_keys},
     {"shell_vector_v2_ctrl_a", test_shell_vector_v2_ctrl_a},
     {"shell_vector_v3_ctrl_q", test_shell_vector_v3_ctrl_q},
