@@ -3,10 +3,16 @@
 Next (owner, 2026-12-07): work in phases, in this order.
 
 Phase 2 - links to other machines over TCP
-- [ ] sintranx <-> RetroServer (CONNECT-TO with a real SINTRAN on nd100x passes both ways, ctest link_real_app)
+- [ ] sintranx link faults found in the RetroServer run (nd-lang docs/measurements/retroserver-sintranx-2026-12-08.md):
+  a dropped TCP connection ends the listener for good; a message to a closed port ends the whole link; both
+  sides answer the idle link poll forever
+- [ ] COSMOS file server and client against real SINTRAN on nd100x (HDLC, then Ethernet), both directions,
+  before RetroServer
 - [ ] TADADM's FD poll: sintranx sends FD every 57.00-57.07 s, lane 2 57.10-57.20 s (BUGS S63); the poll FD
   to a partner on this system is not built (which TADs the walk takes, 110006B, not read; ndmonlib BUGS M79)
 - [ ] lane 2: role 80h/C4h; what sets role 40h/54h and frame flags 92h/96h (ndmonlib BUGS M79)
+- [ ] sintranx <-> RetroServer (CONNECT-TO with a real SINTRAN on nd100x passes both ways, ctest link_real_app);
+  after CONNECT-TO and the COSMOS file server work against real SINTRAN on nd100x (owner 2026-12-09)
 Phase 3 - telnet log-in (MTAD terminals via the TCP/IP card mailbox; check the ndinsight brief first)
 Phase 4 - COSMOS file server: hdlcgw's libcosmos design (owner reads first); built-in server on
   ndmonlib's file layer; switch to the real FSART/COS-FA-SERV; lane-2 capture when hdlcgw asks

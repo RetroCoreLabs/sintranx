@@ -512,7 +512,15 @@ pass. What still differs, each a separate cause:
    `docs/measurements/who-is-on-670-batch-lane2-2026-12-08.md`): before, LIST-BATCH-PROCESS shows process 1
    `IDLE, NO USER LOGGED IN` and WHO-IS-ON lists `670  SYSTEM`; after `ABORT-BATCH 1`, process 1 is `PASSIVE`
    and WHO-IS-ON lists only terminal 1. So `670  SYSTEM` is batch process 1. Settled by: sintranx carrying out
-   the initial commands' BATCH (a batch process with its own session) - not built.
+   the initial commands' BATCH (a batch process with its own session) - half built.
+   2026-12-09 (owner decision: carry out the pack's start-up commands at boot): measured again on lane 2
+   (nd-lang `docs/measurements/batch-and-initial-commands-lane2-2026-12-09.md`): a bare BATCH alone gives
+   `670  SYSTEM` (no job needed), a second gives `672`. ndmonlib 93c4663 has BATCH, SET-ERROR-DEVICE 1,
+   GET-ERROR-DEVICE, LIST-INITIAL-COMMANDS and the system's initial-command list (`mon_batch.h`).
+   Left: sintranx keeping the initial commands (a root file beside `services/`; storage not decided),
+   carrying them out as SYSTEM at boot on the kernel thread, and `tools/bak_compare.py` writing the lane-2
+   pack's four lines into the test root. ENTER-DIRECTORY and APPEND-BATCH (running a job) are not built
+   and stop by name; what real SINTRAN does with a failing initial command is not measured.
 2. **Commands not carried out**: for RT/SYSTEM, who pass the class: LIST-RT-PROGRAMS, LIST-RT-ACCOUNT,
    LIST-INITIAL-COMMANDS, GET-ERROR-DEVICE, LIST-SERVERS print `not in sintranx yet`. (RT XYZ and
    LIST-RT-DESCRIPTION XYZ now give lane 2's `ILLEGAL PARAMETER`, ndmonlib 3af8dc9, and no longer differ.)
@@ -521,6 +529,10 @@ pass. What still differs, each a separate cause:
    answered AMBIGUOUS COMMAND (fourth lines 03, 06, 09; fifth line 03). Checked 2026-12-05: bak_third..sixth
    fail the same way at pins ndmonlib c7a50f7 / nd100x c5e7f7c and at 36dc9c5 / 76e4853; items 1 and 2
    are the only differences, line by line.
+   2026-12-09: LIST-RT-PROGRAMS (the live RT program table, values that change between runs: BPTMP
+   T.LEFT 2 in fourth, 1 in fifth), LIST-SERVERS (XMSG servers started by LOAD-MODE:BATC) and
+   LIST-RT-ACCOUNT (the accounting file's name not read from the carve) need the RT work and stay
+   refused by name; fourth and fifth cannot pass before that.
 3. **fourth.corpus fault** - FIXED 2026-12-04: each OUTPUT FILE: question (LIST-RT-PROGRAMS,
    LIST-INITIAL-COMMANDS, LIST-SERVERS) is now answered on purpose with a `LINE TERMINAL` right after
    it, and `fourth.expected` was recorded again on lane 2 (13 lines). What is left in fourth is item 2
