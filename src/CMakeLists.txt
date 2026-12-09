@@ -423,6 +423,22 @@ if(Python3_Interpreter_FOUND)
         set_tests_properties(ssh_app PROPERTIES LABELS run TIMEOUT 120 RUN_SERIAL TRUE SKIP_RETURN_CODE 77
                                                  ENVIRONMENT PYTHONDONTWRITEBYTECODE=1)
     endif()
+    # sintranx used as its owner uses it, at the console (tests/test_console_sweep.py): every
+    # program of a real SINTRAN root typed at @, every SINTRAN command, everyday use (files,
+    # type-ahead, ESC, two terminals) and the root's MODE files. The programs are Norsk Data files
+    # not in this repository: -DSX_CONSOLE_ROOT=<a SINTRAN root> registers the entries, each run
+    # on a private copy of that root. Label "console_sweep"; CI does not set SX_CONSOLE_ROOT, so CI never
+    # runs them. An entry that finds a fault stays red until the fault (sintranx BUGS) is fixed.
+    set(SX_CONSOLE_ROOT "" CACHE PATH "A SINTRAN root with real ND programs for the console tests")
+    if(SX_CONSOLE_ROOT)
+        foreach(part programs commands everyday mode desktop)
+            add_test(NAME console_${part} COMMAND ${Python3_EXECUTABLE}
+                     ${CMAKE_CURRENT_SOURCE_DIR}/tests/test_console_sweep.py $<TARGET_FILE:sintranx>
+                     ${CMAKE_CURRENT_SOURCE_DIR}/tools ${SX_CONSOLE_ROOT} ${part} --jobs 6)
+            set_tests_properties(console_${part} PROPERTIES LABELS console_sweep TIMEOUT 7200 RUN_SERIAL TRUE
+                                 ENVIRONMENT PYTHONDONTWRITEBYTECODE=1)
+        endforeach()
+    endif()
 else()
     message(FATAL_ERROR "python3 is needed for the test mcp_app")
 endif()
