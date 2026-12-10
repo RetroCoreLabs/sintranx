@@ -701,8 +701,8 @@ Needs: -.
 - **P4** nd500x H18, H19, B10: reads SINTRAN traps go through under nd500x; output to a logical device
   other than the terminal printed on the console; two file calls that differ from SINTRAN. Repo: nd500x,
   ndmonlib. Needs: -. Lane: EMU. from: nd-lang BUGS H18, H19, B10.
-- **P5** nd500x monitor in the radix (bp cond, disassembly columns, `0x` printers, memmap page count);
-  nd500x's instruction test file and RetroCore's generator have drifted (one source, regenerable).
+- **P5** nd500x's instruction test file and RetroCore's generator have drifted (one source, regenerable); waits
+  for the owner's decision. The radix part is in nd500x 40bb85d; left of it: one NDIX init file (nd-lang TODO.md A7).
   Repo: nd500x. Needs: -. Lane: EMU. from: nd-lang TODO.md A7, E5.
 - **P6** nd500x inside nd100x is built without its MON libraries (ND500X_WITH_NDMON=OFF); one library call
   in nd100x and nd500x that sets up the machine exactly as `--shell` does. Check what is still open of
