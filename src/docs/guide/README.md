@@ -17,6 +17,7 @@ program itself (see [Pictures](#the-pictures-and-the-rule)).
 | 6 | [Scripting over MCP](06-scripting.md) | driving sintranx from scripts and tests |
 | 7 | [A test system with the ND programs](07-test-system.md) | ~/sintranx.sh: a sintranx with every ND-100 and ND-500 program, and which ones stop |
 | 8 | [XMSG systems and routes](08-xmsg-systems.md) | XMSG-SYSTEMS:SNX: a window with the XMSG systems and routes this machine knows |
+| 9 | [The second test sintranx](09-b1-test-sintranx.md) | ~/sintranx-b1/start.sh: every ND program of the archive and the COSMOS programs, MCP port 5860 |
 
 What is planned and not built yet, and the chapters still missing a picture, are listed in
 [../plan-user-guide.md](../plan-user-guide.md).

@@ -7,7 +7,7 @@ Next, one line per lane (take the first todo of your lane whose "Needs" are done
 - Lane CMD (ndmonlib command line and MODE): E1 - finish the S3CP carve list and the lane-2 comparison corpus.
 - Lane XMSG (ndmonlib XMSG kernel): F1 - XMSG library steps 1-2 (SINTRAN details behind a table of host functions).
 - Lane MON (ndmonlib monitor calls from the not-implemented list): H1 - 205B from an ND-100 program (DEBUGGER), the mechanism not found yet.
-- Lane SX (sintranx shell, sessions, desktop): B1 - the owner's test sintranx.
+- Lane SX (sintranx shell, sessions, desktop): B2 - a user-style sweep of the test sintranx.
 - Lane MEAS (lane-2 measurements, nd-lang docs, no code): G11 - what sets role 40h/54h and frame flags 92h/96h.
 - Lane EMU (nd100x, nd500x): P1 - nd100x console text that sometimes never reaches SINTRAN.
 - Lane TERMWEB (RetroTermWeb): O9 - the TDV 1200 port from RetroTerm C#, after VT100.
@@ -87,22 +87,16 @@ Needs: nothing.
 Goal: the owner starts his own sintranx and uses it as he would a SINTRAN machine.
 Needs: A1.
 
-- **B1** One sintranx built from master in its own folder, with its own SINTRAN root and MCP port, that the
-  owner starts himself: every ND-100 and ND-500 program of the ND archive in the root
-  (`src/tools/fill-run-root.sh`), plus the COSMOS programs (CONNECT-TO = COS-CONN-TO-E02.PROG, the file
-  server and file-transfer programs); a short user-guide page saying which program is where and how to
-  start it. Always name the program file, the root folder and the port when reporting. Repo: sintranx.
-  Needs: A1. Lane: SX. from: PLAN 2026-12-09 phase 1; memory "sintranx plan phases 2026-12-09".
 - **B2** A user-style sweep of the test sintranx after each round: type everyday commands (abbreviations,
   remote names), run every program in the root, long listings, ESCAPE, two terminals; write what a user
   sees into nd-lang `docs/measurements/`, and every new stop into nd-lang `docs/not-implemented-stops.md`.
   The `commands` part of `src/tests/test_console_sweep.py` gives empty screens after the first command
   ("no such terminal"): fix it so the sweep runs without typing each command by hand. Repo: sintranx,
-  nd-lang (docs). Needs: B1. Lane: SX. from: memory "Test like the owner uses it"; nd-lang
+  nd-lang (docs). Needs: -. Lane: SX. from: memory "Test like the owner uses it"; nd-lang
   not-implemented-stops.md "How it was measured".
 - **B3** The 83 stand-alone :BPUN programs not yet checked: run each on lane 2 and in sintranx, compare,
   and put each difference into nd-lang `docs/not-implemented-stops.md` or a BUGS entry. Repo: sintranx,
-  nd-lang (docs). Needs: B1. Lane: MEAS. from: owner's list 2026-12-10.
+  nd-lang (docs). Needs: -. Lane: MEAS. from: owner's list 2026-12-10.
 - **B4** The four products, installed as on the test root and run on lane 2 with terminal type 103:
   BG-UI0-EN-C04 misses lane 2's line `Cannot find the BG-PRINTERS file on your user or on user SYSTEM`;
   WP-PRINT-N09 stops at 200B XROUT XSCRS where lane 2 prints `SPRINT not started.` (the XSCRS part is F3);
@@ -446,7 +440,7 @@ Needs: A1. Rows that need terminals, XMSG or RT name it.
 - **H13** The loader refusals L1-L5 (33 :BPUN with no start of their own, 29 that could not load, 17 with no
   start address, 15 "could not load Bank 2", 10 :PROG): run each on lane 2 first; some may be SINTRAN's own
   answer. S13 (FMAC-1920C off a disc image: the header needs one byte more than the file records) is one of
-  them. Repo: sintranx, nd100x. Needs: B1. Lane: EMU. from: not-implemented-stops.md "Loader refusals";
+  them. Repo: sintranx, nd100x. Needs: -. Lane: EMU. from: not-implemented-stops.md "Loader refusals";
   BUGS S13.
 - **H14** The ND-100 forms of the measured batches still open: ndmonlib M103 (327B function 3), M104 (60B,
   347B not measured), M105 (241B with accounting started; the fourth batch), M95 (56B, 57B, 220B open
@@ -754,7 +748,7 @@ files. One agent per lane at a time.
 | CMD | D2, D5, D6, D9, D10, D13, E1-E3, E6-E12, E14, I2, I6, K1, N1-N4 | ndmonlib `src/support/mon_command*.c`, `mon_mode.c`, `mon_batch.c`, `mon_binary.c`, `test/commands/` |
 | XMSG | F1-F7, F9, F10, G3-G5, G10, G13, L1, L4, L5, M1-M4 | ndmonlib `mon_xmsg*`, `mon_xrout*`, `src/net`, `src/tadadm`, `src/cosmos`, 200B/512B/513B handlers; sintranx `src/net`, `src/tad`, `src/cosmos` |
 | MON | B4, H1-H8, H10-H12, H14-H16 | ndmonlib `src/handlers` not named in TERM or XMSG, `src/core/mon_calling.c`, the call YAML (both copies), the MON catalogue |
-| SX | A3, A4, B1, B2, D4, D8, D11, D12, D14, E4, E5, G9, H17, I1, I3-I5, J1-J6, K2, K3, L2, N5, N6, O1-O5, O7, O10, O11, O13 | sintranx everything except `src/net`, `src/tad`, `src/cosmos` |
+| SX | A3, A4, B2, D4, D8, D11, D12, D14, E4, E5, G9, H17, I1, I3-I5, J1-J6, K2, K3, L2, N5, N6, O1-O5, O7, O10, O11, O13 | sintranx everything except `src/net`, `src/tad`, `src/cosmos` |
 | MEAS | B3, E13, G11, I7, L6, M5 | nd-lang `docs/measurements/`, `tools/image/` command files, the lane-2 pack copies; edits no code |
 | EMU | H13, K4, P1-P6 | nd100x, nd500x (and RetroCore's ND-500 CPU for P3) |
 | TERMWEB | O6, O8, O9 | RetroTermWeb |
