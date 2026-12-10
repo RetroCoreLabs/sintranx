@@ -929,6 +929,87 @@ static int SDLCALL shell_thread(void *arg)
     return sx_shell_run(a->con, a->runner, a->session);
 }
 
+/* A :PROG whose header asks for a Bank 2 the file does not hold: header words 4 to 7 all 0 (Bank 2
+ * 0..0, word 6 0) and the file ending after Bank 1, as (SYSTEM)MAC:PROG of the owner's test root.
+ * SINTRAN III VSX/500 L reads Bank 2, gets NO SUCH PAGE (22B), gives MON 64B with error 310B and
+ * starts the program as a 1-bank program (resident 013703B-013774B; nd100x src/ndlib/load_prog.c,
+ * nd100x 438067e, which hands the warning over in Nd100Loaded.notice). sintranx prints it on the
+ * user's terminal before the program runs, as 64B prints: CR LF, the text, CR LF (ndmonlib
+ * mon_error_text.c, measured with MONPB). The program is one MON 0B, so the warning is all the
+ * output. Before nd100x 438067e the load was refused ("Could not load Bank 2"); with it and no
+ * print here the run is good and the output empty. */
+static void test_prog_bank2_not_on_file(void)
+{
+    char dir[] = "/tmp/sxrunXXXXXX";
+    CHECK(mkdtemp(dir) != NULL);
+    char path[600];
+    (void)snprintf(path, sizeof path, "%s/SYSTEM", dir);
+    CHECK(mkdir(path, 0755) == 0);
+    (void)snprintf(path, sizeof path, "%s/SYSTEM/NOBANK2.PROG", dir);
+    FILE *f = fopen(path, "wb");
+    CHECK(f != NULL);
+    if (f != NULL)
+    {
+        /* the 512-byte header block, all 0: start 0, Bank 1 0..0, Bank 2 0..0; then word 0 of
+         * Bank 1, MON 0B (153000B), big-endian */
+        for (int i = 0; i < 512; i++)
+        {
+            (void)fputc(0, f);
+        }
+        (void)fputc(0153000 >> 8, f);
+        (void)fputc(0153000 & 0xFF, f);
+        CHECK(fclose(f) == 0);
+    }
+    CHECK(write_users(dir) == 0);
+
+    SxKernel *k = sx_kernel_start();
+    CHECK(k != NULL);
+    CHECK(sx_core_start(k, dir) == 0);
+    char why[512] = "";
+    SxRunner *r = sx_runner_create(k, dir, why, sizeof why);
+    if (r == NULL)
+    {
+        printf("runner: %s\n", why);
+    }
+    CHECK(r != NULL);
+    Procs procs;
+    procs_up(&procs, r);
+    SxConsole *c = sx_console_create();
+    SxSession *s = sx_session_create(r, c, "SYSTEM", 0);
+    CHECK(s != NULL);
+
+    char msg[1024] = "";
+    const int rc = sx_run_program(r, s, path, "", msg, sizeof msg);
+    if (rc != 0)
+    {
+        printf("run: %s\n", msg);
+    }
+    CHECK(rc == 0);
+    static const char want[] = "\r\nWARNING; NO SUCH PAGE IN DATA BANK, PROGRAM STARTS AS 1-BANK\r\n";
+    char out[256];
+    const size_t n = sx_console_output_since(c, 0, out, sizeof out - 1, NULL);
+    out[n] = 0;
+    CHECK(strcmp(out, want) == 0);
+    if (strcmp(out, want) != 0)
+    {
+        printf("bytes: ");
+        for (size_t i = 0; i < n; i++)
+        {
+            printf("%03o ", (unsigned char)out[i]);
+        }
+        printf("\n");
+    }
+
+    sx_session_destroy(r, s);
+    sx_console_destroy(c);
+    sx_runner_destroy(r);
+    procs_check_and_free(&procs, 1);
+    CHECK(sx_core_stop(k) == 0);
+    sx_kernel_stop(k);
+    (void)remove(path);
+    remove_tree(dir);
+}
+
 /* A real run: nd100x loads the :BPUN, MON 2B writes to the window, MON 0B ends it. Then the
  * same program again, typed by name at the shell. */
 static void test_run_nd100_program(void)
@@ -3366,6 +3447,7 @@ const TestCase run_tests[] = {
     {"shell_user_commands", test_shell_user_commands},
     {"run_nd500_program", test_run_nd500_program},
     {"run_nd100_program", test_run_nd100_program},
+    {"prog_bank2_not_on_file", test_prog_bank2_not_on_file},
     {"shell_binary_commands", test_shell_binary_commands},
     {"reentrant_subsystem", test_reentrant_subsystem},
     {"session_users", test_session_users},

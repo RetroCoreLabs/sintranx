@@ -32,6 +32,7 @@
 
 #include "mon_call_log.h"
 #include "mon_config.h"
+#include "mon_error_text.h"
 #include "mon_file_table.h"
 #include "mon_rt.h"
 #include "mon_session.h"
@@ -72,6 +73,28 @@ typedef struct
     char why[512];
 } LoadJob;
 
+/* A warning SINTRAN III prints with MON 64B while it loads the program, before the program runs
+ * (nd100x nd100_run_load, Nd100Loaded.notice). Today one: a :PROG whose header asks for a Bank 2 the
+ * file does not hold starts as a 1-bank program with warning 310B (nd100x src/ndlib/load_prog.c,
+ * SINTRAN III VSX/500 L resident 013703B-013774B, MON 64B at 013721B). It goes out through ndmonlib's
+ * own 64B route, mon_print_error_text (CR LF, ndmonlib's text for the code, CR LF, and the code kept
+ * as the last error, as 64B keeps it), so the text is not written a second time here. A notice that
+ * is not ndmonlib's 310B text is printed as it is, in the same CR LF frame. On the kernel thread,
+ * with the program's session served. */
+#define LOAD_NOTICE_310B 0310u
+static void print_load_notice(const char *notice)
+{
+    char text[MON_ERROR_TEXT_MAX];
+    if (strcmp(notice, mon_error_text(LOAD_NOTICE_310B, text, sizeof text)) == 0)
+    {
+        mon_print_error_text(LOAD_NOTICE_310B);
+    }
+    else
+    {
+        mon_print_error_line(notice);
+    }
+}
+
 static int load_call(void *arg)
 {
     LoadJob *j = arg;
@@ -99,6 +122,10 @@ static int load_call(void *arg)
                         ? nd100_run_load_reentrant(j->path, j->reentrant_segment, j->reentrant_start,
                                                    &j->loaded, j->why, sizeof j->why)
                         : nd100_run_load(j->path, false, &j->loaded, j->why, sizeof j->why);
+        if (j->result == ND100_LOAD_ARMED && j->loaded.notice[0] != '\0' && j->mon != NULL)
+        {
+            print_load_notice(j->loaded.notice);
+        }
     }
     (void)cpu_bind(cpu_before);
     (void)mon_session_serve(before);

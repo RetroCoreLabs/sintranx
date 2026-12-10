@@ -450,16 +450,15 @@ Needs: A1. Rows that need terminals, XMSG or RT name it.
 - **H13** The loader refusals L1-L5 (33 :BPUN with no start of their own, 29 that could not load, 17 with no
   start address, 15 "could not load Bank 2", 10 :PROG): run each on lane 2 first; some may be SINTRAN's own
   answer. S13 (FMAC-1920C off a disc image: the header needs one byte more than the file records) is one of
-  them. The refusal texts print the host path of the program file, which users must not see (nd-lang
-  sintranx-b2-sweep-2026-12-10.md section 7): nd100x src/ndmon/nd100_run.c lines 116, 137, 164, 193 and
-  src/frontend/nd100x/nd100x_shell.c line 502; nd500x src/mon/nd500_run.c lines 101, 122, 137, 138 (the
-  ndmonlib texts were cleaned in 7a90165, test user_texts).
-  Repo: sintranx, nd100x, nd500x. Needs: -. Lane: EMU. from: not-implemented-stops.md "Loader refusals";
-  BUGS S13.
+  them. Repo: sintranx, nd100x. Needs: -. Lane: EMU. from: not-implemented-stops.md "Loader refusals";
+  BUGS S13. Part done: a :PROG whose header asks for a Bank 2 the file does not hold (MAC:PROG, FTN:PROG
+  of the owner's test root) starts as a 1-bank program with SINTRAN's warning 310B printed on the terminal,
+  read from SINTRAN's resident code, not run on lane 2 (nd100x 438067e, sintranx subsys/nd100 nd100.c
+  print_load_notice; committed through a temporary index). Left: the rest of the "could not load Bank 2"
+  files (a Bank 2 cut in the middle was not measured).
 - **H14** The ND-100 forms of the measured batches still open: ndmonlib M103 (327B function 3), M104 (60B,
-  347B not measured), M105 (241B with accounting started; the fourth batch), M95 (56B, 57B; 220B with X = 0, from an RT program another user started, codes 6 and 7 with C
-  but not all of R W A, 10B on an indexed file with other tiers; RT programs and codes 3-11B were built in
-  ndmonlib 7a90165), M111 (54B with an empty name: 057B as SYSTEM, 056B as LANE2), M62 (214B register form not
+  347B not measured), M105 (241B with accounting started; the fourth batch), M95 (56B, 57B, 220B open
+  cases), M111 (54B with an empty name: 057B as SYSTEM, 056B as LANE2), M62 (214B register form not
   measured), M3, M10, M15, M17, M18, M19, M21, M24 (the ND-100 parts left), M30, M31, M33, M47 (334B, 400B,
   321B from the ND-500 outside 1-8, 65B/334B above 377B). Repo: ndmonlib. Needs: A1. Lane: MON.
   from: those ndmonlib entries.
