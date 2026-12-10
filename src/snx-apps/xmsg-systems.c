@@ -27,6 +27,16 @@
  *     2 (nd-lang docs/measurements/xmsg-xsgsy-lane2-2026-12-09.md): ask N, the answer is the first
  *     system at or above N with routing, its type (4 local, 2 via a relay) and the via system;
  *     N := that system + 1; all zeros is the end.
+ * Changes, only for the user SYSTEM (MON 143B for the user index, 214B for its name): as the real
+ * XMSG-COMMAND (210373M) on lane 2 does them (nd-lang docs/measurements/xmsg-command-lane2-2026-12-09.md
+ * sections 4 and 8): DEFINE-REMOTE-NAME is XSDRN (-1 the name, 2 the number); DEFINE-SYSTEM-ROUTE
+ * looks both names up with XSGIN and sends XSDSY (1 the system, 2 the via system); REMOVE-SYSTEM
+ * looks the name up and sends XSDSY with parameter 1 only, which removes the route (the name stays:
+ * XMSG-COMMAND has no command that removes a name). The refusals are XROUT's answers, shown with
+ * XMSG-COMMAND's texts. Another user gets the tables only: on lane 2 XMSG-COMMAND run by a user
+ * who is not SYSTEM answered "** Command not recognised **" to every DEFINE- and REMOVE- command.
+ * "Save as mode file" writes the tables as XMSG-COMMAND lines (the form of the sintranx guide's
+ * XMSG-STARTEX:MODE) with MON 50B, 2B and 43B.
  * The window: MON 175B, sintranx's window call (src/docs/window-call-design.md), ND-500 form: the
  * request block's address is the call's one operand.
  */
@@ -119,6 +129,11 @@ enum
 {
     MON_WINDOW = 0175,
     F_OPEN_WINDOW = 0100,
+    F_CLOSE_WINDOW = 0101,
+    F_GET_TEXT = 0205,
+    K_FIELD = 8,
+    E_FIELD_ENTER = 13,
+    W_QUESTION = 16, /* OPEN-WINDOW flag bit 4: the program's question box */
     F_CREATE = 0200,
     F_SET_TEXT = 0204,
     F_INSERT_ROW = 0210,
@@ -168,15 +183,57 @@ static uint32_t text_len(const char *s)
     return n;
 }
 
-static uint32_t open_window(uint32_t w, uint32_t h, const char *title)
+static uint32_t open_window_flags(uint32_t w, uint32_t h, uint32_t flags, const char *title)
 {
     uint8_t *b = block(F_OPEN_WINDOW, 36u);
     put16(b + 16, w);
     put16(b + 18, h);
-    put16(b + 20, 0u);
+    put16(b + 20, flags);
     put32(b + 24, addr(title));
     put16(b + 28, text_len(title));
     return (win() == 0) ? get32(blk + 32) : 0u;
+}
+
+static uint32_t open_window(uint32_t w, uint32_t h, const char *title)
+{
+    return open_window_flags(w, h, 0u, title);
+}
+
+static void close_window(uint32_t w)
+{
+    uint8_t *b = block(F_CLOSE_WINDOW, 20u);
+    put32(b + 16, w);
+    (void)win();
+}
+
+/* The text of a field into out (room bytes with the ending 0), upper case, blanks taken out. */
+static void get_text(uint32_t element, char *out, uint32_t room)
+{
+    static char raw[64];
+    uint8_t *b = block(F_GET_TEXT, 28u);
+    put32(b + 16, element);
+    put32(b + 20, addr(raw));
+    put16(b + 24, sizeof raw);
+    uint32_t n = (win() == 0) ? get16(blk + 26) : 0u;
+    if (n > sizeof raw)
+    {
+        n = sizeof raw;
+    }
+    uint32_t o = 0;
+    for (uint32_t i = 0; i < n && o + 1u < room; i++)
+    {
+        char c = raw[i];
+        if (c == ' ')
+        {
+            continue;
+        }
+        if (c >= 'a' && c <= 'z')
+        {
+            c = (char)(c - 'a' + 'A');
+        }
+        out[o++] = c;
+    }
+    out[o] = '\0';
 }
 
 static uint32_t create(uint32_t kind, uint32_t parent, uint32_t x, uint32_t y, uint32_t w, uint32_t h,
@@ -249,6 +306,7 @@ static void list_add(uint32_t list, uint32_t row, const char *text)
 typedef struct
 {
     uint32_t kind;
+    uint32_t window;
     uint32_t element;
     uint32_t key;
     uint32_t character;
@@ -266,6 +324,7 @@ static int wait_event(int32_t ms, uint32_t mask, Event *e)
     }
     const uint8_t *r = blk + 24;
     e->kind = get16(r);
+    e->window = get32(r + 4);
     e->element = get32(r + 8);
     e->key = get16(r + 18);
     e->character = get16(r + 20);
@@ -707,6 +766,448 @@ static void number_text(uint32_t v, char *out)
     out[n] = '\0';
 }
 
+/* ---- Changes through XROUT, as XMSG-COMMAND makes them ------------------------------------- */
+
+static uint32_t answer_len;
+
+/* Put parameter code (0xFF: -1) with the text s; returns the next place. */
+static uint32_t put_name(uint32_t at, uint8_t code, const char *s)
+{
+    const uint32_t n = text_len(s);
+    letter[at++] = code;
+    letter[at++] = (uint8_t)n;
+    memcpy(letter + at, s, n);
+    at += n;
+    if (n & 1u)
+    {
+        letter[at++] = 0;
+    }
+    return at;
+}
+
+static uint32_t put_number(uint32_t at, uint8_t code, uint32_t v)
+{
+    letter[at++] = code;
+    letter[at++] = 2;
+    letter[at++] = (uint8_t)(v >> 8);
+    letter[at++] = (uint8_t)v;
+    return at;
+}
+
+/* Send letter[0..at) with serial 1 and the service; XROUT's status, or -1 for no answer. */
+static int xrout_status(uint32_t service, uint32_t at)
+{
+    letter[0] = 1;
+    letter[1] = (uint8_t)service;
+    put16(letter + 2, at - 4u);
+    answer_len = ask_xrout(at);
+    return (answer_len == 0u) ? -1 : (int)back[1];
+}
+
+/* XSGIN (122B): the number of a system name; XROUT's status (2, XRUNN: not known). */
+static int lookup(const char *name, uint32_t *number)
+{
+    const int st = xrout_status(0122u, put_name(4u, 0xFFu, name));
+    if (st == 0)
+    {
+        uint32_t n = 0;
+        const uint8_t *p = param(answer_len, 2u, &n);
+        if (p == 0 || n != 2u)
+        {
+            return -1;
+        }
+        *number = get16(p);
+    }
+    return st;
+}
+
+static char message[96];
+
+static void message_add(uint32_t *at, const char *t)
+{
+    for (uint32_t i = 0; t[i] != '\0' && *at + 1u < sizeof message; i++)
+    {
+        message[(*at)++] = t[i];
+    }
+    message[*at] = '\0';
+}
+
+/* What XMSG-COMMAND prints for XROUT's status (lane 2, the measurement named at the top). */
+static const char *status_text(int st)
+{
+    uint32_t at = 0;
+    message[0] = '\0';
+    switch (st)
+    {
+    case 3:
+        message_add(&at, "XMSG Routing/Naming error: Another port already has this name");
+        break;
+    case 11:
+        message_add(&at, "XMSG Routing/Naming error: Illegal system number parameter");
+        break;
+    case 26:
+        message_add(&at, "XMSG Routing/Naming error: Local system number already defined");
+        break;
+    case -1:
+        message_add(&at, "No answer from XROUT");
+        break;
+    default:
+    {
+        /* not measured: the answer code, in octal as the ND tools print */
+        char o[6] = {'0', '0', '0', 'B', '\0', '\0'};
+        o[0] = (char)('0' + ((st >> 6) & 7));
+        o[1] = (char)('0' + ((st >> 3) & 7));
+        o[2] = (char)('0' + (st & 7));
+        message_add(&at, "XROUT answered code ");
+        message_add(&at, o);
+        break;
+    }
+    }
+    return message;
+}
+
+static const char *not_known(const char *name)
+{
+    uint32_t at = 0;
+    message_add(&at, "System name ");
+    message_add(&at, name);
+    message_add(&at, " is not known");
+    return message;
+}
+
+static int parse_number(const char *t, uint32_t *v)
+{
+    uint32_t n = 0;
+    if (t[0] == '\0')
+    {
+        return 0;
+    }
+    for (uint32_t i = 0; t[i] != '\0'; i++)
+    {
+        if (t[i] < '0' || t[i] > '9' || n > 6553u)
+        {
+            return 0;
+        }
+        n = n * 10u + (uint32_t)(t[i] - '0');
+    }
+    *v = n;
+    return n <= 0xFFFFu;
+}
+
+/* DEFINE-REMOTE-NAME,,NAME,NUMBER: XSDRN. 0 done, else the text to show. */
+static const char *define_name(const char *name, const char *number_text_in)
+{
+    uint32_t v = 0;
+    if (name[0] == '\0')
+    {
+        return "Give a system name";
+    }
+    if (text_len(name) > NAME_MAX)
+    {
+        return "The name is longer than 16 characters";
+    }
+    if (!parse_number(number_text_in, &v))
+    {
+        return "Give the system number in decimal (0 to 65535)";
+    }
+    const int st = xrout_status(0111u, put_number(put_name(4u, 0xFFu, name), 2u, v));
+    return (st == 0) ? 0 : status_text(st);
+}
+
+/* DEFINE-SYSTEM-ROUTE,,SYSTEM,VIA: XSGIN of both, then XSDSY. */
+static const char *define_route(const char *system, const char *via)
+{
+    uint32_t s = 0, v = 0;
+    if (system[0] == '\0' || via[0] == '\0')
+    {
+        return "Give both system names";
+    }
+    int st = lookup(system, &s);
+    if (st == 2)
+    {
+        return not_known(system);
+    }
+    if (st != 0)
+    {
+        return status_text(st);
+    }
+    st = lookup(via, &v);
+    if (st == 2)
+    {
+        return not_known(via);
+    }
+    if (st != 0)
+    {
+        return status_text(st);
+    }
+    st = xrout_status(0112u, put_number(put_number(4u, 1u, s), 2u, v));
+    return (st == 0) ? 0 : status_text(st);
+}
+
+/* REMOVE-SYSTEM: XSDSY with parameter 1 only, the system's number. */
+static const char *remove_route(uint32_t system)
+{
+    const int st = xrout_status(0112u, put_number(4u, 1u, system));
+    return (st == 0) ? 0 : status_text(st);
+}
+
+/* ---- The user: MON 143B (the owner's user index), MON 214B (its name) ----------------------- */
+
+static uint32_t w_mode, w_in, w_out, w_user, w_dir, w_uix;
+static char user_name[20];
+
+static int user_is_system(void)
+{
+    const uint32_t ops[4] = {addr(&w_mode), addr(&w_in), addr(&w_out), addr(&w_user)};
+    (void)mon(0143u, 4u, ops);
+    const uint32_t u = get32((const uint8_t *)&w_user);
+    put32((uint8_t *)&w_dir, (u >> 8) & 0xFFu);
+    put32((uint8_t *)&w_uix, u & 0xFFu);
+    memset(user_name, 0, sizeof user_name);
+    const uint32_t o2[3] = {addr(user_name), addr(&w_dir), addr(&w_uix)};
+    (void)mon(0214u, 3u, o2);
+    /* 214B writes the name and an apostrophe */
+    const char want[8] = "SYSTEM'";
+    for (uint32_t i = 0; i < 7u; i++)
+    {
+        if (user_name[i] != want[i])
+        {
+            return 0;
+        }
+    }
+    return 1;
+}
+
+/* ---- Save as mode file: MON 50B, 2B, 43B ----------------------------------------------------- */
+
+static uint32_t f_no, f_access, f_byte;
+static char f_name[48], f_type[8];
+/* A STRING operand of the ND-500 form is a descriptor: the byte count, then the address (ndmonlib
+ * mon_calling_gen.h, MON 50B FileName and FileType). */
+static uint8_t d_name[8], d_type[8];
+static char mode_text[2048];
+static uint32_t mode_len;
+
+static void mode_put(const char *t)
+{
+    for (uint32_t i = 0; t[i] != '\0' && mode_len + 1u < sizeof mode_text; i++)
+    {
+        mode_text[mode_len++] = t[i];
+    }
+}
+
+/* The tables as XMSG-COMMAND lines, CR LF line ends; 0 or the text to show. */
+static const char *mode_lines(void)
+{
+    char num[12];
+    mode_len = 0;
+    mode_put("@XMSG-COMMAND\r\n");
+    number_text(local_number, num);
+    mode_put("DEFINE-LOCAL-SYSTEM,");
+    mode_put(num);
+    mode_put("\r\n");
+    for (uint32_t i = 0; i < nsystems; i++)
+    {
+        if (systems[i].number == local_number)
+        {
+            continue; /* the local name is this machine's setting, not an XSDRN name */
+        }
+        number_text(systems[i].number, num);
+        mode_put("DEFINE-REMOTE-NAME,,");
+        mode_put(systems[i].name);
+        mode_put(",");
+        mode_put(num);
+        mode_put("\r\n");
+    }
+    for (uint32_t i = 0; i < nroutes; i++)
+    {
+        const char *a = name_of(routes[i].system);
+        const char *b = name_of(routes[i].via);
+        if (a[0] == '\0' || b[0] == '\0')
+        {
+            return "A route has a system with no name; DEFINE-SYSTEM-ROUTE takes names";
+        }
+        mode_put("DEFINE-SYSTEM-ROUTE,,");
+        mode_put(a);
+        mode_put(",");
+        mode_put(b);
+        mode_put("\r\n");
+    }
+    mode_put("EXIT\r\n");
+    return 0;
+}
+
+static const char *save_mode(const char *name)
+{
+    if (name[0] == '\0')
+    {
+        return "Give a file name";
+    }
+    const uint32_t n = text_len(name);
+    if (n + 8u > sizeof f_name)
+    {
+        return "The file name is too long";
+    }
+    const char *bad = mode_lines();
+    if (bad != 0)
+    {
+        return bad;
+    }
+    /* "NAME:MODE"' - the quotes make a new file, the apostrophe ends the text */
+    uint32_t at = 0;
+    f_name[at++] = '"';
+    memcpy(f_name + at, name, n);
+    at += n;
+    int has_type = 0;
+    for (uint32_t i = 0; i < n; i++)
+    {
+        has_type |= (name[i] == ':');
+    }
+    if (!has_type)
+    {
+        memcpy(f_name + at, ":MODE", 5);
+        at += 5u;
+    }
+    f_name[at++] = '"';
+    f_name[at++] = '\'';
+    f_name[at] = '\0';
+    memcpy(f_type, "MODE'", 6);
+    put32((uint8_t *)&f_no, 0u);
+    put32((uint8_t *)&f_access, 0u); /* sequential write */
+    put32(d_name, at);
+    put32(d_name + 4, addr(f_name));
+    put32(d_type, 5u);
+    put32(d_type + 4, addr(f_type));
+    const uint32_t o[4] = {addr(&f_no), addr(&f_access), addr(d_name), addr(d_type)};
+    (void)mon(050u, 4u, o);
+    if (get32(record + 12) != 0u || get32((const uint8_t *)&f_no) == 0u)
+    {
+        return "The file could not be made (it may be there already)";
+    }
+    const uint32_t ob[2] = {addr(&f_no), addr(&f_byte)};
+    for (uint32_t i = 0; i < mode_len; i++)
+    {
+        put32((uint8_t *)&f_byte, (uint8_t)mode_text[i]);
+        (void)mon(02u, 2u, ob);
+    }
+    (void)mon(043u, 1u, ob);
+    return 0;
+}
+
+/* ---- Dialogs: the program's question box, OK and Cancel in Windows order, Enter and Esc ------ */
+
+enum
+{
+    DLG_ADD_SYSTEM = 1,
+    DLG_ADD_ROUTE,
+    DLG_REMOVE_ROUTE,
+    DLG_SAVE
+};
+
+static char dlg_question[96];
+
+/* Run one dialog until it is done or cancelled. 1: done (the tables changed or the file is made). */
+static int dialog(int which, uint32_t route_system, uint32_t route_via)
+{
+    const char *title = (which == DLG_ADD_SYSTEM)   ? "Add system"
+                        : (which == DLG_ADD_ROUTE)  ? "Add route"
+                        : (which == DLG_SAVE)       ? "Save as mode file"
+                                                    : "Remove route";
+    const char *l0 = (which == DLG_ADD_SYSTEM) ? "System name:"
+                     : (which == DLG_ADD_ROUTE) ? "System name:"
+                     : (which == DLG_SAVE)      ? "File name (type MODE):"
+                                                : 0;
+    const char *l1 = (which == DLG_ADD_SYSTEM) ? "System number:" : (which == DLG_ADD_ROUTE) ? "Via system:" : 0;
+    const uint32_t d = open_window_flags(560u, 200u, W_QUESTION, title);
+    if (d == 0u)
+    {
+        return 0;
+    }
+    uint32_t f0 = 0, f1 = 0;
+    if (l0 != 0)
+    {
+        (void)create(K_LABEL, d, 16u, 20u, 0u, 0u, l0);
+        f0 = create(K_FIELD, d, 240u, 16u, 300u, 28u, 0);
+    }
+    if (l1 != 0)
+    {
+        (void)create(K_LABEL, d, 16u, 60u, 0u, 0u, l1);
+        f1 = create(K_FIELD, d, 240u, 56u, 300u, 28u, 0);
+    }
+    if (which == DLG_REMOVE_ROUTE)
+    {
+        uint32_t at = 0;
+        char num[12];
+        message[0] = '\0';
+        message_add(&at, "Remove the route to ");
+        number_text(route_system, num);
+        message_add(&at, num);
+        message_add(&at, " ");
+        message_add(&at, name_of(route_system));
+        message_add(&at, " via ");
+        number_text(route_via, num);
+        message_add(&at, num);
+        message_add(&at, "?");
+        memcpy(dlg_question, message, sizeof dlg_question);
+        (void)create(K_LABEL, d, 16u, 20u, 0u, 0u, dlg_question);
+        (void)create(K_LABEL, d, 16u, 48u, 0u, 0u, "The system keeps its name.");
+    }
+    const uint32_t msg = create(K_LABEL, d, 16u, 104u, 0u, 0u, "");
+    const uint32_t ok = create(K_BUTTON, d, 280u, 152u, 120u, 32u, (which == DLG_REMOVE_ROUTE) ? "Remove" : "OK");
+    const uint32_t cancel = create(K_BUTTON, d, 416u, 152u, 120u, 32u, "Cancel");
+    if (f0 != 0u)
+    {
+        set_property(f0, 0105u, 1u); /* the first field has the keyboard */
+    }
+    int done = 0;
+    for (;;)
+    {
+        Event e;
+        if (!wait_event(-1, 0u, &e) || e.window != d)
+        {
+            continue;
+        }
+        int go = 0;
+        if (e.kind == E_CLOSE || (e.kind == E_CLICK && e.element == cancel) ||
+            (e.kind == E_KEY && e.character == 27u))
+        {
+            break;
+        }
+        if ((e.kind == E_CLICK && e.element == ok) || e.kind == E_FIELD_ENTER ||
+            (e.kind == E_KEY && e.character == 13u))
+        {
+            go = 1;
+        }
+        if (!go)
+        {
+            continue;
+        }
+        static char t0[40], t1[40];
+        t0[0] = '\0';
+        t1[0] = '\0';
+        if (f0 != 0u)
+        {
+            get_text(f0, t0, sizeof t0);
+        }
+        if (f1 != 0u)
+        {
+            get_text(f1, t1, sizeof t1);
+        }
+        const char *bad = (which == DLG_ADD_SYSTEM)  ? define_name(t0, t1)
+                          : (which == DLG_ADD_ROUTE) ? define_route(t0, t1)
+                          : (which == DLG_SAVE)      ? save_mode(t0)
+                                                     : remove_route(route_system);
+        if (bad == 0)
+        {
+            done = 1;
+            break;
+        }
+        set_text(msg, bad);
+    }
+    close_window(d);
+    return done;
+}
+
 /* ---- The window ---------------------------------------------------------------------------- */
 
 /* Columns in characters of the list font (16 pixels wide, window-call-design.md section 19). */
@@ -724,6 +1225,8 @@ enum
 };
 
 static uint32_t window, sys_list, route_list, info, refresh_button;
+static uint32_t add_system_button, add_route_button, remove_route_button, save_button;
+static int may_change;
 static uint32_t sys_head[3], route_head[4];
 static const char *const SYS_TITLES[3] = {"Number", "Name", "Status"};
 static const char *const ROUTE_TITLES[4] = {"System", "Name", "Via", "Via name"};
@@ -855,7 +1358,7 @@ static void build_window(void)
 {
     /* the routes headings are the widest row: 52 columns of 16 pixels, and a margin */
     const uint32_t width = LEFT * 2u + (R_SYS + R_NAME + R_VIA + R_VNAME) * CW + 48u;
-    window = open_window(width, 540u, "XMSG systems and routes");
+    window = open_window(width, 572u, "XMSG systems and routes");
     if (window == 0u)
     {
         program_end();
@@ -878,10 +1381,18 @@ static void build_window(void)
         x += rw[i] * CW;
     }
     route_list = create(K_LIST, window, LEFT, 308u, width - 2u * LEFT, 160u, 0);
-    refresh_button = create(K_BUTTON, window, LEFT, 480u, 160u, 28u, "Refresh");
-    info = create(K_LABEL, window, LEFT + 176u, 486u, 0u, 0u, "");
-    (void)create(K_LABEL, window, LEFT, 516u, 0u, 0u,
-                 "F5/R refresh, keys 1-7 sort, Esc close");
+    refresh_button = create(K_BUTTON, window, LEFT, 480u, 128u, 28u, "Refresh");
+    if (may_change)
+    {
+        add_system_button = create(K_BUTTON, window, LEFT + 136u, 480u, 176u, 28u, "Add system");
+        add_route_button = create(K_BUTTON, window, LEFT + 320u, 480u, 160u, 28u, "Add route");
+        remove_route_button = create(K_BUTTON, window, LEFT + 488u, 480u, 208u, 28u, "Remove route");
+        save_button = create(K_BUTTON, window, LEFT + 704u, 480u, 160u, 28u, "Save mode");
+    }
+    info = create(K_LABEL, window, LEFT, 518u, 0u, 0u, "");
+    (void)create(K_LABEL, window, LEFT, 546u, 0u, 0u,
+                 may_change ? "A system, T route, Del remove, S save, 1-7 sort, Esc"
+                            : "Read only (only SYSTEM may change). F5/R, 1-7 sort, Esc");
 }
 
 /* WebAssembly start: the program. */
@@ -891,6 +1402,7 @@ __attribute__((export_name("_start"))) void start(void)
     {
         program_end();
     }
+    may_change = user_is_system();
     build_window();
     refresh();
     set_property(sys_list, P_CHOSEN, 0u);
@@ -899,6 +1411,51 @@ __attribute__((export_name("_start"))) void start(void)
         Event e;
         if (!wait_event(-1, 0u, &e))
         {
+            continue;
+        }
+        int act = 0;
+        if (may_change && e.kind == E_CLICK)
+        {
+            act = (e.element == add_system_button)     ? DLG_ADD_SYSTEM
+                  : (e.element == add_route_button)    ? DLG_ADD_ROUTE
+                  : (e.element == remove_route_button) ? DLG_REMOVE_ROUTE
+                  : (e.element == save_button)         ? DLG_SAVE
+                                                       : 0;
+        }
+        if (may_change && e.kind == E_KEY)
+        {
+            const uint32_t c = e.character;
+            act = (c == 'a' || c == 'A')   ? DLG_ADD_SYSTEM
+                  : (c == 't' || c == 'T') ? DLG_ADD_ROUTE
+                  : (e.key == 10u)         ? DLG_REMOVE_ROUTE
+                  : (c == 's' || c == 'S') ? DLG_SAVE
+                                           : 0;
+        }
+        if (act != 0)
+        {
+            uint32_t rs = 0, rv = 0;
+            if (act == DLG_REMOVE_ROUTE)
+            {
+                const int32_t chosen = get_property(route_list, P_CHOSEN);
+                if (chosen < 0 || (uint32_t)chosen >= nroutes)
+                {
+                    set_text(info, "Choose a route in the list first");
+                    continue;
+                }
+                rs = routes[chosen].system;
+                rv = routes[chosen].via;
+            }
+            if (dialog(act, rs, rv))
+            {
+                if (act == DLG_SAVE)
+                {
+                    set_text(info, "Saved.");
+                }
+                else
+                {
+                    refresh();
+                }
+            }
             continue;
         }
         if (e.kind == E_CLOSE)

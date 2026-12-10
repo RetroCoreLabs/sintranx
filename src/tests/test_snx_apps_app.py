@@ -11,7 +11,13 @@
 # XMSG-SYSTEMS:SNX on a fresh root whose XMSG system is 900, named SINTRANX: its window (MON 175B
 # from a .snx program) shows the local system from XROUT's own answers (XSGNI and XSGSY letters
 # through MON 513B) as LIST-SYSTEMS and the route walk give it, no routes; a click on a heading and
-# a key sort; the close box ends the program. sintranx is this test's own child, ended by its handle.
+# a key sort. Then, as SYSTEM, the dialogs: Add system (LANEB 200, LANE2 100), the same name again
+# refused with XROUT's XRDDF text, Add route (LANEB via LANE2), a route via an unknown name refused,
+# Save as mode file (XMSG-SAVED:MODE holds XMSG-COMMAND's lines). The close box ends the program.
+# The round trip, when the real XMSG-COMMAND is at hand (SINTRANX_XMSG_COMMAND, default
+# ~/sintranx-test/root/SYSTEM/XMSG-COMMAND.PROG): a fresh root runs @MODE XMSG-SAVED,TERMINAL and
+# the window there must show the same systems and routes. sintranx is this test's own child, ended
+# by its handle.
 import atexit
 import json
 import os
@@ -47,6 +53,69 @@ def until(what, check, seconds=20):
     if not got:
         raise SystemExit(f"FAIL: {what}")
     return got
+
+
+def dialog(sx, keys_to_open, title, steps):
+    """Open a dialog from the main window with a key, then type each (text, keys) into it."""
+    sx.type_into(TITLE, text=keys_to_open)
+    until(f"the {title} dialog opens", lambda: title in sx.windows())
+    for text, keys in steps:
+        sx.type_into(title, text=text, keys=keys)
+
+
+def rows_of(sx):
+    """The rows of both lists, without the chosen-row mark."""
+    return [[w for w in line.split() if w != ">"] for line in sx.read_window(TITLE).splitlines()
+            if line.startswith("  ")]
+
+
+def start(root, env, port_arg="0"):
+    proc = subprocess.Popen([sys.argv[1], "--root", root, "--user", "SYSTEM", "--exit-after",
+                             "90000", "--mcp-port", port_arg], env=env, text=True,
+                            stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
+    return proc, Sintranx(wait_for_port(proc))
+
+
+def make_root(built):
+    root = tempfile.mkdtemp(prefix="sxsnxapps")
+    atexit.register(shutil.rmtree, root, True)
+    with open(os.path.join(root, "USERS.JSON"), "w", encoding="ascii") as f:
+        json.dump({"users": [{"name": "SYSTEM", "directory_index": 0, "user_index": 0}]}, f)
+    os.mkdir(os.path.join(root, "SYSTEM"))
+    os.makedirs(os.path.join(root, "SINTRANX", "settings"))
+    with open(os.path.join(root, "SINTRANX", "settings", "XMSG.json"), "w", encoding="ascii") as f:
+        json.dump({"system_number": 900, "system_name": "SINTRANX"}, f)
+    shutil.copy(os.path.join(built, "XMSG-SYSTEMS.SNX"), os.path.join(root, "SYSTEM"))
+    return root
+
+
+def changes(sx, root, bad):
+    """The dialogs, as SYSTEM; returns the rows shown after them."""
+    dialog(sx, "A", "Add system", [("LANEB", ["Tab"]), ("200", ["Return"])])
+    until("LANEB 200 is shown", lambda: ["200", "LANEB", "UNAVAIL."] in rows_of(sx))
+    dialog(sx, "A", "Add system", [("LANE2", ["Tab"]), ("100", ["Return"])])
+    until("LANE2 100 is shown", lambda: ["100", "LANE2", "UNAVAIL."] in rows_of(sx))
+    dialog(sx, "A", "Add system", [("LANEB", ["Tab"]), ("300", ["Return"])])
+    until("the same name again is refused",
+          lambda: "Another port already has this name" in sx.read_window("Add system"))
+    sx.type_into("Add system", keys=["Escape"])
+    until("Esc closes the dialog", lambda: "Add system" not in sx.windows())
+    dialog(sx, "T", "Add route", [("LANEB", ["Tab"]), ("NOSUCH", ["Return"])])
+    until("a route via an unknown name is refused",
+          lambda: "System name NOSUCH is not known" in sx.read_window("Add route"))
+    sx.type_into("Add route", keys=["Escape"])
+    until("Esc closes the route dialog", lambda: "Add route" not in sx.windows())
+    dialog(sx, "T", "Add route", [("LANEB", ["Tab"]), ("LANE2", ["Return"])])
+    until("the route is shown", lambda: "1 route." in sx.read_window(TITLE))
+    dialog(sx, "S", "Save as mode file", [("XMSG-SAVED", ["Return"])])
+    until("the file is saved", lambda: '"Saved."' in sx.read_window(TITLE))
+    with open(os.path.join(root, "SYSTEM", "XMSG-SAVED.MODE"), "rb") as f:
+        text = f.read()
+    want = (b"@XMSG-COMMAND\r\nDEFINE-LOCAL-SYSTEM,900\r\nDEFINE-REMOTE-NAME,,LANE2,100\r\n"
+            b"DEFINE-REMOTE-NAME,,LANEB,200\r\nDEFINE-SYSTEM-ROUTE,,LANEB,LANE2\r\nEXIT\r\n")
+    if text != want:
+        bad.append(f"XMSG-SAVED.MODE is {text!r}")
+    return rows_of(sx), text
 
 
 def main():
@@ -91,8 +160,33 @@ def main():
         sx.type_into(TITLE, text="5")  # routes by name
         until("key 5 sorts the routes by name",
               lambda: sx.read_window(TITLE).count('"Name ^"') == 1)
+        shown_rows, saved = changes(sx, root, bad)
         sx.close_window(TITLE)
         until("the close box ends the program", lambda: TITLE not in sx.windows())
+        prog = os.environ.get("SINTRANX_XMSG_COMMAND",
+                              os.path.expanduser("~/sintranx-test/root/SYSTEM/XMSG-COMMAND.PROG"))
+        if os.path.isfile(prog):
+            fresh = make_root(built)
+            shutil.copy(prog, os.path.join(fresh, "SYSTEM", "XMSG-COMMAND.PROG"))
+            with open(os.path.join(fresh, "SYSTEM", "XMSG-SAVED.MODE"), "wb") as f:
+                f.write(saved)
+            proc2, sx2 = start(fresh, ENV)
+            try:
+                sx2.send(1, "MODE XMSG-SAVED,TERMINAL", ["Return"])
+                sx2.waitfor(1, "EXIT", 30000)
+                sx2.settle(1)
+                sx2.send(1, "XMSG-SYSTEMS:SNX", ["Return"])
+                until("the window opens on the fresh root", lambda: TITLE in sx2.windows())
+                until("the fresh root shows the route",
+                      lambda: "1 route." in sx2.read_window(TITLE))
+                again = rows_of(sx2)
+                if again != shown_rows:
+                    bad.append(f"after @MODE the rows are {again}, not {shown_rows}")
+            finally:
+                proc2.kill()
+                proc2.wait()
+        else:
+            print("round trip NOT RUN: no XMSG-COMMAND.PROG at", prog)
         for b in bad:
             print("FAIL:", b)
         print("snx_apps_app:", "failed" if bad else "passed")
