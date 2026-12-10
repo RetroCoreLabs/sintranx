@@ -666,7 +666,10 @@ in RetroCore's ND-500 CPU with its tests run before and after.
 Needs: -.
 
 - **P1** nd100x: console text sometimes never reaches SINTRAN (nd100x BUGS D5); read the console input
-  trace kept on a failure. Repo: nd100x. Needs: -. Lane: EMU. from: nd-lang TODO.md A3.
+  trace kept on a failure. Not reproduced on 2026-12-10 (960 boots, 3,600 oracle steps). The trace
+  now covers the read side too (nd100x a72fab1): R for SINTRAN reading the card's data register,
+  I for its writes to the input control register, so a stall after the card shows. Repo: nd100x.
+  Needs: -. Lane: EMU. from: nd-lang TODO.md A3.
 - **P2** nd100x P27: nd120_tpe_pipe sometimes stops with "TPE42 The clock does not work" (a clock pulse
   among 152,001 instructions is a matter of phase at full speed). Repo: nd100x. Needs: -. Lane: EMU.
   from: nd-lang BUGS P27.
