@@ -118,11 +118,6 @@ Needs: A1. Others build on it: D, E, H (device-0 reads), O (terminal emulation).
   bits 13 and 14 for a TDV 2200), lower case kept (terminal word 3 bit 5 and word -22 bit 7); and the
   driver's echo after CTRL-O, -P, -V, -X, -Z. Lane-2 probes, then read 027257-027311. Repo: ndmonlib,
   nd-lang (probes). Needs: C1. Lane: TERM. from: BUGS S65.
-- **C4** nd-lang BUGS P44: a line sent in one piece while a program reads device 0 keeps only 72 bytes
-  in sintranx (72 is ndmonlib's terminal input buffer); lane 2 echoed all 110 characters at COS-CONN-TO-E02's
-  `C-T:` (MONED reads each byte as it comes). Copy lane 2. Repo: ndmonlib. Needs: C1. Lane: TERM.
-  from: nd-lang BUGS.md P44 (nd-lang 5ffe949a); `docs/measurements/moned-keys-lane2-2026-12-09.md`
-  section 4.
 - **C5** S26: a typed letter becomes a capital when it is read, not when it is typed (52B bit 0); keys
   reach the console queue on the window thread, where no ndmonlib call may be made. Convert at typing
   time as SINTRAN does (ndmonlib ConsoleIO converts_when_typed). Repo: ndmonlib, sintranx.
