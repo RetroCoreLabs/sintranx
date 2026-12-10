@@ -90,10 +90,13 @@ Needs: A1.
 - **B2** A user-style sweep of the test sintranx after each round: type everyday commands (abbreviations,
   remote names), run every program in the root, long listings, ESCAPE, two terminals; write what a user
   sees into nd-lang `docs/measurements/`, and every new stop into nd-lang `docs/not-implemented-stops.md`.
-  The `commands` part of `src/tests/test_console_sweep.py` gives empty screens after the first command
-  ("no such terminal"): fix it so the sweep runs without typing each command by hand. Repo: sintranx,
-  nd-lang (docs). Needs: -. Lane: SX. from: memory "Test like the owner uses it"; nd-lang
-  not-implemented-stops.md "How it was measured".
+  Run it with `src/tests/test_console_sweep.py <sintranx> src/tools <root> <part>` (parts programs,
+  commands, everyday, mode, desktop; the commands part runs on its own since 2026-12-10).
+  Last round 2026-12-10 (nd-lang `docs/measurements/sintranx-b2-sweep-2026-12-10.md`): 798 programs
+  (340 stopped, 207 wait for input, 131 no output after 20 s, 114 ended), 252 commands (184 not in
+  sintranx yet, 10 not done, 58 answer or ask), everyday 17 of 17, desktop 16 of 16, MODE jobs 14 of 14
+  with faults; 9 new stop rows. Repo: sintranx, nd-lang (docs). Needs: -. Lane: SX. from: memory
+  "Test like the owner uses it"; nd-lang not-implemented-stops.md "How it was measured".
 - **B3** The 83 stand-alone :BPUN programs not yet checked: run each on lane 2 and in sintranx, compare,
   and put each difference into nd-lang `docs/not-implemented-stops.md` or a BUGS entry. Repo: sintranx,
   nd-lang (docs). Needs: -. Lane: MEAS. from: owner's list 2026-12-10.

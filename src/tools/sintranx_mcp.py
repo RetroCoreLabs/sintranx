@@ -19,6 +19,26 @@ import urllib.request
 PORT = 5800
 
 
+def screen_at_prompt(text):
+    """True when a terminal_readscreen answer shows the @ prompt where the cursor is.
+
+    The answer is the screen's rows, then a line "cursor row R column C" (rows and columns from
+    0; src/mcp/mcp.c tool_readscreen), so the text itself never ends with "@". The prompt is
+    there when the row the cursor is on reads "@" up to the cursor. An answer without the
+    cursor line (an older sintranx) is judged by its last row with text."""
+    rows = text.split(chr(10))
+    while rows and not rows[-1].strip():
+        rows.pop()
+    last = rows[-1] if rows else ""
+    if last.startswith("cursor row "):
+        words = last.split()
+        row, col = int(words[2]), int(words[4])
+        rows = rows[:-1]
+        line = rows[row] if 0 <= row < len(rows) else ""
+        return line[:col].rstrip().endswith("@")
+    return last.rstrip().endswith("@")
+
+
 class SintranxError(Exception):
     """A tool answered with an error (isError), or the server answered with a JSON-RPC error."""
 
@@ -79,6 +99,10 @@ class Sintranx:
 
     def screen(self, terminal):
         return self.call("terminal_readscreen", terminal=terminal)
+
+    def at_prompt(self, terminal):
+        """The terminal shows the @ prompt at its cursor (screen_at_prompt)."""
+        return screen_at_prompt(self.screen(terminal))
 
     def output(self, terminal, start=0):
         """The bytes written to the terminal since the byte count start, exactly as written:

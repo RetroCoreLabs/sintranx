@@ -174,6 +174,8 @@ def get_out(m):
         except SintranxError:
             break
         how, _ = m.run("", timeout_ms=3000)
+        if how.startswith(("the terminal closed", "no such terminal", "no session")):
+            break  # the key closed the terminal: a fresh one below
         if not how.startswith("the terminal is still busy") and not how.startswith("not fin"):
             return "out by " + (keys[0] if keys else text.strip() or "^C")
     try:
@@ -328,20 +330,29 @@ def part_commands():
                 if not m.alive():
                     m.restart()
                 how, screen = m.run(form, timeout_ms=8000)
-                if "no session" in how or "no such terminal" in how:
-                    # The command ended the session (LOGOUT and the like): a fresh log-in.
+                closed = how.startswith(("the terminal closed", "no session",
+                                         "no such terminal"))
+                if closed:
+                    # The command ended the session or closed its terminal (LOGOUT and the
+                    # like): recorded as that, then a fresh sintranx logged in again.
                     m.restart()
-                result = classify(how, screen, form)
+                result = "closed the terminal: " + how if closed else classify(how, screen, form)
                 if form != n and result.startswith("refused") and "AMBIG" in result.upper():
                     result = "ambiguous abbreviation"
                 row = {"typed": form, "result": result,
                        "screen": " / ".join(screen_lines(screen)[-3:])[:240]}
-                if result == "needs input" or how.startswith("not finished"):
+                if closed:
+                    pass
+                elif result == "needs input" or how.startswith("not finished"):
                     row["exit"] = get_out(m)
-                elif not m.sx.screen(m.term).rstrip().endswith("@"):
+                elif not m.sx.at_prompt(m.term):
                     # A subsystem with its own prompt (RT-LOADER's *): leave it before the next.
+                    # The screen answer ends with its cursor line (sintranx_mcp.screen_at_prompt):
+                    # a test of the text's last character never saw the @, typed EXIT at the
+                    # prompt and closed the terminal, and every later command answered
+                    # "no such terminal".
                     m.sx.send(m.term, "EXIT\r")
-                    if not m.sx.screen(m.term).rstrip().endswith("@"):
+                    if not m.sx.at_prompt(m.term):
                         row["exit"] = get_out(m)
                 row["fault"] = not (result.startswith("works") or result == "needs input"
                                     or result == "ambiguous abbreviation")
