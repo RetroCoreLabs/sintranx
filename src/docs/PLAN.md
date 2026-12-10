@@ -3,7 +3,7 @@
 Next, one line per lane (take the first todo of your lane whose "Needs" are done):
 
 - Lane CI: A2 - check the CI runs after every push.
-- Lane TERM (ndmonlib terminal and line editor): C2 - ESCAPE while MONED reads, and a line at index 150B (ndmonlib M112).
+- Lane TERM (ndmonlib terminal and line editor): C3 - the parts of SINTRAN's EDIT not ported (S65).
 - Lane CMD (ndmonlib command line and MODE): E1 - finish the S3CP carve list and the lane-2 comparison corpus.
 - Lane XMSG (ndmonlib XMSG kernel): F1 - XMSG library steps 1-2 (SINTRAN details behind a table of host functions).
 - Lane MON (ndmonlib monitor calls from the not-implemented list): H1 - 205B from an ND-100 program (DEBUGGER), the mechanism not found yet.
@@ -110,10 +110,8 @@ Needs: A1.
 Goal: one SINTRAN terminal driver and one line editor, in ndmonlib, used by the @ prompt and by programs.
 Needs: A1. Others build on it: D, E, H (device-0 reads), O (terminal emulation).
 
-- **C2** ndmonlib M112, what is left after cb476ec: ESCAPE while MONED reads (lane 2: the program ended,
-  @) and a line at index 150B (lane 2: TOO LONG STRING) still stop by name. Repo: ndmonlib. Needs: C1. Lane: TERM. from: ndmonlib M112.
 - **C3** S65: the three parts of SINTRAN's EDIT not ported - the 105th byte of a line (what CREAD/CWRIT
-  027257 print at index 150), the display-terminal form of CTRL-A/-Q/-W (what sets terminal word -17
+  027257 print at index 150; measured and built for MONED in ndmonlib 7abc1d5, the @ prompt not measured), the display-terminal form of CTRL-A/-Q/-W (what sets terminal word -17
   bits 13 and 14 for a TDV 2200), lower case kept (terminal word 3 bit 5 and word -22 bit 7); and the
   driver's echo after CTRL-O, -P, -V, -X, -Z. Lane-2 probes, then read 027257-027311. Repo: ndmonlib,
   nd-lang (probes). Needs: C1. Lane: TERM. from: BUGS S65.
@@ -750,7 +748,7 @@ files. One agent per lane at a time.
 | Lane | Todos | Repository and the area it owns |
 |---|---|---|
 | CI | A1, A2, A5, A6 | ndmonlib build flags and the CI workflows of every repository |
-| TERM | C2-C9, D7, G7, H9 | ndmonlib console and terminal driver, line editor, `mon_console*`, handlers 1B, 3B, 13B, 14B, 21B, 50B, 227B, 230B, 300B-303B, 336B, 503B, 511B |
+| TERM | C3-C9, D7, G7, H9 | ndmonlib console and terminal driver, line editor, `mon_console*`, handlers 1B, 3B, 13B, 14B, 21B, 50B, 227B, 230B, 300B-303B, 336B, 503B, 511B |
 | CMD | D2, D5, D6, D9, D10, D13, E1-E3, E6-E12, E14, I2, I6, K1, N1-N4 | ndmonlib `src/support/mon_command*.c`, `mon_mode.c`, `mon_batch.c`, `mon_binary.c`, `test/commands/` |
 | XMSG | F1-F7, F9, F10, G3-G5, G10, G13, L1, L4, L5, M1-M4 | ndmonlib `mon_xmsg*`, `mon_xrout*`, `src/net`, `src/tadadm`, `src/cosmos`, 200B/512B/513B handlers; sintranx `src/net`, `src/tad`, `src/cosmos` |
 | MON | B4, H1-H8, H10-H12, H14-H16 | ndmonlib `src/handlers` not named in TERM or XMSG, `src/core/mon_calling.c`, the call YAML (both copies), the MON catalogue |
