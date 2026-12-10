@@ -783,3 +783,20 @@ Rules that keep the lanes apart:
    the table owns it; the other lane's todo waits or goes through that lane.
 7. **Each finished todo** is deleted here in the same sintranx commit (or the first sintranx commit after
    the work in another repository), and the matching row is deleted in the nd-lang list it came from.
+
+## Finished
+
+Todos taken out of the phases above when done, with where the work is. Open work stays in the phases.
+
+- **A1** Release -O3 -Werror warning in ndmonlib `mon_command.c` fixed.
+- **B1** The owner's test sintranx: `~/sintranx-b1` (exe `bin/sintranx`, root `root`, port 5860), guide chapter 09.
+- **B3** All 86 stand-alone :BPUN programs compared with lane 2; differences in BUGS S75 (nd-lang `docs/measurements/bpun-standalone-b3-2026-12-10.md`).
+- **C1** The SINTRAN line editor lives in ndmonlib (`mon_line_edit.c`); sintranx keeps only the PC keys.
+- **C2** MONED: ESCAPE while it reads, and the long line (ndmonlib 7abc1d5).
+- **C4** A whole line sent in one piece reaches a program reading device 0 (ndmonlib 7542a84).
+- **D1** Batch job heading measured; the system title left as D13.
+- **D3** Failing initial commands measured on lane 2; the build is D14.
+- **G8** COSMOS client error texts measured on a D100 copy; the build is G13.
+- **H2** 220B DirectOpen by SYSTEM or RT on another user's file (ndmonlib 2d17aec, 7a90165; nd-lang measurements moncall-220b-*).
+- **P2** TPE clock: the test runs with the instruction-counted clock (nd100x eeb9743); hand boots without it stay open in nd100x BUGS I2 (owner's decision).
+- **P6** nd500x inside nd100x built with its MON libraries.
