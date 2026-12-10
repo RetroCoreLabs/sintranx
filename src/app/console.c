@@ -826,6 +826,21 @@ void sx_console_close(SxConsole *c)
     SDL_UnlockMutex(c->lock);
 }
 
+void sx_console_reopen(SxConsole *c)
+{
+    if (c == NULL)
+    {
+        return;
+    }
+    SDL_LockMutex(c->lock);
+    c->closed = false;
+    c->head = 0;
+    c->count = 0; /* keys typed into the window that closed are not read by the next one */
+    c->paste_pos = 0;
+    c->paste_len = 0;
+    SDL_UnlockMutex(c->lock);
+}
+
 
 /* The codes of the terminal's cells as a grid of characters, and its cursor. A cell holds
  * the code it received: 0 (never written) is a blank, a code above 127 is '?'. Lock held. */

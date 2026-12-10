@@ -12,6 +12,7 @@
 
 #include <errno.h>
 #include <stdbool.h>
+#include <stdint.h>
 #include <stdio.h>
 #include <string.h>
 
@@ -130,10 +131,21 @@ static bool run_line(SxRunner *r, SxSession *s, size_t number, const char *line)
                 number, name);
         return false;
     case MON_COMMAND_NO_SUCH:
-        SDL_Log("initial command %zu not carried out: %s is no SINTRAN command; programs as "
-                "initial commands are not built (BUGS S41)",
-                number, name);
+    {
+        /* As at @, a name that is no command is looked up as a program file; a refusal prints
+         * SINTRAN III's text ("NAME" CR LF NO SUCH FILE NAME CR LF ..., lane 2 boot 1). */
+        char path[512];
+        const char *args = NULL;
+        char why[300] = "";
+        const int found = sx_session_program(r, s, line, path, sizeof path, &args, why, sizeof why);
+        if (found == 0)
+        {
+            return false; /* refused; the text is printed */
+        }
+        SDL_Log("initial command %zu not carried out: %s: %s (BUGS S41)", number, name,
+                (found < 0) ? why : "a program as an initial command is not built");
         return false;
+    }
     default:
         SDL_Log("initial command %zu not carried out: %s: ndmonlib answered %d, not built as an "
                 "initial command (BUGS S41)",
@@ -142,7 +154,26 @@ static bool run_line(SxRunner *r, SxSession *s, size_t number, const char *line)
     }
 }
 
-int sx_initial_commands_run(SxRunner *r, size_t *done, size_t *total)
+size_t sx_initial_commands_boot_text(const char *text, size_t n)
+{
+    if (text == NULL)
+    {
+        return 0;
+    }
+    /* The form typed at @ ends in an empty line before the prompt: at boot that line is not
+     * printed. A text that is only that line (SET-ERROR-DEVICE 1) gives nothing. */
+    if (n == 2 && text[0] == '\r' && text[1] == '\n')
+    {
+        return 0;
+    }
+    if (n >= 4 && memcmp(text + n - 4, "\r\n\r\n", 4) == 0)
+    {
+        return n - 2;
+    }
+    return n;
+}
+
+int sx_initial_commands_run(SxRunner *r, SxConsole *console, size_t *done, size_t *total)
 {
     static ListJob job; /* about 4 KB: not on the stack */
     memset(&job, 0, sizeof job);
@@ -168,8 +199,10 @@ int sx_initial_commands_run(SxRunner *r, size_t *done, size_t *total)
     {
         return 0; /* no file: no initial commands */
     }
-    SxConsole *con = sx_console_create();
-    SxSession *s = (con != NULL) ? sx_session_create_plain(r, con, SX_SERVICES_ADMIN, 0) : NULL;
+    /* The session writes to a console of its own; each line's text goes on to the caller's
+     * console (terminal 1 in the app) as it is at boot (sx_initial_commands_boot_text). */
+    SxConsole *own = sx_console_create();
+    SxSession *s = (own != NULL) ? sx_session_create_plain(r, own, SX_SERVICES_ADMIN, 0) : NULL;
     int rc = -1;
     if (s == NULL || sx_session_kernel_call(r, s, fill_call, &job, &rc) != 0 || rc != 0)
     {
@@ -181,22 +214,31 @@ int sx_initial_commands_run(SxRunner *r, size_t *done, size_t *total)
         {
             sx_session_destroy(r, s);
         }
-        if (con != NULL)
+        if (own != NULL)
         {
-            sx_console_close(con);
-            sx_console_destroy(con);
+            sx_console_close(own);
+            sx_console_destroy(own);
         }
         return -1;
     }
     size_t ok = 0;
+    uint64_t seen = 0;
+    static char text[SX_CONSOLE_OUTPUT_KEEP]; /* one line's text; not on the stack */
     for (size_t i = 0; i < job.n; i++)
     {
         ok += run_line(r, s, i + 1, job.lines[i]) ? 1u : 0u;
+        uint64_t now = seen;
+        const size_t n = sx_console_output_since(own, seen, text, sizeof text, &now);
+        seen = now;
+        if (console != NULL)
+        {
+            (void)sx_console_write(console, text, sx_initial_commands_boot_text(text, n));
+        }
     }
     SDL_Log("initial commands: %zu of %zu carried out as SYSTEM", ok, job.n);
-    sx_console_close(con);
+    sx_console_close(own);
     sx_session_destroy(r, s);
-    sx_console_destroy(con);
+    sx_console_destroy(own);
     if (done != NULL)
     {
         *done = ok;

@@ -126,6 +126,7 @@ typedef struct
     int task_id; /* its entry in the task list; -1 when it has none */
     SxSession *session; /* its SINTRAN session (run.h); NULL when programs cannot run */
     SDL_AtomicInt exited; /* EXIT was typed: the main loop closes the window */
+    bool console; /* the window of terminal 1: its console s_console1 is kept when it closes */
     /* The picture (UI thread only): the screen copied from the console, drawn by rt_render
      * into pixels, shown as a texture. The texture is freed by terminal_end, on this thread. */
     RtScreen *screen;
@@ -413,15 +414,31 @@ static unsigned sdl_host_mods(SDL_Keymod mod)
     return m;
 }
 
-static Terminal *terminal_open(SxWm *wm, int number)
+/* SINTRAN III's terminal 1, the operator console (owner, 2026-12-10): made at the start, before
+ * the initial commands, which print their texts on it (initial_commands.h); kept until the end,
+ * so the window on terminal 1 shows them whenever it opens (terminal_open, menu_console). NULL:
+ * no runner. */
+static SxConsole *s_console1;
+
+/* Open a terminal window. console: the console window, on terminal 1 with s_console1. */
+static Terminal *terminal_open_as(SxWm *wm, int number, bool console)
 {
+    if (console && s_console1 == NULL)
+    {
+        return NULL;
+    }
     Terminal *t = SDL_calloc(1, sizeof *t);
     if (t == NULL)
     {
         return NULL;
     }
     t->number = number;
-    t->con = sx_console_create(); /* a TDV 2200 (owner, 2026-12-03) */
+    t->console = console;
+    if (console)
+    {
+        sx_console_reopen(s_console1); /* closed by the window that was open before, if any */
+    }
+    t->con = console ? s_console1 : sx_console_create(); /* a TDV 2200 (owner, 2026-12-03) */
     t->screen = SDL_calloc(1, sizeof *t->screen);
     t->pixels = SDL_calloc((size_t)TERM_BASE_W * TERM_PIX_MAX_H, sizeof *t->pixels);
     const RtLanguage language = s_user_keys.has_language ? s_user_keys.language : s_language;
@@ -431,19 +448,19 @@ static Terminal *terminal_open(SxWm *wm, int number)
     t->look = s_user_keys;
     if (t->con == NULL || t->screen == NULL || t->pixels == NULL)
     {
-        sx_console_destroy(t->con);
+        sx_console_destroy(console ? NULL : t->con);
         SDL_free(t->screen);
         SDL_free(t->pixels);
         SDL_free(t);
         return NULL;
     }
     char title[SX_WM_TITLE_MAX + 1];
-    (void)snprintf(title, sizeof title, "TERM %d", number);
+    (void)snprintf(title, sizeof title, "TERM %d", number); /* the console's too: a terminal */
     const int id = sx_wm_open(wm, title, SX_CONTENT_TERMINAL, t, TERM_BASE_W, TERM_BASE_H,
                               TERM_DEF_SCALE, s_login);
     if (id < 0)
     {
-        sx_console_destroy(t->con);
+        sx_console_destroy(console ? NULL : t->con);
         SDL_free(t->screen);
         SDL_free(t->pixels);
         SDL_free(t);
@@ -451,7 +468,8 @@ static Terminal *terminal_open(SxWm *wm, int number)
     }
     (void)sx_wm_set_keyboard_box(wm, id, true); /* opens its on-screen keyboard */
     (void)sx_wm_set_menu_box(wm, id, true);     /* its Terminal menu (terminal_menu_open) */
-    t->session = sx_session_create(s_runner, t->con, login_user_name(), s_login); /* NULL: no runner */
+    t->session = console ? sx_session_create_console(s_runner, login_user_name(), s_login)
+                         : sx_session_create(s_runner, t->con, login_user_name(), s_login); /* NULL: no runner */
     if (t->session != NULL)
     {
         /* What MON 16B tells a program: the window is a TDV 2200 of 25 lines, type 103
@@ -467,6 +485,44 @@ static Terminal *terminal_open(SxWm *wm, int number)
     t->task_id = sx_tasks_add(s_tasks, SX_TASK_USER, title, login_user_name(),
                               (t->shell != NULL) ? "shell" : "shell did not start", s_login);
     return t;
+}
+
+/* The console window's id on the desktop, or -1 when none is open. */
+static int console_window(const SxWm *wm)
+{
+    for (size_t i = 0; i < wm->count; i++)
+    {
+        const SxWindow *win = &wm->windows[i];
+        if (win->kind == SX_CONTENT_TERMINAL && ((const Terminal *)win->content)->console)
+        {
+            return win->id;
+        }
+    }
+    return -1;
+}
+
+/* Whether a console window is still being ended by the reaper (its session may hold terminal 1). */
+static bool console_ending(void)
+{
+    bool ending = false;
+    SDL_LockMutex(s_end_lock);
+    for (const Terminal *t = s_terms_ending; t != NULL; t = t->ending_next)
+    {
+        ending = ending || t->console;
+    }
+    SDL_UnlockMutex(s_end_lock);
+    return ending;
+}
+
+/* A new terminal window. While terminal 1 is free it is the console window: SINTRAN III gives a
+ * terminal the lowest free number of its list (ndmonlib mon_session_add, measured on lane 2,
+ * nd-lang docs/measurements/sessions-2026-12-02.md), and 1 is the first; and any user may log in
+ * at terminal 1 (lane 2: user LANE2 there in the corpora under src/tests/bak-corpus). The window
+ * on terminal 1 always shows s_console1, the screen kept from boot. */
+static Terminal *terminal_open(SxWm *wm, int number)
+{
+    const bool console = s_console1 != NULL && console_window(wm) < 0 && !console_ending();
+    return terminal_open_as(wm, number, console);
 }
 
 /* The reaper's part of a terminal's end: wait for its shell and free it. */
@@ -492,7 +548,10 @@ static void terminal_reap(void *arg)
     }
     SDL_BroadcastCondition(s_end_cond);
     SDL_UnlockMutex(s_end_lock);
-    sx_console_destroy(t->con);
+    if (!t->console)
+    {
+        sx_console_destroy(t->con); /* the console window's stays: s_console1 */
+    }
     (void)sx_tasks_remove(s_tasks, t->task_id); /* -1 when it had no entry: nothing to do */
     SDL_free(t->screen);
     SDL_free(t->pixels);
@@ -3671,6 +3730,28 @@ static void menu_new_terminal(SxWm *wm, int *next_number)
     }
 }
 
+/* Console (owner, 2026-12-10): the window of terminal 1, the operator console, for any logged-in
+ * user, as any user may log in at terminal 1 of a real SINTRAN III. Open already: it comes to the
+ * front. Its screen is s_console1, kept from the start, so it shows what was printed on terminal 1
+ * before it opened (the initial commands' texts). */
+static void menu_console(SxWm *wm, int *next_number)
+{
+    const int open = console_window(wm);
+    if (open >= 0)
+    {
+        (void)sx_wm_raise(wm, open);
+        return;
+    }
+    if (terminal_open_as(wm, *next_number, true) != NULL)
+    {
+        (*next_number)++;
+    }
+    else
+    {
+        SDL_Log("console: not opened (no SINTRAN core, or terminal 1 has a session)");
+    }
+}
+
 /* Start a native program by its name, in the log-in session the desktop shows. Its number, 0
  * when refused. */
 static uint32_t start_native(const SxNativeProgram *program, const char *args)
@@ -3835,6 +3916,8 @@ static void subsystems_down(void)
     sx_batch_stop(); /* the batch sessions use the runner */
     sx_runner_destroy(s_runner);
     s_runner = NULL;
+    sx_console_destroy(s_console1); /* after the runner: its terminal-1 output used it */
+    s_console1 = NULL;
 }
 
 /* A program the file browser asked for: a new terminal that types its name. */
@@ -3958,6 +4041,7 @@ typedef struct
 
 static const MenuEntry MENU[] = {
     {"New terminal", menu_new_terminal, false, false},
+    {"Console", menu_console, false, false},
     {"File browser", menu_file_browser, false, false},
     {"Text editor", menu_text_editor, false, false},
     {"Window demo", menu_window_demo, false, false},
@@ -4816,6 +4900,9 @@ int main(int argc, char *argv[])
     /* The machines programs run on, set up as `nd100x --shell` has them. */
     char why[512] = "";
     s_runner = core_up ? sx_runner_create(kernel, root, why, sizeof why) : NULL;
+    /* Terminal 1, the console, before any session: the windows get the other terminals. */
+    s_console1 = (s_runner != NULL) ? sx_console_create() : NULL;
+    sx_runner_set_console(s_runner, s_console1);
     /* --mon-log [LEVEL]: the monitor-call log of every program run (ndmonlib mon_call_log.h,
      * a file per run in <root>/MON-LOG); a LEVEL 1-5 after it also turns on ndmonlib's own
      * log to stderr (mon_log.h: errors, warnings, each call, parameters, data). It may be
@@ -4941,7 +5028,7 @@ int main(int argc, char *argv[])
         }
         /* SINTRAN's initial commands, as SYSTEM, before anyone logs in (initial_commands.h);
          * a line not carried out is named in the log. */
-        (void)sx_initial_commands_run(s_runner, NULL, NULL);
+        (void)sx_initial_commands_run(s_runner, s_console1, NULL, NULL);
     }
     s_services = sx_services_create(s_tasks);
     if (s_services == NULL)

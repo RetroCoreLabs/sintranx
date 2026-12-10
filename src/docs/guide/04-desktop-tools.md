@@ -81,3 +81,15 @@ in your keyboard language and the PC keys that send it.
 ![The Keyboard keys window: the 24 ALT keys and the TDV key each sends.](images/keyboard-keys.png)
 
 ![The Key list window: every TDV 2200 key and the PC keys for it.](images/key-list.png)
+
+## Console
+
+Terminal 1 is SINTRAN III's operator console. As on a real machine, any user may use it. sintranx
+keeps terminal 1's screen from the moment it starts, so the window on terminal 1 shows what was
+printed there before it opened - first of all the texts of the initial commands (chapter 5).
+
+The first terminal window you open takes terminal 1 while it is free, as SINTRAN gives a terminal
+the lowest free number of its list; further windows get 44B, 45B and on (`WHO-IS-ON` prints the
+numbers in decimal: 1, 36, 37). The start menu row **Console** brings terminal 1's window to the
+front, or opens it again after it was closed, with its screen as it was. What an RT program writes
+on its device 1 while no window is on terminal 1 is kept on that screen too.

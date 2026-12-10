@@ -2387,6 +2387,67 @@ static void test_terminal_numbers(void)
     remove_tree(dir);
 }
 
+/* Terminal 1 kept as the console (sx_runner_set_console, owner 2026-12-10): the windows get the
+ * lane-2 list's next numbers (44B, 45B), terminal 1 only the console session, and terminal 1's
+ * bytes go to the kept console while no session has terminal 1. */
+static void test_console_terminal(void)
+{
+    char dir[] = "/tmp/sxconXXXXXX";
+    CHECK(mkdtemp(dir) != NULL);
+    CHECK(write_users(dir) == 0);
+    SxKernel *k = sx_kernel_start();
+    CHECK(sx_core_start(k, dir) == 0);
+    char why[512] = "";
+    SxRunner *r = sx_runner_create(k, dir, why, sizeof why);
+    CHECK(r != NULL);
+    SxConsole *console1 = sx_console_create();
+    CHECK(sx_session_create_console(r, "SYSTEM", 0) == NULL); /* no console set yet */
+    sx_runner_set_console(r, console1);
+    CHECK(sx_runner_console(r) == console1);
+    static const uint8_t HI[2] = {'H', 'I'};
+    sx_runner_terminal_output(NULL, SX_CONSOLE_TERMINAL, HI, sizeof HI); /* nobody on 1 yet */
+    char text[SX_CONSOLE_ROWS * (SX_CONSOLE_COLS + 1) + 1];
+    CHECK(strstr(screen_text(console1, text, sizeof text), "HI") != NULL);
+    static const int WANT[2] = {044, 045};
+    SxConsole *c[2];
+    SxSession *s[2];
+    for (int i = 0; i < 2; i++)
+    {
+        c[i] = sx_console_create();
+        s[i] = sx_session_create(r, c[i], "GUEST", 0);
+        CHECK(s[i] != NULL);
+        int no = -1;
+        CHECK(sx_session_kernel_call(r, s[i], terminal_no_call, NULL, &no) == 0);
+        CHECK(no == WANT[i]);
+    }
+    SxSession *con = sx_session_create_console(r, "SYSTEM", 0);
+    CHECK(con != NULL);
+    int no = -1;
+    CHECK(sx_session_kernel_call(r, con, terminal_no_call, NULL, &no) == 0 && no == 1);
+    CHECK(sx_session_create_console(r, "SYSTEM", 0) == NULL); /* terminal 1 is taken */
+    sx_session_destroy(r, con);
+    /* Off again: terminal 1 is free for the next console session, never for a window. */
+    SxConsole *c3 = sx_console_create();
+    SxSession *s3 = sx_session_create(r, c3, "GUEST", 0);
+    CHECK(s3 != NULL);
+    CHECK(sx_session_kernel_call(r, s3, terminal_no_call, NULL, &no) == 0 && no == 046);
+    con = sx_session_create_console(r, "SYSTEM", 0);
+    CHECK(con != NULL);
+    sx_session_destroy(r, con);
+    sx_session_destroy(r, s3);
+    sx_console_destroy(c3);
+    for (int i = 0; i < 2; i++)
+    {
+        sx_session_destroy(r, s[i]);
+        sx_console_destroy(c[i]);
+    }
+    sx_runner_destroy(r);
+    sx_console_destroy(console1);
+    CHECK(sx_core_stop(k) == 0);
+    sx_kernel_stop(k);
+    remove_tree(dir);
+}
+
 /* The commands of the log-in at the @ prompt go through ndmonlib's command list
  * (mon_command_line.h), with its questions: WHO-IS-ON, ENTER, CHANGE-PASSWORD (its answers not
  * echoed), LOGOUT; a form ndmonlib refuses is printed as it says. */
@@ -3423,6 +3484,7 @@ const TestCase run_tests[] = {
     {"time_used_after_nd100", test_time_used_after_nd100},
     {"shell_session_commands", test_shell_session_commands},
     {"terminal_numbers", test_terminal_numbers},
+    {"console_terminal", test_console_terminal},
     {"nd100_reads_keyboard", test_nd100_reads_keyboard},
     {"mon_log", test_mon_log},
     {"nd100_key_parity", test_nd100_key_parity},

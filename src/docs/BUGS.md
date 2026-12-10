@@ -535,8 +535,14 @@ pass. What still differs, each a separate cause:
    second line (the system's name text) is missing; forms not measured stop by name (nd-lang
    not-implemented-stops.md row C8). Still open: ENTER-DIRECTORY is not built; it is refused at boot and the log names it
    ("initial command 1 not carried out: ENTER-DIRECTORY ..."), and sintranx goes on with the next line.
-   What real SINTRAN does when an initial command fails is NOT measured; going on is sintranx's choice,
-   not a copy of SINTRAN.
+   FIXED 2026-12-10 for a failing initial command: measured on lane 2 (nd-lang
+   `docs/measurements/initial-command-fails-lane2-2026-12-10.md`): SINTRAN goes on with the next line, so going
+   on stays, and each line's text is printed on terminal 1 before the boot banner, without echo, number or the
+   last empty line the form typed at @ has. sintranx now prints the texts on terminal 1's console, kept from
+   boot and shown by the window on terminal 1 (start menu row Console) (`services/initial_commands.c` sx_initial_commands_boot_text;
+   unit tests services initial_boot_text, initial_commands_console; mcp_app console_window). What is not
+   measured (the banner, terminal 1 with nobody logged in, the text of a line sintranx does not carry out) is
+   PLAN D15.
 2. **Commands not carried out**: for RT/SYSTEM, who pass the class: LIST-RT-PROGRAMS, LIST-RT-ACCOUNT,
    LIST-INITIAL-COMMANDS, GET-ERROR-DEVICE, LIST-SERVERS print `not in sintranx yet`. (RT XYZ and
    LIST-RT-DESCRIPTION XYZ now give lane 2's `ILLEGAL PARAMETER`, ndmonlib 3af8dc9, and no longer differ.)

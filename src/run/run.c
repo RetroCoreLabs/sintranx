@@ -52,6 +52,7 @@ struct SxSession
     SxConsole *con;
     SxRunner *runner;    /* the runner that made it */
     bool on_terminal;    /* it has a terminal's number; set when it is made */
+    uint16_t terminal_want; /* that number (sx_session_create_console); 0: the first free one */
     uint32_t login;      /* its log-in session (session.h) */
     char user[MON_USER_NAME_MAX]; /* the user it was logged in as */
     size_t peek_seen;    /* keys waiting at the last peek_waiting (wait_for_new_input) */
@@ -98,6 +99,7 @@ struct SxRunner
     SDL_AtomicInt mon_log_all; /* sx_runner_set_mon_log: every program run gets a call log */
     uint32_t mon_log_runs;     /* call logs opened (part of the file name); kernel thread only */
     struct SxTad *tad;         /* sx_runner_set_tad: TADADM (tad/tad.h), NULL none */
+    SxConsole *console1;       /* sx_runner_set_console: terminal 1's console, NULL none */
 };
 
 /* ---- the window as ndmonlib's console (called on the kernel thread) ---- */
@@ -212,6 +214,11 @@ static const SxMon175Caller *find_caller(const struct MonSession *mon)
     return (s->caller.owner != 0) ? &s->caller : NULL;
 }
 
+/* Terminal 1's kept console for sx_runner_terminal_output, which has no runner: ndmonlib's
+ * terminal-output hook is one for the whole program (mon_set_terminal_output), and the RT
+ * programs' output passes no host (nd100.c). Set by sx_runner_set_console. */
+static void *s_console1; /* through SDL_GetAtomicPointer and its kin only */
+
 void sx_runner_terminal_output(void *host, uint16_t terminal_no, const uint8_t *bytes,
                                size_t count)
 {
@@ -231,7 +238,13 @@ void sx_runner_terminal_output(void *host, uint16_t terminal_no, const uint8_t *
             return;
         }
     }
-    /* No session has the terminal: no window to show the bytes, so they are dropped. */
+    /* No session has the terminal: terminal 1's bytes go to its kept console
+     * (sx_runner_set_console); another terminal's have no window to show them and are dropped. */
+    SxConsole *console1 = SDL_GetAtomicPointer(&s_console1);
+    if (terminal_no == SX_CONSOLE_TERMINAL && console1 != NULL)
+    {
+        (void)sx_console_write(console1, (const char *)bytes, count);
+    }
 }
 
 /* ---- the time slicer (ndmonlib mon_slicer.h) ---- */
@@ -377,6 +390,10 @@ void sx_runner_destroy(SxRunner *r)
     }
     sx_kernel_set_clock(r->kernel, NULL, NULL, 0u); /* the clock reads the sessions: off first */
     sx_subsystems_destroy(r->subsystems);
+    if (r->console1 != NULL)
+    {
+        (void)SDL_CompareAndSwapAtomicPointer(&s_console1, r->console1, NULL);
+    }
     SDL_free(r);
 }
 
@@ -456,12 +473,31 @@ static int session_init_call(void *arg)
     {
         return -1;
     }
-    /* A number of its own, so a scratch file of its own (mon_session.h). 1 is ndmonlib's console. */
-    return (!s->on_terminal || mon_session_add(&s->mon, 0) != 0) ? 0 : -1;
+    /* A number of its own, so a scratch file of its own (mon_session.h). */
+    if (!s->on_terminal)
+    {
+        return 0;
+    }
+    if (s->terminal_want != 0u || s->runner->console1 == NULL)
+    {
+        return (mon_session_add(&s->mon, s->terminal_want) != 0) ? 0 : -1;
+    }
+    /* Terminal 1 is the console's (sx_runner_set_console): the first other free terminal of the
+     * system's list, a TAD never (as mon_session_add with 0 picks). */
+    const MonSystem *sys = mon_system();
+    for (size_t i = 0; i < sys->terminal_count; i++)
+    {
+        const uint16_t n = sys->terminals[i];
+        if (n != SX_CONSOLE_TERMINAL && !mon_terminal_is_tad(n) && mon_session_add(&s->mon, n) != 0)
+        {
+            return 0;
+        }
+    }
+    return -1;
 }
 
 static SxSession *create(SxRunner *r, SxConsole *con, const char *user, uint32_t login,
-                         bool on_terminal)
+                         bool on_terminal, uint16_t terminal_want)
 {
     if (r == NULL || con == NULL || user == NULL || strlen(user) >= MON_USER_NAME_MAX)
     {
@@ -481,6 +517,7 @@ static SxSession *create(SxRunner *r, SxConsole *con, const char *user, uint32_t
     s->con = con;
     s->runner = r;
     s->on_terminal = on_terminal;
+    s->terminal_want = terminal_want;
     s->login = login;
     (void)snprintf(s->user, sizeof s->user, "%s", user);
     s->result_lock = SDL_CreateMutex();
@@ -521,12 +558,35 @@ static SxSession *create(SxRunner *r, SxConsole *con, const char *user, uint32_t
 
 SxSession *sx_session_create(SxRunner *r, SxConsole *con, const char *user, uint32_t login)
 {
-    return create(r, con, user, login, true);
+    return create(r, con, user, login, true, 0u);
 }
 
 SxSession *sx_session_create_plain(SxRunner *r, SxConsole *con, const char *user, uint32_t login)
 {
-    return create(r, con, user, login, false);
+    return create(r, con, user, login, false, 0u);
+}
+
+void sx_runner_set_console(SxRunner *r, SxConsole *con)
+{
+    if (r != NULL)
+    {
+        r->console1 = con;
+        SDL_SetAtomicPointer(&s_console1, con);
+    }
+}
+
+SxConsole *sx_runner_console(const SxRunner *r)
+{
+    return (r != NULL) ? r->console1 : NULL;
+}
+
+SxSession *sx_session_create_console(SxRunner *r, const char *user, uint32_t login)
+{
+    if (r == NULL || r->console1 == NULL)
+    {
+        return NULL;
+    }
+    return create(r, r->console1, user, login, true, SX_CONSOLE_TERMINAL);
 }
 
 /* What the session holds is given back (files, reservations, its scratch file). The written pages

@@ -329,6 +329,14 @@ void sx_console_wake(SxConsole *c);
 void sx_console_close(SxConsole *c);
 
 /**
+ * @brief Take keys again after sx_console_close, for a console kept while its window is closed
+ *        (terminal 1's, console1): the screen and the written bytes stay; keys still waiting
+ *        from before the close are dropped.
+ * @param c The console; NULL does nothing.
+ */
+void sx_console_reopen(SxConsole *c);
+
+/**
  * @brief Copy the grid for a reader outside the window (a script, a test), without touching
  *        the "changed" flag the window's drawing reads.
  * @param c       The console.

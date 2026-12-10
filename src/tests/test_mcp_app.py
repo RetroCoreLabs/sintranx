@@ -870,6 +870,82 @@ def admin_rows_refused():
     return len(bad)
 
 
+def console_window():
+    """Terminal 1, the console (owner 2026-12-10): the first terminal window takes terminal 1 and
+    shows the screen kept from boot - the initial commands' texts as lane 2 prints them (nd-lang
+    docs/measurements/initial-command-fails-lane2-2026-12-10.md); the next window is 44B; the start
+    menu row Console brings terminal 1's window to the front, or opens it again with the same screen
+    after it was closed (while another window stays on 44B); GUEST may open it too."""
+    bad = []
+    root = make_root()
+    os.makedirs(os.path.join(root, "SINTRANX"), exist_ok=True)
+    with open(os.path.join(root, "SINTRANX", "initial-commands.txt"), "wb") as f:
+        f.write(b"XYZZY-NONE\r\nSET-ERROR-DEVICE 1\r\nRT XYZ\r\n")
+    boot = b'"XYZZY-NONE"\r\nNO SUCH FILE NAME\r\n\r\nILLEGAL PARAMETER\r\n'
+    proc, sx = start(root, "--user", "SYSTEM", log=os.environ.get("SX_CON_LOG", os.devnull))
+    try:
+        sx.waitfor(1, "@", 10000)
+        _, written = sx.output(1, 0)
+        if not written.startswith(boot):
+            bad.append(f"first window's bytes: {written[:120]!r}")
+        sx.send(1, "who-is-on\r")
+        screen = sx.waitfor(1, "===>", 10000)
+        if "===>      1  SYSTEM" not in screen:
+            bad.append("the first window is not terminal 1:\n" + screen)
+        other = sx.open_terminal()
+        sx.waitfor(other, "@", 10000)
+        _, written = sx.output(other, 0)
+        if boot in written:
+            bad.append("the boot texts are on the second window too")
+        sx.send(other, "who-is-on\r")
+        screen = sx.waitfor(other, "===>", 10000)
+        if "===>     36  SYSTEM" not in screen:  # WHO-IS-ON prints the number in decimal: 44B
+            bad.append("the second window is not terminal 44B:\n" + screen)
+        numbers = sx.terminals()
+        sx.menu_open("Console")
+        if sx.terminals() != numbers:
+            bad.append(f"Console opened another window: {sx.terminals()}")
+        sx.close_terminal(1)
+        sx.menu_open("Console")
+        con = max(sx.terminals())  # the newest window; terminal_list is not in number order
+        _, written = sx.output(con, 0)
+        if con == other or not written.startswith(boot):
+            bad.append(f"console {con} after reopening: {written[:120]!r}")
+        sx.waitfor(con, "@", 10000)
+        sx.send(con, "who-is-on\r")
+        screen = sx.waitfor(con, "===>", 10000)
+        if "===>      1  SYSTEM" not in screen:
+            bad.append("the reopened console is not terminal 1:\n" + screen)
+        sx.quit()
+        if ends(proc) != 0:
+            bad.append(f"exit code {proc.returncode}")
+    finally:
+        proc.kill()
+        proc.wait()
+    proc, sx = start(make_root(), "--user", "GUEST")
+    try:
+        sx.waitfor(1, "@", 10000)
+        sx.close_terminal(1)
+        why = refused(sx.menu_open, "Console")
+        if why is not None:
+            bad.append(f"GUEST: Console refused: {why}")
+        else:
+            con = max(sx.terminals())
+            sx.waitfor(con, "@", 10000)
+            sx.send(con, "who-is-on\r")
+            screen = sx.waitfor(con, "===>", 10000)
+            if "===>      1  GUEST" not in screen:
+                bad.append("GUEST's console is not terminal 1:\n" + screen)
+        sx.quit()
+        ends(proc)
+    finally:
+        proc.kill()
+        proc.wait()
+    for what in bad:
+        print("console_window: " + what)
+    return len(bad)
+
+
 def emulation_tool():
     """terminal_emulation, what a terminal window's Terminal menu does: VT100 sets SINTRAN
     terminal type 6 (DDBTABLES-G06:VTM "DEC VT100 (80 columns)"), which GET-TERMINAL-TYPE
@@ -1033,6 +1109,7 @@ def main():
     failures += desktop_tools()
     failures += desktop_size()
     failures += admin_rows_refused()
+    failures += console_window()
     failures += silent_about_passwords(os.path.dirname(os.path.abspath(sys.argv[2])))
     print("mcp_app: " + ("passed" if failures == 0 else f"{failures} failed"))
     return 1 if failures else 0

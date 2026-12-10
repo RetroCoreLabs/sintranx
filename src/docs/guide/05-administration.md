@@ -51,13 +51,25 @@ SINTRAN III carries out its initial commands (start-up commands) as SYSTEM when 
 sintranx keeps them in the host file `SINTRANX/initial-commands.txt` in the root, beside
 `services/`: one command a line, written as `LIST-INITIAL-COMMANDS` prints them; empty lines are
 skipped; at most 32 lines of under 120 characters. At boot sintranx reads the file, gives the
-list to `LIST-INITIAL-COMMANDS`, and carries out each line in order as SYSTEM, in a session of
-its own whose output is not shown. No file: no initial commands.
+list to `LIST-INITIAL-COMMANDS`, and carries out each line in order as SYSTEM. No file: no
+initial commands.
 
-A line sintranx cannot carry out (today `ENTER-DIRECTORY`, and any command
-that asks a question) is not done; the log names it and says why (BUGS S41), and sintranx goes
-on with the next line. What real SINTRAN does when an initial command fails has not been
-measured. Example, the lane-2 pack's list:
+Each line's text goes to terminal 1, the console (chapter 4, Console), as real SINTRAN prints it
+at boot (measured on lane 2): no echo of the line, no number, and no empty line at the end where
+the same command typed at `@` has one before the prompt. A line that fails prints its error text
+and SINTRAN goes on with the next one, as on lane 2. For example the lines `XYZZY-NONE`,
+`SET-ERROR-DEVICE 1` and `RT XYZ` leave this on the console:
+
+```
+"XYZZY-NONE"
+NO SUCH FILE NAME
+
+ILLEGAL PARAMETER
+```
+
+A line sintranx cannot carry out yet (today `ENTER-DIRECTORY`, a program named as a command, a
+command that asks a question) is not done and prints nothing; the log names it and says why
+(BUGS S41), and sintranx goes on with the next line. Example, the lane-2 pack's list:
 
 ```
 ENTER-DIRECTORY PACK-ONE DISC-75MB-1 0

@@ -116,6 +116,33 @@ SxSession *sx_session_create(SxRunner *r, SxConsole *con, const char *user, uint
  */
 SxSession *sx_session_create_plain(SxRunner *r, SxConsole *con, const char *user, uint32_t login);
 
+/* SINTRAN III's terminal 1, the operator console: the first logical device number of ndmonlib's
+ * terminal list (mon_system_set_terminals; the lane-2 pack's list starts with 1). */
+#define SX_CONSOLE_TERMINAL 1u
+
+/**
+ * @brief Make con terminal 1's console, kept from boot to the end (the app's console window shows
+ *        it). From then on a session made by sx_session_create gets the first free terminal of
+ *        ndmonlib's list other than terminal 1 (44B on the lane-2 list), terminal 1 is only for
+ *        sx_session_create_console, and bytes ndmonlib or an RT program writes on terminal 1
+ *        while no session has it go to con (as on lane 2 they come out on the console with
+ *        nobody logged in there). Call once, before any session is made.
+ * @param r   The runner; NULL does nothing.
+ * @param con The console; it must outlive the runner.
+ */
+void sx_runner_set_console(SxRunner *r, SxConsole *con);
+
+/** @brief The console sx_runner_set_console gave, or NULL. */
+SxConsole *sx_runner_console(const SxRunner *r);
+
+/**
+ * @brief A session on terminal 1 with the runner's console (sx_runner_set_console), logged in as
+ *        user, as sx_session_create otherwise.
+ * @return The session, or NULL: no console was set, terminal 1 has a session already, or as
+ *         sx_session_create.
+ */
+SxSession *sx_session_create_console(SxRunner *r, const char *user, uint32_t login);
+
 /**
  * @brief The session's terminal is at the other end of a network line (net/line.h), not a
  *        window. LOGOUT at @ ends it, programs may not make the window call (MON 175B), and a

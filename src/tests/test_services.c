@@ -17,6 +17,7 @@
 #include <string.h>
 #include <sys/stat.h>
 
+#include "console.h"
 #include "core.h"
 #include "initial_commands.h"
 #include "kernel.h"
@@ -605,7 +606,7 @@ static void test_initial_commands(void)
     size_t done = 99;
     size_t total = 99;
     /* No file: no initial commands, nothing carried out. */
-    CHECK(sx_initial_commands_run(r, &done, &total) == 0 && done == 0 && total == 0);
+    CHECK(sx_initial_commands_run(r, NULL, &done, &total) == 0 && done == 0 && total == 0);
     /* The lane-2 pack's list (LIST-INITIAL-COMMANDS, nd-lang
      * docs/measurements/batch-and-initial-commands-lane2-2026-12-09.md), with CR LF ends. */
     (void)snprintf(path, sizeof path, "%s/SINTRANX", dir);
@@ -618,7 +619,7 @@ static void test_initial_commands(void)
                 "APPEND-BATCH 1 (SYSTEM)LOAD-MODE:BATC SYSTEM-OUTPUT-1\r\n",
                 f) >= 0 &&
           fclose(f) == 0);
-    CHECK(sx_initial_commands_run(r, &done, &total) == 0);
+    CHECK(sx_initial_commands_run(r, NULL, &done, &total) == 0);
     /* ENTER-DIRECTORY and APPEND-BATCH are not built: refused by name (BUGS S41). */
     CHECK(total == 4 && done == 2);
     InitialSeen seen;
@@ -631,14 +632,100 @@ static void test_initial_commands(void)
     /* A line too long for ndmonlib's list: nothing carried out. */
     f = fopen(path, "w");
     CHECK(f != NULL && fprintf(f, "BATCH\n%0*d\n", MON_INITIAL_LEN, 0) > 0 && fclose(f) == 0);
-    CHECK(sx_initial_commands_run(r, &done, &total) == -1 && done == 0);
+    CHECK(sx_initial_commands_run(r, NULL, &done, &total) == -1 && done == 0);
     sx_runner_destroy(r);
     CHECK(sx_core_stop(k) == 0);
     sx_kernel_stop(k);
     (void)nftw(dir, initial_remove, 8, FTW_DEPTH | FTW_PHYS);
 }
 
+/* What real SINTRAN III prints on terminal 1 at boot for initial commands, measured on lane 2
+ * (nd-lang docs/measurements/initial-command-fails-lane2-2026-12-10.md, boot 1 and boot 2): each
+ * line's own text, no echo, no number, without the last CR LF the form typed at @ has before the
+ * prompt; a SET-ERROR-DEVICE that works prints nothing. The texts go to the console given. */
+static void test_initial_commands_console(void)
+{
+    char dir[32] = "/tmp/sxinicXXXXXX";
+    char path[128];
+    char why[512] = "";
+    CHECK(mkdtemp(dir) != NULL);
+    (void)snprintf(path, sizeof path, "%s/USERS.JSON", dir);
+    FILE *f = fopen(path, "w");
+    CHECK(f != NULL &&
+          fputs("{\"users\":[{\"name\":\"SYSTEM\",\"directory_index\":0,\"user_index\":0}]}\n", f) >=
+              0 &&
+          fclose(f) == 0);
+    (void)snprintf(path, sizeof path, "%s/SYSTEM", dir);
+    CHECK(mkdir(path, 0700) == 0);
+    SxKernel *k = sx_kernel_start();
+    CHECK(sx_core_start(k, dir) == 0);
+    SxRunner *r = sx_runner_create(k, dir, why, sizeof why);
+    CHECK(r != NULL);
+    (void)snprintf(path, sizeof path, "%s/SINTRANX", dir);
+    CHECK(mkdir(path, 0700) == 0 || errno == EEXIST);
+    (void)snprintf(path, sizeof path, "%s/%s", dir, SX_INITIAL_COMMANDS_FILE);
+    /* Boot 1's lines that sintranx carries out or refuses as SINTRAN does, in boot 1's order;
+     * BATCH is left out here: the batch process it starts stays in ndmonlib for the next test
+     * (its text is in test_initial_boot_text). */
+    f = fopen(path, "w");
+    CHECK(f != NULL &&
+          fputs("XYZZY-NONE\r\nSET-ERROR-DEVICE 1\r\nRT XYZ\r\n", f) >= 0 &&
+          fclose(f) == 0);
+    SxConsole *con = sx_console_create();
+    CHECK(con != NULL);
+    size_t done = 99;
+    size_t total = 99;
+    CHECK(sx_initial_commands_run(r, con, &done, &total) == 0);
+    CHECK(total == 3 && done == 2); /* RT XYZ is carried out: ndmonlib prints its refusal */
+    char out[512];
+    uint64_t all = 0;
+    const size_t n = sx_console_output_since(con, 0, out, sizeof out - 1, &all);
+    out[n] = '\0';
+    static const char WANT[] = "\"XYZZY-NONE\"\r\nNO SUCH FILE NAME\r\n"
+                               "\r\nILLEGAL PARAMETER\r\n";
+    if (n != sizeof WANT - 1 || memcmp(out, WANT, n) != 0)
+    {
+        printf("    console: %zu bytes:", n);
+        for (size_t i = 0; i < n; i++)
+        {
+            printf(" %02X", (unsigned)(unsigned char)out[i]);
+        }
+        printf("\n");
+    }
+    CHECK(n == sizeof WANT - 1 && memcmp(out, WANT, n) == 0);
+    /* The console is the caller's: the run leaves it to the caller (a window shows it later). */
+    sx_console_destroy(con);
+    sx_runner_destroy(r);
+    CHECK(sx_core_stop(k) == 0);
+    sx_kernel_stop(k);
+    (void)nftw(dir, initial_remove, 8, FTW_DEPTH | FTW_PHYS);
+}
+
+/* The boot form of each text measured on lane 2 (initial-command-fails-lane2-2026-12-10.md table). */
+static void test_initial_boot_text(void)
+{
+    static const struct
+    {
+        const char *typed; /* the line typed at @: its text after the echo, before the @ */
+        const char *boot;  /* the same line as an initial command */
+    } ROWS[] = {
+        {"\"XYZZY-NONE\"\r\nNO SUCH FILE NAME\r\n\r\n", "\"XYZZY-NONE\"\r\nNO SUCH FILE NAME\r\n"},
+        {"\r\nILLEGAL PARAMETER\r\n\r\n", "\r\nILLEGAL PARAMETER\r\n"},
+        {"\r\nUNIT OCCUPIED\r\n", "\r\nUNIT OCCUPIED\r\n"},
+        {"\r\n", ""},
+        {"\r\nBATCH NUMBER =      1\r\n", "\r\nBATCH NUMBER =      1\r\n"},
+    };
+    for (size_t i = 0; i < sizeof ROWS / sizeof ROWS[0]; i++)
+    {
+        const size_t n = sx_initial_commands_boot_text(ROWS[i].typed, strlen(ROWS[i].typed));
+        CHECK(n == strlen(ROWS[i].boot) && memcmp(ROWS[i].typed, ROWS[i].boot, n) == 0);
+    }
+    CHECK(sx_initial_commands_boot_text(NULL, 4) == 0);
+}
+
 const TestCase services_tests[] = {
+    {"initial_boot_text", test_initial_boot_text},
+    {"initial_commands_console", test_initial_commands_console},
     {"service_settings", test_service_settings},
     {"service_record", test_service_record},
     {"service_boot", test_service_boot},

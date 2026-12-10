@@ -197,18 +197,17 @@ Needs: C1 for D4-D6; the rest needs A1.
 - **D12** Terminal output of a sintranx service: do exactly what real SINTRAN does (measured on lane 2)
   and copy each such line to the service's log, marked as a sintranx addition. Repo: sintranx.
   Needs: A1. Lane: SX. from: memory "Owner answers 2026-12-05 evening".
-- **D14** Initial commands that fail, as lane 2 does (nd-lang
-  `docs/measurements/initial-command-fails-lane2-2026-12-10.md`): SINTRAN goes on with the next line after
-  each failure measured (an unknown name, `RT XYZ`, `ENTER-DIRECTORY NOPACK DISC-75MB-1 0`), so sintranx's
-  going on stays. What to change: each line's own text goes to the console before the boot banner, with no
-  echo, no line number and no "initial command N not carried out" text, and without the last CR LF the form
-  typed at `@` has before the prompt. Measured bytes: `XYZZY-NONE` gives `"XYZZY-NONE"` CR LF
-  `NO SUCH FILE NAME` CR LF; `RT XYZ` gives CR LF `ILLEGAL PARAMETER` CR LF; the failing ENTER-DIRECTORY gives
-  CR LF `UNIT OCCUPIED` CR LF; `SET-ERROR-DEVICE 1` gives nothing; `BATCH` gives CR LF
-  `BATCH NUMBER =      1` CR LF.
-  Not measured: the first line failing; a failing line that asks a question; a failing
-  APPEND-BATCH. ENTER-DIRECTORY itself waits for I1. Repo: sintranx, ndmonlib. Needs: -. Lane: SX.
-  from: that measurement (nd-lang 178e1c33); BUGS S41 item 1.
+- **D15** Terminal 1 (the console) where it is not measured or not built. Built 2026-12-10 (owner: a console
+  window that is terminal 1; any user, as on a real machine): terminal 1's screen kept from boot, the first
+  window takes terminal 1 while it is free, start menu row Console, the initial commands' texts on it as lane 2
+  prints them (nd-lang `docs/measurements/initial-command-fails-lane2-2026-12-10.md`). Left: (1) the boot
+  banner after the texts (lane 2: CR LF, ` 09.34.06     16 DECEMBER   1988`, CR LF, ` SINTRAN III - VSX/500 L`,
+  CR LF; one sample, the date line's layout not measured) is not printed; (2) on lane 2 terminal 1 waits for
+  ESCAPE and a log-in after boot, sintranx logs the desktop's user in when the window opens and the session
+  ends when it closes; what terminal 1 shows and does with nobody logged in is not measured; (3) the texts of
+  an initial command sintranx does not carry out (ENTER-DIRECTORY, a program, a question) and of the first
+  line failing, a failing line that asks a question, a failing APPEND-BATCH: not measured. Repo: sintranx,
+  nd-lang (MEAS). Needs: -. Lane: SX. from: owner decision 2026-12-10, the D14 measurement.
 
 ## Phase E - Command parsing at 100% and every SINTRAN command
 
@@ -757,7 +756,7 @@ files. One agent per lane at a time.
 | CMD | D2, D5, D6, D9, D10, D13, E1-E3, E6-E12, E14, I2, I6, K1, N1-N4 | ndmonlib `src/support/mon_command*.c`, `mon_mode.c`, `mon_batch.c`, `mon_binary.c`, `test/commands/` |
 | XMSG | F1-F7, F9, F10, G3-G5, G10, G13, L1, L4, L5, M1-M4 | ndmonlib `mon_xmsg*`, `mon_xrout*`, `src/net`, `src/tadadm`, `src/cosmos`, 200B/512B/513B handlers; sintranx `src/net`, `src/tad`, `src/cosmos` |
 | MON | B4, H1-H8, H10-H12, H14-H16 | ndmonlib `src/handlers` not named in TERM or XMSG, `src/core/mon_calling.c`, the call YAML (both copies), the MON catalogue |
-| SX | A3, A4, B2, D4, D8, D11, D12, D14, E4, E5, G9, H17, I1, I3-I5, J1-J6, K2, K3, L2, N5, N6, O1-O5, O7, O10, O11, O13 | sintranx everything except `src/net`, `src/tad`, `src/cosmos` |
+| SX | A3, A4, B2, D4, D8, D11, D12, D15, E4, E5, G9, H17, I1, I3-I5, J1-J6, K2, K3, L2, N5, N6, O1-O5, O7, O10, O11, O13 | sintranx everything except `src/net`, `src/tad`, `src/cosmos` |
 | MEAS | E13, G11, I7, L6, M5 | nd-lang `docs/measurements/`, `tools/image/` command files, the lane-2 pack copies; edits no code |
 | EMU | H13, K4, P1-P5 | nd100x, nd500x (and RetroCore's ND-500 CPU for P3) |
 | TERMWEB | O6, O8, O9 | RetroTermWeb |
@@ -796,6 +795,7 @@ Todos taken out of the phases above when done, with where the work is. Open work
 - **C4** A whole line sent in one piece reaches a program reading device 0 (ndmonlib 7542a84).
 - **D1** Batch job heading measured; the system title left as D13.
 - **D3** Failing initial commands measured on lane 2; the build is D14.
+- **D14** Failing initial commands print on terminal 1 as lane 2 does; terminal 1 is the console window, its screen kept from boot, any user (owner 2026-12-10). What is not measured or built is D15.
 - **G8** COSMOS client error texts measured on a D100 copy; the build is G13.
 - **H2** 220B DirectOpen by SYSTEM or RT on another user's file (ndmonlib 2d17aec, 7a90165; nd-lang measurements moncall-220b-*).
 - **P2** TPE clock: the test runs with the instruction-counted clock (nd100x eeb9743); hand boots without it stay open in nd100x BUGS I2 (owner's decision).
