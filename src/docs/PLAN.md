@@ -107,9 +107,13 @@ Needs: A1.
 - **B3** The 83 stand-alone :BPUN programs not yet checked: run each on lane 2 and in sintranx, compare,
   and put each difference into nd-lang `docs/not-implemented-stops.md` or a BUGS entry. Repo: sintranx,
   nd-lang (docs). Needs: B1. Lane: MEAS. from: owner's list 2026-12-10.
-- **B4** "Four products": the owner's list of 2026-12-10 names "four products" and no source read says
-  which four. First step: ask the owner what they are; then they become todos here.
-  Repo: -. Needs: -. Lane: -. from: owner's list 2026-12-10.
+- **B4** The four products, installed as on the test root and run on lane 2 with terminal type 103:
+  BG-UI0-EN-C04 misses lane 2's line `Cannot find the BG-PRINTERS file on your user or on user SYSTEM`;
+  WP-PRINT-N09 stops at 200B XROUT XSCRS where lane 2 prints `SPRINT not started.` (the XSCRS part is F3);
+  NOTIS-ID-B06N prints an extra `UE-ERMSG-SW-C:ERR filen saknas ...` line before the information page;
+  DRAW0-B04 now matches. Find each cause and make the screens equal. Repo: ndmonlib. Needs: F3 (for
+  WP-PRINT-N09). Lane: MON. from: nd-lang `docs/measurements/reentrant-subsystem-start-2026-12-09.md`
+  section 9 (on nd-lang origin).
 
 ## Phase C - Terminal input and the line editor, shared in ndmonlib
 
@@ -128,9 +132,11 @@ Needs: A1. Others build on it: D, E, H (device-0 reads), O (terminal emulation).
   bits 13 and 14 for a TDV 2200), lower case kept (terminal word 3 bit 5 and word -22 bit 7); and the
   driver's echo after CTRL-O, -P, -V, -X, -Z. Lane-2 probes, then read 027257-027311. Repo: ndmonlib,
   nd-lang (probes). Needs: C1. Lane: TERM. from: BUGS S65.
-- **C4** P44: a long device-0 line is cut at 72 bytes; measure where lane 2 cuts and copy it.
-  Repo: ndmonlib. Needs: C1. Lane: TERM. from: owner's list 2026-12-10; nd-lang
-  `docs/measurements/moned-keys-lane2-2026-12-09.md` (names "BUGS.md P44", the type-ahead difference).
+- **C4** nd-lang BUGS P44: a line sent in one piece while a program reads device 0 keeps only 72 bytes
+  in sintranx (72 is ndmonlib's terminal input buffer); lane 2 echoed all 110 characters at COS-CONN-TO-E02's
+  `C-T:` (MONED reads each byte as it comes). Copy lane 2. Repo: ndmonlib. Needs: C1. Lane: TERM.
+  from: nd-lang BUGS.md P44 (nd-lang 5ffe949a); `docs/measurements/moned-keys-lane2-2026-12-09.md`
+  section 4.
 - **C5** S26: a typed letter becomes a capital when it is read, not when it is typed (52B bit 0); keys
   reach the console queue on the window thread, where no ndmonlib call may be made. Convert at typing
   time as SINTRAN does (ndmonlib ConsoleIO converts_when_typed). Repo: ndmonlib, sintranx.
@@ -182,9 +188,11 @@ Needs: C1 for D4-D6; the rest needs A1.
 - **D7** ESCAPE into a user escape handler (300B) of an ND-100 program: the open parts of ndmonlib M84;
   M83 (the delayed ESCAPE after 302B ELON); M82 (the end of a program: terminal strategies, user break).
   Repo: ndmonlib. Needs: C1. Lane: TERM. from: ndmonlib M84, M83, M82; owner's list 2026-12-10.
-- **D8** The 104B stop flag polled every 20 ms: the owner's list names it; BUGS S74 says the 20 ms slices
-  were tried and not kept (a key now wakes the wait). Check with the owner whether anything is left; if
-  not, delete this todo. Repo: ndmonlib. Needs: -. Lane: TERM. from: owner's list 2026-12-10; BUGS S74.
+- **D8** The ESCAPE wake of a 104B wait is done (BUGS S74). Left: sintranx's stop flag (a program stopped
+  from outside, not by ESCAPE) is still looked at every 20 ms during a 104B wait, because setting the flag
+  does not wake the console wait. Setting the stop flag must wake the wait. Repo: sintranx (the console
+  wait), ndmonlib if the wait hook needs it. Needs: -. Lane: SX. from: report of the agent that made
+  sintranx baa6e35 (S74), relayed 2026-12-10; the 20 ms look was not read in the code for this plan.
 - **D9** ndmonlib M94: DISABLE- and ENABLE-ESCAPE-FUNCTION, the rest that stops by name; and 321B
   function 8 (lane 2 gave 174B; the worker passes only when the word at 144075B is 2, no store of 2 found
   in S3CP). Repo: ndmonlib. Needs: A1. Lane: CMD. from: ndmonlib M94; not-implemented-stops.md row 8.
@@ -290,8 +298,8 @@ Needs: A1. Others build on it: G, K, L, M.
   with a failing test first; and the not-built functions that stop programs: XFSND (COS-XFTRA-D00,
   -E02), XFDMM (FTP-SERVER-B05, TELNET-CLIEN-B05), XFGET (IDB-XREF), XFCLS of port 0. Repo: ndmonlib.
   Needs: A1. Lane: XMSG. from: ndmonlib M59; not-implemented-stops.md row 7; memory "XMSG complete first".
-- **F3** XROUT XSCRS as a client without parameter 2 (parameter 3 = 1): stops WP-PRINT-N09 (lane 2 prints
-  `NO ROUTINEERROR HANDLER, ERRETURN=000057B`), VISI-SERVER-A04/-A05 and OEC-MAIN-A00 (*VISSERVER).
+- **F3** XROUT XSCRS as a client without parameter 2 (parameter 3 = 1): stops WP-PRINT-N09 (lane 2, installed, prints
+  `SPRINT not started.`), VISI-SERVER-A04/-A05 and OEC-MAIN-A00 (*VISSERVER).
   Repo: ndmonlib. Needs: F2. Lane: XMSG. from: not-implemented-stops.md row 7; nd-lang
   `docs/measurements/reentrant-subsystem-start-2026-12-09.md` section 8; owner's list 2026-12-10.
 - **F4** ndmonlib M85, M86, M69, M70, M89, M68: XFSND to magic number -1 (two answers), XFWRI after a whole
@@ -397,12 +405,8 @@ Needs: A1. Rows that need terminals, XMSG or RT name it.
   from: not-implemented-stops.md row 12; ndmonlib M2.
 - **H7** 323B SegmentOverlay, what still stops (a subsystem's first 323B with another segment; the same
   segment over other areas with a page in both); ndmonlib M45 (only SegmentNo 0 from an ND-100 program).
-  And the programs that part from lane 2 after it: BG-UI0-EN-C04 (the menu line drawn again and again;
-  the BG-PRINTERS line), NOTIS-ID-B06N (an extra line: the information page and
-  `UE-ERMSG-SW-C:ERR filen saknas ...` where lane 2 prints `NO SUCH SEGMENT NAME`), DRAW0-B04 (prints
-  nothing where lane 2 prints `NO SUCH SEGMENT NAME`). Repo: ndmonlib. Needs: N1. Lane: MON.
-  from: not-implemented-stops.md row 13; ndmonlib M45; reentrant-subsystem-start-2026-12-09.md
-  sections 7, 8; owner's list 2026-12-10.
+  The four programs that part from lane 2 after it are B4. Repo: ndmonlib. Needs: N1. Lane: MON.
+  from: not-implemented-stops.md row 13; ndmonlib M45.
 - **H8** 215B GetObjectEntry of a :LINK file (FILE-MANAGER) and ndmonlib M108 (other callers and open
   files). Repo: ndmonlib. Needs: A1. Lane: MON. from: not-implemented-stops.md row 15; ndmonlib M108.
 - **H9** 50B OpenFile with the name read from the terminal: input ended, a control byte other than RETURN
@@ -721,11 +725,11 @@ files. One agent per lane at a time.
 | Lane | Todos | Repository and the area it owns |
 |---|---|---|
 | CI | A1, A2, A5, A6 | ndmonlib build flags and the CI workflows of every repository |
-| TERM | C1-C9, D7, D8, G7, H9 | ndmonlib console and terminal driver, line editor, `mon_console*`, handlers 1B, 3B, 13B, 14B, 21B, 50B, 227B, 230B, 300B-303B, 336B, 503B, 511B |
+| TERM | C1-C9, D7, G7, H9 | ndmonlib console and terminal driver, line editor, `mon_console*`, handlers 1B, 3B, 13B, 14B, 21B, 50B, 227B, 230B, 300B-303B, 336B, 503B, 511B |
 | CMD | D1-D2 (code), D5, D6, D9, D10, E1-E3, E6-E12, E14, I2, I6, K1, N1-N4 | ndmonlib `src/support/mon_command*.c`, `mon_mode.c`, `mon_batch.c`, `mon_binary.c`, `test/commands/` |
 | XMSG | F1-F7, F9, F10, G3-G5, G10, L1, L4, L5, M1-M4 | ndmonlib `mon_xmsg*`, `mon_xrout*`, `src/net`, `src/tadadm`, `src/cosmos`, 200B/512B/513B handlers; sintranx `src/net`, `src/tad`, `src/cosmos` |
-| MON | H1-H8, H10-H12, H14-H16 | ndmonlib `src/handlers` not named in TERM or XMSG, `src/core/mon_calling.c`, the call YAML (both copies), the MON catalogue |
-| SX | A3, A4, B1, B2, D3 (code), D4, D11, D12, E4, E5, G9, H17, I1, I3-I5, J1-J6, K2, K3, L2, N5, N6, O1-O5, O7, O10, O11, O13 | sintranx everything except `src/net`, `src/tad`, `src/cosmos` |
+| MON | B4, H1-H8, H10-H12, H14-H16 | ndmonlib `src/handlers` not named in TERM or XMSG, `src/core/mon_calling.c`, the call YAML (both copies), the MON catalogue |
+| SX | A3, A4, B1, B2, D3 (code), D4, D8, D11, D12, E4, E5, G9, H17, I1, I3-I5, J1-J6, K2, K3, L2, N5, N6, O1-O5, O7, O10, O11, O13 | sintranx everything except `src/net`, `src/tad`, `src/cosmos` |
 | MEAS | B3, D1 and D3 (measurements), E13, G8, G11, I7, L6, M5 | nd-lang `docs/measurements/`, `tools/image/` command files, the lane-2 pack copies; edits no code |
 | EMU | H13, K4, P1-P6 | nd100x, nd500x (and RetroCore's ND-500 CPU for P3) |
 | TERMWEB | O6, O8, O9 | RetroTermWeb |
