@@ -89,10 +89,13 @@ typedef struct
     MonLineEdit own;
     SxSharedKeys shared;
 
-    char history[SX_HISTORY_MAX][SX_EDIT_MAX + 1]; /* history[0] is the oldest */
+    /* history and draft hold copies of MonLineEdit.text, so they are as large as it is: ndmonlib
+     * 13a33bb made text MON_EDIT_CUT + 1 bytes (MONED's cut at index 150), and SX_EDIT_MAX + 1
+     * failed the -Werror=format-truncation build at the snprintf copies in line_editor.c. */
+    char history[SX_HISTORY_MAX][sizeof((MonLineEdit *)0)->text]; /* history[0] is the oldest */
     size_t history_count;
     size_t browse;                 /* history line shown; history_count = the new line */
-    char draft[SX_EDIT_MAX + 1];   /* the new line, kept while browsing the history */
+    char draft[sizeof((MonLineEdit *)0)->text]; /* the new line, kept while browsing the history */
 
     SxCompleteFn complete;
     void *complete_ctx;
