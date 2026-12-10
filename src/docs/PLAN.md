@@ -216,12 +216,16 @@ Needs: C1 for D4-D6; the rest needs A1.
 Goal: the @ prompt parses exactly as S3CP, and each of the 252 commands matches lane 2.
 Needs: C1 (the line editor), A1.
 
-- **E1** Finish the S3CP carve list (main loop, name compare, ILLEGAL COMMAND, errors 341B/342B, MODE,
-  BATCH, APPEND-BATCH, program start) and the comparison harness with its first corpus (command lines and
-  MODE files run on lane 2 and sintranx, compared byte for byte, no allowed differences). Repo: NDInsight
-  (carve), sintranx (harness `tools/bak_compare.py`), nd-lang (corpus runs). Needs: A1. Lane: CMD.
-  from: PLAN 2026-12-09 "SINTRAN command parsing at 100%"; memory "bak 100% decision",
-  "Port S3CP, no hand rules".
+- **E1** The S3CP carve list and the comparison corpus. Done (NDInsight `re/command-processor/`): main
+  loop, name compare, ILLEGAL COMMAND, 341B/342B, MODE, the parser; program start read to the resident
+  calls (NDInsight 6d0992dc). Corpus done in sintranx `src/tests/bak-corpus/` (first..seventh) and nd-lang
+  `tests/bak-corpus/` (mode1, start1, batch1, nd-lang 262e9908; inputs and lane-2 bytes). Still open:
+  carve of APPEND-BATCH `103354` and the batch queue, the batch log-in, resident `021140`, `015435`,
+  `013641`, `013637` and who sets B-174; harness: `tools/bak_compare.py` runs only `src/tests/bak-corpus`
+  in ctest, so the nd-lang corpora need a ctest entry (or copying), batch1 needs a second lane-2 run to
+  see which bytes move with time, and the format has no ESCAPE or wait line. Repo: NDInsight,
+  sintranx, nd-lang. Needs: A1. Lane: CMD. from: PLAN 2026-12-09 "SINTRAN command parsing at 100%";
+  memory "bak 100% decision", "Port S3CP, no hand rules".
 - **E2** The command table as data, lookup and dispatcher ported from S3CP, with the class word: closes
   S3 (a full name that also starts a longer one), S4 (sintranx's own answer texts), S35 (capitals),
   S37 (PROTECTED COMMAND before carrying out). Repo: ndmonlib, sintranx. Needs: E1. Lane: CMD.
