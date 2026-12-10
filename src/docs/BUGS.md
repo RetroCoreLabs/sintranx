@@ -1233,20 +1233,33 @@ ssh_line_drop now also checks the lane-2 output: `qq`, then `@CREATE-FILE LATE:D
 So that a hang fails in minutes: each unit suite has a ctest TIMEOUT of 300 s, and every test without a
 limit of its own gets 600 s (src/CMakeLists.txt).
 
-## S74 - ESCAPE during a MON 104B wait does not break the program (open, 2026-12-10)
+## S74 - ESCAPE during a MON 104B wait does not break the program (fixed, 2026-12-10)
 
 Lane 2 (nd-lang docs/measurements/type-ahead-2026-12-09.md section 2 case f, probe TAH: B, a 104B wait,
 E): WHO-IS-ON RETURN and then ESCAPE typed during the wait gave `USER BREAK AT 6B` and `@` at once, with
-no E, and WHO-IS-ON was never echoed or run. In sintranx the program waits out its whole time and ends
-normally. Test: mcp_app, type_ahead ("ESCAPE behind typed-ahead text did not break"). It stays red until
-this is fixed.
+no E, and WHO-IS-ON was never echoed or run. In sintranx the program waited out its whole time and ended
+normally. Test: mcp_app, type_ahead ("ESCAPE behind typed-ahead text did not break").
 
-Cause, read in the code: ndmonlib's 104B waits with mon_clock_hold_call, which asks the run library for
+Cause, read in the code: ndmonlib's 104B waited with mon_clock_hold_call, which asks the run library for
 ONE wait of the whole time. sintranx runs that wait on the program's thread (mon_wait_time), and the wait
-ends early only when the run's stop flag is set. sintranx sets that flag only in nd100.c poll_break,
-which runs between CPU instruction slices, and no slices run while the program waits. So the ESCAPE is
-seen only after the wait. Tried: 104B waiting in 20 ms slices with mon_clock_hold_call_until and an
-ESCAPE test on each slice, as 267B does for its typed byte. That made type_ahead pass, but four
-ndmonlib mon_handlers checks failed: three expect one wait of the whole time, and one, with no run
-library, waited under 100 ms for 5 basic time units. The cause of that last one is not found. Not
-committed.
+ended early only when the run's stop flag was set. sintranx sets that flag only in nd100.c poll_break,
+which runs between CPU instruction slices, and no slices run while the program waits. So the ESCAPE was
+seen only after the wait.
+
+Fix, the way SINTRAN III does it: its terminal driver looks at every typed byte when it comes in and calls
+ESCAPE for the escape character (MP-P2-TERM-DRIV 054756B), so a waiting program is taken away at once.
+(The ESCAPE routine itself is not in the NPL sources in NDInsight, SINTRAN/NPL-SOURCE and NPL-SOURCE-2,
+so how it takes the program out of the time queue was not read; the lane-2 result above is the
+behaviour copied.) Now a typed key wakes the wait: ndmonlib deb64f9 adds ConsoleIO.wait_for_input_until
+and 104B waits with mon_wait_time_or_typed, which ends at once when a key is typed; the call is made
+again, puts the bytes through the terminal driver (mon_console_poll_user_break), and an ESCAPE ends the
+program with USER BREAK at the MON (the bytes before it thrown away); any other key, and it waits for the
+rest of the time. sintranx gives the hook (run.c io_wait_for_input_until on
+console.c sx_console_wait_keys_until, a condition wait woken by every key). Normal waits keep one wait of
+the whole time. mcp_app passes; ndmonlib test_hold_104B_typed_escape.
+
+The earlier try (20 ms slices through mon_clock_hold_call_until) was not kept. Of its four failing
+ndmonlib checks, three expected one wait of the whole time, which the fix keeps. The fourth (a wait under
+100 ms for 5 basic time units, no run library) could not be made again: that code is gone, and the slice
+path with no run library waited at least its whole time in 30 rounds (ndmonlib
+test_hold_until_whole_time). Its cause stays unknown.

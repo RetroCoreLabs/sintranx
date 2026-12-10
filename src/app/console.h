@@ -294,6 +294,19 @@ size_t sx_console_peek_keys(SxConsole *c, uint16_t *out, size_t max);
 int sx_console_wait_keys(SxConsole *c, size_t seen);
 
 /**
+ * @brief Wait until more than `seen` keys are waiting, or until timeout_ms has passed, without
+ *        taking any. For a program that waits for time (ndmonlib ConsoleIO.wait_for_input_until,
+ *        MON 104B): a key typed during the wait wakes it at once. Not counted in
+ *        sx_console_key_waits: the program is not reading.
+ * @param c          The console.
+ * @param seen       How many waiting keys the caller has already looked at.
+ * @param timeout_ms The longest wait.
+ * @return 1 when more keys are waiting; 0 when the time is up or sx_console_wake was called;
+ *         -1 when the console is closed or c is NULL.
+ */
+int sx_console_wait_keys_until(SxConsole *c, size_t seen, uint32_t timeout_ms);
+
+/**
  * @brief How many times sx_console_wait_keys had to block for want of a key. Each one also
  *        wakes sx_console_wait_change, so a watcher can wait for a reader to be waiting.
  * @param c The console.

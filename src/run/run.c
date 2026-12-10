@@ -172,6 +172,16 @@ static int io_wait_for_new_input(void *ctx)
     return wait_keys(s, s->peek_seen);
 }
 
+/* A wait for time (MON 104B) that a typed key ends at once, on the program's thread: an ESCAPE
+ * typed during the wait then ends the program with USER BREAK straight away, as on SINTRAN III
+ * (sintranx BUGS S74; ndmonlib ConsoleIO.wait_for_input_until). */
+static int io_wait_for_input_until(void *ctx, size_t seen, int64_t timeout_ms)
+{
+    SxSession *s = ctx;
+    const uint32_t ms = (timeout_ms <= 0) ? 0u : (timeout_ms > 0x7FFFFFFF) ? 0x7FFFFFFFu : (uint32_t)timeout_ms;
+    return sx_console_wait_keys_until(s->con, seen, ms);
+}
+
 static bool io_is_typed(void *ctx)
 {
     (void)ctx;
@@ -480,6 +490,7 @@ static SxSession *create(SxRunner *r, SxConsole *con, const char *user, uint32_t
     s->io.discard_typeahead = io_discard_typeahead;
     s->io.peek_waiting = io_peek_waiting;
     s->io.wait_for_new_input = io_wait_for_new_input;
+    s->io.wait_for_input_until = io_wait_for_input_until;
     s->io.is_typed = io_is_typed;
     /* io_read_char gives typed bytes with the even-parity bit, as lane 2's terminal card does
      * (key_as_read). */

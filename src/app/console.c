@@ -766,6 +766,29 @@ int sx_console_wait_keys(SxConsole *c, size_t seen)
     return more;
 }
 
+int sx_console_wait_keys_until(SxConsole *c, size_t seen, uint32_t timeout_ms)
+{
+    if (c == NULL)
+    {
+        return -1;
+    }
+    const uint64_t deadline = SDL_GetTicks() + timeout_ms;
+    SDL_LockMutex(c->lock);
+    const uint64_t wakes = c->wakes;
+    while (c->count <= seen && !c->closed && c->wakes == wakes)
+    {
+        const uint64_t now = SDL_GetTicks();
+        if (now >= deadline)
+        {
+            break;
+        }
+        (void)SDL_WaitConditionTimeout(c->key_ready, c->lock, (Sint32)(deadline - now));
+    }
+    const int rc = (c->count > seen) ? 1 : c->closed ? -1 : 0;
+    SDL_UnlockMutex(c->lock);
+    return rc;
+}
+
 void sx_console_wake(SxConsole *c)
 {
     if (c == NULL)
