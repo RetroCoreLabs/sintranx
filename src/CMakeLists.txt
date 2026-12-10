@@ -362,7 +362,9 @@ target_link_libraries(sintranx_unit_tests PRIVATE sxgfx sxpointer sxvm sxhelp sx
 
 foreach(suite IN LISTS SX_SUITES)
     add_test(NAME unit_${suite} COMMAND sintranx_unit_tests --suite ${suite})
-    set_tests_properties(unit_${suite} PROPERTIES LABELS unit ENVIRONMENT "${SX_TEST_ENV}")
+    # TIMEOUT: a hung suite fails in minutes instead of running into the CI job's limit (unit_ssh hung
+    # 6 hours in CI after 082f139, BUGS S73). Under valgrind (label memcheck) the suites have their own.
+    set_tests_properties(unit_${suite} PROPERTIES LABELS unit ENVIRONMENT "${SX_TEST_ENV}" TIMEOUT 300)
 endforeach()
 
 # SINTRAN III's real command processor code (carved segments 003-S3CP and 041-S3IMED) run on
@@ -573,4 +575,13 @@ foreach(t IN LISTS sx_all_tests)
                      "SX_FORBIDDEN_ROOT=${SX_MAKE_RUN_ROOT_ABS}")
     endif()
     set_property(TEST ${t} APPEND PROPERTY FIXTURES_REQUIRED sx_make_run_root)
+endforeach()
+# Every test without a time limit of its own gets one, so a hang fails in minutes and names the test
+# instead of running into the CI job's 6-hour limit (BUGS S73). This adds a limit and removes nothing.
+get_property(sx_every_test DIRECTORY PROPERTY TESTS)
+foreach(t IN LISTS sx_every_test)
+    get_test_property(${t} TIMEOUT sx_t_limit)
+    if(NOT sx_t_limit)
+        set_tests_properties(${t} PROPERTIES TIMEOUT 600)
+    endif()
 endforeach()

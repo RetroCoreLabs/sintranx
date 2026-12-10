@@ -605,6 +605,32 @@ RtLanguage sx_console_language(SxConsole *c)
     return language;
 }
 
+int sx_console_unread(SxConsole *c, const uint8_t *bytes, size_t len)
+{
+    if (c == NULL || (bytes == NULL && len > 0))
+    {
+        return -1;
+    }
+    SDL_LockMutex(c->lock);
+    if (c->closed || SX_CONSOLE_KEYS - c->count < len)
+    {
+        SDL_UnlockMutex(c->lock);
+        return -1;
+    }
+    for (size_t i = len; i > 0; i--)
+    {
+        c->head = (c->head + SX_CONSOLE_KEYS - 1u) % SX_CONSOLE_KEYS;
+        c->keys[c->head] = bytes[i - 1u];
+        c->count++;
+    }
+    if (len > 0)
+    {
+        SDL_BroadcastCondition(c->key_ready);
+    }
+    SDL_UnlockMutex(c->lock);
+    return 0;
+}
+
 int sx_console_put_key(SxConsole *c, uint16_t key)
 {
     if (c == NULL)

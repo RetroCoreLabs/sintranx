@@ -167,6 +167,19 @@ size_t sx_console_output_since(SxConsole *c, uint64_t from, char *out, size_t ca
 int sx_console_put_key(SxConsole *c, uint16_t key);
 
 /**
+ * @brief Bytes typed earlier and not read, put back IN FRONT of the keys waiting, oldest first:
+ *        the bytes a program's terminal input buffer (ndmonlib) still holds when the program
+ *        ends, which SINTRAN III gives to the next reader, the @ prompt (nd-lang
+ *        docs/measurements/type-ahead-2026-12-09.md).
+ * @param c     The console.
+ * @param bytes The bytes, oldest first.
+ * @param len   How many.
+ * @return 0 when all went in; -1 when c is NULL, the console is closed or there is no room
+ *         for all of them (none go in).
+ */
+int sx_console_unread(SxConsole *c, const uint8_t *bytes, size_t len);
+
+/**
  * @brief Bytes of one key (a function key's sequence): all go in, or none.
  * @param c     The console.
  * @param bytes The bytes.

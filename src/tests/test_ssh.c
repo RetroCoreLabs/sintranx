@@ -626,11 +626,36 @@ static void test_line_drop_drops_typeahead(void)
     CHECK(sx_line_put(l, (const uint8_t *)KEPT, sizeof KEPT - 1) == sizeof KEPT - 1);
     CHECK(take_until(l, woken, '?'));
     CHECK(sx_line_put(l, (const uint8_t *)REST, sizeof REST - 1) == sizeof REST - 1);
-    while (!sx_line_finished(l))
+    char seen[2048];
+    size_t got = 0;
+    for (;;)
     {
-        SDL_WaitSemaphore(woken);
+        const size_t n = sx_line_take(l, seen + got, sizeof seen - 1u - got);
+        got += n;
+        if (n == 0 && sx_line_finished(l))
+        {
+            break;
+        }
+        if (n == 0)
+        {
+            SDL_WaitSemaphore(woken);
+        }
     }
+    seen[got] = '\0';
     sx_line_close(l);
+    /* Lane 2 (SINTRAN III VSX/500 L, probe TECH: prints ?, reads one byte with MON 1, writes it,
+     * ends; QSET-TERMINAL-TYPE,,6 RETURN GET-TERMINAL-TYPE RETURN typed in one go while it read):
+     * "?QQ", then "@SET-TERMINAL-TYPE,,6" and "@GET-TERMINAL-TYPE" - the rest of the line after the
+     * one byte and the line after it ran at the next @ prompts, each echoed when read, not when
+     * typed (nd-lang docs/measurements/type-ahead-2026-12-09.md section 4). */
+    const char *q = strstr(seen, "qq");
+    CHECK(q != NULL);
+    const char *cf = strstr(seen, "@CREATE-FILE LATE:DATA,0");
+    CHECK(cf != NULL && q != NULL && cf > q);
+    /* echoed once, when the @ read it: not when typed during the program */
+    CHECK(strstr(seen, "CREATE-FILE") == cf + 1);
+    CHECK(cf != NULL && strstr(cf + 2, "CREATE-FILE") == NULL);
+    CHECK(cf != NULL && strstr(cf, "@EXIT") != NULL);
     CHECK(stat(made, &st) == 0);
     SDL_DestroySemaphore(woken);
     sys_down(&y);

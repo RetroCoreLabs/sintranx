@@ -1207,3 +1207,46 @@ Found while checking the run suite under valgrind: shell_line in tests/test_run.
 after 10 s; shell_session_commands then read the screen and USERS.JSON before CHANGE-PASSWORD had
 ended (no pbkdf2 in USERS.JSON, 1 of 7 runs). It now waits up to 300 s for the line's end and fails
 loudly after that.
+
+## S73 - unit_ssh hung for 6 hours in CI: bytes typed during a program were lost at its end (fixed 2026-12-10)
+
+Since 082f139 (ndmonlib pin 0c0037b) every CI build job ran into GitHub's 6-hour limit in "Unit tests,
+real run, valgrind", in unit_ssh: ssh_line_drop and ssh_server waited for ever. Since ndmonlib e2a3d8b
+every byte typed while a program runs goes into ndmonlib's terminal input buffer (72 bytes, as SINTRAN
+III). The @ prompt reads sintranx's own console, so the bytes still in that buffer when the program ended
+were never read. ssh_line_drop types `qCREATE-FILE LATE:DATA,0` RETURN `EXIT` RETURN while ECHO:BPUN
+reads one byte: `q` was read, the rest stayed in ndmonlib, and the shell waited for a key that never came.
+
+Lane 2 (SINTRAN III VSX/500 L, ND-100 probe TECH: prints ?, reads one byte with MON 1, writes it, ends),
+with QSET-TERMINAL-TYPE,,6 RETURN GET-TERMINAL-TYPE RETURN typed in one go while it read: `?QQ`, then
+`@SET-TERMINAL-TYPE,,6` and `@GET-TERMINAL-TYPE`. The rest of the line and the next line were kept, ran
+at the next @ prompts, and were each echoed only when the @ read them (nd-lang
+docs/measurements/type-ahead-2026-12-09.md).
+
+Fixed: when a program ends, run.c (typeahead_back_call) takes the bytes left in ndmonlib's buffer
+(mon_console_take_readahead) and puts them back in front of the console's keys (sx_console_unread).
+ndmonlib 7b898b0 (d08439a) hands those bytes over without echoing them, so the @ prompt echoes them once,
+when it reads them. Before that they were echoed twice: once when taken and again at the @.
+ssh_line_drop now also checks the lane-2 output: `qq`, then `@CREATE-FILE LATE:DATA,0` echoed once, then
+`@EXIT`. The check failed (double echo) before the ndmonlib change.
+
+So that a hang fails in minutes: each unit suite has a ctest TIMEOUT of 300 s, and every test without a
+limit of its own gets 600 s (src/CMakeLists.txt).
+
+## S74 - ESCAPE during a MON 104B wait does not break the program (open, 2026-12-10)
+
+Lane 2 (nd-lang docs/measurements/type-ahead-2026-12-09.md section 2 case f, probe TAH: B, a 104B wait,
+E): WHO-IS-ON RETURN and then ESCAPE typed during the wait gave `USER BREAK AT 6B` and `@` at once, with
+no E, and WHO-IS-ON was never echoed or run. In sintranx the program waits out its whole time and ends
+normally. Test: mcp_app, type_ahead ("ESCAPE behind typed-ahead text did not break"). It stays red until
+this is fixed.
+
+Cause, read in the code: ndmonlib's 104B waits with mon_clock_hold_call, which asks the run library for
+ONE wait of the whole time. sintranx runs that wait on the program's thread (mon_wait_time), and the wait
+ends early only when the run's stop flag is set. sintranx sets that flag only in nd100.c poll_break,
+which runs between CPU instruction slices, and no slices run while the program waits. So the ESCAPE is
+seen only after the wait. Tried: 104B waiting in 20 ms slices with mon_clock_hold_call_until and an
+ESCAPE test on each slice, as 267B does for its typed byte. That made type_ahead pass, but four
+ndmonlib mon_handlers checks failed: three expect one wait of the whole time, and one, with no run
+library, waited under 100 ms for 5 basic time units. The cause of that last one is not found. Not
+committed.

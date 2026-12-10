@@ -443,6 +443,70 @@ OK_WORDS = (0o171001, 0o170400 | ord("O"), 0o153002, 0o170400, 0o170400 | ord("K
 STOP_WORDS = (0o153377, 0o153000)
 
 
+# Prints Q, waits 5 seconds (MON 104B, 5 units of type 2, seconds), prints Z, ends: nd-lang's
+# probe TAH (tools/image/nd100-probes/TAH.MAC) with 5 seconds in place of 24B and Q and Z in place of B and E
+# (B is in the command line's echo, so a wait for it would not wait for the program). MON 2B and 104B may
+# come back at P+2 (nd-lang probe MONQV), so a JMP *+1 follows each.
+TAH_WORDS = (0o171001, 0o170400 | ord("Q"), 0o153002, 0o124001,   # 1000: T 1, A 'Q', MON 2B
+             0o044010, 0o153104, 0o124001,                        # 1004: LDA KPAR, MON 104B
+             0o171001, 0o170400 | ord("Z"), 0o153002, 0o124001,   # 1007: T 1, A 'Z', MON 2B
+             0o153000,                                            # 1013: MON 0B
+             0o001015,                                            # 1014 KPAR: the list
+             0o001017, 0o001020,                                  # 1015 PAR: TIME, BASE
+             5, 2)                                                # 1017 TIME, 1020 BASE
+
+
+def type_ahead():
+    """Bytes typed while a program runs (nd-lang docs/measurements/type-ahead-2026-12-09.md, BUGS.md
+    P43). On SINTRAN III VSX/500 L (nd100x, terminal 1 and a telnet terminal): two command lines
+    typed during the wait both ran after the program, in order, and GET-TERMINAL-TYPE gave 6; a line
+    typed during the wait and then ESCAPE gave USER BREAK, and the line was never echoed or run."""
+    bad = []
+
+    def check(ok, what):
+        if not ok:
+            bad.append(what)
+
+    root = make_root()
+    with open(os.path.join(root, "SYSTEM", "TAHW.BPUN"), "wb") as f:
+        f.write(bpun(TAH_WORDS))
+    proc, sx = start(root, "--user", "SYSTEM")
+    try:
+        sx.waitfor(1, "@", 10000)
+        sx.send(1, "TAHW:BPUN\r")
+        sx.waitfor(1, "Q", 10000)
+        sx.send(1, "SET-TERMINAL-TYPE,,6\rGET-TERMINAL-TYPE\r")
+        try:
+            screen = sx.waitfor(1, "TERMINAL NUMBER:", 20000)
+            sx.send(1, "\r")
+            screen = sx.waitfor(1, "TERMINAL TYPE:", 10000)
+            check(re.search(r"TERMINAL TYPE: +6\b", screen) is not None,
+                  "GET-TERMINAL-TYPE after SET-TERMINAL-TYPE,,6 typed ahead:\n" + screen)
+        except SintranxError as e:
+            check(False, "SET-TERMINAL-TYPE,,6 typed during a program: " + str(e) + "\n" + sx.screen(1))
+        sx.waitfor(1, "@", 10000)
+        sx.send(1, "TAHW:BPUN\r")
+        t0 = time.monotonic()
+        while sx.screen(1).count("Q") < 2 and time.monotonic() - t0 < 10:   # this run's Q
+            time.sleep(0.05)
+        sx.send(1, "WHO-IS-ON\r")
+        sx.send(1, "", ["ESCAPE"])
+        try:
+            screen = sx.waitfor(1, "USER BREAK", 10000)
+            time.sleep(1)   # the line, if it were kept, would be echoed at the next @
+            screen = sx.screen(1)
+            after = screen[screen.rindex("TAHW:BPUN"):]
+            check("WHO-IS-ON" not in after, "the line typed before ESCAPE was kept:\n" + screen)
+        except SintranxError as e:
+            check(False, "ESCAPE behind typed-ahead text did not break: " + str(e) + "\n" + sx.screen(1))
+    finally:
+        proc.kill()
+        proc.wait()
+    for what in bad:
+        print("type_ahead: " + what)
+    return len(bad)
+
+
 def silent_about_passwords(folder):
     """Nothing the screens and the network say may tell that a user has no password (owner). Every
     string in the code of the screens, ssh and MCP is looked at; the two exceptions are log lines."""
@@ -956,6 +1020,7 @@ def main():
     finally:
         proc.kill()
         proc.wait()
+    failures += type_ahead()
     failures += login_lock_login()
     failures += logout_asks()
     failures += passwords()

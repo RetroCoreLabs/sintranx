@@ -1027,6 +1027,28 @@ static int xmsg_end_call(void *arg)
     return 0;
 }
 
+/* On the kernel thread, when the program of session s has ended: the bytes typed during the program
+ * that its terminal input buffer still holds (ndmonlib takes every typed byte into it when it comes
+ * in, mon_terminal_input.h) go back in front of the console's keys, so the @ prompt reads them next,
+ * in order, as SINTRAN III's next reader does (nd-lang docs/measurements/type-ahead-2026-12-09.md:
+ * lines typed during a program ran at the next @). They went in with the even-parity bit
+ * (key_as_read), which the shell does not use. A byte the driver echoed when it came in is echoed
+ * again by the shell's line editor: not measured on lane 2 for the @ prompt. */
+static int typeahead_back_call(void *arg)
+{
+    SxSession *s = arg;
+    MonSession *before = mon_session_serve(&s->mon);
+    char ahead[MON_TERM_INPUT_TERMINAL];
+    const size_t n = mon_console_take_readahead(ahead, sizeof ahead);
+    (void)mon_session_serve(before);
+    uint8_t bytes[MON_TERM_INPUT_TERMINAL];
+    for (size_t i = 0; i < n; i++)
+    {
+        bytes[i] = (uint8_t)ahead[i] & 0x7Fu;
+    }
+    return sx_console_unread(s->con, bytes, n);
+}
+
 static int start_and_wait_plain(SxRunner *r, SxSession *s, const char *path, const char *args,
                                  const MonReentrant *reent, char *msg, size_t msgn, const WhoJob *wj)
 {
@@ -1053,6 +1075,7 @@ static int start_and_wait_plain(SxRunner *r, SxSession *s, const char *path, con
     const int rc = (end == SX_END_ENDED) ? 0 : ((end == SX_END_USER_BREAK) ? -2 : -1);
     /* Back to the command processor: XMSG disconnects the program (ndmonlib mon_xmsg.h). */
     (void)sx_kernel_call(r->kernel, xmsg_end_call, s, NULL);
+    (void)sx_kernel_call(r->kernel, typeahead_back_call, s, NULL);
     return rc;
 }
 
