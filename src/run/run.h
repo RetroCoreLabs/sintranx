@@ -291,6 +291,23 @@ int sx_run_program(SxRunner *r, SxSession *s, const char *path, const char *args
 int sx_run_subsystem(SxRunner *r, SxSession *s, const char *args, char *msg, size_t msgn);
 
 /**
+ * @brief After a line that gave MON_COMMAND_BINARY (LOAD-BINARY, PLACE-BINARY, GOTO-USER): the words
+ *        ndmonlib read were written into the session's ND-100 memory on the kernel thread, in the
+ *        same call that carried the line out (nd100.h sx_nd100_session_place).
+ * @param why Gets why the words could not be placed; "" when they were, or there were none.
+ * @param start Gets whether to start, and at (*address).
+ * @return 0; -1 when the last line gave no MON_COMMAND_BINARY or the words were not placed (why).
+ */
+int sx_session_binary(SxSession *s, bool *start, uint16_t *address, char *why, size_t whyn);
+
+/**
+ * @brief Start the session's ND-100 memory at address, as it is (no load): LOAD-BINARY's start and
+ *        GOTO-USER. name (the command) names the program's record. Same answers as sx_run_program.
+ */
+int sx_run_binary(SxRunner *r, SxSession *s, const char *name, uint16_t address, char *msg,
+                  size_t msgn);
+
+/**
  * @brief Run fn on the kernel thread with session s served: ndmonlib's logged-in user, open
  *        files and terminal are s's for the length of the call, so every rights check is made
  *        as s's user. For callers outside run.c, such as the native call layer.

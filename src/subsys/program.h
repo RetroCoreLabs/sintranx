@@ -47,6 +47,10 @@ typedef struct
     bool reentrant;
     unsigned reentrant_segment;
     uint16_t reentrant_start;
+    /* LOAD-BINARY or GOTO-USER (ndmonlib MON_COMMAND_BINARY): path names the command, the ND-100
+     * subsystem starts the terminal's kept memory at binary_start without loading (nd100.h). */
+    bool binary;
+    uint16_t binary_start;
 } SxProgramWhere;
 
 /**

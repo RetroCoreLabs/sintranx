@@ -61,7 +61,9 @@ typedef struct
     bool reentrant;         /* a reentrant subsystem (SxProgramWhere.reentrant): no file */
     unsigned reentrant_segment; /* its segment */
     uint16_t reentrant_start;   /* its start address (P) */
-    char args[1024];        /* the rest of the command line */
+    bool binary;                /* LOAD-BINARY or GOTO-USER (SxProgramWhere.binary): no file */
+    uint16_t binary_start;      /* its start address (P) */
+    char args[1024];       /* the rest of the command line */
     char user[SX_PROC_USER_MAX + 1]; /* the user it runs as */
     uint32_t session;       /* its log-in session (session.h); 0: none */
     volatile int stop;      /* not 0: the program is to end. Any thread sets it: atomic access */

@@ -28,6 +28,24 @@ struct MonSession;
  */
 void sx_nd100_set_note_p(void (*fn)(struct MonSession *m, uint16_t p));
 
+/* ---- A terminal's ND-100 memory (LOAD-BINARY, PLACE-BINARY, GOTO-USER) ----
+ * Every ND-100 program of a session runs on that session's one CPU, whose memory is kept between
+ * commands and programs until the session ends, as lane 2 measured (nd-lang
+ * docs/measurements/load-place-goto-2026-12-10.md section 4). A :PROG or :BPUN file still resets it
+ * when it loads (nd100_run_load); LOAD-BINARY and GOTO-USER start in it as it is
+ * (SxProgramWhere.binary). */
+
+/**
+ * @brief Write words into the session's ND-100 memory, from address on, through page table 1.
+ *        Any thread, while no program of the session runs.
+ * @return 0; -1 with why set (a block past 177777B, the memory in use, no memory).
+ */
+int sx_nd100_session_place(struct MonSession *mon, uint16_t address, const uint16_t *words,
+                           uint32_t count, char *why, size_t whyn);
+
+/** @brief Free the session's ND-100 memory (LOGOUT, the window closed). No program of it runs. */
+void sx_nd100_session_forget(struct MonSession *mon);
+
 /* ---- RT programs (ndmonlib mon_rt.h MonRtHost; plan-xmsg 5b step 5) ----
  * RT <program> hands a program the RT LOADER built to this host. It runs on an ND-100 CPU of its
  * own, on a thread of its own, through sx_program_start like every program (a record in the task

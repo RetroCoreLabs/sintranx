@@ -1290,6 +1290,151 @@ static void test_shell_file_commands(void)
     remove_tree(dir);
 }
 
+/* A :BPUN made as nd-lang docs/measurements/load-place-goto-2026-12-10.md section 1 makes its probe
+ * files: the preamble text, '!', the block's address and word count, the words, the checksum (the
+ * 16-bit sum of the words, or `checksum` when bad) and an action word 0, every word high byte first.
+ * The block's five words print `letter` and end: SAA letter, SAT 1, MON 2B, MON 0B, MON 0B.
+ * start: the preamble's start address after 125001B (six-digit numbers, as the reader takes them);
+ * 0: no preamble. */
+static int write_probe_bpun(const char *path, uint16_t address, char letter, uint16_t start,
+                            bool bad_checksum)
+{
+    const uint16_t words[5] = {(uint16_t)(0170400u | (unsigned char)letter), 0171001u, 0153002u,
+                               0153000u, 0153000u};
+    FILE *f = fopen(path, "wb");
+    if (f == NULL)
+    {
+        return -1;
+    }
+    if (start != 0u)
+    {
+        (void)fprintf(f, "\r\n001000/\r\n000000\r\n125001\r\n%06o\r\n001000", (unsigned)start);
+    }
+    (void)fputc('!', f);
+    uint16_t sum = 0;
+    uint16_t all[10];
+    size_t n = 0;
+    all[n++] = address;
+    all[n++] = 5u;
+    for (size_t i = 0; i < 5u; i++)
+    {
+        all[n++] = words[i];
+        sum = (uint16_t)(sum + words[i]);
+    }
+    all[n++] = bad_checksum ? 1u : sum;
+    all[n++] = 0u;
+    for (size_t i = 0; i < n; i++)
+    {
+        (void)fputc(all[i] >> 8, f);
+        (void)fputc(all[i] & 0377u, f);
+    }
+    return fclose(f);
+}
+
+/* LOAD-BINARY, PLACE-BINARY and GOTO-USER work in the terminal's ND-100 memory, kept between
+ * commands, with lane 2's texts and letters (nd-lang docs/measurements/load-place-goto-2026-12-10.md
+ * sections 2-4; the probe files LBA, LBB, LBC, LBP, LBS of section 1): LOAD-BINARY LBA ran A from
+ * 100B; PLACE-BINARY LBB printed an empty line and started nothing; GOTO-USER 200 ran B; GOTO-USER 100
+ * still ran LBA's A; after LOAD-BINARY LBP (start 300B) and GOTO-USER 100 the empty answer ran from
+ * 100B; LOAD-BINARY LBS (block at 100B, start 300B) ran LBP's P; LOAD-BINARY LBC printed CHECKSUM
+ * ERROR and started nothing, and GOTO-USER 100 then ran its C. After the session ends (LOGOUT) a new
+ * one has no GOTO-USER address of its own, and ndmonlib stops the empty answer by name. */
+static void test_shell_binary_commands(void)
+{
+    char dir[] = "/tmp/sxbinXXXXXX";
+    CHECK(mkdtemp(dir) != NULL);
+    CHECK(write_users(dir) == 0);
+    char path[600];
+    (void)snprintf(path, sizeof path, "%s/SYSTEM", dir);
+    CHECK(mkdir(path, 0755) == 0);
+    static const struct
+    {
+        const char *name;
+        uint16_t address;
+        char letter;
+        uint16_t start;
+        bool bad;
+    } FILES[] = {{"LBA", 0100u, 'A', 0100u, false},
+                 {"LBB", 0200u, 'B', 0200u, false},
+                 {"LBC", 0100u, 'C', 0100u, true},
+                 {"LBP", 0300u, 'P', 0300u, false},
+                 {"LBS", 0100u, 'S', 0300u, false}};
+    for (size_t i = 0; i < sizeof FILES / sizeof FILES[0]; i++)
+    {
+        (void)snprintf(path, sizeof path, "%s/SYSTEM/%s.BPUN", dir, FILES[i].name);
+        CHECK(write_probe_bpun(path, FILES[i].address, FILES[i].letter, FILES[i].start, FILES[i].bad) == 0);
+    }
+    SxKernel *k = sx_kernel_start();
+    CHECK(k != NULL);
+    CHECK(sx_core_start(k, dir) == 0);
+    char why[512] = "";
+    SxRunner *r = sx_runner_create(k, dir, why, sizeof why);
+    CHECK(r != NULL);
+    Procs procs;
+    procs_up(&procs, r);
+    SxConsole *c = sx_console_create();
+    SxSession *s = sx_session_create(r, c, "SYSTEM", 0);
+    CHECK(s != NULL);
+    ShellArgs a = {c, r, s};
+    SDL_Thread *t = SDL_CreateThread(shell_thread, "shell", &a);
+    CHECK(t != NULL);
+
+    static const char *const LINES[] = {"LOAD-BINARY LBA", "PLACE-BINARY LBB", "GOTO-USER 200",
+                                        "GOTO-USER 100",   "LOAD-BINARY LBP",  "GOTO-USER 100",
+                                        "GOTO-USER ,",     "LOAD-BINARY LBS",  "LOAD-BINARY LBC",
+                                        "GOTO-USER 100"};
+    for (size_t i = 0; i < sizeof LINES / sizeof LINES[0]; i++)
+    {
+        shell_line(c, s, LINES[i]);
+    }
+    /* Each program's MON 0B is followed by the command loop's CR LF, as after any program
+     * (test_run_nd100_program). */
+    static const char WANT[] = "@LOAD-BINARY LBA\r\nA\r\n"
+                               "@PLACE-BINARY LBB\r\n\r\n"
+                               "@GOTO-USER 200\r\nB\r\n"
+                               "@GOTO-USER 100\r\nA\r\n"
+                               "@LOAD-BINARY LBP\r\nP\r\n"
+                               "@GOTO-USER 100\r\nA\r\n"
+                               "@GOTO-USER ,\r\nA\r\n"
+                               "@LOAD-BINARY LBS\r\nP\r\n"
+                               "@LOAD-BINARY LBC\r\nCHECKSUM ERROR\r\n"
+                               "@GOTO-USER 100\r\nC\r\n@";
+    char out[2048];
+    const size_t n = sx_console_output_since(c, 0, out, sizeof out - 1, NULL);
+    out[n] = '\0';
+    CHECK(strcmp(out, WANT) == 0);
+    if (strcmp(out, WANT) != 0)
+    {
+        printf("bytes:\n%s\n", out);
+    }
+    sx_console_close(c);
+    SDL_WaitThread(t, NULL);
+    sx_session_destroy(r, s); /* LOGOUT: the session and its ND-100 memory end */
+    sx_console_destroy(c);
+
+    /* A new log-in on a new session: no GOTO-USER address of this log-in (ndmonlib stops the
+     * empty answer by name; lane 2's memory after a new log-in was not what the user left). */
+    c = sx_console_create();
+    s = sx_session_create(r, c, "SYSTEM", 0);
+    CHECK(s != NULL);
+    a = (ShellArgs){c, r, s};
+    t = SDL_CreateThread(shell_thread, "shell", &a);
+    CHECK(t != NULL);
+    shell_line(c, s, "GOTO-USER ,");
+    char text[SX_CONSOLE_ROWS * (SX_CONSOLE_COLS + 1) + 1];
+    CHECK(strstr(screen_text(c, text, sizeof text), "GOTO-USER: not done:") != NULL);
+    sx_console_close(c);
+    SDL_WaitThread(t, NULL);
+    sx_session_destroy(r, s);
+    sx_console_destroy(c);
+
+    sx_runner_destroy(r);
+    procs_check_and_free(&procs, 8); /* the eight starts above */
+    CHECK(sx_core_stop(k) == 0);
+    sx_kernel_stop(k);
+    remove_tree(dir);
+}
+
 /* The root's USERS.JSON as text, into buf; "" when it cannot be read. */
 static const char *users_text(const char *dir, char *buf, size_t n)
 {
@@ -3221,6 +3366,7 @@ const TestCase run_tests[] = {
     {"shell_user_commands", test_shell_user_commands},
     {"run_nd500_program", test_run_nd500_program},
     {"run_nd100_program", test_run_nd100_program},
+    {"shell_binary_commands", test_shell_binary_commands},
     {"reentrant_subsystem", test_reentrant_subsystem},
     {"session_users", test_session_users},
     {"reaper", test_reaper},

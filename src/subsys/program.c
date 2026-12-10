@@ -182,7 +182,8 @@ static Running *new_running(SxSubsystems *ss, const SxProgramWhere *where, const
 {
     /* A reentrant subsystem has no file to claim: its segment holds ND-100 pages (ndmonlib
      * mon_nd100_reentrant_enter), so the ND-100 subsystem runs it. */
-    const int entry = where->reentrant ? entry_for_machine(ss, SX_MACHINE_ND100) : entry_for(ss, path);
+    const int entry = (where->reentrant || where->binary) ? entry_for_machine(ss, SX_MACHINE_ND100)
+                                                          : entry_for(ss, path);
     if (entry < 0)
     {
         (void)snprintf(why, whyn, "%s: not a program", path);
@@ -210,6 +211,8 @@ static Running *new_running(SxSubsystems *ss, const SxProgramWhere *where, const
     r->p.reentrant = where->reentrant;
     r->p.reentrant_segment = where->reentrant_segment;
     r->p.reentrant_start = where->reentrant_start;
+    r->p.binary = where->binary;
+    r->p.binary_start = where->binary_start;
     r->ss = ss;
     r->where = *where;
     r->entry = (size_t)entry;

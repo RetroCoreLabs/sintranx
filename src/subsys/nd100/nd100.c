@@ -65,6 +65,8 @@ typedef struct
     bool reentrant;             /* a reentrant subsystem: path is its name */
     unsigned reentrant_segment;
     uint16_t reentrant_start;
+    bool binary;                /* LOAD-BINARY or GOTO-USER: start at binary_start, no load */
+    uint16_t binary_start;
     Nd100Loaded loaded;
     Nd100LoadResult result;
     char why[512];
@@ -76,9 +78,28 @@ static int load_call(void *arg)
     MonSession *before = mon_session_serve(j->mon);
     Nd100Cpu *cpu_before = cpu_bind(j->cpu);
     nd100x_ndmon_set_command_text(j->args);
-    j->result = j->reentrant ? nd100_run_load_reentrant(j->path, j->reentrant_segment, j->reentrant_start,
-                                                        &j->loaded, j->why, sizeof j->why)
-                             : nd100_run_load(j->path, false, &j->loaded, j->why, sizeof j->why);
+    if (j->binary)
+    {
+        /* LOAD-BINARY or GOTO-USER: no load and no reset. The terminal's memory stays as the
+         * commands and programs before left it (nd-lang docs/measurements/load-place-goto-2026-12-10.md
+         * section 4); only P is set. The other registers stay as the last run left them: what
+         * S3CP gives them at 070555B -> 014220B was not measured. mon_program_load (through
+         * nd100x_ndmon_program_loaded) is S3CP 014217B, every program start: it writes 144330B,
+         * GOTO-USER's default. No file is named: GOTO-USER has none. */
+        j->result = nd100_run_start_at(j->binary_start, j->why, sizeof j->why);
+        if (j->result == ND100_LOAD_ARMED)
+        {
+            nd100x_ndmon_program_loaded(NULL, j->binary_start);
+            j->loaded.start = j->binary_start;
+        }
+    }
+    else
+    {
+        j->result = j->reentrant
+                        ? nd100_run_load_reentrant(j->path, j->reentrant_segment, j->reentrant_start,
+                                                   &j->loaded, j->why, sizeof j->why)
+                        : nd100_run_load(j->path, false, &j->loaded, j->why, sizeof j->why);
+    }
     (void)cpu_bind(cpu_before);
     (void)mon_session_serve(before);
     return 0;
@@ -163,6 +184,21 @@ typedef struct
     Nd100RunResult result;
 } Run100;
 
+/* A terminal session's ND-100 memory (the section at the end of the ND-100 subsystem below). */
+typedef struct Kept
+{
+    struct MonSession *mon; /* whose */
+    Nd100Cpu *cpu;          /* the CPU and its memory */
+    bool busy;              /* a program runs on it, or words are being placed */
+    struct Kept *next;
+} Kept;
+
+static SDL_Mutex *s_kept_lock; /* made by nd100_bring_up; guards s_kept and each Kept.busy */
+static Kept *s_kept;
+
+static Kept *kept_take(struct MonSession *mon, char *why, size_t whyn);
+static void kept_give(Kept *k);
+
 static SxClaim nd100_claims(void *state, const char *path)
 {
     (void)state;
@@ -181,12 +217,29 @@ static void *nd100_bring_up(SxKernel *k, char *why, size_t whyn)
     (void)k;
     Nd100MachineSettings ms;
     nd100_run_machine_defaults(&ms); /* the machine of `nd100x --shell` */
+    if (s_kept_lock == NULL)
+    {
+        s_kept_lock = SDL_CreateMutex(); /* the terminals' memories (kept_take) */
+        if (s_kept_lock == NULL)
+        {
+            (void)snprintf(why, whyn, "no lock for the terminals' ND-100 memories: %s", SDL_GetError());
+            return NULL;
+        }
+    }
     return (nd100_run_machine_start(&ms, why, whyn) == 0) ? &up : NULL;
 }
 
 static void nd100_take_down(void *state)
 {
     (void)state;
+    /* memories of sessions not ended before the subsystem goes */
+    while (s_kept != NULL)
+    {
+        Kept *k = s_kept;
+        s_kept = k->next;
+        cpu_free(k->cpu);
+        SDL_free(k);
+    }
     nd100_run_machine_stop();
 }
 
@@ -237,6 +290,8 @@ static bool load_program(Run100 *m, const SxProgram *p, char *msg, size_t msgn)
     job->reentrant = p->reentrant;
     job->reentrant_segment = p->reentrant_segment;
     job->reentrant_start = p->reentrant_start;
+    job->binary = p->binary;
+    job->binary_start = p->binary_start;
     if (sx_kernel_call(p->kernel, load_call, job, NULL) != 0)
     {
         (void)snprintf(msg, msgn, "the kernel thread is stopping");
@@ -288,15 +343,157 @@ static SxProgramEnd run_nd100(void *state, SxProgram *p, char *msg, size_t msgn)
         (void)snprintf(msg, msgn, "no memory for an ND-100 CPU");
         return SX_END_NOT_LOADED;
     }
-    m->cpu = cpu_new(msg, msgn);
+    /* A program of a terminal session runs in that terminal's ND-100 memory, kept between commands
+     * and programs (kept_take); one without a session gets a CPU for this run only. */
+    Kept *kept = NULL;
+    if (p->mon != NULL)
+    {
+        kept = kept_take(p->mon, msg, msgn);
+        m->cpu = (kept != NULL) ? kept->cpu : NULL;
+    }
+    else
+    {
+        m->cpu = cpu_new(msg, msgn);
+    }
     SxProgramEnd end = SX_END_NOT_LOADED;
     if (m->cpu != NULL && load_program(m, p, msg, msgn))
     {
         end = execute(m, p, msg, msgn);
     }
-    cpu_free(m->cpu);
+    if (kept != NULL)
+    {
+        kept_give(kept);
+    }
+    else if (p->mon == NULL)
+    {
+        cpu_free(m->cpu);
+    }
     SDL_free(m);
     return end;
+}
+
+/* ---- The terminal's ND-100 memory (nd100.h sx_nd100_session_place) --------------------------
+ * nd-lang docs/measurements/load-place-goto-2026-12-10.md section 4, lane 2: the memory a terminal's
+ * background programs run in is kept between commands (after LOAD-BINARY LBP, GOTO-USER 100 still ran
+ * LBA's words; LOAD-BINARY LBS ran LBP's words), and after LOGOUT and a new log-in it is not what the
+ * user left. Here each session that has run an ND-100 program, or placed words, owns one CPU with its
+ * memory until the session ends (sx_nd100_session_forget, at LOGOUT or when the window closes). */
+
+/* A new terminal memory (nd100_run_load_empty): memory 0 and page tables 1 and 2 as a :BPUN gets
+ * them, so the words of a :BPUN block land at their own addresses. What a terminal's memory holds
+ * before the first program of a log-in was not measured (lane 2 always had one run before: section 3
+ * of the measurement). */
+static Nd100Cpu *kept_new_cpu(char *why, size_t whyn)
+{
+    Nd100Cpu *cpu = cpu_new(why, whyn);
+    if (cpu == NULL)
+    {
+        return NULL;
+    }
+    Nd100Cpu *before = cpu_bind(cpu);
+    const Nd100LoadResult lr = nd100_run_load_empty(why, whyn);
+    (void)cpu_bind(before);
+    if (lr == ND100_LOAD_FAILED)
+    {
+        cpu_free(cpu);
+        return NULL;
+    }
+    return cpu;
+}
+
+static Kept *kept_take(struct MonSession *mon, char *why, size_t whyn)
+{
+    SDL_LockMutex(s_kept_lock);
+    Kept *k = s_kept;
+    while (k != NULL && k->mon != mon)
+    {
+        k = k->next;
+    }
+    if (k != NULL && k->busy)
+    {
+        SDL_UnlockMutex(s_kept_lock);
+        (void)snprintf(why, whyn, "the terminal's ND-100 memory is in use by another program");
+        return NULL;
+    }
+    if (k == NULL)
+    {
+        k = SDL_calloc(1, sizeof *k);
+        if (k == NULL)
+        {
+            SDL_UnlockMutex(s_kept_lock);
+            (void)snprintf(why, whyn, "no memory for the terminal's ND-100 CPU");
+            return NULL;
+        }
+        k->cpu = kept_new_cpu(why, whyn);
+        if (k->cpu == NULL)
+        {
+            SDL_UnlockMutex(s_kept_lock);
+            SDL_free(k);
+            return NULL;
+        }
+        k->mon = mon;
+        k->next = s_kept;
+        s_kept = k;
+    }
+    k->busy = true;
+    SDL_UnlockMutex(s_kept_lock);
+    return k;
+}
+
+static void kept_give(Kept *k)
+{
+    SDL_LockMutex(s_kept_lock);
+    k->busy = false;
+    SDL_UnlockMutex(s_kept_lock);
+}
+
+int sx_nd100_session_place(struct MonSession *mon, uint16_t address, const uint16_t *words,
+                           uint32_t count, char *why, size_t whyn)
+{
+    if (mon == NULL || (words == NULL && count != 0u))
+    {
+        (void)snprintf(why, whyn, "no session or no words");
+        return -1;
+    }
+    Kept *k = kept_take(mon, why, whyn);
+    if (k == NULL)
+    {
+        return -1;
+    }
+    /* nd100_run_place: through page table 1, as LODX (002406B) writes the block; a block past
+     * 177777B is refused there (S3CP's CHKAD 015435B answer for one was not measured) */
+    Nd100Cpu *before = cpu_bind(k->cpu);
+    const int rc = nd100_run_place(address, words, count, why, whyn);
+    (void)cpu_bind(before);
+    kept_give(k);
+    return rc;
+}
+
+void sx_nd100_session_forget(struct MonSession *mon)
+{
+    if (s_kept_lock == NULL)
+    {
+        return;
+    }
+    SDL_LockMutex(s_kept_lock);
+    Kept *gone = NULL;
+    for (Kept **at = &s_kept; *at != NULL; at = &(*at)->next)
+    {
+        if ((*at)->mon == mon)
+        {
+            gone = *at;
+            *at = gone->next;
+            break;
+        }
+    }
+    SDL_UnlockMutex(s_kept_lock);
+    if (gone != NULL)
+    {
+        /* the session's programs have ended before its end (run.h sx_session_destroy), so nothing
+         * runs on it */
+        cpu_free(gone->cpu);
+        SDL_free(gone);
+    }
 }
 
 static const SxSubsystem SUBSYSTEM = {.name = "ND-100",

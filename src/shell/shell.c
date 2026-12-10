@@ -255,6 +255,10 @@ static void command_word(const char *line, char *word, size_t size)
     word[n] = '\0';
 }
 
+#define PROGRAM_MSG_MAX 8192 /* a program's stop or dump text */
+static void program_said(SxConsole *con, SxRunner *runner, SxSession *session, int ran, bool end_crlf,
+                         const char *msg);
+
 /* Run the program the word names, if there is one. Returns false when there is none. */
 static bool run_program(SxConsole *con, SxRunner *runner, SxSession *session, const char *word,
                         const char *line)
@@ -267,7 +271,7 @@ static bool run_program(SxConsole *con, SxRunner *runner, SxSession *session, co
     char path[1024];
     const char *args = "";
     char why[512];
-    static _Thread_local char msg[8192];
+    static _Thread_local char msg[PROGRAM_MSG_MAX];
     /* SINTRAN III's own lookup (ndmonlib): the user's files, then SYSTEM's; no type is :PROG.
      * A refusal (NO SUCH FILE NAME, AMBIGUOUS FILE NAME) is printed by ndmonlib. */
     const int found = sx_session_program(runner, session, line, path, sizeof path, &args, why,
@@ -284,7 +288,16 @@ static bool run_program(SxConsole *con, SxRunner *runner, SxSession *session, co
     }
     const int ran = (found == 2) ? sx_run_subsystem(runner, session, args, msg, sizeof msg)
                                  : sx_run_program(runner, session, path, args, msg, sizeof msg);
-    if (ran == 0 && found == 1)
+    program_said(con, runner, session, ran, found == 1, msg);
+    return true;
+}
+
+/* What the shell prints after a program's run: ran is sx_run_program's answer, msg its text;
+ * end_crlf: CR LF after the program's own end (below). */
+static void program_said(SxConsole *con, SxRunner *runner, SxSession *session, int ran, bool end_crlf,
+                         const char *msg)
+{
+    if (ran == 0 && end_crlf)
     {
         /* After the program's MON 0B, SINTRAN III's command loop prints CR LF (S3IMED CRLF
          * 026750: 2B of 215B and 012B at P=027011B) and then the @: lane-2 MON trace after EXIT at
@@ -301,13 +314,12 @@ static bool run_program(SxConsole *con, SxRunner *runner, SxSession *session, co
     {
         /* The run libraries' stop and dump texts end lines with LF alone (made for a host log);
          * on the terminal each line ends CR LF (BUGS S46). */
-        static _Thread_local char lines[2u * sizeof msg];
+        static _Thread_local char lines[2u * PROGRAM_MSG_MAX];
         (void)sx_text_lines(msg, lines, sizeof lines);
         say(con, runner, session, "\r\n");
         say(con, runner, session, lines);
         say(con, runner, session, "\r\n");
     }
-    return true;
 }
 
 /* Reads the answer to a question a command asks: printable keys are echoed (not when secret: a
@@ -668,15 +680,29 @@ static bool run_line(SxConsole *con, SxRunner *runner, SxSession *session, const
         return false;
     case MON_COMMAND_BINARY:
         /* LOAD-BINARY, PLACE-BINARY, GOTO-USER: ndmonlib has read the file, printed SINTRAN III's
-         * texts and says which words go where and where to start (mon_command_binary). On lane 2
-         * they work in the terminal's one background memory, kept between commands (nd-lang
-         * docs/measurements/load-place-goto-2026-12-10.md); sintranx gives each run a fresh CPU,
-         * so there is nowhere to put the words yet. */
-        (void)snprintf(msg, sizeof msg,
-                       "%s: not done: the terminal's ND-100 memory kept between commands is not "
-                       "built in sintranx\r\n",
-                       name);
-        break;
+         * texts and says which words go where and where to start (mon_command_binary). The words
+         * are in the terminal's ND-100 memory already (run.c binary_take, in the same kernel
+         * call); kept between commands, as on lane 2 (nd-lang
+         * docs/measurements/load-place-goto-2026-12-10.md section 4). A start runs that memory
+         * as it is, from the address, like any program of the terminal. */
+        {
+            bool start = false;
+            uint16_t address = 0;
+            char why[300];
+            if (sx_session_binary(session, &start, &address, why, sizeof why) != 0)
+            {
+                (void)snprintf(msg, sizeof msg, "%s: not done: %s\r\n", name, why);
+                break;
+            }
+            if (!start)
+            {
+                return false; /* PLACE-BINARY, or a CHECKSUM ERROR: placed, not started */
+            }
+            static _Thread_local char run_msg[PROGRAM_MSG_MAX];
+            const int ran = sx_run_binary(runner, session, name, address, run_msg, sizeof run_msg);
+            program_said(con, runner, session, ran, true, run_msg);
+            return false;
+        }
     default:
         (void)snprintf(msg, sizeof msg, "%s: not done: ndmonlib answered %d\r\n", name, rc);
         break;

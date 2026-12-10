@@ -78,6 +78,15 @@ struct SxSession
     /* The reentrant subsystem the last sx_session_program found (it returned 2): written on the
      * kernel thread in program_call, read by the same terminal's thread after that call. */
     MonReentrant found;
+
+    /* The last line's MON_COMMAND_BINARY (sx_session_binary): written on the kernel thread in
+     * line_call, read by the same terminal's thread after that call. binary_run: the program being
+     * started is that start (sx_run_binary), read by start_and_wait_plain on the same thread. */
+    bool binary_done;          /* the last line gave MON_COMMAND_BINARY */
+    bool binary_go;            /* start at binary_start */
+    uint16_t binary_start;
+    char binary_why[300];      /* the words were not placed: why */
+    bool binary_run;
 };
 
 struct SxRunner
@@ -565,6 +574,9 @@ void sx_session_destroy(SxRunner *r, SxSession *s)
         (void)sx_kernel_call(r->kernel, session_end_call, s, NULL);
         sx_login_give(sx_procs_logins(r->procs), s->login);
     }
+    /* Its ND-100 memory goes with it: after LOGOUT and a new log-in lane 2 did not have what the
+     * user left (nd-lang docs/measurements/load-place-goto-2026-12-10.md section 4). */
+    sx_nd100_session_forget(&s->mon);
     SDL_DestroyMutex(s->result_lock);
     SDL_free(s);
 }
@@ -1004,12 +1016,13 @@ static int start_and_wait(SxRunner *r, SxSession *s, const char *path, const cha
     {
         return start_and_wait_plain(r, s, path, args, reent, msg, msgn, &j);
     }
-    const SxSubsystem *sub = (reent != NULL) ? NULL : sx_subsystems_for(r->subsystems, path, NULL);
+    const bool nd100_own = (reent != NULL) || s->binary_run; /* no file: the ND-100 subsystem */
+    const SxSubsystem *sub = nd100_own ? NULL : sx_subsystems_for(r->subsystems, path, NULL);
     MonLogJob lj = {.r = r,
                     .s = s,
                     .path = path,
                     .args = args,
-                    .machine = (reent != NULL) ? "ND-100" : ((sub != NULL) ? sub->name : "unknown"),
+                    .machine = nd100_own ? "ND-100" : ((sub != NULL) ? sub->name : "unknown"),
                     .terminal = j.terminal};
     int opened = -1;
     if (sx_kernel_call(r->kernel, mon_log_open_call, &lj, &opened) != 0 || opened != 0)
@@ -1076,7 +1089,9 @@ static int start_and_wait_plain(SxRunner *r, SxSession *s, const char *path, con
                                   .host = s,
                                   .reentrant = (reent != NULL),
                                   .reentrant_segment = (reent != NULL) ? reent->segment : 0u,
-                                  .reentrant_start = (reent != NULL) ? (uint16_t)reent->start : 0u};
+                                  .reentrant_start = (reent != NULL) ? (uint16_t)reent->start : 0u,
+                                  .binary = s->binary_run,
+                                  .binary_start = s->binary_start};
     const uint32_t number = sx_program_start(r->subsystems, &where, path, args, msg, msgn);
     if (number == 0)
     {
@@ -1225,6 +1240,55 @@ typedef struct
     MonCommandStep *step;
 } LineJob;
 
+/* On the kernel thread, in the call that carried out LOAD-BINARY, PLACE-BINARY or GOTO-USER: the
+ * words go into the session's ND-100 memory and the start is noted, before another terminal's
+ * command can change ndmonlib's MonBinary (it is valid until the next command). */
+static void binary_take(SxSession *s)
+{
+    const MonBinary *b = mon_command_binary();
+    s->binary_done = true;
+    s->binary_go = false;
+    s->binary_why[0] = '\0';
+    if (b == NULL)
+    {
+        return; /* nothing to place or start */
+    }
+    if (b->place && sx_nd100_session_place(&s->mon, b->address, b->words, b->count, s->binary_why,
+                                           sizeof s->binary_why) != 0)
+    {
+        return;
+    }
+    s->binary_go = b->start;
+    s->binary_start = b->start_address;
+}
+
+int sx_session_binary(SxSession *s, bool *start, uint16_t *address, char *why, size_t whyn)
+{
+    if (s == NULL || !s->binary_done)
+    {
+        (void)snprintf(why, whyn, "the last line gave no binary work");
+        return -1;
+    }
+    (void)snprintf(why, whyn, "%s", s->binary_why);
+    *start = s->binary_go;
+    *address = s->binary_start;
+    return (s->binary_why[0] != '\0') ? -1 : 0;
+}
+
+int sx_run_binary(SxRunner *r, SxSession *s, const char *name, uint16_t address, char *msg,
+                  size_t msgn)
+{
+    if (s == NULL)
+    {
+        return -1;
+    }
+    s->binary_run = true;
+    s->binary_start = address;
+    const int rc = run_one(r, s, name, "", NULL, msg, msgn);
+    s->binary_run = false;
+    return rc;
+}
+
 /* A password check runs here too: ndmonlib's records are the kernel thread's, and the check is
  * one step of the same command (mon_command_line.h). */
 static int line_call(void *arg)
@@ -1250,6 +1314,11 @@ static int line_call(void *arg)
     {
         mon_command_password_work(j->step->job);
         rc = mon_command_answer(NULL, j->step);
+    }
+    j->s->binary_done = false;
+    if (rc == MON_COMMAND_BINARY)
+    {
+        binary_take(j->s);
     }
     (void)mon_session_serve(before);
     return rc;
