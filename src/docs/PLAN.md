@@ -693,9 +693,11 @@ Needs: -.
   starts again instead of going on; also RetroCore), P33 (the 1987 words: since 2026-12-10 NCPLC, WHOLE, RHOLE, FE9F and FE77 stop by name in nd500x a26699c and RetroCore 612e037b4; not built, as no manual gives the third operand, FE9F or FE77; open until the owner decides; PLCCN still two operands). Repo: nd500x, RetroCore.
   Needs: -. Lane: EMU. from: nd-lang BUGS P7, P18, P33 (P30 fixed:
   nd500x be8208e removed the dead code).
-- **P4** nd500x H18, H19, B10: reads SINTRAN traps go through under nd500x; output to a logical device
-  other than the terminal printed on the console; two file calls that differ from SINTRAN. Repo: nd500x,
-  ndmonlib. Needs: -. Lane: EMU. from: nd-lang BUGS H18, H19, B10.
+- **P4** nd-lang H18, the one part left: PLANC-500 G compiling DCL31 under SINTRAN III on lane 2 waits in 120B
+  WriteToFile (ESCAPE: N500 USER BREAK at 1 411545B, measured again 2026-12-10) where nd500x ends the compiler after
+  the same 8 warnings; which one a real machine does is not known. Read the wait on the nd100x side first. (H19 closed
+  by ndmonlib e9571ec, ccb4122; B10 part 2 checked closed; the rest of H18 fixed or the same on both lanes.)
+  Repo: nd100x, ndmonlib. Needs: -. Lane: EMU. from: nd-lang BUGS H18.
 - **P5** nd500x's instruction test file and RetroCore's generator have drifted (one source, regenerable); waits
   for the owner's decision. The radix part is in nd500x 40bb85d; left of it: one NDIX init file (nd-lang TODO.md A7).
   Repo: nd500x. Needs: -. Lane: EMU. from: nd-lang TODO.md A7, E5.
