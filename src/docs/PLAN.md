@@ -416,11 +416,13 @@ Needs: A1. Rows that need terminals, XMSG or RT name it.
   274B with a directory part (DOC-IN-S5-C05 stops at 237B on a name with a directory part).
   Repo: ndmonlib. Needs: A1. Lane: MON. from: not-implemented-stops.md "Next", row 20; owner's list 2026-12-10;
   ndmonlib M113.
-- **H3** MON 60B, 347B, 315B with no ND-100 form (8 + 5 + 2 programs); 60B is the ND-500 link (see Q1); 347B
+- [_] **H3** MON 60B, 347B, 315B with no ND-100 form (8 + 5 + 2 programs); 60B is the ND-500 link (see Q1); 347B
   has no contract in the manual, the NPL sources or the carve (ndmonlib M104). 217B, 67B and 325B are built
   (see Finished); their 7 programs are to be run again once sintranx's ndmonlib pin is past 0c08413.
   Repo: ndmonlib (YAML calling.nd100 in both copies). Needs: A1. Lane: MON.
   from: not-implemented-stops.md rows 5, 9, 17; ndmonlib M104, M115.
+  Done: the ND-100 forms of 217B, 67B and 325B, measured with nd-lang probe MONLA (ndmonlib 293b162, 7e2210d,
+  0c08413; NDInsight f3fa46d, 12af728, 1bc82d4; nd-lang 4aa3cc0, a8d4b43); unmeasured cases stop by name (M115).
 - **H4** 343B function 2B index 22B (a live count; 5 S3-CONFIG programs) and ndmonlib M67 (343B on the
   ND-100 only reads subindex 0 by SYSTEM); S48 follow-up so S3-CONFIG gets back on the screenshots page.
   Repo: ndmonlib. Needs: A1. Lane: MON. from: not-implemented-stops.md row 10; ndmonlib M67; BUGS S48.
@@ -802,4 +804,3 @@ Todos taken out of the phases above when done, with where the work is. Open work
 - **H2** 220B DirectOpen by SYSTEM or RT on another user's file (ndmonlib 2d17aec, 7a90165; nd-lang measurements moncall-220b-*).
 - **P2** TPE clock: the test runs with the instruction-counted clock (nd100x eeb9743); hand boots without it stay open in nd100x BUGS I2 (owner's decision).
 - **P6** nd500x inside nd100x built with its MON libraries.
-- **H3, part** The ND-100 forms of 217B, 67B and 325B, measured on lane 2 with nd-lang probe MONLA (ndmonlib 293b162, 7e2210d, 0c08413; NDInsight f3fa46d, 12af728, 1bc82d4; nd-lang 4aa3cc0, a8d4b43, `docs/measurements/moncall-217b-67b-325b-nd100-2026-12-10.md`); cases not measured stop by name, ndmonlib M115.
