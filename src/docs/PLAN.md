@@ -693,9 +693,6 @@ Needs: -.
   now covers the read side too (nd100x a72fab1): R for SINTRAN reading the card's data register,
   I for its writes to the input control register, so a stall after the card shows. Repo: nd100x.
   Needs: -. Lane: EMU. from: nd-lang TODO.md A3.
-- **P2** nd100x P27: nd120_tpe_pipe sometimes stops with "TPE42 The clock does not work" (a clock pulse
-  among 152,001 instructions is a matter of phase at full speed). Repo: nd100x. Needs: -. Lane: EMU.
-  from: nd-lang BUGS P27.
 - **P3** nd500x P7 (ENTS past the top of the stack does nothing), P18 (a restarted string instruction
   starts again instead of going on; also RetroCore), P33 (the 1987 words: since 2026-12-10 NCPLC, WHOLE, RHOLE, FE9F and FE77 stop by name in nd500x a26699c and RetroCore 612e037b4; not built, as no manual gives the third operand, FE9F or FE77; open until the owner decides; PLCCN still two operands). Repo: nd500x, RetroCore.
   Needs: -. Lane: EMU. from: nd-lang BUGS P7, P18, P33 (P30 fixed:
