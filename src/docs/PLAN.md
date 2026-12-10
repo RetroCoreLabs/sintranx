@@ -8,7 +8,7 @@ Next, one line per lane (take the first todo of your lane whose "Needs" are done
 - Lane XMSG (ndmonlib XMSG kernel): F1 - XMSG library steps 1-2 (SINTRAN details behind a table of host functions).
 - Lane MON (ndmonlib monitor calls from the not-implemented list): H1 - 205B from an ND-100 program (DEBUGGER), the mechanism not found yet.
 - Lane SX (sintranx shell, sessions, desktop): B2 - a user-style sweep of the test sintranx.
-- Lane MEAS (lane-2 measurements, nd-lang docs, no code): G11 - what sets role 40h/54h and frame flags 92h/96h.
+- Lane MEAS (lane-2 measurements, nd-lang docs, no code): G11 - what sets frame flags 86h/92h/96h (role 40h/54h measured 2026-12-10).
 - Lane EMU (nd100x, nd500x): P1 - nd100x console text that sometimes never reaches SINTRAN.
 - Lane TERMWEB (RetroTermWeb): O9 - the TDV 1200 port from RetroTerm C#, after VT100.
 - Lane WIRE (libxmsg, by request to its owner session): G1 - a message to a closed port must not end the link.
@@ -384,8 +384,14 @@ Needs: F2, F6.
 - **G10** TADADM's FD poll: 57.00-57.07 s here, 57.10-57.20 s on lane 2 (S63); the poll FD to a partner on
   this system is not built (which TADs the walk takes, 110006B, not read; ndmonlib M79). Repo: ndmonlib,
   sintranx. Needs: F2. Lane: XMSG. from: BUGS S63; PLAN 2026-12-09 phase 2.
-- **G11** Lane 2: what sets role 40h/54h and frame flags 92h/96h (role 80h/C4h known); the rest of
-  ndmonlib M79 that stops by name. Repo: nd-lang (measurement), ndmonlib. Needs: -. Lane: MEAS.
+- **G11** XMSG role byte, measured (nd-lang `docs/measurements/xmsg-role-frame-flags-lane2-2026-12-10.md`,
+  nd-lang 97d7a0b6): build in ndmonlib (lane XMSG) role = 40h while the sending program's XFPRV is in force
+  (XFPRV A -1 sets it, A 0 clears it; any T, any destination) + 10h for T bit 13 without XFROU + 04h XFSEC +
+  80h XFSEC without XFWTF (+08h XFBNC, 20h XFFWD as before). That gives TADADM 40h on its answers and 54h on
+  FD (121014B). Still to MEASURE (lane MEAS): frame flags 04h (86h; GUESS, NOT VALIDATED: a message sent back
+  in the buffer it was received in - probe MONYU needs a wait before its XFRCV) and 10h (92h/96h, the TAD
+  driver); XFPRV with XFBNC/XFFWD; the rest of M79 (TADADM FCh buffer and the -21, receive buffer size).
+  Repo: ndmonlib (build), nd-lang (measurement). Needs: -. Lane: XMSG (build), MEAS (rest).
   from: PLAN 2026-12-09 phase 2; ndmonlib M79.
 - **G12** For RetroIO (sent to its session, not edited here): FA rename, expand, create-new-version,
   set-temporary (RF8-RF10, RF12); FileEntryDisconnect and DeviceFunction refused; no TAD idle timeout;
