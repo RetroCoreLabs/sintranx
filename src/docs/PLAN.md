@@ -8,7 +8,7 @@ Next, one line per lane (take the first todo of your lane whose "Needs" are done
 - Lane XMSG (ndmonlib XMSG kernel): F1 - XMSG library steps 1-2 (SINTRAN details behind a table of host functions).
 - Lane MON (ndmonlib monitor calls from the not-implemented list): H1 - 205B from an ND-100 program (DEBUGGER), the mechanism not found yet.
 - Lane SX (sintranx shell, sessions, desktop): B1 - the owner's test sintranx.
-- Lane MEAS (lane-2 measurements, nd-lang docs, no code): G8 - what SINTRAN prints with the file-access segments loaded.
+- Lane MEAS (lane-2 measurements, nd-lang docs, no code): G11 - what sets role 40h/54h and frame flags 92h/96h.
 - Lane EMU (nd100x, nd500x): P1 - nd100x console text that sometimes never reaches SINTRAN.
 - Lane TERMWEB (RetroTermWeb): O9 - the TDV 1200 port from RetroTerm C#, after VT100.
 - Lane WIRE (libxmsg, by request to its owner session): G1 - a message to a closed port must not end the link.
@@ -376,9 +376,14 @@ Needs: F2, F6.
   program waits in 1B): ndmonlib c6f205f built MONED for device 0 from the lane-2 trace; check whether it
   closes this item and delete it in cosmos-coverage.md if so, else find the call. Repo: ndmonlib. Needs: C1. Lane: TERM. from: cosmos-coverage.md
   "Next" and item 1.
-- **G8** What SINTRAN prints with the file-access segments loaded (unknown system, wrong password, no
-  access; RF2, RF22): needs a pack with COSMOS file access loaded, or the two-machine lane-2 set-up.
-  Repo: nd-lang (measurement). Needs: -. Lane: MEAS. from: cosmos-coverage.md item 5.
+- **G13** The COSMOS client's error texts, as measured on a private D100 copy (SINTRAN K) in nd-lang
+  docs/measurements/cosmos-file-access-errors-d100-copy-2026-12-10.md: an unknown system prints CR LF CR LF
+  `UNKNOWN REMOTE SYSTEM NAME` CR LF then `@`; a wrong password `WRONG PASSWORD`; an unknown remote user
+  `NO SUCH USER NAME IN MAIN DIRECTORY`; no access: CR LF CR LF, the remote file name in double quotes, CR LF,
+  `NOT READ ACCESS`. Not measured on lane 2 (L): its segment 22 is empty and a booted SMD0.IMG copy said
+  `FILE-ACCESS REENTRANT SEGMENTS NOT LOADED` even after its COS-FAU mode file (what is checked: not known).
+  Repo: ndmonlib (fa client texts), sintranx (tests). Needs: G5. Lane: XMSG. from: that measurement, nd-lang
+  3c3cc670.
 - **G9** Not tested although the ND program does it under sintranx: CT8 timeouts and texts, CT14, CT15,
   CT16, CT18, CT2 by number and with no name. Repo: sintranx (tests). Needs: G3. Lane: SX.
   from: cosmos-coverage.md item 9.
@@ -747,10 +752,10 @@ files. One agent per lane at a time.
 | CI | A1, A2, A5, A6 | ndmonlib build flags and the CI workflows of every repository |
 | TERM | C2-C9, D7, G7, H9 | ndmonlib console and terminal driver, line editor, `mon_console*`, handlers 1B, 3B, 13B, 14B, 21B, 50B, 227B, 230B, 300B-303B, 336B, 503B, 511B |
 | CMD | D2, D5, D6, D9, D10, D13, E1-E3, E6-E12, E14, I2, I6, K1, N1-N4 | ndmonlib `src/support/mon_command*.c`, `mon_mode.c`, `mon_batch.c`, `mon_binary.c`, `test/commands/` |
-| XMSG | F1-F7, F9, F10, G3-G5, G10, L1, L4, L5, M1-M4 | ndmonlib `mon_xmsg*`, `mon_xrout*`, `src/net`, `src/tadadm`, `src/cosmos`, 200B/512B/513B handlers; sintranx `src/net`, `src/tad`, `src/cosmos` |
+| XMSG | F1-F7, F9, F10, G3-G5, G10, G13, L1, L4, L5, M1-M4 | ndmonlib `mon_xmsg*`, `mon_xrout*`, `src/net`, `src/tadadm`, `src/cosmos`, 200B/512B/513B handlers; sintranx `src/net`, `src/tad`, `src/cosmos` |
 | MON | B4, H1-H8, H10-H12, H14-H16 | ndmonlib `src/handlers` not named in TERM or XMSG, `src/core/mon_calling.c`, the call YAML (both copies), the MON catalogue |
 | SX | A3, A4, B1, B2, D4, D8, D11, D12, D14, E4, E5, G9, H17, I1, I3-I5, J1-J6, K2, K3, L2, N5, N6, O1-O5, O7, O10, O11, O13 | sintranx everything except `src/net`, `src/tad`, `src/cosmos` |
-| MEAS | B3, E13, G8, G11, I7, L6, M5 | nd-lang `docs/measurements/`, `tools/image/` command files, the lane-2 pack copies; edits no code |
+| MEAS | B3, E13, G11, I7, L6, M5 | nd-lang `docs/measurements/`, `tools/image/` command files, the lane-2 pack copies; edits no code |
 | EMU | H13, K4, P1-P6 | nd100x, nd500x (and RetroCore's ND-500 CPU for P3) |
 | TERMWEB | O6, O8, O9 | RetroTermWeb |
 | WIRE | G1, G2, L3, F8 (libxmsg part) | libxmsg, by request to its owner session (the hdlcgw session); never edited from here |
