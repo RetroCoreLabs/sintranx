@@ -8,7 +8,7 @@ Next, one line per lane (take the first todo of your lane whose "Needs" are done
 - Lane XMSG (ndmonlib XMSG kernel): F1 - XMSG library steps 1-2 (SINTRAN details behind a table of host functions).
 - Lane MON (ndmonlib monitor calls from the not-implemented list): H1 - the five calls with no ND-100 form (342B, 331B, 212B, 205B, 334B).
 - Lane SX (sintranx shell, sessions, desktop): B1 - the owner's test sintranx.
-- Lane MEAS (lane-2 measurements, nd-lang docs, no code): D1 - the batch job heading's missing second line, measured.
+- Lane MEAS (lane-2 measurements, nd-lang docs, no code): D3 - what real SINTRAN does when an initial command fails, measured.
 - Lane EMU (nd100x, nd500x): P1 - nd100x console text that sometimes never reaches SINTRAN.
 - Lane TERMWEB (RetroTermWeb): O9 - the TDV 1200 port from RetroTerm C#, after VT100.
 - Lane WIRE (libxmsg, by request to its owner session): G1 - a message to a closed port must not end the link.
@@ -157,15 +157,28 @@ Needs: A1. Others build on it: D, E, H (device-0 reads), O (terminal emulation).
 Goal: each terminal and each batch process is its own SINTRAN session, as on lane 2.
 Needs: C1 for D4-D6; the rest needs A1.
 
-- **D1** Measure the batch job heading's second line (the system's name text) on lane 2 and build it;
-  today it is missing. Repo: ndmonlib, nd-lang (measurement). Needs: A1. Lane: MEAS, then CMD.
-  from: BUGS S41 item 1 ("the job heading's second line is missing"); owner's list 2026-12-10.
+- **D13** The system title (the batch heading's second line, missing today), as measured on lane 2 (nd-lang
+  measurements/batch-jobs-2026-12-09.md section 7, nd-lang 3000f05f). SINTRAN keeps ONE title text, stored as
+  typed, `$` and the closing `'` included, at most 120 characters with the `'` (lane-2 pack:
+  `$--- RETROCORE EMULATED L ---$'` at S3CP 040552B, USTXT in the L07 symbols, and in the S3SCP save copy).
+  On output each `$` is CR LF, the `'` and what follows are not written, and no line break is added before or
+  after. The batch heading is exactly `\f\r\n SINTRAN III - VSX/500 L` + title + `\r\n --- SINTRAN III BATCH
+  PROCESSOR ---\r\n\r\n USER ...` (measured for `$--- RETROCORE EMULATED L ---$'`, `D1 TITLE ONE'` ->
+  `... VSX/500 LD1 TITLE ONE\r\n --- SINTRAN ...`, and `$LINE A$LINE B$'` -> `... VSX/500 L\r\nLINE A\r\nLINE
+  B\r\n\r\n --- SINTRAN ...`). Today ndmonlib keeps `MonSystem.system_name` (64 characters, one line, an extra
+  CR LF added) in `mon_batch.c` heading() and `mon_login.c`, and nothing in sintranx sets it. Build: keep the title
+  in the stored form and write it by the rule above in the batch heading; sintranx sets it from its configuration
+  (no source names a default for sintranx; the lane-2 pack's own is the text above).
+  The log-in banner and LIST-TITLE use the same text (manual ND-60.128.5 DEFINE-TITLE;
+  LIST-TITLE seen on the lane-2 console, the log-in after DEFINE-TITLE not measured: measure before changing
+  mon_login.c). DEFINE-TITLE itself (SINTRAN-SERVICE-PROGRAM) is a separate command. Repo: ndmonlib, sintranx.
+  Needs: -. Lane: CMD. from: BUGS S41 item 1; nd-lang batch-jobs-2026-12-09.md section 7.
 - **D2** Batch forms not measured (nd-lang not-implemented-stops.md row C8): APPEND-BATCH with an input
   file that does not exist, TERMINAL as output, an output file that does not exist, a name without type
   or in quotes, another user than SYSTEM, a ninth job; LIST-BATCH-QUEUE with exactly one job;
   DELETE-BATCH-QUEUE-ENTRY of a listed entry; @ENTER with a password, project or time; one ESC alone in a
   job; a later job after an aborted one; the trailer without a CPU time rate or with ND-500 time.
-  Repo: ndmonlib. Needs: D1. Lane: CMD. from: not-implemented-stops.md C8; BUGS S41.
+  Repo: ndmonlib. Needs: -. Lane: CMD. from: not-implemented-stops.md C8; BUGS S41.
 - **D3** What real SINTRAN does when an initial command fails (sintranx goes on with the next line, its
   own choice): measure on lane 2 and copy. ENTER-DIRECTORY at boot waits for I1. Repo: sintranx,
   ndmonlib. Needs: A1. Lane: MEAS, then SX. from: BUGS S41 item 1; PLAN 2026-12-09 phase 8 (S41).
@@ -722,11 +735,11 @@ files. One agent per lane at a time.
 |---|---|---|
 | CI | A1, A2, A5, A6 | ndmonlib build flags and the CI workflows of every repository |
 | TERM | C1-C9, D7, G7, H9 | ndmonlib console and terminal driver, line editor, `mon_console*`, handlers 1B, 3B, 13B, 14B, 21B, 50B, 227B, 230B, 300B-303B, 336B, 503B, 511B |
-| CMD | D1-D2 (code), D5, D6, D9, D10, E1-E3, E6-E12, E14, I2, I6, K1, N1-N4 | ndmonlib `src/support/mon_command*.c`, `mon_mode.c`, `mon_batch.c`, `mon_binary.c`, `test/commands/` |
+| CMD | D2, D5, D6, D9, D10, D13, E1-E3, E6-E12, E14, I2, I6, K1, N1-N4 | ndmonlib `src/support/mon_command*.c`, `mon_mode.c`, `mon_batch.c`, `mon_binary.c`, `test/commands/` |
 | XMSG | F1-F7, F9, F10, G3-G5, G10, L1, L4, L5, M1-M4 | ndmonlib `mon_xmsg*`, `mon_xrout*`, `src/net`, `src/tadadm`, `src/cosmos`, 200B/512B/513B handlers; sintranx `src/net`, `src/tad`, `src/cosmos` |
 | MON | B4, H1-H8, H10-H12, H14-H16 | ndmonlib `src/handlers` not named in TERM or XMSG, `src/core/mon_calling.c`, the call YAML (both copies), the MON catalogue |
 | SX | A3, A4, B1, B2, D3 (code), D4, D8, D11, D12, E4, E5, G9, H17, I1, I3-I5, J1-J6, K2, K3, L2, N5, N6, O1-O5, O7, O10, O11, O13 | sintranx everything except `src/net`, `src/tad`, `src/cosmos` |
-| MEAS | B3, D1 and D3 (measurements), E13, G8, G11, I7, L6, M5 | nd-lang `docs/measurements/`, `tools/image/` command files, the lane-2 pack copies; edits no code |
+| MEAS | B3, D3 (measurement), E13, G8, G11, I7, L6, M5 | nd-lang `docs/measurements/`, `tools/image/` command files, the lane-2 pack copies; edits no code |
 | EMU | H13, K4, P1-P6 | nd100x, nd500x (and RetroCore's ND-500 CPU for P3) |
 | TERMWEB | O6, O8, O9 | RetroTermWeb |
 | WIRE | G1, G2, L3, F8 (libxmsg part) | libxmsg, by request to its owner session (the hdlcgw session); never edited from here |
