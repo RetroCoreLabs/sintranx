@@ -13,7 +13,8 @@
 # through MON 513B) as LIST-SYSTEMS and the route walk give it, no routes; a click on a heading and
 # a key sort. Then, as SYSTEM, the dialogs: Add system (LANEB 200, LANE2 100), the same name again
 # refused with XROUT's XRDDF text, Add route (LANEB via LANE2), a route via an unknown name refused,
-# Save as mode file (XMSG-SAVED:MODE holds XMSG-COMMAND's lines). The close box ends the program.
+# Save as mode file (XMSG-SAVED:MODE holds XMSG-COMMAND's lines), Remove route (the
+# name stays). The close box ends the program.
 # The round trip, when the real XMSG-COMMAND is at hand (SINTRANX_XMSG_COMMAND, default
 # ~/sintranx-test/root/SYSTEM/XMSG-COMMAND.PROG): a fresh root runs @MODE XMSG-SAVED,TERMINAL and
 # the window there must show the same systems and routes. sintranx is this test's own child, ended
@@ -115,7 +116,19 @@ def changes(sx, root, bad):
             b"DEFINE-REMOTE-NAME,,LANEB,200\r\nDEFINE-SYSTEM-ROUTE,,LANEB,LANE2\r\nEXIT\r\n")
     if text != want:
         bad.append(f"XMSG-SAVED.MODE is {text!r}")
-    return rows_of(sx), text
+    saved_rows = rows_of(sx)
+    # Remove route: choose the route row, Del, the question, Remove (Enter). REMOVE-SYSTEM's XSDSY
+    # with parameter 1 only; the name LANEB stays.
+    sx.click(TITLE, 100, 318)
+    sx.type_into(TITLE, keys=["Delete"])
+    until("Del asks before removing", lambda: "Remove route" in sx.windows())
+    if "Remove the route to 200 LANEB via 100?" not in sx.read_window("Remove route"):
+        bad.append("the remove question")
+    sx.type_into("Remove route", keys=["Return"])
+    until("the route is removed", lambda: "0 routes." in sx.read_window(TITLE))
+    if ["200", "LANEB"] not in rows_of(sx) and ["200", "LANEB", "UNAVAIL."] not in rows_of(sx):
+        bad.append(f"LANEB should keep its name after the route is removed: {rows_of(sx)}")
+    return saved_rows, text
 
 
 def main():
