@@ -6,7 +6,7 @@ Next, one line per lane (take the first todo of your lane whose "Needs" are done
 - Lane TERM (ndmonlib terminal and line editor): C2 - ESCAPE while MONED reads, and a line at index 150B (ndmonlib M112).
 - Lane CMD (ndmonlib command line and MODE): E1 - finish the S3CP carve list and the lane-2 comparison corpus.
 - Lane XMSG (ndmonlib XMSG kernel): F1 - XMSG library steps 1-2 (SINTRAN details behind a table of host functions).
-- Lane MON (ndmonlib monitor calls from the not-implemented list): H1 - the five calls with no ND-100 form (342B, 331B, 212B, 205B, 334B).
+- Lane MON (ndmonlib monitor calls from the not-implemented list): H1 - 205B from an ND-100 program (DEBUGGER), the mechanism not found yet.
 - Lane SX (sintranx shell, sessions, desktop): B1 - the owner's test sintranx.
 - Lane MEAS (lane-2 measurements, nd-lang docs, no code): G8 - what SINTRAN prints with the file-access segments loaded.
 - Lane EMU (nd100x, nd500x): P1 - nd100x console text that sometimes never reaches SINTRAN.
@@ -399,10 +399,14 @@ Goal: every "stops by name" in nd-lang `docs/not-implemented-stops.md` built fro
 ranked by programs stopped. Each row deleted there when built.
 Needs: A1. Rows that need terminals, XMSG or RT name it.
 
-- **H1** MON 342B, 331B, 212B, 205B, 334B from an ND-100 program, one program each (UE-ST-LAMU-C01,
-  ER-S3WD-MANA-D01, WP-MAIN-SWE-K, DEBUGGER, XCL001FD): measure each calling form, build. Also from row 20:
-  205B, 331B and 274B with a directory part (DOC-IN-S5-C05 stops at 237B on a name with a directory part).
-  Repo: ndmonlib. Needs: A1. Lane: MON. from: not-implemented-stops.md "Next", row 20; owner's list 2026-12-10.
+- **H1** MON 205B from an ND-100 program (DEBUGGER): measured on lane 2 (P+1 for one word list, OUTSIDE
+  SEGMENT BOUNDS page 100 for A 0 and A 1), but what decides between them was not found; read the resident
+  parameter routine at 374B (commoncode 000374B-000417B, TRR PCR) behind DEBUG 105075B, then build. 331B is
+  built for a background program of SYSTEM (ndmonlib cd3e596); an RT program and other users stop by name.
+  Both in ndmonlib M113; nd-lang docs/measurements/moncall-331b-205b-nd100-2026-12-10.md. Also from row 20:
+  274B with a directory part (DOC-IN-S5-C05 stops at 237B on a name with a directory part).
+  Repo: ndmonlib. Needs: A1. Lane: MON. from: not-implemented-stops.md "Next", row 20; owner's list 2026-12-10;
+  ndmonlib M113.
 - **H2** 220B DirectOpen by SYSTEM or RT on another user's file (11 programs). Repo: ndmonlib. Needs: A1.
   Lane: MON. from: not-implemented-stops.md row 4.
 - **H3** MON 60B, 347B, 217B, 325B, 315B, 67B with no ND-100 form (8 + 5 + 9 programs); 60B is the ND-500
