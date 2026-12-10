@@ -690,7 +690,7 @@ Needs: -.
   among 152,001 instructions is a matter of phase at full speed). Repo: nd100x. Needs: -. Lane: EMU.
   from: nd-lang BUGS P27.
 - **P3** nd500x P7 (ENTS past the top of the stack does nothing), P18 (a restarted string instruction
-  starts again instead of going on; also RetroCore), P33 (five of the six 1987 words not decoded; PLCCN operands). Repo: nd500x, RetroCore.
+  starts again instead of going on; also RetroCore), P33 (the 1987 words: since 2026-12-10 NCPLC, WHOLE, RHOLE, FE9F and FE77 stop by name in nd500x a26699c and RetroCore 612e037b4; not built, as no manual gives the third operand, FE9F or FE77; open until the owner decides; PLCCN still two operands). Repo: nd500x, RetroCore.
   Needs: -. Lane: EMU. from: nd-lang BUGS P7, P18, P33 (P30 fixed:
   nd500x be8208e removed the dead code).
 - **P4** nd500x H18, H19, B10: reads SINTRAN traps go through under nd500x; output to a logical device
