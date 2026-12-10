@@ -699,9 +699,6 @@ Needs: -.
 - **P5** nd500x's instruction test file and RetroCore's generator have drifted (one source, regenerable); waits
   for the owner's decision. The radix part is in nd500x 40bb85d; left of it: one NDIX init file (nd-lang TODO.md A7).
   Repo: nd500x. Needs: -. Lane: EMU. from: nd-lang TODO.md A7, E5.
-- **P6** nd500x inside nd100x is built without its MON libraries (ND500X_WITH_NDMON=OFF); one library call
-  in nd100x and nd500x that sets up the machine exactly as `--shell` does. Check what is still open of
-  both. Repo: nd100x, nd500x. Needs: -. Lane: EMU. from: PLAN 2026-12-09 "Waiting on the nd-lang session".
 - **P7** The .snx runtime for wasm32 with the call door as one routine; the stand-in host of nd-lang's gate
   serves only 0B and 2B (W1); the open .snx format points C1-C16 go to the owner. S19 (a native .SNX file
   is not run) closes with it. Repo: nd-lang, libwasmvm, sintranx. Needs: -. Lane: -.
@@ -754,7 +751,7 @@ files. One agent per lane at a time.
 | MON | B4, H1-H8, H10-H12, H14-H16 | ndmonlib `src/handlers` not named in TERM or XMSG, `src/core/mon_calling.c`, the call YAML (both copies), the MON catalogue |
 | SX | A3, A4, B2, D4, D8, D11, D12, D14, E4, E5, G9, H17, I1, I3-I5, J1-J6, K2, K3, L2, N5, N6, O1-O5, O7, O10, O11, O13 | sintranx everything except `src/net`, `src/tad`, `src/cosmos` |
 | MEAS | B3, E13, G11, I7, L6, M5 | nd-lang `docs/measurements/`, `tools/image/` command files, the lane-2 pack copies; edits no code |
-| EMU | H13, K4, P1-P6 | nd100x, nd500x (and RetroCore's ND-500 CPU for P3) |
+| EMU | H13, K4, P1-P5 | nd100x, nd500x (and RetroCore's ND-500 CPU for P3) |
 | TERMWEB | O6, O8, O9 | RetroTermWeb |
 | WIRE | G1, G2, L3, F8 (libxmsg part) | libxmsg, by request to its owner session (the hdlcgw session); never edited from here |
 
