@@ -1240,6 +1240,23 @@ static int set_terminal_type_call(void *arg)
     return 0;
 }
 
+/* On the kernel thread, the session served: its own terminal's type word. */
+static int terminal_type_call(void *arg)
+{
+    *(int32_t *)arg = (int32_t)mon_get_terminal_type(1u);
+    return 0;
+}
+
+int sx_session_terminal_type(SxRunner *r, SxSession *s, int32_t *type)
+{
+    if (r == NULL || s == NULL || type == NULL)
+    {
+        return -1;
+    }
+    int rc = -1;
+    return (sx_session_kernel_call(r, s, terminal_type_call, type, &rc) == 0 && rc == 0) ? 0 : -1;
+}
+
 int sx_session_set_terminal_type(SxRunner *r, SxSession *s, int32_t type)
 {
     int32_t t = type;

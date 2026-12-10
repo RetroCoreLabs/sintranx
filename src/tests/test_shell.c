@@ -443,7 +443,77 @@ static void test_shell_exit(void)
     }
 }
 
+/* The @ prompt's cut at index 150B (the 105th byte), lane 2 (nd-lang
+ * docs/measurements/at-prompt-edit-lane2-2026-12-10.md section 1, rows A3, A4, C1). The shell runs
+ * with no session, so the line run comes back as "<WORD>: no such command or program". */
+static const char *x_times(size_t n, const char *after)
+{
+    static char keys[256];
+    memset(keys, 'X', n);
+    (void)snprintf(keys + n, sizeof keys - n, "%s", after);
+    return keys;
+}
+
+static void test_shell_cut_at_105(void)
+{
+    char want[256];
+    /* A4: 105 X; Y; Z; RETURN: the 105th is not kept, YZ is the line, the message before
+     * RETURN's CR LF. */
+    (void)snprintf(want, sizeof want, "@%sYZ\nTOO LONG STRING\n\nYZ: ", x_times(105, ""));
+    const char *got = shell_bytes(x_times(105, "YZ\r"));
+    CHECK(starts_with(got, want));
+    if (!starts_with(got, want))
+    {
+        printf("    got [%s]\n", got);
+    }
+    /* A3: 104 X; RETURN as the 105th byte: CR LF, the message, the empty line (CR LF, @). */
+    (void)snprintf(want, sizeof want, "@%s\n\nTOO LONG STRING\n\n@", x_times(104, ""));
+    got = shell_bytes(x_times(104, "\r"));
+    CHECK(strcmp(got, want) == 0);
+    if (strcmp(got, want) != 0)
+    {
+        printf("    got [%s]\n", got);
+    }
+    /* C1: 105 X; Y; CTRL-A: the message first, then CTRL-A's ^. */
+    (void)snprintf(want, sizeof want, "@%sY\nTOO LONG STRING\n^", x_times(105, ""));
+    CHECK(starts_with(shell_bytes(x_times(105, "Y\001\r")), want));
+}
+
+/* A control key after a cut other than CTRL-A, CTRL-Q, CTRL-K was not measured: the line stops by
+ * name (ndmonlib MonLineEdit.not_measured) and is not run. */
+static void test_shell_cut_not_measured_stops(void)
+{
+    char want[256];
+    (void)snprintf(want, sizeof want, "@%s\nEDIT: a control key other than CTRL-A", x_times(105, ""));
+    const char *got = shell_bytes(x_times(105, "\027ECHO\r"));
+    CHECK(starts_with(got, want));
+    if (!starts_with(got, want))
+    {
+        printf("    got [%s]\n", got);
+    }
+    CHECK(strstr(got, "ECHO: no such command") != NULL); /* the next line is read as a new one */
+}
+
+/* The display form follows the terminal type word's bits 13 and 14 (section 3 of the same page). */
+static void test_editor_display_type(void)
+{
+    sx_editor_init(&g_ed, NULL, NULL);
+    sx_editor_set_display_type(&g_ed, 0166147); /* TDV 2200/9S 25 NOTIS as SET-TERMINAL-TYPE stores it */
+    CHECK(g_ed.e->display);
+    sx_editor_begin(&g_ed);
+    (void)type_text(&g_ed, "ABC");
+    (void)sx_editor_key(&g_ed, 001);
+    CHECK(g_ed.e->echoed && g_ed.e->echo_len == 3 && memcmp(g_ed.e->echo, "\b \b", 3) == 0);
+    sx_editor_set_display_type(&g_ed, 103); /* the model number alone sets neither bit */
+    CHECK(!g_ed.e->display);
+    sx_editor_set_display_type(&g_ed, 0);
+    CHECK(!g_ed.e->display);
+}
+
 const TestCase shell_tests[] = {
+    {"shell_cut_at_105", test_shell_cut_at_105},
+    {"shell_cut_not_measured_stops", test_shell_cut_not_measured_stops},
+    {"editor_display_type", test_editor_display_type},
     {"shell_exit", test_shell_exit},
     {"lookup_guide_examples", test_lookup_guide_examples},
     {"lookup_case_and_misses", test_lookup_case_and_misses},

@@ -143,10 +143,10 @@ Needs: A1. Others build on it: D, E, H (device-0 reads), O (terminal emulation).
 - [_] **C3** S65: what is left of SINTRAN's EDIT at the @ prompt. Measured on lane 2 and built in ndmonlib 135021d
   (BUGS M114; nd-lang measurements/at-prompt-edit-lane2-2026-12-10.md): the 105th byte (as in MONED, CTRL-A and
   CTRL-Q after a cut), the display form (bits 13 and 14 of the terminal type word, `mon_edit_display_type`;
-  SET-TERMINAL-TYPE 166147B, not the model number 103), no driver echo after CTRL-O, -P, -V, -X, -Z. Left: the
-  sintranx @ prompt sets `cut_long` (and stops by name on `not_measured`) and `display` from its terminal's type
-  word, once the ndmonlib pin is past 135021d; lower case kept (what sets terminal word -22 bit 7: TERMINAL-MODE
-  YES/NO and type 166147B did not). Repo: sintranx, ndmonlib. Needs: C1. Lane: TERM. from: BUGS S65.
+  SET-TERMINAL-TYPE 166147B, not the model number 103), no driver echo after CTRL-O, -P, -V, -X, -Z. Done
+  2026-12-11: the sintranx @ prompt sets `cut_long`, stops by name on `not_measured` and takes `display` from its
+  terminal's type word (pin 135021d; `shell/line_editor.c`, `shell/shell.c`; BUGS S65). Left: lower case kept
+  (what sets terminal word -22 bit 7: TERMINAL-MODE YES/NO and type 166147B did not). Repo: sintranx, ndmonlib. Needs: C1. Lane: TERM. from: BUGS S65.
 - [X] **C4** nd-lang BUGS P44: a line sent in one piece while a program reads device 0 keeps only 72 bytes
   in sintranx (72 is ndmonlib's terminal input buffer); lane 2 echoed all 110 characters at COS-CONN-TO-E02's
   `C-T:` (MONED reads each byte as it comes). Copy lane 2. Repo: ndmonlib. Needs: C1. Lane: TERM.

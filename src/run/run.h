@@ -360,6 +360,14 @@ int sx_session_kernel_call(SxRunner *r, SxSession *s, int (*fn)(void *arg), void
  */
 int sx_session_set_terminal_type(SxRunner *r, SxSession *s, int32_t type);
 
+/**
+ * @brief The type word of the session's own terminal (device 1), as SET-TERMINAL-TYPE stored it and
+ *        GET-TERMINAL-TYPE reads it (ndmonlib mon_get_terminal_type).
+ * @return 0 and *type; -1 with no runner, session or type, or when the kernel thread did not take the
+ *         call.
+ */
+int sx_session_terminal_type(SxRunner *r, SxSession *s, int32_t *type);
+
 /** The terminal type of a terminal window: 103, "TDV 2200/9S 25 ND-NOTIS" (25 lines) in the
  *  system's VTM list (owner, 2026-12-03). */
 #define SX_WINDOW_TERMINAL_TYPE 103

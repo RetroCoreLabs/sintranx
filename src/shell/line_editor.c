@@ -72,6 +72,10 @@ void sx_editor_begin(SxEditor *ed)
     }
     mon_edit_begin(ed->e); /* EDIT 026103-026120: the last line becomes the old line */
     ed->e->driver_echoes = false;
+    /* CWRIT's cut at index 150B (the 105th byte), measured at the @ prompt on lane 2 (nd-lang
+     * docs/measurements/at-prompt-edit-lane2-2026-12-10.md section 1); the keys after a cut that
+     * were not measured stop by name (sx_editor_key, SX_EDIT_STOP). */
+    ed->e->cut_long = true;
     ed->browse = ed->history_count;
     ed->draft[0] = '\0';
     ed->last_was_tab = false;
@@ -279,6 +283,14 @@ static bool pc_key(SxEditor *ed, int key, bool second_tab, SxEditResult *res)
     }
 }
 
+void sx_editor_set_display_type(SxEditor *ed, int type)
+{
+    if (ed != NULL)
+    {
+        ed->e->display = mon_edit_display_type(type);
+    }
+}
+
 SxEditResult sx_editor_key(SxEditor *ed, int key)
 {
     if (ed == NULL)
@@ -306,7 +318,26 @@ SxEditResult sx_editor_key(SxEditor *ed, int key)
     {
         return res;
     }
+    /* A character typed with the cursor inside the line (moved there with the PC keys): put in at
+     * the cursor, a PC key's part on top of SINTRAN's EDIT, which has no such cursor and with
+     * cut_long only writes at the end (CWRIT). a-} become A-] as ETCI 027170 makes them; refused
+     * at SX_EDIT_MAX as before. */
+    if (ed->e->pending == 0 && ed->e->pos < ed->e->len && key >= 040 && key <= 0176)
+    {
+        int c = key;
+        if (!ed->e->keep_lower && c >= 'a' && c <= '}')
+        {
+            c -= 040;
+        }
+        insert_char(ed, (char)c);
+        ed->e->echoed = false; /* the shell draws the line again */
+        return SX_EDIT_MORE;
+    }
     res = (mon_edit_key(ed->e, key) == MON_EDIT_DONE) ? SX_EDIT_DONE : SX_EDIT_MORE;
+    if (ed->e->not_measured != NULL)
+    {
+        return SX_EDIT_STOP; /* not into the history: the line is not run */
+    }
     if (res == SX_EDIT_DONE)
     {
         history_add(ed);

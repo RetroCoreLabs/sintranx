@@ -920,6 +920,11 @@ int sx_shell_run(SxConsole *con, SxRunner *runner, SxSession *session)
             put_text(con, "\r\n");
         }
         sx_editor_begin(&ed);
+        int32_t type = 0;
+        if (sx_session_terminal_type(runner, session, &type) == 0)
+        {
+            sx_editor_set_display_type(&ed, (int)type); /* VDUTT: the own terminal's type word */
+        }
         size_t drawn = 0;
         redraw(con, &ed, &drawn);
         if (line_open)
@@ -940,7 +945,23 @@ int sx_shell_run(SxConsole *con, SxRunner *runner, SxSession *session)
             const size_t before_pos = ed.e->pos;
             memcpy(before, ed.e->text, before_len + 1);
             res = sx_editor_key(&ed, key);
+            if (res == SX_EDIT_STOP)
+            {
+                break;
+            }
             echo_key(con, &ed, res, before, before_len, before_pos, &drawn);
+        }
+        if (res == SX_EDIT_STOP)
+        {
+            /* A key whose case was not measured on lane 2 (ndmonlib MonLineEdit.not_measured):
+             * the line is not run and the stop says why, by name. */
+            put_text(con, "\r\n");
+            put_text(con, ed.e->not_measured);
+            put_text(con, "\r\n");
+            ed.e->text[0] = '\0';
+            ed.e->len = 0;
+            ed.e->pos = 0;
+            continue;
         }
         sx_session_line_taken(session); /* NULL session: nothing */
         /* the command processor waited for this line and its RETURN broke: the time slicer's break

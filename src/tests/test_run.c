@@ -874,7 +874,8 @@ static void test_run_texts(void)
     static const uint16_t UNKNOWN_MON[] = {0153145, 0153000};
     (void)snprintf(path, sizeof path, "%s/BADMON.BPUN", dir);
     CHECK(write_bpun(path, UNKNOWN_MON, 2) == 0);
-    text_of_run(r, s, path, "\n[STOP] MON 145B: no ND-100 calling form", NULL);
+    /* ndmonlib mon_calling.c (pin 135021d): the stop names the call without internal words */
+    text_of_run(r, s, path, "\n[STOP] MON 145B from an ND-100 program is not built", NULL);
     (void)snprintf(path, sizeof path, "%s/NONE.DOM", dir);
     text_of_run(r, s, path, "", ": ");
     static const uint16_t PRIVILEGED[] = {0150401, 0153000}; /* IOF */

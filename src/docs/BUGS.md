@@ -1135,8 +1135,13 @@ TOO LONG STRING
   166147B all gave upper case in the line. Word 3 bit 5 is 5TERM, set on every terminal; what sets word -22
   bit 7 is still not known.
 
-Left: sintranx sets cut_long (stopping by name on not_measured) and display from the type word once the pin
-is past 135021d; lower case kept.
+FIXED 2026-12-10 in sintranx for the cut and the display form (ndmonlib pin 135021d): `sx_editor_begin` sets
+cut_long, a key after a cut that was not measured ends the line with SX_EDIT_STOP and the shell prints
+ndmonlib's not_measured text by name and does not run the line, and each line takes the display form from the
+own terminal's type word (`sx_editor_set_display_type`, `sx_session_terminal_type`). A character typed with the
+cursor moved inside the line by the PC keys is put in at the cursor by sintranx (EDIT with cut_long writes
+only at the end). Unit tests shell shell_cut_at_105 (rows A3, A4, C1), shell_cut_not_measured_stops,
+editor_display_type; each failed before. Left: lower case kept (PLAN C3).
 
 ## S66 - The task manager cannot end a program (open, 2026-12-09)
 

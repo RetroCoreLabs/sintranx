@@ -77,7 +77,9 @@ typedef enum
 {
     SX_EDIT_MORE = 0, /* the key was taken; the line goes on */
     SX_EDIT_DONE,     /* the line is complete in text */
-    SX_EDIT_LIST      /* TAB twice with several candidates: show cands[0..cand_count) */
+    SX_EDIT_LIST,     /* TAB twice with several candidates: show cands[0..cand_count) */
+    SX_EDIT_STOP      /* a key whose case was not measured (MonLineEdit.not_measured names it):
+                       * the caller stops the line by name */
 } SxEditResult;
 
 typedef struct
@@ -129,6 +131,18 @@ void sx_editor_attach(SxEditor *ed, MonLineEdit *core);
 void sx_editor_begin(SxEditor *ed);
 
 /**
+ * @brief The display form of CTRL-A, -Q, -W from the terminal's type word (input datafield word
+ *        -17, CTTYP, as SET-TERMINAL-TYPE stores it): on when bits 13 and 14 are both set
+ *        (ndmonlib mon_edit_display_type, VDUTT 026655; lane 2, nd-lang
+ *        docs/measurements/at-prompt-edit-lane2-2026-12-10.md section 3: 166147B rubs out with
+ *        BS SP BS, the word 103 and 0 print ^, \ and _ CR LF). Call it before each line, as the
+ *        type can change between lines.
+ * @param ed   The editor; NULL does nothing.
+ * @param type The terminal's type word (mon_get_terminal_type).
+ */
+void sx_editor_set_display_type(SxEditor *ed, int type);
+
+/**
  * @brief Take one key.
  *
  * Bytes 0..255 are SINTRAN's (bit 7 dropped, ETCI 027157): 040..176 are stored, a-} as A-]
@@ -140,7 +154,13 @@ void sx_editor_begin(SxEditor *ed);
  *
  * @param ed  The editor.
  * @param key The key: a byte 0..255 or an SX_KEY_ code from console.h.
- * @return SX_EDIT_DONE, SX_EDIT_LIST or SX_EDIT_MORE (also when ed is NULL).
+ * The 105th byte of a line is cut as SINTRAN III's EDIT does at the @ prompt (MonLineEdit.cut_long,
+ * set by sx_editor_begin; lane 2, nd-lang docs/measurements/at-prompt-edit-lane2-2026-12-10.md
+ * section 1): the line starts again and "\r\nTOO LONG STRING\r\n" comes before RETURN's CR LF,
+ * or before the output of CTRL-A or CTRL-Q typed after the cut. A key after a cut whose case was
+ * not measured gives SX_EDIT_STOP; e->not_measured says which.
+ *
+ * @return SX_EDIT_DONE, SX_EDIT_LIST, SX_EDIT_STOP or SX_EDIT_MORE (also when ed is NULL).
  */
 SxEditResult sx_editor_key(SxEditor *ed, int key);
 
