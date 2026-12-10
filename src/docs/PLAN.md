@@ -97,9 +97,6 @@ Needs: A1.
   sintranx yet, 10 not done, 58 answer or ask), everyday 17 of 17, desktop 16 of 16, MODE jobs 14 of 14
   with faults; 9 new stop rows. Repo: sintranx, nd-lang (docs). Needs: -. Lane: SX. from: memory
   "Test like the owner uses it"; nd-lang not-implemented-stops.md "How it was measured".
-- **B3** The 83 stand-alone :BPUN programs not yet checked: run each on lane 2 and in sintranx, compare,
-  and put each difference into nd-lang `docs/not-implemented-stops.md` or a BUGS entry. Repo: sintranx,
-  nd-lang (docs). Needs: -. Lane: MEAS. from: owner's list 2026-12-10.
 - **B4** The four products, installed as on the test root and run on lane 2 with terminal type 103:
   BG-UI0-EN-C04 misses lane 2's line `Cannot find the BG-PRINTERS file on your user or on user SYSTEM`;
   WP-PRINT-N09 stops at 200B XROUT XSCRS where lane 2 prints `SPRINT not started.` (the XSCRS part is F3);
@@ -762,7 +759,7 @@ files. One agent per lane at a time.
 | XMSG | F1-F7, F9, F10, G3-G5, G10, G13, L1, L4, L5, M1-M4 | ndmonlib `mon_xmsg*`, `mon_xrout*`, `src/net`, `src/tadadm`, `src/cosmos`, 200B/512B/513B handlers; sintranx `src/net`, `src/tad`, `src/cosmos` |
 | MON | B4, H1-H8, H10-H12, H14-H16 | ndmonlib `src/handlers` not named in TERM or XMSG, `src/core/mon_calling.c`, the call YAML (both copies), the MON catalogue |
 | SX | A3, A4, B2, D4, D8, D11, D12, D14, E4, E5, G9, H17, I1, I3-I5, J1-J6, K2, K3, L2, N5, N6, O1-O5, O7, O10, O11, O13 | sintranx everything except `src/net`, `src/tad`, `src/cosmos` |
-| MEAS | B3, E13, G11, I7, L6, M5 | nd-lang `docs/measurements/`, `tools/image/` command files, the lane-2 pack copies; edits no code |
+| MEAS | E13, G11, I7, L6, M5 | nd-lang `docs/measurements/`, `tools/image/` command files, the lane-2 pack copies; edits no code |
 | EMU | H13, K4, P1-P5 | nd100x, nd500x (and RetroCore's ND-500 CPU for P3) |
 | TERMWEB | O6, O8, O9 | RetroTermWeb |
 | WIRE | G1, G2, L3, F8 (libxmsg part) | libxmsg, by request to its owner session (the hdlcgw session); never edited from here |

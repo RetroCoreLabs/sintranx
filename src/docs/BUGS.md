@@ -1263,3 +1263,20 @@ ndmonlib checks, three expected one wait of the whole time, which the fix keeps.
 100 ms for 5 basic time units, no run library) could not be made again: that code is gone, and the slice
 path with no run library waited at least its whole time in 30 rounds (ndmonlib
 test_hold_until_whole_time). Its cause stays unknown.
+
+## S75 - A program ended with ERROR 24: the lines around it are not SINTRAN III's (open, 2026-12-10)
+
+Measured on the 86 stand-alone :BPUN programs (PLAN B3; nd-lang
+`docs/measurements/bpun-standalone-b3-2026-12-10.md`). The ERROR 24 line itself is equal to lane 2's for
+all 86, to the address. Around it, after `LOAD-BINARY NAME:BPUN`:
+
+- lane 2: one empty line, the ERROR 24 line, two empty lines, `@`;
+- sintranx: two empty lines, the ERROR 24 line, an empty line, `-- dump PROGRAM-nnn:DUMP --`, an empty
+  line, `@`; and the dump file is written into the user's area. Lane 2 prints no dump line and writes no
+  file.
+- lane 2 then prints the error-device report (`ERROR * 15B:44B * ... * BAK01.<address>B`,
+  `SINTRAN III Runtime System`, `Privileged instruction`) on its console, which is the error device
+  there. What sintranx should do with it was not measured.
+
+Settled by: the blank lines and the dump line made as lane 2's (the dump kept only where the owner wants
+it, by a setting), and the error-device report measured and built.
