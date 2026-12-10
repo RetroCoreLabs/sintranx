@@ -131,10 +131,12 @@ Needs: A1. Others build on it: D, E, H (device-0 reads), O (terminal emulation).
   the stop-on-a-full-page cases, 511B DVIO's BRKMAX, 14B ClearOutBuffer beyond T 1 on a plain console,
   13B on other terminals, 21B at the end of the buffer, 503B's own break rule. Each measured on lane 2
   first. Repo: ndmonlib. Needs: C1. Lane: TERM. from: ndmonlib M35, M36, M96, M92, M88, M6, M4, M5.
-- **C7** 230B GetEscLocalChars on a terminal other than 1 (stops UTBILDNING, ERFAR-S, STOP-OSEBERG,
-  BACKUP-H02, BACKUP-H06), and ndmonlib M87 (227B SetEscLocalChars beyond terminal 1 and escape
-  character 33B). Repo: ndmonlib. Needs: D1 (sessions per terminal numbers). Lane: TERM.
-  from: not-implemented-stops.md row 14; ndmonlib M87; owner's list 2026-12-10.
+- **C7** ndmonlib M87, the part left: 227B SetEscLocalChars with an escape character other than 33B (and
+  what 230B and the ESCAPE key do after it), measured on lane 2 first. The terminals other than 1 are built
+  (ndmonlib 13a33bb, nd-lang measurements/escape-local-other-terminal-lane2-2026-12-10.md); UTBILDNING,
+  ERFAR-S, STOP-OSEBERG, BACKUP-H02, BACKUP-H06 and CONNECT-TO are to be run again once the ndmonlib pin
+  is past 13a33bb. Repo: ndmonlib. Needs: none (each session already carries its own terminal number,
+  MonSession.terminal_no). Lane: TERM. from: ndmonlib M87; owner's list 2026-12-10.
 - **C8** ndmonlib M66: 336B on the ND-100 carries out only functions 301B and 303B; also function 100B
   (array length 20) and 2B (array length 2) stop OWS-MAIN-A01 and TCPIP-MONITOR. Repo: ndmonlib.
   Needs: C1. Lane: TERM. from: ndmonlib M66; not-implemented-stops.md row 18.
