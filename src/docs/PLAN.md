@@ -787,6 +787,11 @@ Needs: -.
   serves only 0B and 2B (W1); the open .snx format points C1-C16 go to the owner. S19 (a native .SNX file
   is not run) closes with it. Repo: nd-lang, libwasmvm, sintranx. Needs: -. Lane: -.
   from: nd-lang TODO.md E6; nd-lang BUGS W1; BUGS S19; memory ".snx format decision".
+- [ ] **P8** nd500x has no build-and-test CI job on push (only WASM and docs run); add one, as nd100x has.
+  Repo: nd500x. Needs: -. Lane: EMU. from: coordinator 2026-12-11 (nd100x d80384f pin move).
+- [ ] **P9** nd500x -Werror build fails in its own code: `src/ndlib/ndlib_aout.c:355`, `ndlib_symbols.c:394`,
+  `ndlib_dom.c:1011`; fix, then turn on ND500X_WERROR in the P8 CI job. Repo: nd500x. Needs: P8. Lane: EMU.
+  from: coordinator 2026-12-11.
 
 ## Phase Q - Later
 
@@ -835,7 +840,7 @@ files. One agent per lane at a time.
 | MON | B4, H1-H8, H10-H12, H14-H16 | ndmonlib `src/handlers` not named in TERM or XMSG, `src/core/mon_calling.c`, the call YAML (both copies), the MON catalogue |
 | SX | A3, A4, B2, D4, D8, D11, D12, D15, E4, E5, G9, H17, I1, I3-I5, J1-J6, K2, K3, L2, N5, N6, O1-O5, O7, O10, O11, O13 | sintranx everything except `src/net`, `src/tad`, `src/cosmos` |
 | MEAS | E13, G11, I7, L6, M5 | nd-lang `docs/measurements/`, `tools/image/` command files, the lane-2 pack copies; edits no code |
-| EMU | H13, K4, P1-P5 | nd100x, nd500x (and RetroCore's ND-500 CPU for P3) |
+| EMU | H13, K4, P1-P5, P8, P9 | nd100x, nd500x (and RetroCore's ND-500 CPU for P3) |
 | TERMWEB | O6, O8, O9 | RetroTermWeb |
 | WIRE | G1, G2, L3, F8 (libxmsg part) | libxmsg, by request to its owner session (the hdlcgw session); never edited from here |
 
@@ -1385,7 +1390,10 @@ flowchart TD
         tP5["[_] P5 nd500xs instruction test file and"]:::started
         tP6["[X] P6 nd500x inside nd100x is built without"]:::done
         tP7["[ ] P7 The .snx runtime for wasm32 with the"]:::open
+        tP8["[ ] P8 nd500x has no build-and-test CI job"]:::open
+        tP9["[ ] P9 nd500x -Werror build fails in its own"]:::open
     end
+    tP8 --> tP9
     classDef done fill:#d4edda,stroke:#1e7e34,color:#0b3d17
     classDef started fill:#fff3cd,stroke:#b8860b,color:#5c4400
     classDef open fill:#f8f9fa,stroke:#6c757d,color:#212529
