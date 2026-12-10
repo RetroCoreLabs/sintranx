@@ -412,8 +412,6 @@ Needs: A1. Rows that need terminals, XMSG or RT name it.
   274B with a directory part (DOC-IN-S5-C05 stops at 237B on a name with a directory part).
   Repo: ndmonlib. Needs: A1. Lane: MON. from: not-implemented-stops.md "Next", row 20; owner's list 2026-12-10;
   ndmonlib M113.
-- **H2** 220B DirectOpen by SYSTEM or RT on another user's file (11 programs). Repo: ndmonlib. Needs: A1.
-  Lane: MON. from: not-implemented-stops.md row 4.
 - **H3** MON 60B, 347B, 217B, 325B, 315B, 67B with no ND-100 form (8 + 5 + 9 programs); 60B is the ND-500
   link (see Q1). Repo: ndmonlib (YAML calling.nd100 in both copies). Needs: A1. Lane: MON.
   from: not-implemented-stops.md rows 5, 9, 17; ndmonlib M104.
