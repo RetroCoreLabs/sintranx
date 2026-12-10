@@ -15,13 +15,18 @@ Next, one line per lane (take the first todo of your lane whose "Needs" are done
 
 ## How to use this plan
 
-- This is the one living plan for sintranx and the libraries and emulators it is built from. It holds
-  outstanding work only.
-- A finished todo is DELETED, not ticked. Whoever finishes a todo removes it from this file in the same
-  commit as the work (in sintranx), or in the first sintranx commit after the work (when the work was in
-  another repository; name that commit). A phase with no todos left is deleted.
-- A new item goes into the phase it belongs to, with the next free number of that phase, its repository,
-  its Needs, its Lane and a "from:" note naming where it came from. Numbers are never reused.
+- This is the one living plan for sintranx and the libraries and emulators it is built from. Every todo
+  stays in its phase, in its numbered place, with a status mark at the start of its line:
+  `[X]` done, `[_]` started (partly done), `[ ]` not started. Example: `- [X] **B3** ...`.
+- A finished todo is marked `[X]` and gets one short line `Done: ...` saying where the work is (commits,
+  measurement page); it is not deleted. Whoever finishes it marks it in the same commit as the work (in
+  sintranx), or in the first sintranx commit after the work (when the work was in another repository; name
+  that commit). A started todo is marked `[_]` and its text says what is done and what is left.
+- New work becomes a new numbered todo marked `[ ]`, in the phase it belongs to, with the next free number
+  of that phase, its repository, its Needs, its Lane and a "from:" note naming where it came from. Numbers
+  are never reused. When a todo is split or rewritten, the old one is marked `[X]` only for the part really
+  finished, and its Done line names the todo that carries the rest.
+- A todo's status change also changes its node in the Implementation tree at the end of this file.
 - Every todo names its source in "from:". A todo with no source is not allowed (rule: no guess without
   validation). Where a source says something is not known, the todo says so and its first step is to
   measure it.
@@ -69,16 +74,21 @@ Next, one line per lane (take the first todo of your lane whose "Needs" are done
 Goal: every repository builds green in CI, so the phases below start from a working base.
 Needs: nothing.
 
-- **A2** After each push in any lane, check the CI runs (`gh run list`) of that repository and of every
+- [X] **A1** Fix the Release -O3 -Werror format-truncation warning in `src/support/mon_command.c` line 1304
+  (COPY-FILE copies the destination name into a fixed buffer with snprintf). Compile with the CI flags
+  before the push, then move the pins in sintranx. Repo: ndmonlib, then sintranx (pin). Needs: -.
+  Lane: CI. from: owner's list 2026-12-10; line read in ndmonlib at 91c9ccc.
+  Done: ndmonlib e8c23c8 (COPY-FILE copies the name without snprintf); its release-werror CI job green at e7a4706, which sintranx pins (sintranx b18e7a6).
+- [ ] **A2** After each push in any lane, check the CI runs (`gh run list`) of that repository and of every
   repository whose pin moved; a red run is fixed before other work in that lane. Repo: all. Needs: -.
   Lane: every lane. from: memory "CI after every push", "CI is Release -O3 -Werror".
-- **A3** S5: the sanitizer build of the app reports 112 bytes leaked inside the OpenGL driver; find
+- [ ] **A3** S5: the sanitizer build of the app reports 112 bytes leaked inside the OpenGL driver; find
   whether SDL or the driver owns them. Repo: sintranx. Needs: -. Lane: SX. from: BUGS S5.
-- **A4** S16 and S30: a run ended with signal 9 (cause not known) and memcheck_unit_logout failed once in
+- [ ] **A4** S16 and S30: a run ended with signal 9 (cause not known) and memcheck_unit_logout failed once in
   a parallel ctest run; a run that shows the cause. Repo: sintranx. Needs: -. Lane: SX. from: BUGS S16, S30.
-- **A5** ndmonlib M49: test_file_table left its folder behind. Repo: ndmonlib. Needs: -. Lane: CI.
+- [ ] **A5** ndmonlib M49: test_file_table left its folder behind. Repo: ndmonlib. Needs: -. Lane: CI.
   from: ndmonlib M49.
-- **A6** No lane-2 comparison in GitHub CI while the product is being built; lane-2 tests stay ctest label
+- [ ] **A6** No lane-2 comparison in GitHub CI while the product is being built; lane-2 tests stay ctest label
   `lane2`, run by hand. Keep it so in every new workflow. Repo: sintranx, ndmonlib. Needs: -. Lane: CI.
   from: memory "No parity CI while developing".
 
@@ -87,7 +97,14 @@ Needs: nothing.
 Goal: the owner starts his own sintranx and uses it as he would a SINTRAN machine.
 Needs: A1.
 
-- **B2** A user-style sweep of the test sintranx after each round: type everyday commands (abbreviations,
+- [X] **B1** One sintranx built from master in its own folder, with its own SINTRAN root and MCP port, that the
+  owner starts himself: every ND-100 and ND-500 program of the ND archive in the root
+  (`src/tools/fill-run-root.sh`), plus the COSMOS programs (CONNECT-TO = COS-CONN-TO-E02.PROG, the file
+  server and file-transfer programs); a short user-guide page saying which program is where and how to
+  start it. Always name the program file, the root folder and the port when reporting. Repo: sintranx.
+  Needs: A1. Lane: SX. from: PLAN 2026-12-09 phase 1; memory "sintranx plan phases 2026-12-09".
+  Done: `~/sintranx-b1` (exe `bin/sintranx`, root `root`, MCP port 5860), user guide chapter 9 (sintranx 84f5147).
+- [_] **B2** A user-style sweep of the test sintranx after each round: type everyday commands (abbreviations,
   remote names), run every program in the root, long listings, ESCAPE, two terminals; write what a user
   sees into nd-lang `docs/measurements/`, and every new stop into nd-lang `docs/not-implemented-stops.md`.
   Run it with `src/tests/test_console_sweep.py <sintranx> src/tools <root> <part>` (parts programs,
@@ -97,7 +114,11 @@ Needs: A1.
   sintranx yet, 10 not done, 58 answer or ask), everyday 17 of 17, desktop 16 of 16, MODE jobs 14 of 14
   with faults; 9 new stop rows. Repo: sintranx, nd-lang (docs). Needs: -. Lane: SX. from: memory
   "Test like the owner uses it"; nd-lang not-implemented-stops.md "How it was measured".
-- **B4** The four products, installed as on the test root and run on lane 2 with terminal type 103:
+- [X] **B3** The 83 stand-alone :BPUN programs not yet checked: run each on lane 2 and in sintranx, compare,
+  and put each difference into nd-lang `docs/not-implemented-stops.md` or a BUGS entry. Repo: sintranx,
+  nd-lang (docs). Needs: -. Lane: MEAS. from: owner's list 2026-12-10.
+  Done: all 86 stand-alone :BPUN programs compared with lane 2 (nd-lang 796c9262, `docs/measurements/bpun-standalone-b3-2026-12-10.md`); differences in BUGS S75 (sintranx ac2de56).
+- [_] **B4** The four products, installed as on the test root and run on lane 2 with terminal type 103:
   BG-UI0-EN-C04 misses lane 2's line `Cannot find the BG-PRINTERS file on your user or on user SYSTEM`;
   WP-PRINT-N09 stops at 200B XROUT XSCRS where lane 2 prints `SPRINT not started.` (the XSCRS part is F3);
   NOTIS-ID-B06N prints an extra `UE-ERMSG-SW-C:ERR filen saknas ...` line before the information page;
@@ -110,31 +131,46 @@ Needs: A1.
 Goal: one SINTRAN terminal driver and one line editor, in ndmonlib, used by the @ prompt and by programs.
 Needs: A1. Others build on it: D, E, H (device-0 reads), O (terminal emulation).
 
-- **C3** S65: what is left of SINTRAN's EDIT at the @ prompt. Measured on lane 2 and built in ndmonlib 135021d
+- [X] **C1** The SINTRAN line editor is in ndmonlib since ndmonlib cb476ec (`src/support/mon_line_edit.c`,
+  MONED uses it). Left: sintranx's @ prompt calls it with the PC keys on top, on the terminal's one old
+  line, and sintranx's own copy (`src/shell/line_editor.c`) is removed. SINTRAN wins on a shared key
+  unless a setting says otherwise. Repo: sintranx (pin, then the shell). Needs: A1. Lane: TERM.
+  from: memory "Line editor in ndmonlib", "Line editor: both, SINTRAN first"; ndmonlib cb476ec.
+  Done: the @ prompt edits through ndmonlib `mon_line_edit.c` (ndmonlib cb476ec, sintranx 082f139); sintranx keeps only the PC keys.
+- [X] **C2** ndmonlib M112, what is left after cb476ec: ESCAPE while MONED reads (lane 2: the program ended,
+  @) and a line at index 150B (lane 2: TOO LONG STRING) still stop by name. Repo: ndmonlib. Needs: C1. Lane: TERM. from: ndmonlib M112.
+  Done: ndmonlib 7abc1d5 (M112); nd-lang `docs/measurements/moned-long-line-escape-lane2-2026-12-10.md`.
+- [_] **C3** S65: what is left of SINTRAN's EDIT at the @ prompt. Measured on lane 2 and built in ndmonlib 135021d
   (BUGS M114; nd-lang measurements/at-prompt-edit-lane2-2026-12-10.md): the 105th byte (as in MONED, CTRL-A and
   CTRL-Q after a cut), the display form (bits 13 and 14 of the terminal type word, `mon_edit_display_type`;
   SET-TERMINAL-TYPE 166147B, not the model number 103), no driver echo after CTRL-O, -P, -V, -X, -Z. Left: the
   sintranx @ prompt sets `cut_long` (and stops by name on `not_measured`) and `display` from its terminal's type
   word, once the ndmonlib pin is past 135021d; lower case kept (what sets terminal word -22 bit 7: TERMINAL-MODE
   YES/NO and type 166147B did not). Repo: sintranx, ndmonlib. Needs: C1. Lane: TERM. from: BUGS S65.
-- **C5** S26: a typed letter becomes a capital when it is read, not when it is typed (52B bit 0); keys
+- [X] **C4** nd-lang BUGS P44: a line sent in one piece while a program reads device 0 keeps only 72 bytes
+  in sintranx (72 is ndmonlib's terminal input buffer); lane 2 echoed all 110 characters at COS-CONN-TO-E02's
+  `C-T:` (MONED reads each byte as it comes). Copy lane 2. Repo: ndmonlib. Needs: C1. Lane: TERM.
+  from: nd-lang BUGS.md P44 (nd-lang 5ffe949a); `docs/measurements/moned-keys-lane2-2026-12-09.md`
+  section 4.
+  Done: ndmonlib 7542a84 (nd-lang BUGS P44): a line sent in one piece while MONED reads reaches it whole.
+- [ ] **C5** S26: a typed letter becomes a capital when it is read, not when it is typed (52B bit 0); keys
   reach the console queue on the window thread, where no ndmonlib call may be made. Convert at typing
   time as SINTRAN does (ndmonlib ConsoleIO converts_when_typed). Repo: ndmonlib, sintranx.
   Needs: C1. Lane: TERM. from: BUGS S26.
-- **C6** ndmonlib M35, M36, M96, M92, M88, M6, M4, M5: the two wake-ups of 1B, the two echo parts left,
+- [ ] **C6** ndmonlib M35, M36, M96, M92, M88, M6, M4, M5: the two wake-ups of 1B, the two echo parts left,
   the stop-on-a-full-page cases, 511B DVIO's BRKMAX, 14B ClearOutBuffer beyond T 1 on a plain console,
   13B on other terminals, 21B at the end of the buffer, 503B's own break rule. Each measured on lane 2
   first. Repo: ndmonlib. Needs: C1. Lane: TERM. from: ndmonlib M35, M36, M96, M92, M88, M6, M4, M5.
-- **C7** ndmonlib M87, the part left: 227B SetEscLocalChars with an escape character other than 33B (and
+- [_] **C7** ndmonlib M87, the part left: 227B SetEscLocalChars with an escape character other than 33B (and
   what 230B and the ESCAPE key do after it), measured on lane 2 first. The terminals other than 1 are built
   (ndmonlib 13a33bb, nd-lang measurements/escape-local-other-terminal-lane2-2026-12-10.md); UTBILDNING,
   ERFAR-S, STOP-OSEBERG, BACKUP-H02, BACKUP-H06 and CONNECT-TO are to be run again once the ndmonlib pin
   is past 13a33bb. Repo: ndmonlib. Needs: none (each session already carries its own terminal number,
   MonSession.terminal_no). Lane: TERM. from: ndmonlib M87; owner's list 2026-12-10.
-- **C8** ndmonlib M66: 336B on the ND-100 carries out only functions 301B and 303B; also function 100B
+- [ ] **C8** ndmonlib M66: 336B on the ND-100 carries out only functions 301B and 303B; also function 100B
   (array length 20) and 2B (array length 2) stop OWS-MAIN-A01 and TCPIP-MONITOR. Repo: ndmonlib.
   Needs: C1. Lane: TERM. from: ndmonlib M66; not-implemented-stops.md row 18.
-- **C9** Per terminal, the terminal words SINTRAN keeps (type, the display bits, lower-case bits) kept in
+- [ ] **C9** Per terminal, the terminal words SINTRAN keeps (type, the display bits, lower-case bits) kept in
   ndmonlib's terminal record so C3 and O-phase terminal types can use them. Repo: ndmonlib.
   Needs: C3. Lane: TERM. from: BUGS S65 ("ndmonlib does not keep that word").
 
@@ -143,7 +179,11 @@ Needs: A1. Others build on it: D, E, H (device-0 reads), O (terminal emulation).
 Goal: each terminal and each batch process is its own SINTRAN session, as on lane 2.
 Needs: C1 for D4-D6; the rest needs A1.
 
-- **D13** The system title (the batch heading's second line, missing today), as measured on lane 2 (nd-lang
+- [X] **D1** Measure the batch job heading's second line (the system's name text) on lane 2 and build it;
+  today it is missing. Repo: ndmonlib, nd-lang (measurement). Needs: A1. Lane: MEAS, then CMD.
+  from: BUGS S41 item 1 ("the job heading's second line is missing"); owner's list 2026-12-10.
+  Done: measured in nd-lang 3000f05f (`docs/measurements/batch-jobs-2026-12-09.md` section 7); the build is D13.
+- [ ] **D13** The system title (the batch heading's second line, missing today), as measured on lane 2 (nd-lang
   measurements/batch-jobs-2026-12-09.md section 7, nd-lang 3000f05f). SINTRAN keeps ONE title text, stored as
   typed, `$` and the closing `'` included, at most 120 characters with the `'` (lane-2 pack:
   `$--- RETROCORE EMULATED L ---$'` at S3CP 040552B, USTXT in the L07 symbols, and in the S3SCP save copy).
@@ -159,45 +199,62 @@ Needs: C1 for D4-D6; the rest needs A1.
   LIST-TITLE seen on the lane-2 console, the log-in after DEFINE-TITLE not measured: measure before changing
   mon_login.c). DEFINE-TITLE itself (SINTRAN-SERVICE-PROGRAM) is a separate command. Repo: ndmonlib, sintranx.
   Needs: -. Lane: CMD. from: BUGS S41 item 1; nd-lang batch-jobs-2026-12-09.md section 7.
-- **D2** Batch forms not measured (nd-lang not-implemented-stops.md row C8): APPEND-BATCH with an input
+- [ ] **D2** Batch forms not measured (nd-lang not-implemented-stops.md row C8): APPEND-BATCH with an input
   file that does not exist, TERMINAL as output, an output file that does not exist, a name without type
   or in quotes, another user than SYSTEM, a ninth job; LIST-BATCH-QUEUE with exactly one job;
   DELETE-BATCH-QUEUE-ENTRY of a listed entry; @ENTER with a password, project or time; one ESC alone in a
   job; a later job after an aborted one; the trailer without a CPU time rate or with ND-500 time.
   Repo: ndmonlib. Needs: -. Lane: CMD. from: not-implemented-stops.md C8; BUGS S41.
-- **D4** Per-user settings kept across a restart of sintranx (what a user set stays set at the next log-in
+- [X] **D3** What real SINTRAN does when an initial command fails (sintranx goes on with the next line, its
+  own choice): measure on lane 2 and copy. ENTER-DIRECTORY at boot waits for I1. Repo: sintranx,
+  ndmonlib. Needs: A1. Lane: MEAS, then SX. from: BUGS S41 item 1; PLAN 2026-12-09 phase 8 (S41).
+  Done: measured in nd-lang 178e1c33 (`docs/measurements/initial-command-fails-lane2-2026-12-10.md`); the copy is D14.
+- [ ] **D4** Per-user settings kept across a restart of sintranx (what a user set stays set at the next log-in
   after a restart). Which settings, and where SINTRAN itself keeps them, is not written in any source
   read: first list them from ndmonlib's user record and USERS.JSON. Repo: sintranx, ndmonlib. Needs: A1.
   Lane: SX. from: owner's list 2026-12-10.
-- **D5** Terminal memory, what is left after sintranx 83b9b53 (row C9 built): GOTO-USER's default before
+- [_] **D5** Terminal memory, what is left after sintranx 83b9b53 (row C9 built): GOTO-USER's default before
   anything of the session wrote it, and a :BPUN that ends inside its block or before its checksum, both
   still stop by name in ndmonlib. Measure on lane 2, build. Repo: ndmonlib. Needs: A1. Lane: CMD.
   from: not-implemented-stops.md row C9; sintranx commit 83b9b53.
-- **D6** STOP-TERMINAL by SYSTEM of a terminal with a user on it (lane 2 logs that user out with
+- [ ] **D6** STOP-TERMINAL by SYSTEM of a terminal with a user on it (lane 2 logs that user out with
   ` *** ABORTED BY SYSTEM ***`) and of its own terminal (the `...WAIT` and ESCOFF question); not measured:
   a terminal at ENTER, a negative number, an empty answer. Needs sintranx to end another terminal's
   session. Repo: ndmonlib, sintranx. Needs: A1. Lane: CMD. from: not-implemented-stops.md C7.
-- **D7** ESCAPE into a user escape handler (300B) of an ND-100 program: the open parts of ndmonlib M84;
+- [ ] **D7** ESCAPE into a user escape handler (300B) of an ND-100 program: the open parts of ndmonlib M84;
   M83 (the delayed ESCAPE after 302B ELON); M82 (the end of a program: terminal strategies, user break).
   Repo: ndmonlib. Needs: C1. Lane: TERM. from: ndmonlib M84, M83, M82; owner's list 2026-12-10.
-- **D8** The ESCAPE wake of a 104B wait is done (BUGS S74). Left: sintranx's stop flag (a program stopped
+- [_] **D8** The ESCAPE wake of a 104B wait is done (BUGS S74). Left: sintranx's stop flag (a program stopped
   from outside, not by ESCAPE) is still looked at every 20 ms during a 104B wait, because setting the flag
   does not wake the console wait. Setting the stop flag must wake the wait. Repo: sintranx (the console
   wait), ndmonlib if the wait hook needs it. Needs: -. Lane: SX. from: report of the agent that made
   sintranx baa6e35 (S74), relayed 2026-12-10; the 20 ms look was not read in the code for this plan.
-- **D9** ndmonlib M94: DISABLE- and ENABLE-ESCAPE-FUNCTION, the rest that stops by name; and 321B
+- [ ] **D9** ndmonlib M94: DISABLE- and ENABLE-ESCAPE-FUNCTION, the rest that stops by name; and 321B
   function 8 (lane 2 gave 174B; the worker passes only when the word at 144075B is 2, no store of 2 found
   in S3CP). Repo: ndmonlib. Needs: A1. Lane: CMD. from: ndmonlib M94; not-implemented-stops.md row 8.
-- **D10** ndmonlib M55, M53, M81, M60: sessions, log-in and user calls not built or not measured; device
+- [ ] **D10** ndmonlib M55, M53, M81, M60: sessions, log-in and user calls not built or not measured; device
   reservations given back at a program's end (parts open); 44B and the enter count (five cases);
   GIVE-/TAKE-USER-SPACE and DELETE-USER cases not measured. Repo: ndmonlib. Needs: A1. Lane: CMD.
   from: ndmonlib M55, M53, M81, M60.
-- **D11** S23: a monitor call that never returns holds up Shutdown, quit and SIGTERM; the kernel thread
+- [ ] **D11** S23: a monitor call that never returns holds up Shutdown, quit and SIGTERM; the kernel thread
   must not be held. Repo: sintranx. Needs: A1. Lane: SX. from: BUGS S23.
-- **D12** Terminal output of a sintranx service: do exactly what real SINTRAN does (measured on lane 2)
+- [ ] **D12** Terminal output of a sintranx service: do exactly what real SINTRAN does (measured on lane 2)
   and copy each such line to the service's log, marked as a sintranx addition. Repo: sintranx.
   Needs: A1. Lane: SX. from: memory "Owner answers 2026-12-05 evening".
-- **D15** Terminal 1 (the console) where it is not measured or not built. Built 2026-12-10 (owner: a console
+- [X] **D14** Initial commands that fail, as lane 2 does (nd-lang
+  `docs/measurements/initial-command-fails-lane2-2026-12-10.md`): SINTRAN goes on with the next line after
+  each failure measured (an unknown name, `RT XYZ`, `ENTER-DIRECTORY NOPACK DISC-75MB-1 0`), so sintranx's
+  going on stays. What to change: each line's own text goes to the console before the boot banner, with no
+  echo, no line number and no "initial command N not carried out" text, and without the last CR LF the form
+  typed at `@` has before the prompt. Measured bytes: `XYZZY-NONE` gives `"XYZZY-NONE"` CR LF
+  `NO SUCH FILE NAME` CR LF; `RT XYZ` gives CR LF `ILLEGAL PARAMETER` CR LF; the failing ENTER-DIRECTORY gives
+  CR LF `UNIT OCCUPIED` CR LF; `SET-ERROR-DEVICE 1` gives nothing; `BATCH` gives CR LF
+  `BATCH NUMBER =      1` CR LF.
+  Not measured: the first line failing; a failing line that asks a question; a failing
+  APPEND-BATCH. ENTER-DIRECTORY itself waits for I1. Repo: sintranx, ndmonlib. Needs: -. Lane: SX.
+  from: that measurement (nd-lang 178e1c33); BUGS S41 item 1.
+  Done: sintranx 3f5fd35: the texts on terminal 1, which is the console window, its screen kept from boot; what is not measured or built is D15.
+- [_] **D15** Terminal 1 (the console) where it is not measured or not built. Built 2026-12-10 (owner: a console
   window that is terminal 1; any user, as on a real machine): terminal 1's screen kept from boot, the first
   window takes terminal 1 while it is free, start menu row Console, the initial commands' texts on it as lane 2
   prints them (nd-lang `docs/measurements/initial-command-fails-lane2-2026-12-10.md`). Left: (1) the boot
@@ -214,7 +271,7 @@ Needs: C1 for D4-D6; the rest needs A1.
 Goal: the @ prompt parses exactly as S3CP, and each of the 252 commands matches lane 2.
 Needs: C1 (the line editor), A1.
 
-- **E1** The S3CP carve list and the comparison corpus. Done (NDInsight `re/command-processor/`): main
+- [_] **E1** The S3CP carve list and the comparison corpus. Done (NDInsight `re/command-processor/`): main
   loop, name compare, ILLEGAL COMMAND, 341B/342B, MODE, the parser; program start with B-174 and the
   loader entries 013631B-013641B; APPEND-BATCH in outline (the queue is a byte ring in the batch
   record) and where the batch log-in sits (NDInsight bb4c12ad). Corpus done in sintranx
@@ -226,36 +283,36 @@ Needs: C1 (the line editor), A1.
   treat batch1's time bytes, ESCAPE and wait lines in the format. Repo: NDInsight, sintranx, nd-lang.
   Needs: A1. Lane: CMD. from: PLAN 2026-12-09 "SINTRAN command parsing at 100%"; memory "bak 100%
   decision", "Port S3CP, no hand rules".
-- **E2** The command table as data, lookup and dispatcher ported from S3CP, with the class word: closes
+- [ ] **E2** The command table as data, lookup and dispatcher ported from S3CP, with the class word: closes
   S3 (a full name that also starts a longer one), S4 (sintranx's own answer texts), S35 (capitals),
   S37 (PROTECTED COMMAND before carrying out). Repo: ndmonlib, sintranx. Needs: E1. Lane: CMD.
   from: BUGS S3, S4, S35, S37; plan-bak.md.
-- **E3** ndmonlib M99 and M100: the open parts of the @ prompt's parsing and of MODE ported from S3CP;
+- [ ] **E3** ndmonlib M99 and M100: the open parts of the @ prompt's parsing and of MODE ported from S3CP;
   M57 (the command list: not built or not measured); M61 (open parts of class and capitals).
   Repo: ndmonlib. Needs: E1. Lane: CMD. from: ndmonlib M99, M100, M57, M61.
-- **E4** Bare name runs :DOM too, after the real :PROG/:BPUN lookup (the owner's extension, labelled so in
+- [_] **E4** Bare name runs :DOM too, after the real :PROG/:BPUN lookup (the owner's extension, labelled so in
   code and docs; :PROG wins). Check it is in place and tested; if not, build it. Repo: sintranx.
   Needs: E2. Lane: SX. from: memory "@ prompt runs :DOM".
-- **E5** TAB completion of programs in the directory (commands complete already), and a running program's
+- [ ] **E5** TAB completion of programs in the directory (commands complete already), and a running program's
   terminal reads and writes behave as SINTRAN's terminal driver, not the shell's. Repo: sintranx.
   Needs: C1. Lane: SX. from: PLAN 2026-12-09 "Shell".
-- **E6** SET-LOCAL-MODE: measure on lane 2 and build; it stops the most real programs that give it with
+- [ ] **E6** SET-LOCAL-MODE: measure on lane 2 and build; it stops the most real programs that give it with
   70B (ADA-INST-DD-A00, INSTALL-ADA-A00). Then the other 70B commands of not-implemented-stops.md row 6:
   TERMINAL-MODE 2, COPY-FILE, PRLS, HOLD, ENABLE-TERMINATION-HANDLING, LOGOUT, DATCL, TERMINAL-STATUS,
   RELEASE-DIRECTORY, a name that would start a program, an empty or long name. Repo: ndmonlib.
   Needs: E2. Lane: CMD. from: plan-sintran-commands.md "Next"; not-implemented-stops.md row 6, row 20.
-- **E7** The partly-done commands, each to "Done: matches real SINTRAN III" by its section in nd-lang
+- [_] **E7** The partly-done commands, each to "Done: matches real SINTRAN III" by its section in nd-lang
   `docs/plan-sintran-commands.md`: GOTO-USER, LOAD-BINARY, PLACE-BINARY, LOGOUT, DATCL, MODE, HELP, CC,
   WHO-IS-ON, TIME-USED, HOLD, TERMINAL-MODE, ENTER, SET-TERMINAL-TYPE, GET-TERMINAL-TYPE,
   DISABLE-/ENABLE-ESCAPE-FUNCTION, GET-ERROR-DEVICE, SET-ERROR-DEVICE, LIST-INITIAL-COMMANDS,
   STOP-TERMINAL. Repo: ndmonlib. Needs: E2. Lane: CMD. from: plan-sintran-commands.md summary.
-- **E8** File and user commands, partly done: CREATE-USER, DELETE-USER, GIVE-USER-SPACE, TAKE-USER-SPACE,
+- [_] **E8** File and user commands, partly done: CREATE-USER, DELETE-USER, GIVE-USER-SPACE, TAKE-USER-SPACE,
   LIST-USERS, CHANGE-PASSWORD, CLEAR-PASSWORD, CREATE-FRIEND, DELETE-FRIEND, SET-FRIEND-ACCESS,
   LIST-FRIENDS, SET-INITIAL-FRIEND-ACCESS, CREATE-FILE, DELETE-FILE, RENAME-FILE, SET-FILE-ACCESS,
   LIST-FILES, CONNECT-FILE, CLOSE-FILE, LIST-OPEN-FILES, COPY-FILE; with ndmonlib M102, M109, M97, M46,
   M16, M23. Repo: ndmonlib. Needs: E2. Lane: CMD. from: plan-sintran-commands.md; ndmonlib M102, M109,
   M97, M46, M16, M23.
-- **E9** File and user commands not built: RENAME-USER, DUMP-USER-ENTRY, CHANGE-USER-ENTRY,
+- [ ] **E9** File and user commands not built: RENAME-USER, DUMP-USER-ENTRY, CHANGE-USER-ENTRY,
   CREATE-NEW-VERSION, ALLOCATE-FILE, ALLOCATE-NEW-VERSION, EXPAND-FILE, SET-TERMINAL-FILE,
   SET-PERIPHERAL-FILE, DUMP-OBJECT-ENTRY, CHANGE-OBJECT-ENTRY, USER-STATISTICS, FILE-STATISTICS, OPEN-FILE,
   SET-BLOCK-SIZE, SET-PERMANENT-OPEN, SET-BYTE-POINTER, SET-BLOCK-POINTER, RESERVE-FILE, RELEASE-FILE,
@@ -263,7 +320,7 @@ Needs: C1 (the line editor), A1.
   RESERVE-/RELEASE-OPEN-FILE-ENTRIES, GIVE-/TAKE-OBJECT-BLOCKS, SET-INITIAL-FILE-ACCESS,
   LIST-ALL-OPEN-FILES, FILE-SYSTEM-ERROR-MESSAGES. Each: measure on lane 2, build, test, compare.
   Repo: ndmonlib. Needs: E2. Lane: CMD. from: plan-sintran-commands.md summary.
-- **E10** Program, terminal and system commands not built: RECOVER, CONTINUE, DUMP, LOOK-AT, STATUS, COPY,
+- [ ] **E10** Program, terminal and system commands not built: RECOVER, CONTINUE, DUMP, LOOK-AT, STATUS, COPY,
   MEMORY, STOP-SYSTEM, TERMINAL-STATUS, DMAC, INIT-/START-/STOP-ACCOUNTING, DEVICE-FUNCTION,
   INITIAL-COMMAND, NEXT-INITIAL-COMMAND, RESTART-SYSTEM, COLD-START, RFILE, WFILE, WAIT-FOR-OPERATOR,
   RESTART-USER, the histogram and program-log commands (DEFINE-, START-, STOP-, PRINT-HISTOGRAM,
@@ -277,20 +334,20 @@ Needs: C1 (the line editor), A1.
   SET-MASS-STORAGE-SIZE), DUMP-PAGE, CHANGE-PAGE, DUMP-BIT-FILE, CHANGE-BIT-FILE. Commands that need what
   sintranx lacks parse and ask exactly as SINTRAN, then refuse plainly, each refusal listed and tested.
   Repo: ndmonlib. Needs: E2. Lane: CMD. from: plan-sintran-commands.md summary; memory "bak 100% decision".
-- **E11** Batch and remote-queue commands not built: APPEND-BATCH (as a section; the job runner is built),
+- [_] **E11** Batch and remote-queue commands not built: APPEND-BATCH (as a section; the job runner is built),
   ABORT-JOB, LIST-BATCH-QUEUE, DELETE-BATCH-QUEUE-ENTRY, CLEAR-BATCH-QUEUE, APPEND-REMOTE,
   LIST-REMOTE-QUEUE, DELETE-REMOTE-QUEUE-ENTRY; partly done: BATCH, ABORT-BATCH, LIST-BATCH-PROCESS.
   Repo: ndmonlib. Needs: D2. Lane: CMD. from: plan-sintran-commands.md summary.
-- **E12** Operator commands partly done (ndmonlib M98): OPERATOR, SET-AVAILABLE, SET-UNAVAILABLE, SCHEDULE;
+- [_] **E12** Operator commands partly done (ndmonlib M98): OPERATOR, SET-AVAILABLE, SET-UNAVAILABLE, SCHEDULE;
   SET-PERIPHERAL-FILE and SINTRAN-SERVICE-PROGRAM open. Repo: ndmonlib. Needs: E2. Lane: CMD.
   from: ndmonlib M98; plan-sintran-commands.md.
-- **E13** The manual-differences list (nd-lang `docs/sintran-commands-manual-differences.md`, in nd-lang at
+- [_] **E13** The manual-differences list (nd-lang `docs/sintran-commands-manual-differences.md`, in nd-lang at
   a7ac3219): each command measured for the first time adds a row where lane 2 and the manual differ; each
   row is validated on lane 2 and sintranx fixed to match; rows where the manual is wrong stay as notes.
   The OCR places where a subscript became a digit (CHANGE-DIRECTORY-ENTRY rule 8 and more) were not swept.
   Repo: nd-lang (docs), ndmonlib. Needs: E7. Lane: MEAS. from: that file sections (a)-(c) and "How this
   list was made"; memory "Manual differences are work".
-- **E14** ndmonlib M9 (70B CallCommand: only CREATE-FILE), M12 (the calling blocks against the handlers),
+- [ ] **E14** ndmonlib M9 (70B CallCommand: only CREATE-FILE), M12 (the calling blocks against the handlers),
   M8 (two parts of made-up answers in calls the compiler and linker use). Repo: ndmonlib. Needs: E6.
   Lane: CMD. from: ndmonlib M9, M12, M8.
 
@@ -299,43 +356,43 @@ Needs: C1 (the line editor), A1.
 Goal: XMSG complete on one machine, written so the kernel can be lifted into libxmsg.
 Needs: A1. Others build on it: G, K, L, M.
 
-- **F1** XMSG library steps 0-2 in ndmonlib: no new SINTRAN reach-ins in `mon_xmsg.c`, `mon_xrout.c`,
+- [ ] **F1** XMSG library steps 0-2 in ndmonlib: no new SINTRAN reach-ins in `mon_xmsg.c`, `mon_xrout.c`,
   `mon_xmsg_net.c`; put the reach-ins behind a table of host functions the door fills; split the header
   so the three kernel files build with no ndmonlib header. Test: the kernel runs with a fake host table.
   Repo: ndmonlib. Needs: A1. Lane: XMSG. from: nd-lang plan-xmsg-library.md sections 4, 8 (Q2 decided).
-- **F2** ndmonlib M59: every 200B function and case not measured in the kernel core, measured on lane 2
+- [ ] **F2** ndmonlib M59: every 200B function and case not measured in the kernel core, measured on lane 2
   with a failing test first; and the not-built functions that stop programs: XFSND (COS-XFTRA-D00,
   -E02), XFDMM (FTP-SERVER-B05, TELNET-CLIEN-B05), XFGET (IDB-XREF), XFCLS of port 0. Repo: ndmonlib.
   Needs: A1. Lane: XMSG. from: ndmonlib M59; not-implemented-stops.md row 7; memory "XMSG complete first".
-- **F3** XROUT XSCRS as a client without parameter 2 (parameter 3 = 1): stops WP-PRINT-N09 (lane 2, installed, prints
+- [ ] **F3** XROUT XSCRS as a client without parameter 2 (parameter 3 = 1): stops WP-PRINT-N09 (lane 2, installed, prints
   `SPRINT not started.`), VISI-SERVER-A04/-A05 and OEC-MAIN-A00 (*VISSERVER).
   Repo: ndmonlib. Needs: F2. Lane: XMSG. from: not-implemented-stops.md row 7; nd-lang
   `docs/measurements/reentrant-subsystem-start-2026-12-09.md` section 8; owner's list 2026-12-10.
-- **F4** ndmonlib M85, M86, M69, M70, M89, M68: XFSND to magic number -1 (two answers), XFWRI after a whole
+- [ ] **F4** ndmonlib M85, M86, M69, M70, M89, M68: XFSND to magic number -1 (two answers), XFWRI after a whole
   XFREA (open parts), the 12-byte message read as 0 bytes through 513B (G513C), XROUT after a named port
   closed while its letter was held, 267B TimeOut with an XMSG message for an RT program and No Wait, 267B
   No Wait after the early end. Repo: ndmonlib. Needs: F2. Lane: XMSG. from: ndmonlib M85, M86, M69, M70,
   M89, M68.
-- **F5** The XMSG tool's case of a name for the own system number: LIST-SYSTEMS after a name for the own
+- [ ] **F5** The XMSG tool's case of a name for the own system number: LIST-SYSTEMS after a name for the own
   number is accepted on lane 2 (nd-lang measurement xmsg-command-lane2-2026-12-09.md sections 8 and 9);
   make sintranx/ndmonlib give the same. Repo: ndmonlib. Needs: F2. Lane: XMSG. from: owner's list
   2026-12-10; nd-lang commit 25dfd8b5.
-- **F6** XMSG systems and routes set by a start-up file that runs the real XMSG-COMMAND :PROG (an invented
+- [ ] **F6** XMSG systems and routes set by a start-up file that runs the real XMSG-COMMAND :PROG (an invented
   format only if running the real program is proven impossible); every LIST-SYSTEMS/CONNECT-TO test uses
   a configured root. XMSG-COMMAND refusals and REMOVE-SYSTEM as measured (XRDDF, XRISY). Repo: sintranx,
   ndmonlib. Needs: F2. Lane: XMSG. from: memory "XMSG systems configured"; nd-lang commit 25dfd8b5.
-- **F7** ndmonlib plan-xmsg.md step 10: the XMSG-COMMAND and SINTRAN-SERVICE-PROGRAM functions the
+- [ ] **F7** ndmonlib plan-xmsg.md step 10: the XMSG-COMMAND and SINTRAN-SERVICE-PROGRAM functions the
   operator programs need. Repo: ndmonlib. Needs: F6. Lane: XMSG. from: ndmonlib docs/plan-xmsg.md
   section 12.
-- **F8** XMSG library steps 3-5 (move the kernel into a new folder in libxmsg, ndmonlib links it, sintranx
+- [ ] **F8** XMSG library steps 3-5 (move the kernel into a new folder in libxmsg, ndmonlib links it, sintranx
   moves its pins), only after the chat runs end to end on sintranx (M3) and the owner's go. Repo: libxmsg
   (by request to its owner session), ndmonlib, sintranx. Needs: F1, M3. Lane: WIRE, then XMSG.
   from: nd-lang plan-xmsg-library.md sections 4, 6, 8.
-- **F9** XMSG library steps 6-7 and open questions: nd-lang's host message server moves onto the kernel
+- [ ] **F9** XMSG library steps 6-7 and open questions: nd-lang's host message server moves onto the kernel
   layer (Q3 decided); Q4 (TADADM and COSMOS servers stay in ndmonlib or move) and Q5 (nd500x's NDIX
   stand-in) and Q6 (RetroCore Ethernet card, parked) go to the owner. Repo: nd-lang, nd500x. Needs: F8.
   Lane: XMSG. from: nd-lang plan-xmsg-library.md section 8.
-- **F10** A MON call that waits gives the kernel thread back and is resumed when its key or message comes
+- [ ] **F10** A MON call that waits gives the kernel thread back and is resumed when its key or message comes
   (the XFWTF wait through the central thread, ndmonlib plan-xmsg step 4); check it is complete for XMSG
   waits. Repo: sintranx, ndmonlib. Needs: F2. Lane: XMSG. from: PLAN 2026-12-09 "Kernel";
   ndmonlib plan-xmsg.md step 4.
@@ -346,33 +403,37 @@ Goal: sintranx and a real SINTRAN on nd100x talk CONNECT-TO and COSMOS file acce
 RetroServer. Partner: a private copy of the D100 machine (sintranx port block 20300), never the owner's own.
 Needs: F2, F6.
 
-- **G1** A message to a closed port ends the whole link; real SINTRAN answers XEIMA. Needs a libxmsg change
+- [ ] **G1** A message to a closed port ends the whole link; real SINTRAN answers XEIMA. Needs a libxmsg change
   (requested from its owner session 2026-12-09). Repo: libxmsg, ndmonlib. Needs: -. Lane: WIRE.
   from: PLAN 2026-12-09 phase 2; ndmonlib M79 item 6.
-- **G2** Link faults from the RetroServer run: a dropped TCP connection ends the listener for good; both
+- [ ] **G2** Link faults from the RetroServer run: a dropped TCP connection ends the listener for good; both
   sides answer the idle link poll forever. Repo: libxmsg, sintranx (wiring). Needs: G1. Lane: WIRE.
   from: PLAN 2026-12-09 phase 2; nd-lang measurements/retroserver-sintranx-2026-12-08.md.
-- **G3** COSMOS file server and client against real SINTRAN on nd100x, HDLC then Ethernet, both
+- [ ] **G3** COSMOS file server and client against real SINTRAN on nd100x, HDLC then Ethernet, both
   directions. Repo: sintranx, ndmonlib. Needs: G1. Lane: XMSG. from: PLAN 2026-12-09 phase 2; memory
   "Real SINTRAN partner before RetroServer".
-- **G4** The built-in file server (service FASERV): the cases it stops by name (S64: such a stop stops the
+- [ ] **G4** The built-in file server (service FASERV): the cases it stops by name (S64: such a stop stops the
   whole server and the Services tool still says running; ndmonlib M90); then switch to the real
   FSART/COS-FA-SERV as the other choice. Repo: ndmonlib, sintranx. Needs: G3. Lane: XMSG.
   from: BUGS S64; ndmonlib M90; memory "TADADM + COSMOS server goals".
-- **G5** The COSMOS client: COPY-FILE/LIST-FILES naming a remote system (ndmonlib M91: FILE-STATISTICS and
+- [ ] **G5** The COSMOS client: COPY-FILE/LIST-FILES naming a remote system (ndmonlib M91: FILE-STATISTICS and
   the rest stop by name), remote names in the other file commands (cosmos-coverage item 2, RF6-RF15,
   RF17-RF19, not-implemented-stops C6), RF20 (a remote name in a MON call from a program), password,
   FLOPPY-USER and project password in names (item 6, RF2), `.NAME` default system (RF3). Repo: ndmonlib.
   Needs: G3. Lane: XMSG. from: ndmonlib M91; nd-lang cosmos-coverage.md items 2, 6; not-implemented C6.
-- **G6** The FILE-TRANSFER program (ND's own, or ours on libxmsg's file client) and COSMOS spooling
+- [ ] **G6** The FILE-TRANSFER program (ND's own, or ours on libxmsg's file client) and COSMOS spooling
   (FT1-FT13, SP1-SP5): nothing on the C side yet; try the ND programs (TRANSFER-FILE, COS-SPOOL-SERVIC)
   under sintranx first. Repo: sintranx, ndmonlib. Needs: G3. Lane: XMSG. from: cosmos-coverage.md item 7;
   PLAN 2026-12-09 phase 2.
-- **G7** The CR LF after a command typed at `C-T:` (SINTRAN's own line reader reads the line while the
+- [_] **G7** The CR LF after a command typed at `C-T:` (SINTRAN's own line reader reads the line while the
   program waits in 1B): ndmonlib c6f205f built MONED for device 0 from the lane-2 trace; check whether it
   closes this item and delete it in cosmos-coverage.md if so, else find the call. Repo: ndmonlib. Needs: C1. Lane: TERM. from: cosmos-coverage.md
   "Next" and item 1.
-- **G13** The COSMOS client's error texts, as measured on a private D100 copy (SINTRAN K) in nd-lang
+- [X] **G8** What SINTRAN prints with the file-access segments loaded (unknown system, wrong password, no
+  access; RF2, RF22): needs a pack with COSMOS file access loaded, or the two-machine lane-2 set-up.
+  Repo: nd-lang (measurement). Needs: -. Lane: MEAS. from: cosmos-coverage.md item 5.
+  Done: measured on a private D100 copy in nd-lang 3c3cc670 (`docs/measurements/cosmos-file-access-errors-d100-copy-2026-12-10.md`); the build is G13.
+- [ ] **G13** The COSMOS client's error texts, as measured on a private D100 copy (SINTRAN K) in nd-lang
   docs/measurements/cosmos-file-access-errors-d100-copy-2026-12-10.md: an unknown system prints CR LF CR LF
   `UNKNOWN REMOTE SYSTEM NAME` CR LF then `@`; a wrong password `WRONG PASSWORD`; an unknown remote user
   `NO SUCH USER NAME IN MAIN DIRECTORY`; no access: CR LF CR LF, the remote file name in double quotes, CR LF,
@@ -380,13 +441,13 @@ Needs: F2, F6.
   `FILE-ACCESS REENTRANT SEGMENTS NOT LOADED` even after its COS-FAU mode file (what is checked: not known).
   Repo: ndmonlib (fa client texts), sintranx (tests). Needs: G5. Lane: XMSG. from: that measurement, nd-lang
   3c3cc670.
-- **G9** Not tested although the ND program does it under sintranx: CT8 timeouts and texts, CT14, CT15,
+- [ ] **G9** Not tested although the ND program does it under sintranx: CT8 timeouts and texts, CT14, CT15,
   CT16, CT18, CT2 by number and with no name. Repo: sintranx (tests). Needs: G3. Lane: SX.
   from: cosmos-coverage.md item 9.
-- **G10** TADADM's FD poll: 57.00-57.07 s here, 57.10-57.20 s on lane 2 (S63); the poll FD to a partner on
+- [ ] **G10** TADADM's FD poll: 57.00-57.07 s here, 57.10-57.20 s on lane 2 (S63); the poll FD to a partner on
   this system is not built (which TADs the walk takes, 110006B, not read; ndmonlib M79). Repo: ndmonlib,
   sintranx. Needs: F2. Lane: XMSG. from: BUGS S63; PLAN 2026-12-09 phase 2.
-- **G11** XMSG to another system, measured (nd-lang `docs/measurements/xmsg-role-frame-flags-lane2-2026-12-10.md`):
+- [_] **G11** XMSG to another system, measured (nd-lang `docs/measurements/xmsg-role-frame-flags-lane2-2026-12-10.md`):
   build in ndmonlib (lane XMSG): role = 40h while the sender's XFPRV is in force (A -1 sets, A 0 clears) + 10h
   for T bit 13 without XFROU + 04h XFSEC + 80h XFSEC without XFWTF (+08h XFBNC, 20h XFFWD as before); frame
   flags 04h (86h) when the message sent is one this system received, 82h for an XFGET buffer; TADADM's FCh
@@ -397,7 +458,7 @@ Needs: F2, F6.
   received message when sent back with A -1 D -1); XFPRV with XFBNC/XFFWD.
   Repo: ndmonlib (build), nd-lang (measurement). Needs: -. Lane: XMSG (build), MEAS (rest).
   from: PLAN 2026-12-09 phase 2; ndmonlib M79.
-- **G12** For RetroIO (sent to its session, not edited here): FA rename, expand, create-new-version,
+- [ ] **G12** For RetroIO (sent to its session, not edited here): FA rename, expand, create-new-version,
   set-temporary (RF8-RF10, RF12); FileEntryDisconnect and DeviceFunction refused; no TAD idle timeout;
   no FLOPPY-USER fallback; no XFTRA/XFTRAD/COSPO server. Repo: RetroIO (request). Needs: -. Lane: -.
   from: cosmos-coverage.md item 8.
@@ -408,7 +469,7 @@ Goal: every "stops by name" in nd-lang `docs/not-implemented-stops.md` built fro
 ranked by programs stopped. Each row deleted there when built.
 Needs: A1. Rows that need terminals, XMSG or RT name it.
 
-- **H1** MON 205B from an ND-100 program (DEBUGGER): measured on lane 2 (P+1 for one word list, OUTSIDE
+- [_] **H1** MON 205B from an ND-100 program (DEBUGGER): measured on lane 2 (P+1 for one word list, OUTSIDE
   SEGMENT BOUNDS page 100 for A 0 and A 1), but what decides between them was not found; read the resident
   parameter routine at 374B (commoncode 000374B-000417B, TRR PCR) behind DEBUG 105075B, then build. 331B is
   built for a background program of SYSTEM (ndmonlib cd3e596); an RT program and other users stop by name.
@@ -416,40 +477,43 @@ Needs: A1. Rows that need terminals, XMSG or RT name it.
   274B with a directory part (DOC-IN-S5-C05 stops at 237B on a name with a directory part).
   Repo: ndmonlib. Needs: A1. Lane: MON. from: not-implemented-stops.md "Next", row 20; owner's list 2026-12-10;
   ndmonlib M113.
+- [X] **H2** 220B DirectOpen by SYSTEM or RT on another user's file (11 programs). Repo: ndmonlib. Needs: A1.
+  Lane: MON. from: not-implemented-stops.md row 4.
+  Done: ndmonlib 2d17aec, 7a90165; nd-lang 3a2855e (measurements moncall-220b-*).
 - [_] **H3** MON 60B, 347B, 315B with no ND-100 form (8 + 5 + 2 programs); 60B is the ND-500 link (see Q1); 347B
   has no contract in the manual, the NPL sources or the carve (ndmonlib M104). 217B, 67B and 325B are built
-  (see Finished); their 7 programs are to be run again once sintranx's ndmonlib pin is past 0c08413.
+  (see Done below); their 7 programs are to be run again once sintranx's ndmonlib pin is past 0c08413.
   Repo: ndmonlib (YAML calling.nd100 in both copies). Needs: A1. Lane: MON.
   from: not-implemented-stops.md rows 5, 9, 17; ndmonlib M104, M115.
   Done: the ND-100 forms of 217B, 67B and 325B, measured with nd-lang probe MONLA (ndmonlib 293b162, 7e2210d,
   0c08413; NDInsight f3fa46d, 12af728, 1bc82d4; nd-lang 4aa3cc0, a8d4b43); unmeasured cases stop by name (M115).
-- **H4** 343B function 2B index 22B (a live count; 5 S3-CONFIG programs) and ndmonlib M67 (343B on the
+- [ ] **H4** 343B function 2B index 22B (a live count; 5 S3-CONFIG programs) and ndmonlib M67 (343B on the
   ND-100 only reads subindex 0 by SYSTEM); S48 follow-up so S3-CONFIG gets back on the screenshots page.
   Repo: ndmonlib. Needs: A1. Lane: MON. from: not-implemented-stops.md row 10; ndmonlib M67; BUGS S48.
-- **H5** MON 151B: the work part `mon_work_151B` (7 programs, X25 and BACKUP-SERV). Repo: ndmonlib.
+- [ ] **H5** MON 151B: the work part `mon_work_151B` (7 programs, X25 and BACKUP-SERV). Repo: ndmonlib.
   Needs: A1. Lane: MON. from: not-implemented-stops.md row 11.
-- **H6** 122B ReserveResource from an ND-100 program: this device, part or wait flag (5 programs);
+- [ ] **H6** 122B ReserveResource from an ND-100 program: this device, part or wait flag (5 programs);
   ndmonlib M2 above the measured device lists. Repo: ndmonlib. Needs: A1. Lane: MON.
   from: not-implemented-stops.md row 12; ndmonlib M2.
-- **H7** 323B SegmentOverlay, what still stops (a subsystem's first 323B with another segment; the same
+- [ ] **H7** 323B SegmentOverlay, what still stops (a subsystem's first 323B with another segment; the same
   segment over other areas with a page in both); ndmonlib M45 (only SegmentNo 0 from an ND-100 program).
   The four programs that part from lane 2 after it are B4. Repo: ndmonlib. Needs: N1. Lane: MON.
   from: not-implemented-stops.md row 13; ndmonlib M45.
-- **H8** 215B GetObjectEntry of a :LINK file (FILE-MANAGER) and ndmonlib M108 (other callers and open
+- [ ] **H8** 215B GetObjectEntry of a :LINK file (FILE-MANAGER) and ndmonlib M108 (other callers and open
   files). Repo: ndmonlib. Needs: A1. Lane: MON. from: not-implemented-stops.md row 15; ndmonlib M108.
-- **H9** 50B OpenFile with the name read from the terminal: input ended, a control byte other than RETURN
+- [ ] **H9** 50B OpenFile with the name read from the terminal: input ended, a control byte other than RETURN
   and ctrl-A (DITAP, ADVENTURE-RAW). Repo: ndmonlib. Needs: C1. Lane: TERM.
   from: not-implemented-stops.md row 16.
-- **H10** 104B SuspendProgram: unit type 0 from an ND-100 program, a negative count, a unit type above 4
+- [ ] **H10** 104B SuspendProgram: unit type 0 from an ND-100 program, a negative count, a unit type above 4
   (PICDISP-02, FTPRT-D02). Repo: ndmonlib. Needs: A1. Lane: MON. from: not-implemented-stops.md row 19.
-- **H11** 244B GetDirEntry for directory index 1 (OEA-AREAS-A00, OEV-VERIF-A00), 221B CreateFile with a
+- [ ] **H11** 244B GetDirEntry for directory index 1 (OEA-AREAS-A00, OEV-VERIF-A00), 221B CreateFile with a
   start address and a page count (IN-COS-BAS-F03), 65B for error 127252B (SIBINTER-F00), 260B UserControl
   of another device than 1 from a background program (UE-RUN-C02). Repo: ndmonlib. Needs: A1. Lane: MON.
   from: not-implemented-stops.md rows 8, 21, 22, 23; ndmonlib M105.
-- **H12** 321B function 7 after a program that ended by a stop (21 programs): goes away as the rows above
+- [ ] **H12** 321B function 7 after a program that ended by a stop (21 programs): goes away as the rows above
   are built; check after each round. Repo: ndmonlib. Needs: H1-H11. Lane: MON.
   from: not-implemented-stops.md row 1; ndmonlib M42.
-- **H13** The loader refusals L1-L5 (33 :BPUN with no start of their own, 29 that could not load, 17 with no
+- [_] **H13** The loader refusals L1-L5 (33 :BPUN with no start of their own, 29 that could not load, 17 with no
   start address, 15 "could not load Bank 2", 10 :PROG): run each on lane 2 first; some may be SINTRAN's own
   answer. S13 (FMAC-1920C off a disc image: the header needs one byte more than the file records) is one of
   them. Repo: sintranx, nd100x. Needs: -. Lane: EMU. from: not-implemented-stops.md "Loader refusals";
@@ -458,19 +522,19 @@ Needs: A1. Rows that need terminals, XMSG or RT name it.
   read from SINTRAN's resident code, not run on lane 2 (nd100x 438067e, sintranx subsys/nd100 nd100.c
   print_load_notice; committed through a temporary index). Left: the rest of the "could not load Bank 2"
   files (a Bank 2 cut in the middle was not measured).
-- **H14** The ND-100 forms of the measured batches still open: ndmonlib M103 (327B function 3), M104 (60B,
+- [ ] **H14** The ND-100 forms of the measured batches still open: ndmonlib M103 (327B function 3), M104 (60B,
   347B not measured), M105 (241B with accounting started; the fourth batch), M95 (56B, 57B, 220B open
   cases), M111 (54B with an empty name: 057B as SYSTEM, 056B as LANE2), M62 (214B register form not
   measured), M3, M10, M15, M17, M18, M19, M21, M24 (the ND-100 parts left), M30, M31, M33, M47 (334B, 400B,
   321B from the ND-500 outside 1-8, 65B/334B above 377B). Repo: ndmonlib. Needs: A1. Lane: MON.
   from: those ndmonlib entries.
-- **H15** File layer leftovers: ndmonlib M48 and M51 (file dates and the clock), M44 (the terminal scratch
+- [ ] **H15** File layer leftovers: ndmonlib M48 and M51 (file dates and the clock), M44 (the terminal scratch
   file), M54 (a SINTRAN name reaching outside the root, part open), M56. Repo: ndmonlib. Needs: A1.
   Lane: MON. from: ndmonlib M48, M51, M44, M54.
-- **H16** The MON catalogue (JSON of every call from the YAMLs, variants, limits, PDF book) kept current
+- [ ] **H16** The MON catalogue (JSON of every call from the YAMLs, variants, limits, PDF book) kept current
   with each handler change; its `--check` in ndmonlib CI. Repo: ndmonlib. Needs: -. Lane: MON.
   from: memory "MON catalogue decisions".
-- **H17** S28 and S39: CPU time of ND-500 programs has no rate (owner question: what one second of the
+- [ ] **H17** S28 and S39: CPU time of ND-500 programs has no rate (owner question: what one second of the
   machine is), and a .snx program reports no instruction count, its 64 MiB memory limit not a setting.
   Repo: sintranx, nd500x. Needs: -. Lane: SX. from: BUGS S28, S39.
 
@@ -479,27 +543,27 @@ Needs: A1. Rows that need terminals, XMSG or RT name it.
 Goal: host folders and .IMG disc images as SINTRAN directories, and the file apps on top.
 Needs: E2 (commands go through the ported parser). In this order (owner 2026-12-09):
 
-- **I1** ENTER-DIRECTORY / RELEASE-DIRECTORY: several host folders and .IMG disc images as SINTRAN
+- [ ] **I1** ENTER-DIRECTORY / RELEASE-DIRECTORY: several host folders and .IMG disc images as SINTRAN
   directories (design plan-directories.md; the ndfs library needs partial writes W1-W14). Also
   RELEASE-DIRECTORY from 70B (INSTALL-GAMES-NO) and ENTER-DIRECTORY as an initial command (S41).
   Repo: ndmonlib, sintranx, norskdata-ndfs. Needs: E2. Lane: SX. from: PLAN 2026-12-09 phase 3 item 1;
   not-implemented-stops.md row 20; owner's list 2026-12-10.
-- **I2** LIST-DIRECTORIES-ENTERED, DIRECTORY-STATISTICS; then RESERVE-/UNRESERVE-DIRECTORY,
+- [ ] **I2** LIST-DIRECTORIES-ENTERED, DIRECTORY-STATISTICS; then RESERVE-/UNRESERVE-DIRECTORY,
   SET-DEFAULT-DIRECTORY, CLEAR-DEFAULT-DIRECTORY, SET-MAIN-DIRECTORY, CLEAR-MAIN-DIRECTORY.
   Repo: ndmonlib. Needs: I1. Lane: CMD. from: PLAN 2026-12-09 phase 3 item 2; plan-sintran-commands.md.
-- **I3** A menu bar (drop-down menus) inside app windows. Repo: sintranx. Needs: -. Lane: SX.
+- [ ] **I3** A menu bar (drop-down menus) inside app windows. Repo: sintranx. Needs: -. Lane: SX.
   from: PLAN 2026-12-09 phase 3 item 3.
-- **I4** File browser: a selector for DIRECTORY (entered directories and images) and COSMOS HOST (systems
+- [ ] **I4** File browser: a selector for DIRECTORY (entered directories and images) and COSMOS HOST (systems
   XMSG knows); open, view and copy through the same file layer and COSMOS transfer. Also S67 (which file
   types open in the editor: owner's choice) and S68 (no refresh, unsorted new files, cut details).
   Repo: sintranx. Needs: I1, I3, G5. Lane: SX. from: PLAN 2026-12-09 phase 3 item 4; BUGS S67, S68.
-- **I5** ND Commander: a two-pane file manager (model RetroCommander), each pane a local directory or a
+- [ ] **I5** ND Commander: a two-pane file manager (model RetroCommander), each pane a local directory or a
   COSMOS host; copy, view, open, delete, rename through the same SINTRAN commands and COSMOS calls.
   Repo: sintranx. Needs: I4. Lane: SX. from: PLAN 2026-12-09 phase 3 item 4a.
-- **I6** For .IMG directories: CREATE-, RENAME-, COPY-, SAVE-, TEST-, REGENERATE-DIRECTORY,
+- [ ] **I6** For .IMG directories: CREATE-, RENAME-, COPY-, SAVE-, TEST-, REGENERATE-DIRECTORY,
   DUMP-/CHANGE-DIRECTORY-ENTRY. Repo: ndmonlib, norskdata-ndfs. Needs: I1. Lane: CMD.
   from: PLAN 2026-12-09 phase 3 item 5.
-- **I7** UNLOCK-DIRECTORY, SET-DIRECTORY-UNAVAILABLE/-AVAILABLE: not in the manuals; measure on lane 2
+- [ ] **I7** UNLOCK-DIRECTORY, SET-DIRECTORY-UNAVAILABLE/-AVAILABLE: not in the manuals; measure on lane 2
   first. Repo: nd-lang (measurement), ndmonlib. Needs: I1. Lane: MEAS. from: PLAN 2026-12-09 phase 3 item 6.
 
 ## Phase J - The Control Panel
@@ -508,27 +572,27 @@ Goal: one Control Panel window, an icon per area; every window changes what the 
 and tables change; a setting SINTRAN has no place for is named as sintranx's own.
 Needs: O1 (form controls), I1 (directories).
 
-- **J1** The Control Panel window with icons: Directories & images, Network, Users, Services, Terminals,
+- [ ] **J1** The Control Panel window with icons: Directories & images, Network, Users, Services, Terminals,
   Printers, Desktop, Time & date, Keyboard, Sound; today's users, services and keys tools become three of
   them. Repo: sintranx. Needs: O1. Lane: SX. from: PLAN 2026-12-09 phase 4.
-- **J2** Network window: the XMSG system number and name (default 900), the links (HDLC over TCP:
+- [ ] **J2** Network window: the XMSG system number and name (default 900), the links (HDLC over TCP:
   listen/connect, host, port, partner), later Ethernet, the COSMOS file server on/off, remote log-in.
   Repo: sintranx. Needs: J1, F6. Lane: SX. from: PLAN 2026-12-09 phase 4; memory "XMSG system number 900".
-- **J3** Users window: create/delete, password, page quota per directory; password reset by SYSTEM (asks
+- [ ] **J3** Users window: create/delete, password, page quota per directory; password reset by SYSTEM (asks
   first; through ndmonlib; if ndmonlib has no reset command, measure SINTRAN's way on lane 2 first);
   TAKE-USER-SPACE in the window; S69 (the Pages field ignored by Create: owner's choice). Repo: sintranx,
   ndmonlib. Needs: J1. Lane: SX. from: PLAN 2026-12-09 phase 4 and "Users"; BUGS S69.
-- **J4** Services window: every service on/off, start at boot, settings, built-in or the real ND program;
+- [ ] **J4** Services window: every service on/off, start at boot, settings, built-in or the real ND program;
   records of other programs (`PROGRAM=(SYSTEM)X:PROG`) after V3 of plan-rt-services.md. Repo: sintranx.
   Needs: J1. Lane: SX. from: PLAN 2026-12-09 phase 4 and "Services".
-- **J5** Terminals window (number, type for VTM, window/line/port, background program, modes, the 80x25
+- [ ] **J5** Terminals window (number, type for VTM, window/line/port, background program, modes, the 80x25
   console, keyboard, font); Desktop window (backdrop, theme, fonts, start menu, task bar, console scale);
   Time & date window (SINTRAN clock, the 30-year date shift stored at first open, zone, host clock or by
   hand); Keyboard window (layout, national variant, host keys to ND function keys through VTM's tables per
   terminal type, never hard-coded; the SINTRAN-or-PC key setting, line_editor_shared_keys in the shell); Sound window. Repo: sintranx.
   Needs: J1. Lane: SX. from: PLAN 2026-12-09 phase 4; memory "Use VTM, never hard-coded keys",
   "Console is 80x25", "Owner answers 2026-12-02".
-- **J6** Question boxes: the lock and password change on the log-in page have no title band; programs have
+- [ ] **J6** Question boxes: the lock and password change on the log-in page have no title band; programs have
   no icons of their own. Repo: sintranx. Needs: -. Lane: SX. from: PLAN 2026-12-09 "Question boxes".
 
 ## Phase K - Printing over XMSG/COSMOS
@@ -536,18 +600,18 @@ Needs: O1 (form controls), I1 (directories).
 Goal: printing built in and switchable to the real ND programs; later in the emulators.
 Needs: F2, J1 (Printers window).
 
-- **K1** Measure the spooling commands on lane 2, then build: APPEND-SPOOLING-FILE, LIST-SPOOLING-QUEUE,
+- [ ] **K1** Measure the spooling commands on lane 2, then build: APPEND-SPOOLING-FILE, LIST-SPOOLING-QUEUE,
   REMOVE-FROM-SPOOLING-QUEUE, DELETE-SPOOLING-FILE, MOVE-SPOOLING-QUEUE-ENTRY, SET-NUMBER-OF-PRINT-COPIES,
   STOP-/START-/ABORT-/RESTART-PRINT, START-/STOP-SPOOLING; later BACKSPACE-/FORWARD-SPACE-PRINT,
   GIVE-/TAKE-SPOOLING-PAGES, SPOOLING-PAGES-LEFT, DEFINE-SPOOLING-CONDITIONS, DEFINE-SPOOLING-FILE-MESSAGE,
   SET-/LIST-SPOOLING-FORM. Repo: ndmonlib. Needs: E2. Lane: CMD. from: PLAN 2026-12-09 phase 5;
   plan-sintran-commands.md.
-- **K2** The print queue manager app and the Printers window, using the same commands. Repo: sintranx.
+- [ ] **K2** The print queue manager app and the Printers window, using the same commands. Repo: sintranx.
   Needs: K1, J1. Lane: SX. from: PLAN 2026-12-09 phase 5.
-- **K3** Print output per printer: a file or a generated PDF in an output folder; learn from RetroCore
+- [ ] **K3** Print output per printer: a file or a generated PDF in an output folder; learn from RetroCore
   Emulation.Abstractions src/Printing and RetroTerm Terminal/Printing (C#; needed in C). Repo: sintranx
   (or a library). Needs: K2. Lane: SX. from: PLAN 2026-12-09 phase 5.
-- **K4** Printing in the emulators: nd100x, RetroCore, the nd-120 Verilog. Repo: nd100x and others.
+- [ ] **K4** Printing in the emulators: nd100x, RetroCore, the nd-120 Verilog. Repo: nd100x and others.
   Needs: K3. Lane: EMU. from: memory "TADADM + COSMOS server goals".
 
 ## Phase L - Links further out
@@ -555,25 +619,25 @@ Needs: F2, J1 (Printers window).
 Goal: sintranx talks to RetroServer, to telnet users and over Ethernet.
 Needs: G3 (real SINTRAN partner first).
 
-- **L1** sintranx <-> RetroServer: CONNECT-TO with a real SINTRAN on nd100x passes both ways (ctest
+- [ ] **L1** sintranx <-> RetroServer: CONNECT-TO with a real SINTRAN on nd100x passes both ways (ctest
   link_real_app); RetroServer gets more than one peer machine and an HDLC link (sent to its session).
   Repo: sintranx, RetroServer (request). Needs: G3. Lane: XMSG. from: PLAN 2026-12-09 phase 6 and
   "Two sintranx talking XMSG".
-- **L2** Telnet log-in (MTAD terminals via the TCP/IP card mailbox; check the NDInsight brief first); ssh
+- [ ] **L2** Telnet log-in (MTAD terminals via the TCP/IP card mailbox; check the NDInsight brief first); ssh
   public keys; size and national characters over ssh. Repo: sintranx. Needs: G3. Lane: SX.
   from: PLAN 2026-12-09 phase 6, "Desktop" (remote users).
-- **L3** Ethernet: XMSG over the COSMOS Ethernet hub (libxmsg has no Ethernet transport: request); the
+- [ ] **L3** Ethernet: XMSG over the COSMOS Ethernet hub (libxmsg has no Ethernet transport: request); the
   frame format and how machines find each other read from the COSMOS manuals and hub captures first; how
   a desktop program reaches Ethernet analysed first; the C# NdLinkLayer connection part ported into
   libxmsg. Repo: libxmsg (request), sintranx. Needs: G3. Lane: WIRE. from: PLAN 2026-12-09 phase 6 and
   "Two sintranx talking XMSG".
-- **L4** Two sintranx joined: two kernels by a byte pipe in a unit test, two sintranx on one machine
+- [ ] **L4** Two sintranx joined: two kernels by a byte pipe in a unit test, two sintranx on one machine
   (app test), sintranx to nd100x `--hdlc`, then two machines by hand; links shown in a window and over MCP.
   Repo: sintranx. Needs: G3. Lane: XMSG. from: PLAN 2026-12-09 "Two sintranx talking XMSG".
-- **L5** The proof: chat across a trunk, to nd100x with real SINTRAN and CHATSER, and to C# RetroServer
+- [ ] **L5** The proof: chat across a trunk, to nd100x with real SINTRAN and CHATSER, and to C# RetroServer
   with the chat; a step-by-step guide of both sides' configuration. Repo: sintranx, ndchat. Needs: L1, L4,
   M3. Lane: XMSG. from: PLAN 2026-12-09 "Two sintranx talking XMSG".
-- **L6** XMSG-COMMAND: how it sets up HDLC and Ethernet links; the newest version preferred, the two copies
+- [ ] **L6** XMSG-COMMAND: how it sets up HDLC and Ethernet links; the newest version preferred, the two copies
   compared first; the COSMOS Ethernet RT interface from manuals and carve. Repo: nd-lang (measurement),
   ndmonlib. Needs: F6. Lane: MEAS. from: PLAN 2026-12-09 "Two sintranx talking XMSG".
 
@@ -582,21 +646,21 @@ Needs: G3 (real SINTRAN partner first).
 Goal: every XMSG service found is supported, built in and switchable to the real ND program.
 Needs: F2.
 
-- **M1** TADADM and SINTRAN's TAD driver copied in a new ndmonlib library (libxmsg's tad_responder only as
+- [ ] **M1** TADADM and SINTRAN's TAD driver copied in a new ndmonlib library (libxmsg's tad_responder only as
   a test partner): how TADADM gives out TADs, how a connection reaches log-in, a command listing
   connections, COSMOS RT servers on TADs; ndmonlib M80, M77, M78 (105B, 124B, 152B of TADADM); TADADM,
   START-TADADM, STOP-TADADM to "matches lane 2". Repo: ndmonlib. Needs: F2. Lane: XMSG.
   from: memory "TADADM + COSMOS server goals"; ndmonlib M80, M77, M78; plan-sintran-commands.md.
-- **M2** CONNECT-TO to the local machine with the real program, then over the network; what TADADM as an
+- [ ] **M2** CONNECT-TO to the local machine with the real program, then over the network; what TADADM as an
   RT program says about RT programs goes into plan-rt-services.md; the same log-in between two machines.
   Repo: sintranx. Needs: M1. Lane: XMSG. from: PLAN 2026-12-09 "TADADM and CONNECT-TO".
-- **M3** Chat server, server monitor and chat client on sintranx (ND-100, ND-500 and .snx builds of the
+- [ ] **M3** Chat server, server monitor and chat client on sintranx (ND-100, ND-500 and .snx builds of the
   ndchat programs); which programs, what each needs, worked out when XMSG is in; CHATRT:MODE stops at
   RT CHATSER (S58, needs N2). Repo: sintranx, ndchat. Needs: F2, N2. Lane: XMSG.
   from: PLAN 2026-12-09 "Chat server"; BUGS S58; memory "ndchat product decision".
-- **M4** User environment (UE1) and the SIBAS database server, and each other XMSG service found.
+- [ ] **M4** User environment (UE1) and the SIBAS database server, and each other XMSG service found.
   Repo: ndmonlib, sintranx. Needs: M1. Lane: XMSG. from: PLAN 2026-12-09 phase 7; cosmos-coverage.md UE1.
-- **M5** ND TCP/IP: measure first - run real ND TCP/IP under real SINTRAN with the emulated Ethernet card,
+- [ ] **M5** ND TCP/IP: measure first - run real ND TCP/IP under real SINTRAN with the emulated Ethernet card,
   record and decode the messages between SINTRAN's programs and the card's program; first decide which
   emulator makes the capture easiest; deep analysis of NDInsight's COSMOS-vs-TCP/IP page first.
   Repo: nd-lang (measurement). Needs: -. Lane: MEAS. from: PLAN 2026-12-09 "ND TCP/IP: owner decision".
@@ -606,26 +670,26 @@ Needs: F2.
 Goal: RT programs run as services inside sintranx, reentrant programs and segments as SINTRAN.
 Needs: E2.
 
-- **N1** Reentrant programs (quick form): a name table filled by DUMP-REENTRANT, DUMP-PROGRAM-REENTRANT,
+- [_] **N1** Reentrant programs (quick form): a name table filled by DUMP-REENTRANT, DUMP-PROGRAM-REENTRANT,
   DEFINE-REENTRANT-PROGRAM, DELETE-REENTRANT, shown by LIST-REENTRANT; pages loaded once and copied on
   write; LOAD-/CLEAR-REENTRANT-SEGMENT; S50 (NOTIS-DS needs segment DS1D, steps 1-3 done, plan
   plan-reentrant-segments.md); ndmonlib M63, M64 (named segments). Repo: ndmonlib, sintranx. Needs: E2.
   Lane: CMD. from: PLAN 2026-12-09 "Reentrant programs"; BUGS S50; ndmonlib M63, M64.
-- **N2** RT programs: RT and ABORT by name, the time queue, priorities, waiting and resuming; RT, SET, ABSET,
+- [ ] **N2** RT programs: RT and ABORT by name, the time queue, priorities, waiting and resuming; RT, SET, ABSET,
   INTV, CONCT, DSCNT, PRIOR, UPDAT, CLADJ, FIX, UNFIX, PRSRV, PRLS, RTON, RTOFF, IOSET, ENTSG, FIXC,
   LIST-SEGMENT, LIST-RT-DESCRIPTION, LIST-TIME-QUEUE, LIST-EXECUTION-QUEUE, RTENTER, GET-RT-NAME,
   RTOPEN-/RTCONNECT-/RTCLOSE-FILE, LIST-RTOPEN-FILES, RTRESERVE-/RTRELEASE-OPEN-FILE-ENTRIES; ndmonlib
   M74, M75, M43. Repo: ndmonlib, sintranx. Needs: N1. Lane: CMD. from: plan-sintran-commands.md;
   nd-lang plan-modern-sintran.md section 10; ndmonlib M74, M75, M43.
-- **N3** LIST-RT-PROGRAMS, LIST-RT-ACCOUNT, LIST-SERVERS values (ndmonlib M106, not-implemented C3), and
+- [ ] **N3** LIST-RT-PROGRAMS, LIST-RT-ACCOUNT, LIST-SERVERS values (ndmonlib M106, not-implemented C3), and
   START-/STOP-RT-ACCOUNT, START-SERVERS; S41 item 2 (bak_fourth, bak_fifth). Repo: ndmonlib.
   Needs: N2. Lane: CMD. from: ndmonlib M106; not-implemented-stops.md C3; BUGS S41.
-- **N4** The RT loader and real segments (backfill from the carve): RT-LOADER, MON 167B/212B, segment
+- [ ] **N4** The RT loader and real segments (backfill from the carve): RT-LOADER, MON 167B/212B, segment
   numbers; ndmonlib M71, M72, M73; whether nd100x can map one page into several CPUs. Repo: ndmonlib,
   nd100x. Needs: N2. Lane: CMD. from: PLAN 2026-12-09 "Reentrant programs"; ndmonlib M71-M73.
-- **N5** S59: under valgrind the @ prompt lands inside REGSA's first output line. Repo: sintranx.
+- [ ] **N5** S59: under valgrind the @ prompt lands inside REGSA's first output line. Repo: sintranx.
   Needs: N2. Lane: SX. from: BUGS S59.
-- **N6** The fixed number of ND-100 and ND-500 machines (16 each) becomes a setting SYSTEM can change,
+- [ ] **N6** The fixed number of ND-100 and ND-500 machines (16 each) becomes a setting SYSTEM can change,
   with the scheduler the owner asked for (plan-rt-services.md Q2); the thread mapping for RT programs
   decided when RT work starts. Repo: sintranx. Needs: N2. Lane: SX. from: PLAN 2026-12-09 "Waiting on
   the nd-lang session"; nd-lang plan-modern-sintran.md section 13.
@@ -635,7 +699,7 @@ Needs: E2.
 Goal: the desktop complete, every screen reachable over MCP.
 Needs: A1.
 
-- **O1** Standard form controls as new 175B element kinds (drop-down, radio buttons, check box, number
+- [ ] **O1** Standard form controls as new 175B element kinds (drop-down, radio buttons, check box, number
   field, multi-select list, slider, tabs, group box, progress bar, disabled state and tooltip), each in
   NDInsight `Developer/MON/calls/175B_UserDef5.yaml` in the same work; then switch the tool windows field
   by field (from the 2026-12-09 plan's table: Virtual machine - Kind and Boot drop-downs, CPU no, Memory
@@ -645,44 +709,44 @@ Needs: A1.
   also the file browser, the editor's dialogs and the question boxes). The
   owner put these after chat works. Repo: sintranx, NDInsight. Needs: M3 (owner order). Lane: SX.
   from: PLAN 2026-12-09 "Standard form controls"; memory "Owner answers 2026-12-05 evening".
-- **O2** S42: MCP tools still needed - window_click, window_key/window_text, password_change,
+- [ ] **O2** S42: MCP tools still needed - window_click, window_key/window_text, password_change,
   files_select/files_open, editor_open/editor_save, user_add/remove/set, keys_set, clipboard_get/paste,
   window_drag, menu_show. Repo: sintranx. Needs: -. Lane: SX. from: BUGS S42.
-- **O3** Terminal windows can be resized; the font scales so the 80x25 screen fills the window.
+- [ ] **O3** Terminal windows can be resized; the font scales so the 80x25 screen fills the window.
   Repo: sintranx. Needs: -. Lane: SX. from: PLAN 2026-12-09 "Desktop".
-- **O4** Task manager: each new part adds itself to `system/tasks.h`; scrolling past 25 rows; S66 (it
+- [ ] **O4** Task manager: each new part adds itself to `system/tasks.h`; scrolling past 25 rows; S66 (it
   cannot end a program: no click, no key). Repo: sintranx. Needs: -. Lane: SX.
   from: PLAN 2026-12-09 "Desktop"; BUGS S66.
-- **O5** The overview picture's missing window (NOTIS graphs or Tektronix output) and NOTIS-DS back on the
+- [ ] **O5** The overview picture's missing window (NOTIS graphs or Tektronix output) and NOTIS-DS back on the
   screenshots page, when the terminal has its Tektronix plotter or the NOTIS-BG test runs. Repo: sintranx.
   Needs: O8. Lane: SX. from: PLAN 2026-12-09 "Desktop", phase 8.
-- **O6** The on-screen keyboard window has no test that clicks it; a VT100 window (ssh line) has no
+- [ ] **O6** The on-screen keyboard window has no test that clicks it; a VT100 window (ssh line) has no
   on-screen keyboard (RetroTermWeb has only the TDV 2200's). Repo: sintranx, RetroTermWeb. Needs: -.
   Lane: TERMWEB. from: PLAN 2026-12-09 "Terminal emulation".
-- **O7** S15: LED prints its screen control as text (the console does not carry out cursor and erase
+- [ ] **O7** S15: LED prints its screen control as text (the console does not carry out cursor and erase
   sequences); settled by the terminal emulation. Repo: sintranx. Needs: -. Lane: SX. from: BUGS S15.
-- **O8** NOTIS-BG graphics test when RetroTermWeb supports TDV 2200 Tektronix graphics (the TD720 board):
+- [ ] **O8** NOTIS-BG graphics test when RetroTermWeb supports TDV 2200 Tektronix graphics (the TD720 board):
   the library test against the xterm byte streams, the install, the run, the comparison with the D102
   captures, an MCP test (notis-bg-graphics-test.md); light pen through mouse clicks in that design.
   Repo: sintranx, RetroTermWeb. Needs: -. Lane: TERMWEB. from: PLAN 2026-12-09 "NOTIS-BG graphics test";
   memory "Light pen via mouse".
-- **O9** TDV 1200 in the console windows' Terminal menu, after VT100: confirm the model with the owner
+- [ ] **O9** TDV 1200 in the console windows' Terminal menu, after VT100: confirm the model with the owner
   first; port it from RetroTerm (C#, the golden oracle; "TDV1200" type, VTM types 110 and 113) into
   RetroTermWeb with its tests, then into sintranx. Repo: RetroTermWeb, sintranx. Needs: -. Lane: TERMWEB.
   from: PLAN 2026-12-09 "Terminal emulation"; owner's list 2026-12-10; memory "TDV: C# is golden oracle".
-- **O10** Inspector: a read-only start-menu tool for SYSTEM listing ndmonlib's and sintranx's records,
+- [ ] **O10** Inspector: a read-only start-menu tool for SYSTEM listing ndmonlib's and sintranx's records,
   drawn as boxes and arrays; records copied out on the kernel thread; each structure describes its fields
   in one table, which also serves an MCP tool. Repo: sintranx. Needs: -. Lane: SX.
   from: PLAN 2026-12-09 "Inspector".
-- **O11** The Services and Users tools' question boxes and windows are not clicked or drawn in a test.
+- [ ] **O11** The Services and Users tools' question boxes and windows are not clicked or drawn in a test.
   Repo: sintranx. Needs: O2. Lane: SX. from: PLAN 2026-12-09 "Services", "Users".
-- **O12** S55, S56, S57: the graphics tests are out of the build (GFXSEND.PROG/.DOM cannot be made without
+- [ ] **O12** S55, S56, S57: the graphics tests are out of the build (GFXSEND.PROG/.DOM cannot be made without
   Norsk Data code); they come back when nd-lang's planc compiles SXGFX.PLNC and GFXSEND.PLNC for ND-100
   and ND-500 and an ND-100 linker exists. Repo: nd-lang, sintranx. Needs: -. Lane: -.
   from: BUGS S55, S56, S57.
-- **O13** S29: a line longer than 80 columns is cut on the console (filed, not to be changed now; owner).
+- [ ] **O13** S29: a line longer than 80 columns is cut on the console (filed, not to be changed now; owner).
   Repo: sintranx. Needs: owner. Lane: SX. from: BUGS S29.
-- **O14** The screen library for chat: type into CHAT and CHATUI as a user on .snx, compare with the
+- [ ] **O14** The screen library for chat: type into CHAT and CHATUI as a user on .snx, compare with the
   ND-500 builds with the real libraries, fix only what chat hits; rare VTM parts stay refused by name
   (nd-lang BUGS P37, P38, P41, P42). Repo: nd-lang. Needs: -. Lane: -.
   from: memory "Screen work: chat first"; nd-lang BUGS P41, P42.
@@ -693,24 +757,32 @@ Goal: the nd100x and nd500x faults that sintranx or the oracle runs hit, fixed; 
 in RetroCore's ND-500 CPU with its tests run before and after.
 Needs: -.
 
-- **P1** nd100x: console text sometimes never reaches SINTRAN (nd100x BUGS D5); read the console input
+- [_] **P1** nd100x: console text sometimes never reaches SINTRAN (nd100x BUGS D5); read the console input
   trace kept on a failure. Not reproduced on 2026-12-10 (960 boots, 3,600 oracle steps). The trace
   now covers the read side too (nd100x a72fab1): R for SINTRAN reading the card's data register,
   I for its writes to the input control register, so a stall after the card shows. Repo: nd100x.
   Needs: -. Lane: EMU. from: nd-lang TODO.md A3.
-- **P3** nd500x P7 (ENTS past the top of the stack does nothing), P18 (a restarted string instruction
+- [X] **P2** nd100x P27: nd120_tpe_pipe sometimes stops with "TPE42 The clock does not work" (a clock pulse
+  among 152,001 instructions is a matter of phase at full speed). Repo: nd100x. Needs: -. Lane: EMU.
+  from: nd-lang BUGS P27.
+  Done: nd120_tpe_pipe runs with the instruction-counted clock (nd100x eeb9743, owner decision 2026-12-10); a hand boot without it stays open in nd100x BUGS I2.
+- [_] **P3** nd500x P7 (ENTS past the top of the stack does nothing), P18 (a restarted string instruction
   starts again instead of going on; also RetroCore), P33 (the 1987 words: since 2026-12-10 NCPLC, WHOLE, RHOLE, FE9F and FE77 stop by name in nd500x a26699c and RetroCore 612e037b4; not built, as no manual gives the third operand, FE9F or FE77; open until the owner decides; PLCCN still two operands). Repo: nd500x, RetroCore.
   Needs: -. Lane: EMU. from: nd-lang BUGS P7, P18, P33 (P30 fixed:
   nd500x be8208e removed the dead code).
-- **P4** nd-lang H18, the one part left: PLANC-500 G compiling DCL31 under SINTRAN III on lane 2 waits in 120B
+- [_] **P4** nd-lang H18, the one part left: PLANC-500 G compiling DCL31 under SINTRAN III on lane 2 waits in 120B
   WriteToFile (ESCAPE: N500 USER BREAK at 1 411545B, measured again 2026-12-10) where nd500x ends the compiler after
   the same 8 warnings; which one a real machine does is not known. Read the wait on the nd100x side first. (H19 closed
   by ndmonlib e9571ec, ccb4122; B10 part 2 checked closed; the rest of H18 fixed or the same on both lanes.)
   Repo: nd100x, ndmonlib. Needs: -. Lane: EMU. from: nd-lang BUGS H18.
-- **P5** nd500x's instruction test file and RetroCore's generator have drifted (one source, regenerable); waits
+- [_] **P5** nd500x's instruction test file and RetroCore's generator have drifted (one source, regenerable); waits
   for the owner's decision. The radix part is in nd500x 40bb85d; left of it: one NDIX init file (nd-lang TODO.md A7).
   Repo: nd500x. Needs: -. Lane: EMU. from: nd-lang TODO.md A7, E5.
-- **P7** The .snx runtime for wasm32 with the call door as one routine; the stand-in host of nd-lang's gate
+- [X] **P6** nd500x inside nd100x is built without its MON libraries (ND500X_WITH_NDMON=OFF); one library call
+  in nd100x and nd500x that sets up the machine exactly as `--shell` does. Check what is still open of
+  both. Repo: nd100x, nd500x. Needs: -. Lane: EMU. from: PLAN 2026-12-09 "Waiting on the nd-lang session".
+  Done: both parts were already done (sintranx c4b700f).
+- [ ] **P7** The .snx runtime for wasm32 with the call door as one routine; the stand-in host of nd-lang's gate
   serves only 0B and 2B (W1); the open .snx format points C1-C16 go to the owner. S19 (a native .SNX file
   is not run) closes with it. Repo: nd-lang, libwasmvm, sintranx. Needs: -. Lane: -.
   from: nd-lang TODO.md E6; nd-lang BUGS W1; BUGS S19; memory ".snx format decision".
@@ -720,30 +792,30 @@ Needs: -.
 Goal: recorded so the early design leaves room; not started before the phases above.
 Needs: the phases named per todo.
 
-- **Q1** (low priority) The real ND-500 monitor (ND-500:PROG / `ND name`): the ND-100 side of the link
+- [ ] **Q1** (low priority) The real ND-500 monitor (ND-500:PROG / `ND name`): the ND-100 side of the link
   (MON 60B N500M) and the monitor's own calls, from the carve. sintranx runs as many virtual ND-5000 CPUs as
   it needs, one per :DOM: no swapper, no microcode load, no CPU-attach hardware; only the user-visible
   commands and calls. Repo: ndmonlib, sintranx. Needs: H3. Lane: -. from: PLAN 2026-12-09 "The real ND-500
   monitor"; memory "ND-500 monitor LOW pri"; owner's list 2026-12-10.
-- **Q2** Virtual ND machines: full SINTRAN III machines inside sintranx, a VM manager, virtual cables and
+- [ ] **Q2** Virtual ND machines: full SINTRAN III machines inside sintranx, a VM manager, virtual cables and
   switches (plan-virtual-machines.md); 175B from inside a booted SINTRAN needs a DMAC patch (notes in
   `research`); NDIX comes in here as one more machine kind. Repo: sintranx. Needs: L4. Lane: -.
   from: PLAN 2026-12-09 "Later phase"; memory "sintranx virtual machines", "175B in a SINTRAN VM",
   "libwasmvm split decision".
-- **Q3** Several monitors: what SDL3 gives first, then a way to tell a window which monitor to use.
+- [ ] **Q3** Several monitors: what SDL3 gives first, then a way to tell a window which monitor to use.
   Repo: sintranx. Needs: -. Lane: -. from: PLAN 2026-12-09 "Later: several monitors".
-- **Q4** A .snx chat client with a modern window: brainstorm and drawn mock-ups from the real 175B elements,
+- [ ] **Q4** A .snx chat client with a modern window: brainstorm and drawn mock-ups from the real 175B elements,
   the owner picks, then the element list. Repo: sintranx, ndchat. Needs: O1, M3. Lane: -.
   from: PLAN 2026-12-09 "A .snx chat client".
-- **Q5** Sound in 175B (sample channels, volume, pitch; goal a MOD tracker app; YAML updated with the
+- [ ] **Q5** Sound in 175B (sample channels, volume, pitch; goal a MOD tracker app; YAML updated with the
   design) and event sounds with volumes per event in the Sound window. Plan only. Repo: sintranx,
   NDInsight. Needs: J5. Lane: -. from: PLAN 2026-12-09 "Later (low priority)" items.
-- **Q6** sintranx as a Technostation: research first, starting with whether the Technovision software is
+- [ ] **Q6** sintranx as a Technostation: research first, starting with whether the Technovision software is
   in the archive (plan-technostation.md). Repo: sintranx. Needs: M3. Lane: -.
   from: PLAN 2026-12-09 "sintranx as a Technostation".
-- **Q7** ND TCP/IP over XMSG answered with host sockets at that interface (lower priority, after M5).
+- [ ] **Q7** ND TCP/IP over XMSG answered with host sockets at that interface (lower priority, after M5).
   Repo: sintranx, ndmonlib. Needs: M5. Lane: -. from: PLAN 2026-12-09 "Two sintranx talking XMSG".
-- **Q8** Open design questions from the modern-SINTRAN plan: how sintranx and RetroServer share users; the
+- [ ] **Q8** Open design questions from the modern-SINTRAN plan: how sintranx and RetroServer share users; the
   number range for the new graphics MON calls; SDL3 builds on Windows, macOS and the browser (not tried).
   Repo: sintranx. Needs: -. Lane: -. from: nd-lang plan-modern-sintran.md sections 4, 13; README
   "Current limitations".
@@ -784,23 +856,569 @@ Rules that keep the lanes apart:
    the PID, stops it by PID, deletes the copy. The owner's own D100 is never used unless he says so.
 6. **A shared file between lanes** (for example `mon_command.c` called by a MON handler): the lane named in
    the table owns it; the other lane's todo waits or goes through that lane.
-7. **Each finished todo** is deleted here in the same sintranx commit (or the first sintranx commit after
-   the work in another repository), and the matching row is deleted in the nd-lang list it came from.
+7. **Each finished todo** is marked `[X]` here with its Done line in the same sintranx commit (or the first
+   sintranx commit after the work in another repository), and the matching row is deleted in the nd-lang
+   list it came from.
 
-## Finished
+## Implementation tree
 
-Todos taken out of the phases above when done, with where the work is. Open work stays in the phases.
+Status by colour and by the mark in each box: `[X]` done (green), `[_]` started (yellow), `[ ]` not started
+(grey). An arrow runs from a todo to the todo whose "Needs:" names it. The first graph shows the phases
+and the phase-level Needs; then one graph per phase, where a todo of another phase that is needed is drawn
+too, with its phase letter in front. Generated from the todo lines; keep it in step when a status or a
+Needs changes.
 
-- **A1** Release -O3 -Werror warning in ndmonlib `mon_command.c` fixed.
-- **B1** The owner's test sintranx: `~/sintranx-b1` (exe `bin/sintranx`, root `root`, port 5860), guide chapter 09.
-- **B3** All 86 stand-alone :BPUN programs compared with lane 2; differences in BUGS S75 (nd-lang `docs/measurements/bpun-standalone-b3-2026-12-10.md`).
-- **C1** The SINTRAN line editor lives in ndmonlib (`mon_line_edit.c`); sintranx keeps only the PC keys.
-- **C2** MONED: ESCAPE while it reads, and the long line (ndmonlib 7abc1d5).
-- **C4** A whole line sent in one piece reaches a program reading device 0 (ndmonlib 7542a84).
-- **D1** Batch job heading measured; the system title left as D13.
-- **D3** Failing initial commands measured on lane 2; the build is D14.
-- **D14** Failing initial commands print on terminal 1 as lane 2 does; terminal 1 is the console window, its screen kept from boot, any user (owner 2026-12-10). What is not measured or built is D15.
-- **G8** COSMOS client error texts measured on a D100 copy; the build is G13.
-- **H2** 220B DirectOpen by SYSTEM or RT on another user's file (ndmonlib 2d17aec, 7a90165; nd-lang measurements moncall-220b-*).
-- **P2** TPE clock: the test runs with the instruction-counted clock (nd100x eeb9743); hand boots without it stay open in nd100x BUGS I2 (owner's decision).
-- **P6** nd500x inside nd100x built with its MON libraries.
+### Phases
+
+```mermaid
+flowchart TD
+    phA["[_] A - CI green and shared rules: 1 done, 0 started, 5 open"]:::started
+    phB["[_] B - A test sintranx for the owner: 2 done, 2 started, 0 open"]:::started
+    phC["[_] C - Terminal input and the line editor, shared in ndmonlib: 3 done, 2 started, 4 open"]:::started
+    phD["[_] D - Sessions per terminal, batch and ESCAPE: 3 done, 3 started, 9 open"]:::started
+    phE["[_] E - Command parsing at 100 and every SINTRAN command: 0 done, 7 started, 7 open"]:::started
+    phF["[ ] F - XMSG kernel pieces: 0 done, 0 started, 10 open"]:::open
+    phG["[_] G - CONNECT-TO and the COSMOS file server against real SINTRAN: 1 done, 2 started, 10 open"]:::started
+    phH["[_] H - Monitor calls that stop real programs: 1 done, 3 started, 13 open"]:::started
+    phI["[ ] I - Directories, disc images and the file apps: 0 done, 0 started, 7 open"]:::open
+    phJ["[ ] J - The Control Panel: 0 done, 0 started, 6 open"]:::open
+    phK["[ ] K - Printing over XMSG/COSMOS: 0 done, 0 started, 4 open"]:::open
+    phL["[ ] L - Links further out: 0 done, 0 started, 6 open"]:::open
+    phM["[ ] M - TADADM, chat and the other XMSG services: 0 done, 0 started, 5 open"]:::open
+    phN["[_] N - RT programs and segments: 0 done, 1 started, 5 open"]:::started
+    phO["[ ] O - Desktop, form controls, terminal emulation, Inspector: 0 done, 0 started, 14 open"]:::open
+    phP["[_] P - Emulator work sintranx depends on: 2 done, 4 started, 1 open"]:::started
+    phQ["[ ] Q - Later: 0 done, 0 started, 8 open"]:::open
+    phA --> phB
+    phA --> phC
+    phC --> phD
+    phA --> phD
+    phC --> phE
+    phA --> phE
+    phA --> phF
+    phF --> phG
+    phA --> phH
+    phE --> phI
+    phO --> phJ
+    phI --> phJ
+    phF --> phK
+    phJ --> phK
+    phG --> phL
+    phF --> phM
+    phE --> phN
+    phA --> phO
+    classDef started fill:#fff3cd,stroke:#b8860b,color:#5c4400
+    classDef open fill:#f8f9fa,stroke:#6c757d,color:#212529
+```
+
+### Phase A - CI green and shared rules
+
+```mermaid
+flowchart TD
+    subgraph phaseA["Phase A"]
+        tA1["[X] A1 Fix the Release -O3 -Werror"]:::done
+        tA2["[ ] A2 After each push in any lane, check the"]:::open
+        tA3["[ ] A3 S5 the sanitizer build of the app"]:::open
+        tA4["[ ] A4 S16 and S30 a run ended with signal 9"]:::open
+        tA5["[ ] A5 ndmonlib M49 testfiletable left its"]:::open
+        tA6["[ ] A6 No lane-2 comparison in GitHub CI while"]:::open
+    end
+    classDef done fill:#d4edda,stroke:#1e7e34,color:#0b3d17
+    classDef open fill:#f8f9fa,stroke:#6c757d,color:#212529
+```
+
+### Phase B - A test sintranx for the owner
+
+```mermaid
+flowchart TD
+    subgraph otherB["needed from other phases"]
+        tA1["[X] A1"]:::done
+        tF3["[ ] F3"]:::open
+    end
+    subgraph phaseB["Phase B"]
+        tB1["[X] B1 One sintranx built from master in its"]:::done
+        tB2["[_] B2 A user-like sweep of the test sintranx"]:::started
+        tB3["[X] B3 The 83 stand-alone BPUN programs not"]:::done
+        tB4["[_] B4 The four products, installed as on the"]:::started
+    end
+    tA1 --> tB1
+    tF3 --> tB4
+    classDef done fill:#d4edda,stroke:#1e7e34,color:#0b3d17
+    classDef started fill:#fff3cd,stroke:#b8860b,color:#5c4400
+    classDef open fill:#f8f9fa,stroke:#6c757d,color:#212529
+```
+
+### Phase C - Terminal input and the line editor, shared in ndmonlib
+
+```mermaid
+flowchart TD
+    subgraph otherC["needed from other phases"]
+        tA1["[X] A1"]:::done
+    end
+    subgraph phaseC["Phase C"]
+        tC1["[X] C1 The SINTRAN line editor is in ndmonlib"]:::done
+        tC2["[X] C2 ndmonlib M112, what is left after"]:::done
+        tC3["[_] C3 S65 what is left of SINTRANs EDIT at"]:::started
+        tC4["[X] C4 nd-lang BUGS P44 a line sent in one"]:::done
+        tC5["[ ] C5 S26 a typed letter becomes a capital"]:::open
+        tC6["[ ] C6 ndmonlib M35, M36, M96, M92, M88, M6"]:::open
+        tC7["[_] C7 ndmonlib M87, the part left 227B"]:::started
+        tC8["[ ] C8 ndmonlib M66 336B on the ND-100 carries"]:::open
+        tC9["[ ] C9 Per terminal, the terminal words"]:::open
+    end
+    tA1 --> tC1
+    tC1 --> tC2
+    tC1 --> tC3
+    tC1 --> tC4
+    tC1 --> tC5
+    tC1 --> tC6
+    tC1 --> tC8
+    tC3 --> tC9
+    classDef done fill:#d4edda,stroke:#1e7e34,color:#0b3d17
+    classDef started fill:#fff3cd,stroke:#b8860b,color:#5c4400
+    classDef open fill:#f8f9fa,stroke:#6c757d,color:#212529
+```
+
+### Phase D - Sessions per terminal, batch and ESCAPE
+
+```mermaid
+flowchart TD
+    subgraph otherD["needed from other phases"]
+        tA1["[X] A1"]:::done
+        tC1["[X] C1"]:::done
+    end
+    subgraph phaseD["Phase D"]
+        tD1["[X] D1 Measure the batch job headings second"]:::done
+        tD13["[ ] D13 The system title the batch headings"]:::open
+        tD2["[ ] D2 Batch forms not measured nd-lang"]:::open
+        tD3["[X] D3 What real SINTRAN does when an initial"]:::done
+        tD4["[ ] D4 Per-user settings kept across a restart"]:::open
+        tD5["[_] D5 Terminal memory, what is left after"]:::started
+        tD6["[ ] D6 STOP-TERMINAL by SYSTEM of a terminal"]:::open
+        tD7["[ ] D7 ESCAPE into a user escape handler 300B"]:::open
+        tD8["[_] D8 The ESCAPE wake of a 104B wait is done"]:::started
+        tD9["[ ] D9 ndmonlib M94 DISABLE- and"]:::open
+        tD10["[ ] D10 ndmonlib M55, M53, M81, M60 sessions"]:::open
+        tD11["[ ] D11 S23 a monitor call that never returns"]:::open
+        tD12["[ ] D12 Terminal output of a sintranx service"]:::open
+        tD14["[X] D14 Initial commands that fail, as lane 2"]:::done
+        tD15["[_] D15 Terminal 1 the console where it is not"]:::started
+    end
+    tA1 --> tD1
+    tA1 --> tD3
+    tA1 --> tD4
+    tA1 --> tD5
+    tA1 --> tD6
+    tC1 --> tD7
+    tA1 --> tD9
+    tA1 --> tD10
+    tA1 --> tD11
+    tA1 --> tD12
+    classDef done fill:#d4edda,stroke:#1e7e34,color:#0b3d17
+    classDef started fill:#fff3cd,stroke:#b8860b,color:#5c4400
+    classDef open fill:#f8f9fa,stroke:#6c757d,color:#212529
+```
+
+### Phase E - Command parsing at 100 and every SINTRAN command
+
+```mermaid
+flowchart TD
+    subgraph otherE["needed from other phases"]
+        tA1["[X] A1"]:::done
+        tC1["[X] C1"]:::done
+        tD2["[ ] D2"]:::open
+    end
+    subgraph phaseE["Phase E"]
+        tE1["[_] E1 The S3CP carve list and the comparison"]:::started
+        tE2["[ ] E2 The command table as data, lookup and"]:::open
+        tE3["[ ] E3 ndmonlib M99 and M100 the open parts of"]:::open
+        tE4["[_] E4 Bare name runs DOM too, after the real"]:::started
+        tE5["[ ] E5 TAB completion of programs in the"]:::open
+        tE6["[ ] E6 SET-LOCAL-MODE measure on lane 2 and"]:::open
+        tE7["[_] E7 The partly-done commands, each to Done"]:::started
+        tE8["[_] E8 File and user commands, partly done"]:::started
+        tE9["[ ] E9 File and user commands not built"]:::open
+        tE10["[ ] E10 Program, terminal and system commands"]:::open
+        tE11["[_] E11 Batch and remote-queue commands not"]:::started
+        tE12["[_] E12 Operator commands partly done ndmonlib"]:::started
+        tE13["[_] E13 The manual-differences list nd-lang"]:::started
+        tE14["[ ] E14 ndmonlib M9 70B CallCommand only"]:::open
+    end
+    tA1 --> tE1
+    tE1 --> tE2
+    tE1 --> tE3
+    tE2 --> tE4
+    tC1 --> tE5
+    tE2 --> tE6
+    tE2 --> tE7
+    tE2 --> tE8
+    tE2 --> tE9
+    tE2 --> tE10
+    tD2 --> tE11
+    tE2 --> tE12
+    tE7 --> tE13
+    tE6 --> tE14
+    classDef done fill:#d4edda,stroke:#1e7e34,color:#0b3d17
+    classDef started fill:#fff3cd,stroke:#b8860b,color:#5c4400
+    classDef open fill:#f8f9fa,stroke:#6c757d,color:#212529
+```
+
+### Phase F - XMSG kernel pieces
+
+```mermaid
+flowchart TD
+    subgraph otherF["needed from other phases"]
+        tA1["[X] A1"]:::done
+        tM3["[ ] M3"]:::open
+    end
+    subgraph phaseF["Phase F"]
+        tF1["[ ] F1 XMSG library steps 0-2 in ndmonlib no"]:::open
+        tF2["[ ] F2 ndmonlib M59 every 200B function and"]:::open
+        tF3["[ ] F3 XROUT XSCRS as a client without"]:::open
+        tF4["[ ] F4 ndmonlib M85, M86, M69, M70, M89, M68"]:::open
+        tF5["[ ] F5 The XMSG tools case of a name for the"]:::open
+        tF6["[ ] F6 XMSG systems and routes set by a"]:::open
+        tF7["[ ] F7 ndmonlib plan-xmsg.md step 10 the"]:::open
+        tF8["[ ] F8 XMSG library steps 3-5 move the kernel"]:::open
+        tF9["[ ] F9 XMSG library steps 6-7 and open"]:::open
+        tF10["[ ] F10 A MON call that waits gives the kernel"]:::open
+    end
+    tA1 --> tF1
+    tA1 --> tF2
+    tF2 --> tF3
+    tF2 --> tF4
+    tF2 --> tF5
+    tF2 --> tF6
+    tF6 --> tF7
+    tF1 --> tF8
+    tM3 --> tF8
+    tF8 --> tF9
+    tF2 --> tF10
+    classDef done fill:#d4edda,stroke:#1e7e34,color:#0b3d17
+    classDef open fill:#f8f9fa,stroke:#6c757d,color:#212529
+```
+
+### Phase G - CONNECT-TO and the COSMOS file server against real SINTRAN
+
+```mermaid
+flowchart TD
+    subgraph otherG["needed from other phases"]
+        tC1["[X] C1"]:::done
+        tF2["[ ] F2"]:::open
+    end
+    subgraph phaseG["Phase G"]
+        tG1["[ ] G1 A message to a closed port ends the"]:::open
+        tG2["[ ] G2 Link faults from the RetroServer run a"]:::open
+        tG3["[ ] G3 COSMOS file server and client against"]:::open
+        tG4["[ ] G4 The built-in file server service FASERV"]:::open
+        tG5["[ ] G5 The COSMOS client COPY-FILE/LIST-FILES"]:::open
+        tG6["[ ] G6 The FILE-TRANSFER program NDs own, or"]:::open
+        tG7["[_] G7 The CR LF after a command typed at C-T"]:::started
+        tG8["[X] G8 What SINTRAN prints with the"]:::done
+        tG13["[ ] G13 The COSMOS clients error texts, as"]:::open
+        tG9["[ ] G9 Not tested although the ND program does"]:::open
+        tG10["[ ] G10 TADADMs FD poll 57.00-57.07 s here"]:::open
+        tG11["[_] G11 XMSG to another system, measured"]:::started
+        tG12["[ ] G12 For RetroIO sent to its session, not"]:::open
+    end
+    tG1 --> tG2
+    tG1 --> tG3
+    tG3 --> tG4
+    tG3 --> tG5
+    tG3 --> tG6
+    tC1 --> tG7
+    tG5 --> tG13
+    tG3 --> tG9
+    tF2 --> tG10
+    classDef done fill:#d4edda,stroke:#1e7e34,color:#0b3d17
+    classDef started fill:#fff3cd,stroke:#b8860b,color:#5c4400
+    classDef open fill:#f8f9fa,stroke:#6c757d,color:#212529
+```
+
+### Phase H - Monitor calls that stop real programs
+
+```mermaid
+flowchart TD
+    subgraph otherH["needed from other phases"]
+        tA1["[X] A1"]:::done
+        tN1["[_] N1"]:::started
+        tC1["[X] C1"]:::done
+    end
+    subgraph phaseH["Phase H"]
+        tH1["[_] H1 MON 205B from an ND-100 program"]:::started
+        tH2["[X] H2 220B DirectOpen by SYSTEM or RT on"]:::done
+        tH3["[_] H3 MON 60B, 347B, 315B with no ND-100 form"]:::started
+        tH4["[ ] H4 343B function 2B index 22B a live count"]:::open
+        tH5["[ ] H5 MON 151B the work part monwork151B 7"]:::open
+        tH6["[ ] H6 122B ReserveResource from an ND-100"]:::open
+        tH7["[ ] H7 323B SegmentOverlay, what still stops a"]:::open
+        tH8["[ ] H8 215B GetObjectEntry of a LINK file"]:::open
+        tH9["[ ] H9 50B OpenFile with the name read from"]:::open
+        tH10["[ ] H10 104B SuspendProgram unit type 0 from an"]:::open
+        tH11["[ ] H11 244B GetDirEntry for directory index 1"]:::open
+        tH12["[ ] H12 321B function 7 after a program that"]:::open
+        tH13["[_] H13 The loader refusals L1-L5 33 BPUN with"]:::started
+        tH14["[ ] H14 The ND-100 forms of the measured"]:::open
+        tH15["[ ] H15 File layer leftovers ndmonlib M48 and"]:::open
+        tH16["[ ] H16 The MON catalogue JSON of every call"]:::open
+        tH17["[ ] H17 S28 and S39 CPU time of ND-500 programs"]:::open
+    end
+    tA1 --> tH1
+    tA1 --> tH2
+    tA1 --> tH3
+    tA1 --> tH4
+    tA1 --> tH5
+    tA1 --> tH6
+    tN1 --> tH7
+    tA1 --> tH8
+    tC1 --> tH9
+    tA1 --> tH10
+    tA1 --> tH11
+    tH1 --> tH12
+    tH2 --> tH12
+    tH3 --> tH12
+    tH4 --> tH12
+    tH5 --> tH12
+    tH6 --> tH12
+    tH7 --> tH12
+    tH8 --> tH12
+    tH9 --> tH12
+    tH10 --> tH12
+    tH11 --> tH12
+    tA1 --> tH14
+    tA1 --> tH15
+    classDef done fill:#d4edda,stroke:#1e7e34,color:#0b3d17
+    classDef started fill:#fff3cd,stroke:#b8860b,color:#5c4400
+    classDef open fill:#f8f9fa,stroke:#6c757d,color:#212529
+```
+
+### Phase I - Directories, disc images and the file apps
+
+```mermaid
+flowchart TD
+    subgraph otherI["needed from other phases"]
+        tE2["[ ] E2"]:::open
+        tG5["[ ] G5"]:::open
+    end
+    subgraph phaseI["Phase I"]
+        tI1["[ ] I1 ENTER-DIRECTORY / RELEASE-DIRECTORY"]:::open
+        tI2["[ ] I2 LIST-DIRECTORIES-ENTERED"]:::open
+        tI3["[ ] I3 A menu bar drop-down menus inside app"]:::open
+        tI4["[ ] I4 File browser a selector for DIRECTORY"]:::open
+        tI5["[ ] I5 ND Commander a two-pane file manager"]:::open
+        tI6["[ ] I6 For .IMG directories CREATE-, RENAME"]:::open
+        tI7["[ ] I7 UNLOCK-DIRECTORY"]:::open
+    end
+    tE2 --> tI1
+    tI1 --> tI2
+    tI1 --> tI4
+    tI3 --> tI4
+    tG5 --> tI4
+    tI4 --> tI5
+    tI1 --> tI6
+    tI1 --> tI7
+    classDef open fill:#f8f9fa,stroke:#6c757d,color:#212529
+```
+
+### Phase J - The Control Panel
+
+```mermaid
+flowchart TD
+    subgraph otherJ["needed from other phases"]
+        tO1["[ ] O1"]:::open
+        tF6["[ ] F6"]:::open
+    end
+    subgraph phaseJ["Phase J"]
+        tJ1["[ ] J1 The Control Panel window with icons"]:::open
+        tJ2["[ ] J2 Network window the XMSG system number"]:::open
+        tJ3["[ ] J3 Users window create/delete, password"]:::open
+        tJ4["[ ] J4 Services window every service on/off"]:::open
+        tJ5["[ ] J5 Terminals window number, type for VTM"]:::open
+        tJ6["[ ] J6 Question boxes the lock and password"]:::open
+    end
+    tO1 --> tJ1
+    tJ1 --> tJ2
+    tF6 --> tJ2
+    tJ1 --> tJ3
+    tJ1 --> tJ4
+    tJ1 --> tJ5
+    classDef open fill:#f8f9fa,stroke:#6c757d,color:#212529
+```
+
+### Phase K - Printing over XMSG/COSMOS
+
+```mermaid
+flowchart TD
+    subgraph otherK["needed from other phases"]
+        tE2["[ ] E2"]:::open
+        tJ1["[ ] J1"]:::open
+    end
+    subgraph phaseK["Phase K"]
+        tK1["[ ] K1 Measure the spooling commands on lane"]:::open
+        tK2["[ ] K2 The print queue manager app and the"]:::open
+        tK3["[ ] K3 Print output per printer a file or a"]:::open
+        tK4["[ ] K4 Printing in the emulators nd100x"]:::open
+    end
+    tE2 --> tK1
+    tK1 --> tK2
+    tJ1 --> tK2
+    tK2 --> tK3
+    tK3 --> tK4
+    classDef open fill:#f8f9fa,stroke:#6c757d,color:#212529
+```
+
+### Phase L - Links further out
+
+```mermaid
+flowchart TD
+    subgraph otherL["needed from other phases"]
+        tG3["[ ] G3"]:::open
+        tM3["[ ] M3"]:::open
+        tF6["[ ] F6"]:::open
+    end
+    subgraph phaseL["Phase L"]
+        tL1["[ ] L1 sintranx - RetroServer CONNECT-TO with"]:::open
+        tL2["[ ] L2 Telnet log-in MTAD terminals via the"]:::open
+        tL3["[ ] L3 Ethernet XMSG over the COSMOS Ethernet"]:::open
+        tL4["[ ] L4 Two sintranx joined two kernels by a"]:::open
+        tL5["[ ] L5 The proof chat across a trunk, to"]:::open
+        tL6["[ ] L6 XMSG-COMMAND how it sets up HDLC and"]:::open
+    end
+    tG3 --> tL1
+    tG3 --> tL2
+    tG3 --> tL3
+    tG3 --> tL4
+    tL1 --> tL5
+    tL4 --> tL5
+    tM3 --> tL5
+    tF6 --> tL6
+    classDef open fill:#f8f9fa,stroke:#6c757d,color:#212529
+```
+
+### Phase M - TADADM, chat and the other XMSG services
+
+```mermaid
+flowchart TD
+    subgraph otherM["needed from other phases"]
+        tF2["[ ] F2"]:::open
+        tN2["[ ] N2"]:::open
+    end
+    subgraph phaseM["Phase M"]
+        tM1["[ ] M1 TADADM and SINTRANs TAD driver copied"]:::open
+        tM2["[ ] M2 CONNECT-TO to the local machine with"]:::open
+        tM3["[ ] M3 Chat server, server monitor and chat"]:::open
+        tM4["[ ] M4 User environment UE1 and the SIBAS"]:::open
+        tM5["[ ] M5 ND TCP/IP measure first - run real ND"]:::open
+    end
+    tF2 --> tM1
+    tM1 --> tM2
+    tF2 --> tM3
+    tN2 --> tM3
+    tM1 --> tM4
+    classDef open fill:#f8f9fa,stroke:#6c757d,color:#212529
+```
+
+### Phase N - RT programs and segments
+
+```mermaid
+flowchart TD
+    subgraph otherN["needed from other phases"]
+        tE2["[ ] E2"]:::open
+    end
+    subgraph phaseN["Phase N"]
+        tN1["[_] N1 Reentrant programs quick form a name"]:::started
+        tN2["[ ] N2 RT programs RT and ABORT by name, the"]:::open
+        tN3["[ ] N3 LIST-RT-PROGRAMS, LIST-RT-ACCOUNT"]:::open
+        tN4["[ ] N4 The RT loader and real segments"]:::open
+        tN5["[ ] N5 S59 under valgrind the prompt lands"]:::open
+        tN6["[ ] N6 The fixed number of ND-100 and ND-500"]:::open
+    end
+    tE2 --> tN1
+    tN1 --> tN2
+    tN2 --> tN3
+    tN2 --> tN4
+    tN2 --> tN5
+    tN2 --> tN6
+    classDef started fill:#fff3cd,stroke:#b8860b,color:#5c4400
+    classDef open fill:#f8f9fa,stroke:#6c757d,color:#212529
+```
+
+### Phase O - Desktop, form controls, terminal emulation, Inspector
+
+```mermaid
+flowchart TD
+    subgraph otherO["needed from other phases"]
+        tM3["[ ] M3"]:::open
+    end
+    subgraph phaseO["Phase O"]
+        tO1["[ ] O1 Standard form controls as new 175B"]:::open
+        tO2["[ ] O2 S42 MCP tools still needed"]:::open
+        tO3["[ ] O3 Terminal windows can be resized the"]:::open
+        tO4["[ ] O4 Task manager each new part adds itself"]:::open
+        tO5["[ ] O5 The overview pictures missing window"]:::open
+        tO6["[ ] O6 The on-screen keyboard window has no"]:::open
+        tO7["[ ] O7 S15 LED prints its screen control as"]:::open
+        tO8["[ ] O8 NOTIS-BG graphics test when"]:::open
+        tO9["[ ] O9 TDV 1200 in the console windows"]:::open
+        tO10["[ ] O10 Inspector a read-only start-menu tool"]:::open
+        tO11["[ ] O11 The Services and Users tools question"]:::open
+        tO12["[ ] O12 S55, S56, S57 the graphics tests are"]:::open
+        tO13["[ ] O13 S29 a line longer than 80 columns is"]:::open
+        tO14["[ ] O14 The screen library for chat type into"]:::open
+    end
+    tM3 --> tO1
+    tO8 --> tO5
+    tO2 --> tO11
+    classDef open fill:#f8f9fa,stroke:#6c757d,color:#212529
+```
+
+### Phase P - Emulator work sintranx depends on
+
+```mermaid
+flowchart TD
+    subgraph phaseP["Phase P"]
+        tP1["[_] P1 nd100x console text sometimes never"]:::started
+        tP2["[X] P2 nd100x P27 nd120tpepipe sometimes stops"]:::done
+        tP3["[_] P3 nd500x P7 ENTS past the top of the"]:::started
+        tP4["[_] P4 nd-lang H18, the one part left"]:::started
+        tP5["[_] P5 nd500xs instruction test file and"]:::started
+        tP6["[X] P6 nd500x inside nd100x is built without"]:::done
+        tP7["[ ] P7 The .snx runtime for wasm32 with the"]:::open
+    end
+    classDef done fill:#d4edda,stroke:#1e7e34,color:#0b3d17
+    classDef started fill:#fff3cd,stroke:#b8860b,color:#5c4400
+    classDef open fill:#f8f9fa,stroke:#6c757d,color:#212529
+```
+
+### Phase Q - Later
+
+```mermaid
+flowchart TD
+    subgraph otherQ["needed from other phases"]
+        tH3["[_] H3"]:::started
+        tL4["[ ] L4"]:::open
+        tO1["[ ] O1"]:::open
+        tM3["[ ] M3"]:::open
+        tJ5["[ ] J5"]:::open
+        tM5["[ ] M5"]:::open
+    end
+    subgraph phaseQ["Phase Q"]
+        tQ1["[ ] Q1 low priority The real ND-500 monitor"]:::open
+        tQ2["[ ] Q2 Virtual ND machines full SINTRAN III"]:::open
+        tQ3["[ ] Q3 Several monitors what SDL3 gives first"]:::open
+        tQ4["[ ] Q4 A .snx chat client with a modern window"]:::open
+        tQ5["[ ] Q5 Sound in 175B sample channels, volume"]:::open
+        tQ6["[ ] Q6 sintranx as a Technostation research"]:::open
+        tQ7["[ ] Q7 ND TCP/IP over XMSG answered with host"]:::open
+        tQ8["[ ] Q8 Open design questions from the"]:::open
+    end
+    tH3 --> tQ1
+    tL4 --> tQ2
+    tO1 --> tQ4
+    tM3 --> tQ4
+    tJ5 --> tQ5
+    tM3 --> tQ6
+    tM5 --> tQ7
+    classDef started fill:#fff3cd,stroke:#b8860b,color:#5c4400
+    classDef open fill:#f8f9fa,stroke:#6c757d,color:#212529
+```
