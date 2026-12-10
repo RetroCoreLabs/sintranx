@@ -2,7 +2,7 @@
 
 Next, one line per lane (take the first todo of your lane whose "Needs" are done):
 
-- Lane CI: A1 - the Release -Werror warning in ndmonlib `mon_command.c` line 1304, then A2.
+- Lane CI: A2 - check the CI runs after every push.
 - Lane TERM (ndmonlib terminal and line editor): C1 - sintranx's @ prompt calls ndmonlib's line editor and drops its own copy.
 - Lane CMD (ndmonlib command line and MODE): E1 - finish the S3CP carve list and the lane-2 comparison corpus.
 - Lane XMSG (ndmonlib XMSG kernel): F1 - XMSG library steps 1-2 (SINTRAN details behind a table of host functions).
@@ -69,10 +69,6 @@ Next, one line per lane (take the first todo of your lane whose "Needs" are done
 Goal: every repository builds green in CI, so the phases below start from a working base.
 Needs: nothing.
 
-- **A1** Fix the Release -O3 -Werror format-truncation warning in `src/support/mon_command.c` line 1304
-  (COPY-FILE copies the destination name into a fixed buffer with snprintf). Compile with the CI flags
-  before the push, then move the pins in sintranx. Repo: ndmonlib, then sintranx (pin). Needs: -.
-  Lane: CI. from: owner's list 2026-12-10; line read in ndmonlib at 91c9ccc.
 - **A2** After each push in any lane, check the CI runs (`gh run list`) of that repository and of every
   repository whose pin moved; a red run is fixed before other work in that lane. Repo: all. Needs: -.
   Lane: every lane. from: memory "CI after every push", "CI is Release -O3 -Werror".
