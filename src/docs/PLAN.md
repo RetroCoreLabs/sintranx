@@ -3,7 +3,7 @@
 Next, one line per lane (take the first todo of your lane whose "Needs" are done):
 
 - Lane CI: A2 - check the CI runs after every push.
-- Lane TERM (ndmonlib terminal and line editor): C1 - sintranx's @ prompt calls ndmonlib's line editor and drops its own copy.
+- Lane TERM (ndmonlib terminal and line editor): C2 - ESCAPE while MONED reads, and a line at index 150B (ndmonlib M112).
 - Lane CMD (ndmonlib command line and MODE): E1 - finish the S3CP carve list and the lane-2 comparison corpus.
 - Lane XMSG (ndmonlib XMSG kernel): F1 - XMSG library steps 1-2 (SINTRAN details behind a table of host functions).
 - Lane MON (ndmonlib monitor calls from the not-implemented list): H1 - the five calls with no ND-100 form (342B, 331B, 212B, 205B, 334B).
@@ -116,11 +116,6 @@ Needs: A1.
 Goal: one SINTRAN terminal driver and one line editor, in ndmonlib, used by the @ prompt and by programs.
 Needs: A1. Others build on it: D, E, H (device-0 reads), O (terminal emulation).
 
-- **C1** The SINTRAN line editor is in ndmonlib since ndmonlib cb476ec (`src/support/mon_line_edit.c`,
-  MONED uses it). Left: sintranx's @ prompt calls it with the PC keys on top, on the terminal's one old
-  line, and sintranx's own copy (`src/shell/line_editor.c`) is removed. SINTRAN wins on a shared key
-  unless a setting says otherwise. Repo: sintranx (pin, then the shell). Needs: A1. Lane: TERM.
-  from: memory "Line editor in ndmonlib", "Line editor: both, SINTRAN first"; ndmonlib cb476ec.
 - **C2** ndmonlib M112, what is left after cb476ec: ESCAPE while MONED reads (lane 2: the program ended,
   @) and a line at index 150B (lane 2: TOO LONG STRING) still stop by name. Repo: ndmonlib. Needs: C1. Lane: TERM. from: ndmonlib M112.
 - **C3** S65: the three parts of SINTRAN's EDIT not ported - the 105th byte of a line (what CREAD/CWRIT
@@ -502,7 +497,7 @@ Needs: O1 (form controls), I1 (directories).
   console, keyboard, font); Desktop window (backdrop, theme, fonts, start menu, task bar, console scale);
   Time & date window (SINTRAN clock, the 30-year date shift stored at first open, zone, host clock or by
   hand); Keyboard window (layout, national variant, host keys to ND function keys through VTM's tables per
-  terminal type, never hard-coded; the SINTRAN-or-PC key setting of C1); Sound window. Repo: sintranx.
+  terminal type, never hard-coded; the SINTRAN-or-PC key setting, line_editor_shared_keys in the shell); Sound window. Repo: sintranx.
   Needs: J1. Lane: SX. from: PLAN 2026-12-09 phase 4; memory "Use VTM, never hard-coded keys",
   "Console is 80x25", "Owner answers 2026-12-02".
 - **J6** Question boxes: the lock and password change on the log-in page have no title band; programs have
@@ -734,7 +729,7 @@ files. One agent per lane at a time.
 | Lane | Todos | Repository and the area it owns |
 |---|---|---|
 | CI | A1, A2, A5, A6 | ndmonlib build flags and the CI workflows of every repository |
-| TERM | C1-C9, D7, G7, H9 | ndmonlib console and terminal driver, line editor, `mon_console*`, handlers 1B, 3B, 13B, 14B, 21B, 50B, 227B, 230B, 300B-303B, 336B, 503B, 511B |
+| TERM | C2-C9, D7, G7, H9 | ndmonlib console and terminal driver, line editor, `mon_console*`, handlers 1B, 3B, 13B, 14B, 21B, 50B, 227B, 230B, 300B-303B, 336B, 503B, 511B |
 | CMD | D2, D5, D6, D9, D10, D13, E1-E3, E6-E12, E14, I2, I6, K1, N1-N4 | ndmonlib `src/support/mon_command*.c`, `mon_mode.c`, `mon_batch.c`, `mon_binary.c`, `test/commands/` |
 | XMSG | F1-F7, F9, F10, G3-G5, G10, L1, L4, L5, M1-M4 | ndmonlib `mon_xmsg*`, `mon_xrout*`, `src/net`, `src/tadadm`, `src/cosmos`, 200B/512B/513B handlers; sintranx `src/net`, `src/tad`, `src/cosmos` |
 | MON | B4, H1-H8, H10-H12, H14-H16 | ndmonlib `src/handlers` not named in TERM or XMSG, `src/core/mon_calling.c`, the call YAML (both copies), the MON catalogue |
