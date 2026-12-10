@@ -217,15 +217,17 @@ Goal: the @ prompt parses exactly as S3CP, and each of the 252 commands matches 
 Needs: C1 (the line editor), A1.
 
 - **E1** The S3CP carve list and the comparison corpus. Done (NDInsight `re/command-processor/`): main
-  loop, name compare, ILLEGAL COMMAND, 341B/342B, MODE, the parser; program start read to the resident
-  calls (NDInsight 6d0992dc). Corpus done in sintranx `src/tests/bak-corpus/` (first..seventh) and nd-lang
-  `tests/bak-corpus/` (mode1, start1, batch1, nd-lang 262e9908; inputs and lane-2 bytes). Still open:
-  carve of APPEND-BATCH `103354` and the batch queue, the batch log-in, resident `021140`, `015435`,
-  `013641`, `013637` and who sets B-174; harness: `tools/bak_compare.py` runs only `src/tests/bak-corpus`
-  in ctest, so the nd-lang corpora need a ctest entry (or copying), batch1 needs a second lane-2 run to
-  see which bytes move with time, and the format has no ESCAPE or wait line. Repo: NDInsight,
-  sintranx, nd-lang. Needs: A1. Lane: CMD. from: PLAN 2026-12-09 "SINTRAN command parsing at 100%";
-  memory "bak 100% decision", "Port S3CP, no hand rules".
+  loop, name compare, ILLEGAL COMMAND, 341B/342B, MODE, the parser; program start with B-174 and the
+  loader entries 013631B-013641B; APPEND-BATCH in outline (the queue is a byte ring in the batch
+  record) and where the batch log-in sits (NDInsight bb4c12ad). Corpus done in sintranx
+  `src/tests/bak-corpus/` (first..seventh) and nd-lang `tests/bak-corpus/` (mode1, start1, batch1;
+  batch1 recorded twice, only time-of-day bytes move, named in its header; nd-lang 4f8109a8). Still
+  open, carve: APPEND-BATCH's S3FS and resident calls, the batch log-in's entry and who reads the
+  queue, LIST-/DELETE-/CLEAR-BATCH-QUEUE, the loader helpers 004735B, 002063B, 004116B, 014220B.
+  Still open, harness (sintranx blocked, not touched): a ctest entry for the nd-lang corpora, a way to
+  treat batch1's time bytes, ESCAPE and wait lines in the format. Repo: NDInsight, sintranx, nd-lang.
+  Needs: A1. Lane: CMD. from: PLAN 2026-12-09 "SINTRAN command parsing at 100%"; memory "bak 100%
+  decision", "Port S3CP, no hand rules".
 - **E2** The command table as data, lookup and dispatcher ported from S3CP, with the class word: closes
   S3 (a full name that also starts a longer one), S4 (sintranx's own answer texts), S35 (capitals),
   S37 (PROTECTED COMMAND before carrying out). Repo: ndmonlib, sintranx. Needs: E1. Lane: CMD.
