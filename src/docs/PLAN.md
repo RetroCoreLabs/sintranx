@@ -480,13 +480,14 @@ Needs: A1. Rows that need terminals, XMSG or RT name it.
 - [X] **H2** 220B DirectOpen by SYSTEM or RT on another user's file (11 programs). Repo: ndmonlib. Needs: A1.
   Lane: MON. from: not-implemented-stops.md row 4.
   Done: ndmonlib 2d17aec, 7a90165; nd-lang 3a2855e (measurements moncall-220b-*).
-- [_] **H3** MON 60B, 347B, 315B with no ND-100 form (8 + 5 + 2 programs); 60B is the ND-500 link (see Q1); 347B
-  has no contract in the manual, the NPL sources or the carve (ndmonlib M104). 217B, 67B and 325B are built
-  (see Done below); their 7 programs are to be run again once sintranx's ndmonlib pin is past 0c08413.
+- [_] **H3** MON 60B and 347B with no ND-100 form (8 + 5 programs); 60B is the ND-500 link (see Q1); 347B has
+  no contract in the manual, the NPL sources or the carve (ndmonlib M104). Left: those two, and running the 9
+  programs of 217B, 67B, 325B and 315B again once sintranx's ndmonlib pin is past cec4400.
   Repo: ndmonlib (YAML calling.nd100 in both copies). Needs: A1. Lane: MON.
-  from: not-implemented-stops.md rows 5, 9, 17; ndmonlib M104, M115.
-  Done: the ND-100 forms of 217B, 67B and 325B, measured with nd-lang probe MONLA (ndmonlib 293b162, 7e2210d,
-  0c08413; NDInsight f3fa46d, 12af728, 1bc82d4; nd-lang 4aa3cc0, a8d4b43); unmeasured cases stop by name (M115).
+  from: not-implemented-stops.md rows 5, 9, 17; ndmonlib M104, M115, M116.
+  Done: the ND-100 forms of 217B, 67B and 325B (probe MONLA; ndmonlib 293b162, 7e2210d, 0c08413; NDInsight
+  f3fa46d, 12af728, 1bc82d4; nd-lang 4aa3cc0, a8d4b43; M115) and of 315B (probes MONLB, MONLC; ndmonlib
+  cec4400, NDInsight 08d0213, nd-lang 16f9c68; M116); unmeasured cases stop by name.
 - [ ] **H4** 343B function 2B index 22B (a live count; 5 S3-CONFIG programs) and ndmonlib M67 (343B on the
   ND-100 only reads subindex 0 by SYSTEM); S48 follow-up so S3-CONFIG gets back on the screenshots page.
   Repo: ndmonlib. Needs: A1. Lane: MON. from: not-implemented-stops.md row 10; ndmonlib M67; BUGS S48.
@@ -1147,7 +1148,7 @@ flowchart TD
     subgraph phaseH["Phase H"]
         tH1["[_] H1 MON 205B from an ND-100 program"]:::started
         tH2["[X] H2 220B DirectOpen by SYSTEM or RT on"]:::done
-        tH3["[_] H3 MON 60B, 347B, 315B with no ND-100 form"]:::started
+        tH3["[_] H3 MON 60B, 347B with no ND-100 form"]:::started
         tH4["[ ] H4 343B function 2B index 22B a live count"]:::open
         tH5["[ ] H5 MON 151B the work part monwork151B 7"]:::open
         tH6["[ ] H6 122B ReserveResource from an ND-100"]:::open
