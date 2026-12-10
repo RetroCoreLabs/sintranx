@@ -3,7 +3,7 @@
 Next, one line per lane (take the first todo of your lane whose "Needs" are done):
 
 - Lane CI: A2 - check the CI runs after every push.
-- Lane TERM (ndmonlib terminal and line editor): C3 - the parts of SINTRAN's EDIT not ported (S65).
+- Lane TERM (ndmonlib terminal and line editor): C3 - wire the measured EDIT parts into the @ prompt, lower case kept (S65).
 - Lane CMD (ndmonlib command line and MODE): E1 - finish the S3CP carve list and the lane-2 comparison corpus.
 - Lane XMSG (ndmonlib XMSG kernel): F1 - XMSG library steps 1-2 (SINTRAN details behind a table of host functions).
 - Lane MON (ndmonlib monitor calls from the not-implemented list): H1 - 205B from an ND-100 program (DEBUGGER), the mechanism not found yet.
@@ -110,11 +110,13 @@ Needs: A1.
 Goal: one SINTRAN terminal driver and one line editor, in ndmonlib, used by the @ prompt and by programs.
 Needs: A1. Others build on it: D, E, H (device-0 reads), O (terminal emulation).
 
-- **C3** S65: the three parts of SINTRAN's EDIT not ported - the 105th byte of a line (what CREAD/CWRIT
-  027257 print at index 150; measured and built for MONED in ndmonlib 7abc1d5, the @ prompt not measured), the display-terminal form of CTRL-A/-Q/-W (what sets terminal word -17
-  bits 13 and 14 for a TDV 2200), lower case kept (terminal word 3 bit 5 and word -22 bit 7); and the
-  driver's echo after CTRL-O, -P, -V, -X, -Z. Lane-2 probes, then read 027257-027311. Repo: ndmonlib,
-  nd-lang (probes). Needs: C1. Lane: TERM. from: BUGS S65.
+- **C3** S65: what is left of SINTRAN's EDIT at the @ prompt. Measured on lane 2 and built in ndmonlib 135021d
+  (BUGS M114; nd-lang measurements/at-prompt-edit-lane2-2026-12-10.md): the 105th byte (as in MONED, CTRL-A and
+  CTRL-Q after a cut), the display form (bits 13 and 14 of the terminal type word, `mon_edit_display_type`;
+  SET-TERMINAL-TYPE 166147B, not the model number 103), no driver echo after CTRL-O, -P, -V, -X, -Z. Left: the
+  sintranx @ prompt sets `cut_long` (and stops by name on `not_measured`) and `display` from its terminal's type
+  word, once the ndmonlib pin is past 135021d; lower case kept (what sets terminal word -22 bit 7: TERMINAL-MODE
+  YES/NO and type 166147B did not). Repo: sintranx, ndmonlib. Needs: C1. Lane: TERM. from: BUGS S65.
 - **C5** S26: a typed letter becomes a capital when it is read, not when it is typed (52B bit 0); keys
   reach the console queue on the window thread, where no ndmonlib call may be made. Convert at typing
   time as SINTRAN does (ndmonlib ConsoleIO converts_when_typed). Repo: ndmonlib, sintranx.

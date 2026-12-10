@@ -1111,6 +1111,27 @@ Also not measured: the terminal driver's echo of the character read after CTRL-O
 twice, once from the driver and once from EDIT's TCO 026527). Settled by: lane-2 probes with these
 keys, and reading 027257-027311 and the terminal-mode commands that set the three bits.
 
+Measured on lane 2 at the @ prompt and built in ndmonlib 135021d (BUGS M114; nd-lang
+docs/measurements/at-prompt-edit-lane2-2026-12-10.md), 2026-12-10:
+
+- The 105th byte: the same as in MONED - the byte is cut, the line starts again, `
+TOO LONG STRING
+`
+  before RETURN's CR LF (RETURN as the 105th byte: CR LF, the message, the empty line); CTRL-A and CTRL-Q
+  after a cut print the message first. In ndmonlib behind MonLineEdit.cut_long; sintranx does not set it yet
+  and still refuses past 103 characters.
+- The display form: bits 13 and 14 of the terminal type word SET-TERMINAL-TYPE stores (166147B, TDV 2200/9S
+  25 NOTIS, gave BS SP BS; the model number `,103` gave the word 103 and `^`). ndmonlib
+  `mon_edit_display_type(type)`; sintranx's windows still use the lane-2 terminal-1 form.
+- The echo after CTRL-O, -P, -V, -X, -Z: the driver prints nothing for the character read (CTRL-V a printed
+  only `A`). Fixed in the ndmonlib editor; sintranx gets it with the pin.
+- Lower case kept: TERMINAL-MODE NO, TERMINAL-MODE YES (the driver then makes the echo upper case) and type
+  166147B all gave upper case in the line. Word 3 bit 5 is 5TERM, set on every terminal; what sets word -22
+  bit 7 is still not known.
+
+Left: sintranx sets cut_long (stopping by name on not_measured) and display from the type word once the pin
+is past 135021d; lower case kept.
+
 ## S66 - The task manager cannot end a program (open, 2026-12-09)
 
 Found using the desktop through the MCP window tools: start QED in TERM 1, open the Task manager.
