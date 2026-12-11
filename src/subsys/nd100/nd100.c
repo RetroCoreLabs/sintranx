@@ -140,6 +140,7 @@ typedef struct
     SxProgram *program;
     uint16_t mon;
     unsigned slices; /* of 5000 instructions, since ESCAPE was looked for */
+    bool user_break; /* poll_break ended the run: ESCAPE while it ran, no monitor call */
 } MonJob;
 
 static int mon_call(void *arg)
@@ -199,6 +200,7 @@ static void poll_break(void *host)
     int brk = 0;
     if (sx_kernel_call(m->kernel, poll_break_call, m, &brk) == 0 && brk != 0)
     {
+        m->user_break = true;
         __atomic_store_n(&m->program->stop, 1, __ATOMIC_RELEASE);
     }
 }
@@ -286,13 +288,22 @@ static void log_dump(const Nd100RunResult *res)
 }
 
 /* How a run ended, and its text for the user. */
-static SxProgramEnd tell_end(const Nd100RunResult *res, char *msg, size_t msgn)
+static SxProgramEnd tell_end(const Nd100RunResult *res, bool user_break, char *msg, size_t msgn)
 {
     switch (res->end)
     {
     case ND100_RUN_ENDED:
         return SX_END_ENDED;
     case ND100_RUN_ABORTED:
+        if (user_break)
+        {
+            /* ESCAPE while the program ran outside a monitor call: SINTRAN III prints the user
+             * break with the address it ran at, in the same form as a break in a wait (lane 2,
+             * nd-lang probe UBRK: a JMP to itself at 4B gave "USER BREAK AT       4B"). For an
+             * abort Nd100RunResult.at is P after the run: the next instruction, here the JMP. */
+            (void)snprintf(msg, msgn, "\r\nUSER BREAK AT%8oB\r\n", (unsigned)res->at);
+            return SX_END_USER_BREAK;
+        }
         (void)snprintf(msg, msgn, "aborted");
         return SX_END_ABORTED;
     case ND100_RUN_INPUT_ENDED:
@@ -369,6 +380,7 @@ static SxProgramEnd execute(Run100 *m, SxProgram *p, char *msg, size_t msgn)
     mj->program = p;
     mj->glue.session = p->mon;
     mj->glue.collect_stop = 1;
+    mj->user_break = false;
     Nd100RunRequest req;
     memset(&req, 0, sizeof req);
     req.cpu = m->cpu;
@@ -382,7 +394,7 @@ static SxProgramEnd execute(Run100 *m, SxProgram *p, char *msg, size_t msgn)
     req.mon_enter = mon_enter; /* the dump's steps */
     req.mon_host = p->kernel;
     (void)nd100_run_execute(&req, &m->result);
-    return tell_end(&m->result, msg, msgn);
+    return tell_end(&m->result, mj->user_break, msg, msgn);
 }
 
 static SxProgramEnd run_nd100(void *state, SxProgram *p, char *msg, size_t msgn)

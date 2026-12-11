@@ -24,6 +24,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
+#include <sys/wait.h>
 #include <unistd.h>
 
 #include <SDL3/SDL.h>
@@ -2030,6 +2031,111 @@ static void test_shell_user_commands(void)
 }
 
 /* Two terminals at the same time, one of each user: each lists its own user's files. */
+/* One shell on a fresh kernel and core over dir, as user; runs the lines, then puts the screen
+ * in text and stops everything (a restart of sintranx between two calls). */
+static void restart_round(const char *dir, const char *user, const char *const *lines, char *text,
+                          size_t size)
+{
+    SxKernel *k = sx_kernel_start();
+    CHECK(k != NULL);
+    CHECK(sx_core_start(k, dir) == 0);
+    char why[512] = "";
+    SxRunner *r = sx_runner_create(k, dir, why, sizeof why);
+    CHECK(r != NULL);
+    SxConsole *c = sx_console_create();
+    SxSession *s = sx_session_create(r, c, user, 0);
+    CHECK(s != NULL);
+    ShellArgs a = {c, r, s};
+    SDL_Thread *t = SDL_CreateThread(shell_thread, "shell", &a);
+    CHECK(t != NULL);
+    for (size_t i = 0; lines[i] != NULL; i++)
+    {
+        shell_line(c, s, lines[i]);
+    }
+    (void)screen_text(c, text, size);
+    sx_console_close(c);
+    SDL_WaitThread(t, NULL);
+    sx_session_destroy(r, s);
+    sx_console_destroy(c);
+    sx_runner_destroy(r);
+    CHECK(sx_core_stop(k) == 0);
+    sx_kernel_stop(k);
+}
+
+/* PLAN D4: what a user set lasts past a restart of sintranx as on lane 2 (ndmonlib
+ * docs/users-json.md "What lasts past a new start", nd-lang
+ * docs/measurements/per-user-settings-2026-12-09.md): a friend and its access last; the access a
+ * new friend gets (SET-INITIAL-FRIEND-ACCESS) is READ again after the new start.
+ * A restart of sintranx is a new process (main.c starts the core once), so each round runs in a
+ * child process of its own and hands its screen back in the file SCREEN.TXT of the root; a stop
+ * and start of the core in one process keeps ndmonlib's system record (mon_system is set up once
+ * a process), which is not a restart. */
+static void restart_round_process(const char *dir, const char *const *lines, char *text,
+                                  size_t size)
+{
+    char path[600];
+    (void)snprintf(path, sizeof path, "%s/SCREEN.TXT", dir);
+    (void)unlink(path);
+    pid_t pid = fork();
+    CHECK(pid >= 0);
+    if (pid == 0)
+    {
+        restart_round(dir, "SYSTEM", lines, text, size);
+        FILE *f = fopen(path, "w");
+        int ok = (f != NULL) && (fputs(text, f) >= 0);
+        if (f != NULL && fclose(f) != 0)
+        {
+            ok = 0;
+        }
+        _exit(ok ? 0 : 1);
+    }
+    int status = 0;
+    CHECK(waitpid(pid, &status, 0) == pid);
+    CHECK(WIFEXITED(status) && WEXITSTATUS(status) == 0);
+    text[0] = '\0';
+    FILE *f = fopen(path, "r");
+    CHECK(f != NULL);
+    if (f != NULL)
+    {
+        size_t n = fread(text, 1, size - 1u, f);
+        text[n] = '\0';
+        (void)fclose(f);
+    }
+    (void)unlink(path);
+}
+
+static void test_settings_after_restart(void)
+{
+    char dir[] = "/tmp/sxrstXXXXXX";
+    CHECK(mkdtemp(dir) != NULL);
+    CHECK(write_users(dir) == 0);
+    char text[SX_CONSOLE_ROWS * (SX_CONSOLE_COLS + 1) + 1];
+    const char *first[] = {"SET-INITIAL-FRIEND-ACCESS RWA", "CREATE-FRIEND GUEST", NULL};
+    restart_round_process(dir, first, text, sizeof text);
+    const char *second[] = {"LIST-FRIENDS ,TERMINAL", "DELETE-FRIEND GUEST", "CREATE-FRIEND GUEST",
+                            "LIST-FRIENDS ,TERMINAL", NULL};
+    restart_round_process(dir, second, text, sizeof text);
+    /* The first LIST-FRIENDS after the restart: GUEST with the RWA it was made with (kept in
+     * USERS.JSON ndfs.friends). */
+    const char *one = strstr(text, "@LIST-FRIENDS ,TERMINAL");
+    CHECK(one != NULL);
+    const char *two = (one != NULL) ? strstr(one + 1, "@LIST-FRIENDS ,TERMINAL") : NULL;
+    CHECK(two != NULL);
+    if (one != NULL && two != NULL)
+    {
+        const char *access = strstr(one, "ACCESS : READ, WRITE, APPEND");
+        CHECK(access != NULL && access < two);
+        /* Made again after the restart: the initial access is READ again (memory only). */
+        CHECK(strstr(two, "ACCESS : READ ") != NULL || strstr(two, "ACCESS : READ\n") != NULL);
+        CHECK(strstr(two, "WRITE") == NULL);
+    }
+    else
+    {
+        printf("%s\n", text);
+    }
+    remove_tree(dir);
+}
+
 static void test_session_users(void)
 {
     char dir[] = "/tmp/sxusrXXXXXX";
@@ -2548,6 +2654,92 @@ static void test_nd100_abort_while_waiting(void)
     /* The line ends with the program stopped, before any key and before the window closes. */
     CHECK(res.lines > 0);
     CHECK(res.ran_program && !res.program_ok);
+
+    sx_console_close(c);
+    SDL_WaitThread(t, NULL);
+    sx_session_destroy(r, s);
+    sx_console_destroy(c);
+    sx_runner_destroy(r);
+    procs_check_and_free(&procs, 1);
+    CHECK(sx_core_stop(k) == 0);
+    sx_kernel_stop(k);
+    remove_tree(dir);
+}
+
+/* ESCAPE while the program runs and makes no monitor call: a user break with the address where it
+ * ran, as SINTRAN III VSX/500 L prints it. Lane 2, nd-lang probe UBRK (a JMP to itself at 4B,
+ * ESCAPE typed while it looped): "USER BREAK AT       4B" and the @ (sintranx PLAN H19 rest,
+ * 2026-12-11). Here the JMP to itself is at 1000B. Before: the shell printed "aborted". */
+static void test_nd100_user_break_running(void)
+{
+    char dir[] = "/tmp/sxrunXXXXXX";
+    CHECK(mkdtemp(dir) != NULL);
+    char path[600];
+    (void)snprintf(path, sizeof path, "%s/SYSTEM", dir);
+    CHECK(mkdir(path, 0755) == 0);
+    (void)snprintf(path, sizeof path, "%s/SYSTEM/SPIN.BPUN", dir);
+    static const uint16_t SPIN[] = {0124000}; /* JMP * */
+    CHECK(write_bpun(path, SPIN, 1) == 0);
+    CHECK(write_users(dir) == 0);
+    SxKernel *k = sx_kernel_start();
+    CHECK(k != NULL);
+    CHECK(sx_core_start(k, dir) == 0);
+    char why[512] = "";
+    SxRunner *r = sx_runner_create(k, dir, why, sizeof why);
+    CHECK(r != NULL);
+    Procs procs;
+    procs_up(&procs, r);
+    SxConsole *c = sx_console_create();
+    SxSession *s = sx_session_create(r, c, "SYSTEM", 0);
+    CHECK(s != NULL);
+    ShellArgs a = {c, r, s};
+    SDL_Thread *t = SDL_CreateThread(shell_thread, "shell", &a);
+    CHECK(t != NULL);
+
+    static const char keys[] = "spin:bpun\r";
+    for (size_t i = 0; i + 1 < sizeof keys; i++)
+    {
+        CHECK(sx_console_put_key(c, (uint16_t)(unsigned char)keys[i]) == 0);
+    }
+    /* ESCAPE once the program is in the process table (it runs). */
+    const uint64_t deadline = SDL_GetTicks() + 20000u;
+    while (sx_procs_count(procs.t) == 0 && SDL_GetTicks() < deadline)
+    {
+        SDL_Delay(10);
+    }
+    CHECK(sx_procs_count(procs.t) == 1);
+    CHECK(sx_console_put_key(c, 033) == 0);
+
+    static const char text[] = "USER BREAK AT    1000B";
+    static char grid[SX_CONSOLE_ROWS][SX_CONSOLE_COLS];
+    int row = -1;
+    bool prompt_after = false;
+    for (int i = 0; i < 500 && !prompt_after; i++)
+    {
+        const uint64_t gen = sx_console_read_grid(c, grid, NULL, NULL);
+        row = -1;
+        for (int y = 0; y < SX_CONSOLE_ROWS && row < 0; y++)
+        {
+            if (strncmp(grid[y], text, sizeof text - 1) == 0)
+            {
+                row = y;
+            }
+        }
+        prompt_after = (row >= 0) && (row + 1 < SX_CONSOLE_ROWS) && (grid[row + 1][0] == '@');
+        if (!prompt_after)
+        {
+            (void)sx_console_wait_change(c, gen, 20);
+        }
+    }
+    if (!prompt_after)
+    {
+        for (int y = 0; y < 6; y++)
+        {
+            printf("  row %d: %.80s\n", y, grid[y]);
+        }
+    }
+    CHECK(row == 2); /* row 0 the command, 1 empty: the CR LF before the text */
+    CHECK(prompt_after);
 
     sx_console_close(c);
     SDL_WaitThread(t, NULL);
@@ -3969,6 +4161,7 @@ const TestCase run_tests[] = {
     {"capital_when_typed", test_capital_when_typed},
     {"nd100_abort_while_waiting", test_nd100_abort_while_waiting},
     {"nd100_user_break", test_nd100_user_break},
+    {"nd100_user_break_running", test_nd100_user_break_running},
     {"nd100_window", test_nd100_window},
     {"nd500_window", test_nd500_window},
     {"nd100_two_at_once", test_nd100_two_at_once},
@@ -3999,6 +4192,7 @@ const TestCase run_tests[] = {
     {"shell_binary_commands", test_shell_binary_commands},
     {"reentrant_subsystem", test_reentrant_subsystem},
     {"session_users", test_session_users},
+    {"settings_after_restart", test_settings_after_restart},
     {"reaper", test_reaper},
     {"logout_reservations", test_logout_reservations},
     {"shell_explain", test_shell_explain},

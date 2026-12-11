@@ -169,6 +169,9 @@ Needs: A1.
   (sx_session_error_report; test run/shell_illegal_bpun_console). Outside segment bounds measured (15B:16B and a
   Page number line), not printed: no run library prints ERROR 14 yet. Left: protect violation and page fault
   of an ND-100 program (no probe made one), ND-500 faults (not measured).
+  2026-12-11 round 2: no new probe made; the 64K of a :PROG is all readable and writable on lane 2 (above), so
+  a fault needs a page the program does not own with those rights (a two-bank program, or a reentrant
+  segment's page) - not tried.
   Tried 2026-12-11 on lane 2 (lane2-nd100.sh, private pack copy, two probes assembled by FMAC-1408D): a
   store into the program's own first code word (`SAA 0`, `STA START`) and a load from 170000B through a
   pointer (`LDA I PTR`) both ran on and printed their second letter (`CD`, `DE`): no fault, no report. A
@@ -302,10 +305,18 @@ Needs: C1 for D4-D6; the rest needs A1.
   own choice): measure on lane 2 and copy. ENTER-DIRECTORY at boot waits for I1. Repo: sintranx,
   ndmonlib. Needs: A1. Lane: MEAS, then SX. from: BUGS S41 item 1; PLAN 2026-12-09 phase 8 (S41).
   Done: measured in nd-lang 178e1c33 (`docs/measurements/initial-command-fails-lane2-2026-12-10.md`); the copy is D14.
-- [ ] **D4** Per-user settings kept across a restart of sintranx (what a user set stays set at the next log-in
+- [X] **D4** Per-user settings kept across a restart of sintranx (what a user set stays set at the next log-in
   after a restart). Which settings, and where SINTRAN itself keeps them, is not written in any source
   read: first list them from ndmonlib's user record and USERS.JSON. Repo: sintranx, ndmonlib. Needs: A1.
   Lane: SX. from: owner's list 2026-12-10.
+  Done 2026-12-11: the list and the lane-2 measurement are in ndmonlib docs/users-json.md "What lasts past a
+  new start" (friends, file access, default file access, page quota last; SET-INITIAL-FRIEND-ACCESS and another
+  terminal's type do not). sintranx starts the core once a process, so a restart is a new process: test
+  run/settings_after_restart runs two rounds in two child processes on one root (CREATE-FRIEND with RWA lasts;
+  a friend made again after the restart gets READ). It passed at once - ndmonlib already keeps these; it did
+  not fail first. Seen on the way: a stop and start of the core in ONE process keeps
+  MonSystem.initial_friend_access (mon_system is set up once a process, mon_shutdown does not reset it);
+  sintranx never does that, reported for ndmonlib.
 - [_] **D5** Terminal memory, what is left after sintranx 83b9b53 (row C9 built): GOTO-USER's default before
   anything of the session wrote it, and a :BPUN that ends inside its block or before its checksum, both
   still stop by name in ndmonlib. Measure on lane 2, build. Repo: ndmonlib. Needs: A1. Lane: CMD.
@@ -721,6 +732,26 @@ Needs: A1. Rows that need terminals, XMSG or RT name it.
   FM-SIN-EN-C01 and TRUE-TRMH-OE-A00 print the 1-BANK warning and nothing more, FILE-EXTRACT and WP-CMD-N05
   nothing at all, within 10 s (waiting or stuck not told apart); QED was not run (the test driver failed).
   None of these was compared with lane 2.
+- [_] **H20** The H19 sweep against lane 2: what differs. Repo: sintranx, nd100x, ndmonlib. Needs: -. Lane: SX.
+  from: H19.
+  Done 2026-12-11: the eight programs run on lane 2 (lane2-commands.sh, the B1 root's files put on user LANE2 of
+  a private pack copy, one run each, ESCAPE after 30 s) and in sintranx (headless, a copy of the B1 root):
+  SIMPLE-MAIN prints `This is the main program`, CR, `NO SUCH SEGMENT NAME` on lane 2 too (322B GetSegmentNo
+  for T2 gives 177777B; the CR with no LF is the program's), so `NO SUCH SEGMENT NAMEgram` is right.
+  S3-CONFIG-E01 (1-BANK warning, an empty line, @), P-BACKUP-SERV-I (DMA-SERVER (050011) Illegal execution
+  mode, (050103) Stopping) and QED (`QED 4.3`, `*`) print the same on both. FM-SIN-EN-C01 (1-BANK warning),
+  TRUE-TRMH-OE-A00 (1-BANK warning), FILE-EXTRACT and WP-CMD-N05 print nothing more in 30 s on lane 2 either.
+  One difference was sintranx's own: ESCAPE to a program that ran outside a monitor call printed `aborted`;
+  lane 2 prints `USER BREAK AT` and the address (TRUE-TRMH-OE-A00 406B, FILE-EXTRACT 2376B; probe UBRK, a JMP
+  to itself at 4B: `USER BREAK AT       4B`). Fixed for ND-100 programs: nd100.c tell_end prints the user
+  break with P after the run (test run/nd100_user_break_running failed first with `aborted`).
+  Left: (1) where the programs run differs - TRUE-TRMH-OE-A00 loops on 312B CheckMonCall of 322B from 3157B
+  in sintranx (41046 calls in 12 s), break at 1013B, lane 2 at 406B; FM-SIN-EN-C01 and WP-CMD-N05 loop on
+  27B + 323B SegmentOverlay from 304B in sintranx and take no ESCAPE in 10 s on lane 2; FILE-EXTRACT makes no
+  monitor call in sintranx. Which instruction or call parts them is not found (nd100x or ndmonlib 323B/312B).
+  (2) ND-500 programs: ESCAPE while one runs still prints `aborted` (nd500.c); not measured on lane 2.
+  (3) SIMPLE-MAIN and S3-CONFIG-E01 send NUL bytes in their text in sintranx (the program's own OutByte of
+  0); lane 2's session.log holds no NUL, and whether nd100x's console passes NUL on was not checked.
 - [X] **H7** 323B SegmentOverlay, what still stops (a subsystem's first 323B with another segment; the same
   segment over other areas with a page in both); ndmonlib M45 (only SegmentNo 0 from an ND-100 program).
   The four programs that part from lane 2 after it are B4. Repo: ndmonlib. Needs: N1. Lane: MON.
@@ -1317,7 +1348,7 @@ flowchart TD
         tD13["[ ] D13 The system title the batch headings"]:::open
         tD2["[ ] D2 Batch forms not measured nd-lang"]:::open
         tD3["[X] D3 What real SINTRAN does when an initial"]:::done
-        tD4["[ ] D4 Per-user settings kept across a restart"]:::open
+        tD4["[X] D4 Per-user settings kept across a restart"]:::done
         tD5["[_] D5 Terminal memory, what is left after"]:::started
         tD6["[ ] D6 STOP-TERMINAL by SYSTEM of a terminal"]:::open
         tD7["[ ] D7 ESCAPE into a user escape handler 300B"]:::open
@@ -1498,6 +1529,7 @@ flowchart TD
     tA1 --> tH3
     tA1 --> tH4
     tA1 --> tH5
+        tH20["[_] H20 The H19 sweep against lane 2 what differs"]:::started
     tA1 --> tH6
     tN1 --> tH7
     tA1 --> tH8
@@ -1530,6 +1562,7 @@ flowchart TD
 ```mermaid
 flowchart TD
     subgraph otherI["needed from other phases"]
+    tH19 --> tH20
         tE2["[_] E2"]:::started
         tG5["[ ] G5"]:::open
     end
