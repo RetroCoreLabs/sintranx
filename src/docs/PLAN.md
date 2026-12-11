@@ -899,9 +899,15 @@ Goal: one Control Panel window, an icon per area; every window changes what the 
 and tables change; a setting SINTRAN has no place for is named as sintranx's own.
 Needs: O1 (form controls), I1 (directories).
 
-- [ ] **J1** The Control Panel window with icons: Directories & images, Network, Users, Services, Terminals,
+- [_] **J1** The Control Panel window with icons: Directories & images, Network, Users, Services, Terminals,
   Printers, Desktop, Time & date, Keyboard, Sound; today's users, services and keys tools become three of
   them. Repo: sintranx. Needs: O1. Lane: SX. from: PLAN 2026-12-09 phase 4.
+  Done: sintranx 4dffd09: start menu row "Control Panel" (`src/apps/control_panel.c`, a MON 175B native
+  program), a button for each of the ten areas; Users, Services, Keyboard open the existing tools through
+  the start menu's rows and rules (Users and Services refused for GUEST, the refusal on the note line); the
+  other seven say "<area>: not built yet."; test ui_app control_panel clicks every button as SYSTEM and as
+  GUEST. Left: the buttons carry text only - the window call has no picture element, so real icons need
+  one first.
 - [ ] **J2** Network window: the XMSG system number and name (default 900), the links (HDLC over TCP:
   listen/connect, host, port, partner), later Ethernet, the COSMOS file server on/off, remote log-in.
   Repo: sintranx. Needs: J1, F6. Lane: SX. from: PLAN 2026-12-09 phase 4; memory "XMSG system number 900".
@@ -1036,18 +1042,26 @@ Needs: A1.
   also the file browser, the editor's dialogs and the question boxes). The
   owner put these after chat works. Repo: sintranx, NDInsight. Needs: M3 (owner order). Lane: SX.
   from: PLAN 2026-12-09 "Standard form controls"; memory "Owner answers 2026-12-05 evening".
-- [ ] **O2** S42: MCP tools still needed - window_click, window_key/window_text, password_change,
+- [_] **O2** S42: MCP tools still needed - window_click, window_key/window_text, password_change,
   files_select/files_open, editor_open/editor_save, user_add/remove/set, keys_set, clipboard_get/paste,
   window_drag, menu_show. Repo: sintranx. Needs: -. Lane: SX. from: BUGS S42.
-- [_] **O3** Terminal windows can be resized; the font scales so the 80x25 screen fills the window.
+  Done: window_click, window_type (keys and text), window_read existed; sintranx 4dffd09 adds window_drag
+  (press, move in steps of 8 pixels, release, through the same SDL events as the mouse) and menu_show (a
+  click on the start button, the rows with their click points); test ui_app drag_and_menu. Left:
+  password_change (window "page" covers part), files_select/files_open, editor_open/editor_save,
+  user_add/remove/set, keys_set, clipboard_get/paste.
+- [X] **O3** Terminal windows can be resized; the font scales so the 80x25 screen fills the window.
   Repo: sintranx. Needs: -. Lane: SX. from: PLAN 2026-12-09 "Desktop".
-  Done: sintranx 1e37615 (border drag changes the scale, wm sx_wm_set_scalable; unit test wm_scale_drag).
-  Left: no app test drags a border - the MCP server has no window_drag tool yet (O2, src/mcp).
-- [_] **O4** Task manager: each new part adds itself to `system/tasks.h`; scrolling past 25 rows; S66 (it
+  Done: sintranx 1e37615 (border drag changes the scale, wm sx_wm_set_scalable; unit test wm_scale_drag);
+  sintranx 4dffd09: test ui_app drag_and_menu drags a terminal's corner 300 x 150 pixels with window_drag,
+  the window grows and still shows 25 rows; a title bar drag moves it and keeps the size.
+- [X] **O4** Task manager: each new part adds itself to `system/tasks.h`; scrolling past 25 rows; S66 (it
   cannot end a program: no click, no key). Repo: sintranx. Needs: -. Lane: SX.
   from: PLAN 2026-12-09 "Desktop"; BUGS S66.
   Done: sintranx 1e37615 (scrolls past 25 rows; S66 fixed: click, Delete ends a program; test ui_app
-  task_manager). Left: "each new part adds itself" was not checked part by part.
+  task_manager); sintranx 4dffd09: test ui_app parts_in_task_list opens every start menu row that starts
+  a part (all but the heading, Console, Change password, Lock, Logout, Shutdown and the Task manager
+  itself) and finds a new row in the task list for each.
 - [ ] **O5** The overview picture's missing window (NOTIS graphs or Tektronix output) and NOTIS-DS back on the
   screenshots page, when the terminal has its Tektronix plotter or the NOTIS-BG test runs. Repo: sintranx.
   Needs: O8. Lane: SX. from: PLAN 2026-12-09 "Desktop", phase 8.
@@ -1069,8 +1083,11 @@ Needs: A1.
   drawn as boxes and arrays; records copied out on the kernel thread; each structure describes its fields
   in one table, which also serves an MCP tool. Repo: sintranx. Needs: -. Lane: SX.
   from: PLAN 2026-12-09 "Inspector".
-- [ ] **O11** The Services and Users tools' question boxes and windows are not clicked or drawn in a test.
+- [X] **O11** The Services and Users tools' question boxes and windows are not clicked or drawn in a test.
   Repo: sintranx. Needs: O2. Lane: SX. from: PLAN 2026-12-09 "Services", "Users".
+  Done: sintranx 4dffd09, test ui_app question_boxes: Users - Delete GUEST asks, Cancel keeps GUEST,
+  Delete deletes it; Services - SSH depends on FASERV, both running, Stop on FASERV asks naming SSH,
+  Cancel keeps both running, Stop stops both. Every press by window_click at window_read's places.
 - [ ] **O12** S55, S56, S57: the graphics tests are out of the build (GFXSEND.PROG/.DOM cannot be made without
   Norsk Data code); they come back when nd-lang's planc compiles SXGFX.PLNC and GFXSEND.PLNC for ND-100
   and ND-500 and an ND-100 linker exists. Repo: nd-lang, sintranx. Needs: -. Lane: -.
@@ -1512,6 +1529,7 @@ flowchart TD
         tH7["[X] H7 323B SegmentOverlay, what still stops a"]:::done
         tH18["[X] H18 343B function 6B index 42B subindex 1B"]:::done
         tH19["[X] H19 SERVER-ADM and P-BACKUP-SERV-I make no"]:::done
+        tH20["[_] H20 The H19 sweep against lane 2 what differs"]:::started
         tH8["[_] H8 215B GetObjectEntry of a LINK file"]:::started
         tH13["[ ] H13 Find a :LINK file and what reads it"]:::open
         tH9["[X] H9 50B OpenFile with the name read from"]:::done
@@ -1529,7 +1547,6 @@ flowchart TD
     tA1 --> tH3
     tA1 --> tH4
     tA1 --> tH5
-        tH20["[_] H20 The H19 sweep against lane 2 what differs"]:::started
     tA1 --> tH6
     tN1 --> tH7
     tA1 --> tH8
@@ -1545,6 +1562,7 @@ flowchart TD
     tH6 --> tH12
     tH4 --> tH18
     tH6 --> tH19
+    tH19 --> tH20
     tH7 --> tH12
     tH8 --> tH12
     tH9 --> tH12
@@ -1562,7 +1580,6 @@ flowchart TD
 ```mermaid
 flowchart TD
     subgraph otherI["needed from other phases"]
-    tH19 --> tH20
         tE2["[_] E2"]:::started
         tG5["[ ] G5"]:::open
     end
@@ -1598,7 +1615,7 @@ flowchart TD
         tF6["[ ] F6"]:::open
     end
     subgraph phaseJ["Phase J"]
-        tJ1["[ ] J1 The Control Panel window with icons"]:::open
+        tJ1["[_] J1 The Control Panel window with icons"]:::started
         tJ2["[ ] J2 Network window the XMSG system number"]:::open
         tJ3["[ ] J3 Users window create/delete, password"]:::open
         tJ4["[ ] J4 Services window every service on/off"]:::open
@@ -1611,6 +1628,7 @@ flowchart TD
     tJ1 --> tJ3
     tJ1 --> tJ4
     tJ1 --> tJ5
+    classDef started fill:#fff3cd,stroke:#b8860b,color:#5c4400
     classDef open fill:#f8f9fa,stroke:#6c757d,color:#212529
 ```
 
@@ -1620,7 +1638,7 @@ flowchart TD
 flowchart TD
     subgraph otherK["needed from other phases"]
         tE2["[_] E2"]:::started
-        tJ1["[ ] J1"]:::open
+        tJ1["[_] J1"]:::started
     end
     subgraph phaseK["Phase K"]
         tK1["[ ] K1 Measure the spooling commands on lane"]:::open
@@ -1633,6 +1651,7 @@ flowchart TD
     tJ1 --> tK2
     tK2 --> tK3
     tK3 --> tK4
+    classDef started fill:#fff3cd,stroke:#b8860b,color:#5c4400
     classDef open fill:#f8f9fa,stroke:#6c757d,color:#212529
 ```
 
@@ -1721,16 +1740,16 @@ flowchart TD
     end
     subgraph phaseO["Phase O"]
         tO1["[ ] O1 Standard form controls as new 175B"]:::open
-        tO2["[ ] O2 S42 MCP tools still needed"]:::open
-        tO3["[_] O3 Terminal windows can be resized the"]:::started
-        tO4["[_] O4 Task manager each new part adds itself"]:::started
+        tO2["[_] O2 S42 MCP tools still needed"]:::started
+        tO3["[X] O3 Terminal windows can be resized the"]:::done
+        tO4["[X] O4 Task manager each new part adds itself"]:::done
         tO5["[ ] O5 The overview pictures missing window"]:::open
         tO6["[ ] O6 The on-screen keyboard window has no"]:::open
         tO7["[ ] O7 S15 LED prints its screen control as"]:::open
         tO8["[ ] O8 NOTIS-BG graphics test when"]:::open
         tO9["[ ] O9 TDV 1200 in the console windows"]:::open
         tO10["[ ] O10 Inspector a read-only start-menu tool"]:::open
-        tO11["[ ] O11 The Services and Users tools question"]:::open
+        tO11["[X] O11 The Services and Users tools question"]:::done
         tO12["[ ] O12 S55, S56, S57 the graphics tests are"]:::open
         tO13["[ ] O13 S29 a line longer than 80 columns is"]:::open
         tO14["[ ] O14 The screen library for chat type into"]:::open
@@ -1739,6 +1758,7 @@ flowchart TD
     tO8 --> tO5
     tO2 --> tO11
     classDef started fill:#fff3cd,stroke:#b8860b,color:#5c4400
+    classDef done fill:#d4edda,stroke:#1e7e34,color:#0b3d17
     classDef open fill:#f8f9fa,stroke:#6c757d,color:#212529
 ```
 
