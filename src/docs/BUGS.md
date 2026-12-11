@@ -1195,7 +1195,9 @@ cursor moved inside the line by the PC keys is put in at the cursor by sintranx 
 only at the end). Unit tests shell shell_cut_at_105 (rows A3, A4, C1), shell_cut_not_measured_stops,
 editor_display_type; each failed before. Left: lower case kept (PLAN C3).
 
-## S66 - The task manager cannot end a program (open, 2026-12-09)
+## S66 - The task manager cannot end a program (fixed)
+
+Fixed in sintranx 1e37615: a click chooses a row, Delete ends the program (test ui_app task_manager).
 
 Found using the desktop through the MCP window tools: start QED in TERM 1, open the Task manager.
 QED.PROG is listed, but the window takes no click, no right click and no key (`main.c`

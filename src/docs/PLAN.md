@@ -817,8 +817,11 @@ Needs: E2 (commands go through the ported parser). In this order (owner 2026-12-
 - [ ] **I2** LIST-DIRECTORIES-ENTERED, DIRECTORY-STATISTICS; then RESERVE-/UNRESERVE-DIRECTORY,
   SET-DEFAULT-DIRECTORY, CLEAR-DEFAULT-DIRECTORY, SET-MAIN-DIRECTORY, CLEAR-MAIN-DIRECTORY.
   Repo: ndmonlib. Needs: I1. Lane: CMD. from: PLAN 2026-12-09 phase 3 item 2; plan-sintran-commands.md.
-- [ ] **I3** A menu bar (drop-down menus) inside app windows. Repo: sintranx. Needs: -. Lane: SX.
+- [_] **I3** A menu bar (drop-down menus) inside app windows. Repo: sintranx. Needs: -. Lane: SX.
   from: PLAN 2026-12-09 phase 3 item 3.
+  Done: sintranx 1e37615 (Services and Users tools: File and Service/User menus; the editor had its own;
+  window_read gives menu places; test ui_app tool_menus). Left: the file browser and the task manager are not
+  window-call windows and have no menu bar; the Keys and VM tools have none yet.
 - [ ] **I4** File browser: a selector for DIRECTORY (entered directories and images) and COSMOS HOST (systems
   XMSG knows); open, view and copy through the same file layer and COSMOS transfer. Also S67 (which file
   types open in the editor: owner's choice) and S68 (no refresh, unsorted new files, cut details).
@@ -983,11 +986,15 @@ Needs: A1.
 - [ ] **O2** S42: MCP tools still needed - window_click, window_key/window_text, password_change,
   files_select/files_open, editor_open/editor_save, user_add/remove/set, keys_set, clipboard_get/paste,
   window_drag, menu_show. Repo: sintranx. Needs: -. Lane: SX. from: BUGS S42.
-- [ ] **O3** Terminal windows can be resized; the font scales so the 80x25 screen fills the window.
+- [_] **O3** Terminal windows can be resized; the font scales so the 80x25 screen fills the window.
   Repo: sintranx. Needs: -. Lane: SX. from: PLAN 2026-12-09 "Desktop".
-- [ ] **O4** Task manager: each new part adds itself to `system/tasks.h`; scrolling past 25 rows; S66 (it
+  Done: sintranx 1e37615 (border drag changes the scale, wm sx_wm_set_scalable; unit test wm_scale_drag).
+  Left: no app test drags a border - the MCP server has no window_drag tool yet (O2, src/mcp).
+- [_] **O4** Task manager: each new part adds itself to `system/tasks.h`; scrolling past 25 rows; S66 (it
   cannot end a program: no click, no key). Repo: sintranx. Needs: -. Lane: SX.
   from: PLAN 2026-12-09 "Desktop"; BUGS S66.
+  Done: sintranx 1e37615 (scrolls past 25 rows; S66 fixed: click, Delete ends a program; test ui_app
+  task_manager). Left: "each new part adds itself" was not checked part by part.
 - [ ] **O5** The overview picture's missing window (NOTIS graphs or Tektronix output) and NOTIS-DS back on the
   screenshots page, when the terminal has its Tektronix plotter or the NOTIS-BG test runs. Repo: sintranx.
   Needs: O8. Lane: SX. from: PLAN 2026-12-09 "Desktop", phase 8.
@@ -1507,7 +1514,7 @@ flowchart TD
     subgraph phaseI["Phase I"]
         tI1["[ ] I1 ENTER-DIRECTORY / RELEASE-DIRECTORY"]:::open
         tI2["[ ] I2 LIST-DIRECTORIES-ENTERED"]:::open
-        tI3["[ ] I3 A menu bar drop-down menus inside app"]:::open
+        tI3["[_] I3 A menu bar drop-down menus inside app"]:::started
         tI4["[ ] I4 File browser a selector for DIRECTORY"]:::open
         tI5["[ ] I5 ND Commander a two-pane file manager"]:::open
         tI6["[ ] I6 For .IMG directories CREATE-, RENAME"]:::open
@@ -1659,8 +1666,8 @@ flowchart TD
     subgraph phaseO["Phase O"]
         tO1["[ ] O1 Standard form controls as new 175B"]:::open
         tO2["[ ] O2 S42 MCP tools still needed"]:::open
-        tO3["[ ] O3 Terminal windows can be resized the"]:::open
-        tO4["[ ] O4 Task manager each new part adds itself"]:::open
+        tO3["[_] O3 Terminal windows can be resized the"]:::started
+        tO4["[_] O4 Task manager each new part adds itself"]:::started
         tO5["[ ] O5 The overview pictures missing window"]:::open
         tO6["[ ] O6 The on-screen keyboard window has no"]:::open
         tO7["[ ] O7 S15 LED prints its screen control as"]:::open
