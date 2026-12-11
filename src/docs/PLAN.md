@@ -304,7 +304,7 @@ Needs: C1 for D4-D6; the rest needs A1.
 - [X] **D11** S23: a monitor call that never returns holds up Shutdown, quit and SIGTERM; the kernel thread
   must not be held. Repo: sintranx. Needs: A1. Lane: SX. from: BUGS S23.
   Done 2026-12-11: quit and SIGTERM get the shutdown's 10 s limit for the teardown, then the process ends as
-  it is with exit code 1 (`teardown_watch`, main.c); test `mcp_app` (SIGTERM with the kernel thread held)
+  it is with exit code 1 (`teardown_watch`, main.c); test `teardown_app` (SIGTERM with the kernel thread held)
   failed first (the process never ended), passes now. The held call itself stays held (BUGS S23).
 - [ ] **D12** Terminal output of a sintranx service: do exactly what real SINTRAN does (measured on lane 2)
   and copy each such line to the service's log, marked as a sintranx addition. Repo: sintranx.

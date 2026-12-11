@@ -268,10 +268,11 @@ native_programs.c (three texts); snx.c (four texts). Settled by: the file name i
 Fixed 2026-12-11: after the main loop has ended (quit, SIGTERM/SIGINT, `--exit-after`), a watch thread
 (`teardown_watch`, main.c) gives the teardown the shutdown's own limit, SHUTDOWN_LIMIT_MS (10 s); what has
 not ended by then is left running and the process ends with exit code 1 and the log line
-`quit: the teardown did not end in 10000 ms ...`, as a forced shutdown does. Test `mcp_app` (shutdown_tests):
-a stuck program with the kernel thread held, then SIGTERM: exit code 1 and the log line. With the binary
-before the change that process never ended and the test ran into its time limit (400 s, by hand); with it
-the test passes (ctest `mcp_app` 78.6 s, limit 120 s).
+`quit: the teardown did not end in 10000 ms ...`, as a forced shutdown does. Test `teardown_app` (test_mcp_app.py
+teardown_signal; first inside mcp_app, moved out in 8b2bf26 as it took mcp_app past 120 s under the
+sanitizers in CI): a stuck program with the kernel thread held, then SIGTERM: exit code 1 and the log line.
+With the binary before the change the process never ended and the test did not end either (killed by hand);
+with it the test passes in 11 s.
 
 Before:
 
