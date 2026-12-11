@@ -643,12 +643,15 @@ Needs: A1. Rows that need terminals, XMSG or RT name it.
   read from SINTRAN's resident code, not run on lane 2 (nd100x 438067e, sintranx subsys/nd100 nd100.c
   print_load_notice; committed through a temporary index). Left: the rest of the "could not load Bank 2"
   files (a Bank 2 cut in the middle was not measured).
-- [ ] **H14** The ND-100 forms of the measured batches still open: ndmonlib M103 (327B function 3), M104 (60B,
+- [_] **H14** The ND-100 forms of the measured batches still open: ndmonlib M103 (327B function 3), M104 (60B,
   347B not measured), M105 (241B with accounting started; the fourth batch), M95 (56B, 57B, 220B open
   cases), M111 (54B with an empty name: 057B as SYSTEM, 056B as LANE2), M62 (214B register form not
   measured), M3, M10, M15, M17, M18, M19, M21, M24 (the ND-100 parts left), M30, M31, M33, M47 (334B, 400B,
   321B from the ND-500 outside 1-8, 65B/334B above 377B). Repo: ndmonlib. Needs: A1. Lane: MON.
   from: those ndmonlib entries.
+  Part done 2026-12-11: 327B function 3 on an open disk file from an ND-100 program (the full name and an
+  apostrophe byte by byte at X, the byte after it kept; nd-lang probe MONWA row i), ndmonlib 5f90128 (NDInsight
+  4454ab2e, nd500x 095ffda, nd100x 9beb06e). Left: the rest of the list above. The sintranx pin was not moved.
 - [ ] **H15** File layer leftovers: ndmonlib M48 and M51 (file dates and the clock), M44 (the terminal scratch
   file), M54 (a SINTRAN name reaching outside the root, part open), M56. Repo: ndmonlib. Needs: A1.
   Lane: MON. from: ndmonlib M48, M51, M44, M54.
@@ -1299,7 +1302,7 @@ flowchart TD
         tH11["[_] H11 244B GetDirEntry for directory index 1"]:::started
         tH12["[ ] H12 321B function 7 after a program that"]:::open
         tH13["[_] H13 The loader refusals L1-L5 33 BPUN with"]:::started
-        tH14["[ ] H14 The ND-100 forms of the measured"]:::open
+        tH14["[_] H14 The ND-100 forms of the measured"]:::started
         tH15["[ ] H15 File layer leftovers ndmonlib M48 and"]:::open
         tH16["[ ] H16 The MON catalogue JSON of every call"]:::open
         tH17["[ ] H17 S28 and S39 CPU time of ND-500 programs"]:::open
