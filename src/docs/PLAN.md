@@ -594,8 +594,12 @@ Needs: A1. Rows that need terminals, XMSG or RT name it.
   a control byte in the name gives 021B at P+1 after RETURN, ctrl-A on the empty line does nothing; ndmonlib
   1e22447, nd500x 1e6ceb1, nd100x 8de6795. "Input ended" stays a stop: a SINTRAN terminal has no end. Not checked:
   DITAP and ADVENTURE-RAW in sintranx (its pins not moved; another agent works there).
-- [ ] **H10** 104B SuspendProgram: unit type 0 from an ND-100 program, a negative count, a unit type above 4
+- [X] **H10** 104B SuspendProgram: unit type 0 from an ND-100 program, a negative count, a unit type above 4
   (PICDISP-02, FTPRT-D02). Repo: ndmonlib. Needs: A1. Lane: MON. from: not-implemented-stops.md row 19.
+  Done: measured on lane 2 (nd-lang probe MONQW, docs/measurements/moncall-104b-units-nd100-2026-12-11.md): a
+  negative count comes back at once; unit 0, 5 or -1 ends the program with "ERROR 12 AT <n>; ILLEGAL TIME
+  PARAMETER"; ndmonlib ca384c4, nd500x 35f75b0, nd100x 0bcb8df. The error-device report goes with B9. ND-500
+  cases still stop by name. Not checked: PICDISP-02 and FTPRT-D02 in sintranx (its pins not moved).
 - [ ] **H11** 244B GetDirEntry for directory index 1 (OEA-AREAS-A00, OEV-VERIF-A00), 221B CreateFile with a
   start address and a page count (IN-COS-BAS-F03), 65B for error 127252B (SIBINTER-F00), 260B UserControl
   of another device than 1 from a background program (UE-RUN-C02). Repo: ndmonlib. Needs: A1. Lane: MON.
@@ -1263,7 +1267,7 @@ flowchart TD
         tH8["[_] H8 215B GetObjectEntry of a LINK file"]:::started
         tH13["[ ] H13 Find a :LINK file and what reads it"]:::open
         tH9["[X] H9 50B OpenFile with the name read from"]:::done
-        tH10["[ ] H10 104B SuspendProgram unit type 0 from an"]:::open
+        tH10["[X] H10 104B SuspendProgram unit type 0 from an"]:::done
         tH11["[ ] H11 244B GetDirEntry for directory index 1"]:::open
         tH12["[ ] H12 321B function 7 after a program that"]:::open
         tH13["[_] H13 The loader refusals L1-L5 33 BPUN with"]:::started
