@@ -1033,6 +1033,9 @@ Needs: -.
   now covers the read side too (nd100x a72fab1): R for SINTRAN reading the card's data register,
   I for its writes to the input control register, so a stall after the card shows. Repo: nd100x.
   Needs: -. Lane: EMU. from: nd-lang TODO.md A3.
+  Done 2026-12-11 (part): reading the input path found a real loss on the telnet and DAP paths, fixed in
+  nd100x 7bf0124 (the queue count was a plain volatile shared by two threads; test terminal_queue_threads
+  failed first). Not the --pipe stalls (one thread there); those stay open in nd100x BUGS D5.
 - [X] **P2** nd100x P27: nd120_tpe_pipe sometimes stops with "TPE42 The clock does not work" (a clock pulse
   among 152,001 instructions is a matter of phase at full speed). Repo: nd100x. Needs: -. Lane: EMU.
   from: nd-lang BUGS P27.
@@ -1057,15 +1060,21 @@ Needs: -.
   serves only 0B and 2B (W1); the open .snx format points C1-C16 go to the owner. S19 (a native .SNX file
   is not run) closes with it. Repo: nd-lang, libwasmvm, sintranx. Needs: -. Lane: -.
   from: nd-lang TODO.md E6; nd-lang BUGS W1; BUGS S19; memory ".snx format decision".
-- [ ] **P8** nd500x has no build-and-test CI job on push (only WASM and docs run); add one, as nd100x has.
+- [X] **P8** nd500x has no build-and-test CI job on push (only WASM and docs run); add one, as nd100x has.
   Repo: nd500x. Needs: -. Lane: EMU. from: coordinator 2026-12-11 (nd100x d80384f pin move).
-- [ ] **P9** nd500x -Werror build fails in its own code: `src/ndlib/ndlib_aout.c:355`, `ndlib_symbols.c:394`,
+  Done: nd500x 7a17560 (build-test.yml: Release -O3, ND500X_WERROR, ctest with stdin from /dev/null); its
+  first run found cJSON missing for a parent that adds ndmonlib first, fixed in f2891f5; CI green.
+- [X] **P9** nd500x -Werror build fails in its own code: `src/ndlib/ndlib_aout.c:355`, `ndlib_symbols.c:394`,
   `ndlib_dom.c:1011`; fix, then turn on ND500X_WERROR in the P8 CI job. Repo: nd500x. Needs: P8. Lane: EMU.
   from: coordinator 2026-12-11.
-- [ ] **P10** nd500x's DOM load refusals hold the host path (`src/mon/nd500_run.c` check_linked_segments,
+  Done: nd500x 7a17560; the three were the first of 33 files, all fixed at the cause (one real fault among
+  them: the 256th CALL operand wrapped the 8-bit operand count and overwrote operand 0 in the list).
+- [_] **P10** nd500x's DOM load refusals hold the host path (`src/mon/nd500_run.c` check_linked_segments,
   nd500_run_stage_dom_to: "DOM load failed: <path>"); sintranx prints them on the user's terminal. Say it in
   plain words without the path, with a test that fails first, as nd100x did for S75. Repo: nd500x, then
   nd100x and sintranx pins. Needs: -. Lane: EMU. from: BUGS S75.
+  Done: nd500x 4a68893 (the four texts name the file; test_run_stops failed first), nd100x pin in 7bf0124.
+  Left: the sintranx pin, then BUGS S76 closes.
 
 ## Phase Q - Later
 
@@ -1681,9 +1690,9 @@ flowchart TD
         tP5["[_] P5 nd500xs instruction test file and"]:::started
         tP6["[X] P6 nd500x inside nd100x is built without"]:::done
         tP7["[ ] P7 The .snx runtime for wasm32 with the"]:::open
-        tP8["[ ] P8 nd500x has no build-and-test CI job"]:::open
-        tP9["[ ] P9 nd500x -Werror build fails in its own"]:::open
-        tP10["[ ] P10 nd500xs DOM load refusals hold the"]:::open
+        tP8["[X] P8 nd500x has no build-and-test CI job"]:::done
+        tP9["[X] P9 nd500x -Werror build fails in its own"]:::done
+        tP10["[_] P10 nd500xs DOM load refusals hold the"]:::started
     end
     tP8 --> tP9
     classDef done fill:#d4edda,stroke:#1e7e34,color:#0b3d17
