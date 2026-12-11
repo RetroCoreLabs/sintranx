@@ -1790,7 +1790,6 @@ flowchart TD
     tM3 --> tO1
     tO8 --> tO5
     tO2 --> tO11
-    classDef started fill:#fff3cd,stroke:#b8860b,color:#5c4400
     classDef done fill:#d4edda,stroke:#1e7e34,color:#0b3d17
     classDef open fill:#f8f9fa,stroke:#6c757d,color:#212529
 ```
