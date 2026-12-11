@@ -225,6 +225,10 @@ Needs: A1. Others build on it: D, E, H (device-0 reads), O (terminal emulation).
   print `NO SUCH FILE NAME` and then call 62B GetBytesInFile on file 44B (error 132B, NO FILE OPEN WITH THIS
   NUMBER) and 143B in a loop that does not end (141840 calls in 30 s); what they do on lane 2 is not measured.
   CONNECT-TO not run again here.
+  332B done 2026-12-11: functions 0-3 measured on lane 2 on a telnet terminal (probe TLINA from LANE2 on
+  terminal 39, nd-lang measurements/terminal-line-info-telnet-2026-12-11.md): the same answers as on
+  terminal 1; built in ndmonlib 9d4d7f9 (pins nd100x/nd500x at 62bed0d). Left in C7: 227B with another
+  escape character; UTBILDNING, ERFAR-S, STOP-OSEBERG to be run again.
 - [ ] **C8** ndmonlib M66: 336B on the ND-100 carries out only functions 301B and 303B; also function 100B
   (array length 20) and 2B (array length 2) stop OWS-MAIN-A01 and TCPIP-MONITOR. Repo: ndmonlib.
   Needs: C1. Lane: TERM. from: ndmonlib M66; not-implemented-stops.md row 18.
