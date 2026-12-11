@@ -365,9 +365,13 @@ Needs: C1 (the line editor), A1.
 - [ ] **E3** ndmonlib M99 and M100: the open parts of the @ prompt's parsing and of MODE ported from S3CP;
   M57 (the command list: not built or not measured); M61 (open parts of class and capitals).
   Repo: ndmonlib. Needs: E1. Lane: CMD. from: ndmonlib M99, M100, M57, M61.
-- [_] **E4** Bare name runs :DOM too, after the real :PROG/:BPUN lookup (the owner's extension, labelled so in
+- [X] **E4** Bare name runs :DOM too, after the real :PROG/:BPUN lookup (the owner's extension, labelled so in
   code and docs; :PROG wins). Check it is in place and tested; if not, build it. Repo: sintranx.
   Needs: E2. Lane: SX. from: memory "@ prompt runs :DOM".
+  Done 2026-12-11: in place (core.c sx_core_start: mon_file_set_program_bpun/dom, labelled as the owner's
+  decision; guide chapter 3), but no test typed a bare name: test run/shell_bare_name_dom types `trap2` (only
+  TRAP2:DOM there: runs on nd500x, its three lines) and `okprog` (OKPROG:BPUN and OKPROG:DOM: the :BPUN
+  runs). :PROG before :BPUN is ndmonlib's order (mon_command_program), not typed in this test.
 - [ ] **E5** TAB completion of programs in the directory (commands complete already), and a running program's
   terminal reads and writes behave as SINTRAN's terminal driver, not the shell's. Repo: sintranx.
   Needs: C1. Lane: SX. from: PLAN 2026-12-09 "Shell".
@@ -1203,7 +1207,7 @@ flowchart TD
         tE1["[_] E1 The S3CP carve list and the comparison"]:::started
         tE2["[ ] E2 The command table as data, lookup and"]:::open
         tE3["[ ] E3 ndmonlib M99 and M100 the open parts of"]:::open
-        tE4["[_] E4 Bare name runs DOM too, after the real"]:::started
+        tE4["[X] E4 Bare name runs DOM too, after the real"]:::done
         tE5["[ ] E5 TAB completion of programs in the"]:::open
         tE6["[ ] E6 SET-LOCAL-MODE measure on lane 2 and"]:::open
         tE7["[_] E7 The partly-done commands, each to Done"]:::started

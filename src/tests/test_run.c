@@ -1414,6 +1414,100 @@ static const FaultCase PRIVILEGED_CASE = {"PRIV", 0150401, /* IOF */
 
 static void fault_bpun(bool console, const FaultCase *f);
 
+/* Copies a file byte for byte; 0 or -1. */
+static int copy_bytes(const char *from, const char *to)
+{
+    FILE *in = fopen(from, "rb");
+    if (in == NULL)
+    {
+        return -1;
+    }
+    FILE *out = fopen(to, "wb");
+    if (out == NULL)
+    {
+        (void)fclose(in);
+        return -1;
+    }
+    char buf[4096];
+    size_t n;
+    int rc = 0;
+    while ((n = fread(buf, 1, sizeof buf, in)) > 0)
+    {
+        if (fwrite(buf, 1, n, out) != n)
+        {
+            rc = -1;
+        }
+    }
+    (void)fclose(in);
+    return (fclose(out) == 0) ? rc : -1;
+}
+
+/* PLAN E4, the owner's extension (2026-12-09; core.c sx_core_start, guide chapter 3): a bare name
+ * typed at @ that finds no :PROG finds a :BPUN, then a :DOM. TRAP2 with only TRAP2:DOM in SYSTEM's
+ * folder runs on nd500x and prints its three lines; OKPROG with both OKPROG:BPUN and OKPROG:DOM
+ * runs the :BPUN ("OK"). On lane 2 both give NO SUCH FILE NAME (nd-lang
+ * docs/measurements/bare-name-dom-2026-12-09.md): not SINTRAN III's behaviour. */
+static void test_shell_bare_name_dom(void)
+{
+    const char *dom = getenv("SX_TEST_DOM");
+    CHECK(dom != NULL && dom[0] != '\0');
+    if (dom == NULL || dom[0] == '\0')
+    {
+        return;
+    }
+    char dir[] = "/tmp/sxbareXXXXXX";
+    CHECK(mkdtemp(dir) != NULL);
+    CHECK(write_users(dir) == 0);
+    char path[600];
+    (void)snprintf(path, sizeof path, "%s/SYSTEM", dir);
+    CHECK(mkdir(path, 0755) == 0);
+    (void)snprintf(path, sizeof path, "%s/SYSTEM/TRAP2.DOM", dir);
+    CHECK(copy_bytes(dom, path) == 0);
+    (void)snprintf(path, sizeof path, "%s/SYSTEM/OKPROG.DOM", dir);
+    CHECK(copy_bytes(dom, path) == 0);
+    (void)snprintf(path, sizeof path, "%s/SYSTEM/OKPROG.BPUN", dir);
+    CHECK(write_bpun(path, PROGRAM, (uint16_t)(sizeof PROGRAM / sizeof PROGRAM[0])) == 0);
+    SxKernel *k = sx_kernel_start();
+    CHECK(sx_core_start(k, dir) == 0);
+    char why[512] = "";
+    SxRunner *r = sx_runner_create(k, dir, why, sizeof why);
+    CHECK(r != NULL);
+    Procs procs;
+    procs_up(&procs, r);
+    SxConsole *c = sx_console_create();
+    SxSession *s = sx_session_create(r, c, "SYSTEM", 0);
+    CHECK(s != NULL);
+    ShellArgs a = {c, r, s};
+    SDL_Thread *t = SDL_CreateThread(shell_thread, "shell", &a);
+    CHECK(t != NULL);
+    shell_line(c, s, "trap2");
+    shell_line(c, s, "okprog");
+    char text[SX_CONSOLE_ROWS * (SX_CONSOLE_COLS + 1) + 1];
+    (void)screen_text(c, text, sizeof text);
+    /* TRAP2's last line ends with its own CR LF; the command loop's CR LF after the program's end
+     * then gives the empty row (shell.c program_said). */
+    char want[9 * (SX_CONSOLE_COLS + 1) + 1];
+    (void)snprintf(want, sizeof want, "%-*s\n%-*s\n%-*s\n%-*s\n%-*s\n%-*s\n%-*s\n@", SX_CONSOLE_COLS,
+                   "@trap2", SX_CONSOLE_COLS, "START AFTER   2147483647", SX_CONSOLE_COLS,
+                   "ADD4 -2147483648", SX_CONSOLE_COLS, "ADD2       -32768", SX_CONSOLE_COLS, "",
+                   SX_CONSOLE_COLS, "@okprog", SX_CONSOLE_COLS, "OK");
+    const bool same = strstr(text, want) != NULL;
+    if (!same)
+    {
+        printf("%s\n", text);
+    }
+    CHECK(same);
+    sx_console_close(c);
+    SDL_WaitThread(t, NULL);
+    sx_session_destroy(r, s);
+    sx_console_destroy(c);
+    sx_runner_destroy(r);
+    procs_check_and_free(&procs, 2);
+    CHECK(sx_core_stop(k) == 0);
+    sx_kernel_stop(k);
+    remove_tree(dir);
+}
+
 static void privileged_bpun(bool console)
 {
     fault_bpun(console, &PRIVILEGED_CASE);
@@ -3784,6 +3878,7 @@ const TestCase run_tests[] = {
     {"nd500_limit", test_nd500_limit},
     {"run_texts", test_run_texts},
     {"shell_file_commands", test_shell_file_commands},
+    {"shell_bare_name_dom", test_shell_bare_name_dom},
     {"shell_privileged_bpun", test_shell_privileged_bpun},
     {"shell_privileged_bpun_console", test_shell_privileged_bpun_console},
     {"shell_illegal_bpun_console", test_shell_illegal_bpun_console},
