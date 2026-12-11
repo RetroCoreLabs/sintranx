@@ -762,13 +762,24 @@ Needs: A1. Rows that need terminals, XMSG or RT name it.
   lane 2 prints `USER BREAK AT` and the address (TRUE-TRMH-OE-A00 406B, FILE-EXTRACT 2376B; probe UBRK, a JMP
   to itself at 4B: `USER BREAK AT       4B`). Fixed for ND-100 programs: nd100.c tell_end prints the user
   break with P after the run (test run/nd100_user_break_running failed first with `aborted`).
-  Left: (1) where the programs run differs - TRUE-TRMH-OE-A00 loops on 312B CheckMonCall of 322B from 3157B
-  in sintranx (41046 calls in 12 s), break at 1013B, lane 2 at 406B; FM-SIN-EN-C01 and WP-CMD-N05 loop on
-  27B + 323B SegmentOverlay from 304B in sintranx and take no ESCAPE in 10 s on lane 2; FILE-EXTRACT makes no
-  monitor call in sintranx. Which instruction or call parts them is not found (nd100x or ndmonlib 323B/312B).
-  (2) ND-500 programs: ESCAPE while one runs still prints `aborted` (nd500.c); not measured on lane 2.
-  (3) SIMPLE-MAIN and S3-CONFIG-E01 send NUL bytes in their text in sintranx (the program's own OutByte of
-  0); lane 2's session.log holds no NUL, and whether nd100x's console passes NUL on was not checked.
+  Round 3, 2026-12-11 (lane 2 with nd100x ND100X_GUEST_MON_TRACE: every monitor call of a level-1 program and
+  SINTRAN's answer): (1) the loops are the programs' own, not a difference. TRUE-TRMH-OE-A00 repeats 34B, 312B
+  (A 322B, answer A 041424B, skip) and 33B from 3144B/3157B/3276B on lane 2 too (200153 rounds in 20 s);
+  FM-SIN-EN-C01 and WP-CMD-N05 repeat 34B, 33B, 27B (A 3, answer A 0, P+1) and 323B (A 3, P+1) from
+  13B/15B/46B/304B (WP-CMD-N05 7964 rounds); the same calls and answers as sintranx's monitor-call log (which
+  does not list 33B and 34B). The break address only says where the loop was caught: lane 2 broke
+  TRUE-TRMH-OE-A00 at 721B this time, 406B before. One difference stays: ESCAPE does not stop FM-SIN-EN-C01 or
+  WP-CMD-N05 on lane 2, sintranx breaks them (BUGS S76). (3) NUL: lane 2, SIMPLE-MAIN gave MON 2B with A 0
+  before each of the 20 letters of `NO SUCH SEGMENT NAME` (skip return each) and the console card got the 20
+  letters and no byte 0 (ND100X_INPUT_TRACE). sintranx now drops a NUL a program writes (run.c io_write_char;
+  test run/nd100_nul_not_written failed first: 1 NUL). (2) ND-500 ESCAPE measured, not built: a PLANC-500
+  probe LOOPY (`DO WHILE g = 0 ... ENDDO`, real PLANC-500 G and LINKER-B01 on lane 2), `ND LOOPY`, ESCAPE:
+  CR LF, ` *** N500 USER BREAK AT:  1        27B ***`, CR LF, `@`. With the measured texts of nd-lang
+  domain-load-object-entry-2026-12-09.md and log-in-out-2026-12-02.md (`... MONITOR CALL AT:  1    145070B`,
+  `  1      4106B`) the address is right-aligned in 10 characters; the segment field was only ever seen as
+  `  1`. Not built: nd500x's run result says ABORTED for ESCAPE while running, ESCAPE in an input wait and a
+  stop alike, and gives no P - sintranx cannot tell which text to print (needs nd500x: the kind of end and
+  P in Nd500RunResult). Left: (2), BUGS S76; FILE-EXTRACT not compared.
 - [X] **H7** 323B SegmentOverlay, what still stops (a subsystem's first 323B with another segment; the same
   segment over other areas with a page in both); ndmonlib M45 (only SegmentNo 0 from an ND-100 program).
   The four programs that part from lane 2 after it are B4. Repo: ndmonlib. Needs: N1. Lane: MON.

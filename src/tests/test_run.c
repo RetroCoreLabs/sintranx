@@ -2752,6 +2752,88 @@ static void test_nd100_user_break_running(void)
     remove_tree(dir);
 }
 
+/* PLAN H20 (3): a program that writes a NUL byte to its terminal. SINTRAN III VSX/500 L sends no
+ * NUL to the terminal: lane 2, SIMPLE-MAIN:PROG on user LANE2 (2026-12-11), gave MON 2B with A 0
+ * before each of the 20 characters of "NO SUCH SEGMENT NAME" (each the skip return); the console
+ * card was written the 20 characters and not one byte 0 (nd100x ND100X_INPUT_TRACE, every byte
+ * written to the card in the run). Here: MON 2 with A 0, then with A 130B (X), then MON 0. */
+static void test_nd100_nul_not_written(void)
+{
+    char dir[] = "/tmp/sxrunXXXXXX";
+    CHECK(mkdtemp(dir) != NULL);
+    char path[600];
+    (void)snprintf(path, sizeof path, "%s/SYSTEM", dir);
+    CHECK(mkdir(path, 0755) == 0);
+    (void)snprintf(path, sizeof path, "%s/SYSTEM/NULOUT.BPUN", dir);
+    static const uint16_t NULOUT[] = {
+        0171001, /* SAT 1 */
+        0170400, /* SAA 0 */
+        0153002, /* MON 2 */
+        0124001, /* JMP *+1 (the error return goes on too) */
+        0170530, /* SAA 130B */
+        0153002, /* MON 2 */
+        0124001, /* JMP *+1 */
+        0153000, /* MON 0 */
+    };
+    CHECK(write_bpun(path, NULOUT, (uint16_t)(sizeof NULOUT / sizeof NULOUT[0])) == 0);
+    CHECK(write_users(dir) == 0);
+    SxKernel *k = sx_kernel_start();
+    CHECK(k != NULL);
+    CHECK(sx_core_start(k, dir) == 0);
+    char why[512] = "";
+    SxRunner *r = sx_runner_create(k, dir, why, sizeof why);
+    CHECK(r != NULL);
+    Procs procs;
+    procs_up(&procs, r);
+    SxConsole *c = sx_console_create();
+    SxSession *s = sx_session_create(r, c, "SYSTEM", 0);
+    CHECK(s != NULL);
+    ShellArgs a = {c, r, s};
+    SDL_Thread *t = SDL_CreateThread(shell_thread, "shell", &a);
+    CHECK(t != NULL);
+
+    static const char keys[] = "nulout:bpun\r";
+    for (size_t i = 0; i + 1 < sizeof keys; i++)
+    {
+        CHECK(sx_console_put_key(c, (uint16_t)(unsigned char)keys[i]) == 0);
+    }
+    /* The line ends: its result counts it. */
+    SxLineResult res;
+    memset(&res, 0, sizeof res);
+    const uint64_t deadline = SDL_GetTicks() + 20000u;
+    while (SDL_GetTicks() < deadline)
+    {
+        sx_session_result(s, &res);
+        if (res.lines > 0)
+        {
+            break;
+        }
+        SDL_Delay(10);
+    }
+    CHECK(res.lines > 0 && res.ran_program);
+    static char out[4096];
+    const size_t n = sx_console_output_since(c, 0, out, sizeof out, NULL);
+    size_t nuls = 0;
+    size_t xs = 0;
+    for (size_t i = 0; i < n; i++)
+    {
+        nuls += (out[i] == 0) ? 1u : 0u;
+        xs += ((out[i] & 0x7F) == 0130) ? 1u : 0u;
+    }
+    CHECK(xs == 1);
+    CHECK(nuls == 0);
+
+    sx_console_close(c);
+    SDL_WaitThread(t, NULL);
+    sx_session_destroy(r, s);
+    sx_console_destroy(c);
+    sx_runner_destroy(r);
+    procs_check_and_free(&procs, 1);
+    CHECK(sx_core_stop(k) == 0);
+    sx_kernel_stop(k);
+    remove_tree(dir);
+}
+
 /* BUGS S61: ESCAPE while the program waits in 1B is a user break, not a stop. SINTRAN III prints
  * CR LF, USER BREAK AT, the address of the MON right-aligned in 8 characters straight after AT,
  * B, CR LF, then the prompt (nd-lang docs/measurements/terminal-settings-program-end-2026-12-07.md:
@@ -4162,6 +4244,7 @@ const TestCase run_tests[] = {
     {"nd100_abort_while_waiting", test_nd100_abort_while_waiting},
     {"nd100_user_break", test_nd100_user_break},
     {"nd100_user_break_running", test_nd100_user_break_running},
+    {"nd100_nul_not_written", test_nd100_nul_not_written},
     {"nd100_window", test_nd100_window},
     {"nd500_window", test_nd500_window},
     {"nd100_two_at_once", test_nd100_two_at_once},

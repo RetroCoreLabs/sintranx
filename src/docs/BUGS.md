@@ -1425,6 +1425,18 @@ Fixed 2026-12-11 (sintranx, nd100x 3d30037):
   looked in the user's folder) and now check the new place; the tests' `remove_tree` also removes the dump
   folder, which they left in /tmp before.
 
+## S76 - ESCAPE stops FM-SIN-EN-C01 and WP-CMD-N05 in sintranx; on lane 2 it does not
+
+Measured 2026-12-11 (PLAN H20; lane 2 = `lane2-commands.sh`, each program put on user LANE2 of a private
+pack copy, ESCAPE typed after 20 s, nd100x `ND100X_GUEST_MON_TRACE` on). Both programs loop on 34B, 33B,
+27B (A 3, answer A 0, P+1) and 323B (A 3, P+1) from 13B, 15B, 46B and 304B, on lane 2 and in sintranx alike,
+with the same answers. On lane 2 ESCAPE printed nothing and the loop went on until the run stopped the
+emulator (7964 rounds of WP-CMD-N05); sintranx prints `USER BREAK AT` and the address and gives the @.
+TRUE-TRMH-OE-A00, which loops on 34B, 312B and 33B, IS broken by ESCAPE on lane 2 (`USER BREAK AT 721B`).
+Why SINTRAN holds the break back for the 323B loop is not found (a guess, not validated: the program spends
+its time on monitor level in 323B, or the reentrant segment changes how ESCAPE is taken). Settled by: reading
+the ESCAPE path of SINTRAN for a program in or around 323B (L07 carve), or a probe that loops on 323B alone.
+
 ## S78 - The text editor cannot open the file it has open: FILE ALREADY OPEN (open, 2026-12-11)
 
 Seen 2026-12-11 with the MCP tool `editor_open` (PLAN O2): a text file opened in the editor by a double

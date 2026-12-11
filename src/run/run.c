@@ -130,9 +130,17 @@ static int io_read_char(void *ctx)
     return key_as_read(sx_console_read_key(s->con)); /* bytes only while a program runs */
 }
 
+/* A byte a program writes to its terminal. A NUL is not sent: SINTRAN III VSX/500 L sent none to
+ * the console card when SIMPLE-MAIN:PROG gave MON 2B with A 0 twenty times (lane 2, 2026-12-11,
+ * nd100x ND100X_INPUT_TRACE: every byte written to the card; PLAN H20). Only A 0 was measured
+ * (200B, NUL with the parity bit, was not). */
 static void io_write_char(void *ctx, int ch)
 {
     SxSession *s = ctx;
+    if ((ch & 0xFF) == 0)
+    {
+        return;
+    }
     const char c = (char)ch;
     (void)sx_console_write(s->con, &c, 1);
 }
