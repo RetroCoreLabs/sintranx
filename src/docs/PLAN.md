@@ -285,7 +285,9 @@ Needs: C1 for D4-D6; the rest needs A1.
   window takes terminal 1 while it is free, start menu row Console, the initial commands' texts on it as lane 2
   prints them (nd-lang `docs/measurements/initial-command-fails-lane2-2026-12-10.md`). Left: (1) the boot
   banner after the texts (lane 2: CR LF, ` 09.34.06     16 DECEMBER   1988`, CR LF, ` SINTRAN III - VSX/500 L`,
-  CR LF; one sample, the date line's layout not measured) is not printed; (2) on lane 2 terminal 1 waits for
+  CR LF; one sample, the date line's layout not measured) is not printed (ndmonlib a25bede has
+  mon_login_print_header(session), the date line and the version line as the log-in header prints them; nd500x
+  b1cb29b, nd100x 9aa6256; the sintranx pin is not moved); (2) on lane 2 terminal 1 waits for
   ESCAPE and a log-in after boot, sintranx logs the desktop's user in when the window opens and the session
   ends when it closes; what terminal 1 shows and does with nobody logged in is not measured; (3) the texts of
   an initial command sintranx does not carry out (ENTER-DIRECTORY, a program, a question) and of the first
