@@ -7,6 +7,8 @@ The tools in this chapter are in the start menu of user SYSTEM only.
 ## Users
 
 The Users tool looks after the users of the root (the list in `USERS.JSON` and their folders).
+Its menu bar has File (Close, the same as the close box) and User (Create, Delete, Give space:
+the same as the buttons of those names).
 
 ![The Users tool, opened by SYSTEM: the users SYSTEM, GUEST and DEMO, a name field and the Create, Delete and Give space buttons.](images/users-tool.png)
 
@@ -16,6 +18,8 @@ Services are the parts sintranx starts at boot or by hand - the ssh server is on
 tool shows each one's state and start mode (automatic, manual, disabled) and starts and stops it.
 Each service has its record `SINTRANX/services/NAME.SRVC`. A stop with users still connected
 asks first; each user is told, their program ends and they are logged out.
+Its menu bar has File (Close, the same as the close box) and Service (Start, Stop, Restart,
+Automatic, Manual, Disabled: the same as the buttons of those names).
 
 ![The Services tool: the SSH service, stopped, start mode manual.](images/services-tool.png)
 

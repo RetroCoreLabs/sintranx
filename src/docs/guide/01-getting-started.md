@@ -25,7 +25,9 @@ taskbar along the bottom with the Start button and one button per window.
 ![The desktop after logging in as SYSTEM: one console window, TERM 1, and the taskbar.](images/desktop.png)
 
 Windows can be moved, overlap, be minimised to the taskbar, maximised (the text grows) and
-closed. A double click on a title bar sets the window back to its first size.
+closed. A double click on a title bar sets the window back to its first size. A terminal
+window is made larger or smaller by dragging its right or bottom border or that corner: it stays
+80 x 25 characters and the text grows or shrinks with the window (no smaller than half size).
 
 ## The start menu
 

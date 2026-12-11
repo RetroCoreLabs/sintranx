@@ -3691,9 +3691,32 @@ size_t sx_win_read(SxWinService *w, uint32_t window, char *out, size_t n)
         }
         if (is_menu_part(o))
         {
-            /* Menus are drawn by the bar, not at a place of their own: text only. */
-            read_put(out, n, &at, "%s%s \"", read_kind_name(o->kind),
-                     is_disabled(w, o) ? " disabled" : "");
+            /* Menus are drawn by the bar: the bar along the top of the content, a menu at its
+             * title in the bar, an item at its row in its menu's box as it shows when that menu
+             * is open (popup_rect, what menu_press hits). The open menu is marked "open". */
+            SxRect place = {0, 0, win->w, o->h};
+            const Obj *open = menu_of(w, (Obj *)win);
+            if (o->kind == OBJ_MENU)
+            {
+                place = title_rect(w, o);
+            }
+            else if (o->kind == OBJ_MENU_ITEM)
+            {
+                const Obj *menu = &w->obj[o->parent];
+                const Obj *list[SX_WIN_ELEMENTS_EACH];
+                const size_t parts = parts_of(w, menu, list);
+                const SxRect box = popup_rect(w, win, menu);
+                const int row_h = sx_ui_row_h(sx_ui_default_theme());
+                size_t row = 0;
+                while (row < parts && list[row] != o)
+                {
+                    row++;
+                }
+                place = (SxRect){box.x, box.y + ((int)row * row_h), box.w, row_h};
+            }
+            read_put(out, n, &at, "%s %d,%d,%d,%d%s%s \"", read_kind_name(o->kind), place.x,
+                     place.y, place.w, place.h, is_disabled(w, o) ? " disabled" : "",
+                     (open == o) ? " open" : "");
         }
         else
         {

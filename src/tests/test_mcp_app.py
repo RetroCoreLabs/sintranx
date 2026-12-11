@@ -1046,6 +1046,198 @@ def emulation_tool():
     return bad
 
 
+def element(text, kind, label):
+    """The line of window_read for an element of a kind and text: (x, y, w, h, the line);
+    None when there is none."""
+    for line in text.split("\n"):
+        m = re.match(r'^(\w+) (-?\d+),(-?\d+),(\d+),(\d+)(.*?)"(.*)"$', line)
+        if m and m.group(1) == kind and m.group(7) == label:
+            return int(m.group(2)), int(m.group(3)), int(m.group(4)), int(m.group(5)), line
+    return None
+
+
+def click_element(sx, window, kind, label):
+    """Click the middle of an element found by window_read; False when it is not there."""
+    try:
+        e = element(sx.read_window(window), kind, label)
+        if e is None:
+            return False
+        sx.click(window, e[0] + e[2] // 2, e[1] + e[3] // 2)
+    except SintranxError:
+        return False
+    return True
+
+
+def wait_window(sx, title, there=True, seconds=20):
+    """A window of the title comes (or goes) within the time; True when it did."""
+    end = time.monotonic() + seconds
+    while time.monotonic() < end:
+        if any(t == title for _, _, _, t in sx.window_rows()) == there:
+            return True
+        time.sleep(0.02)
+    return False
+
+
+def wait_read(sx, window, text, seconds=10):
+    """window_read of the window holds the text within the time: the read, or None."""
+    end = time.monotonic() + seconds
+    while time.monotonic() < end:
+        try:
+            got = sx.read_window(window)
+        except SintranxError:
+            return None  # the window is gone
+        if text in got:
+            return got
+        time.sleep(0.02)
+    return None
+
+
+def tool_menus():
+    """PLAN I3: the Services and Users tools have a menu bar, worked with the mouse as a person
+    does: a press on a menu's title opens it, a press on an item does what the button of the
+    same name does, File, Close closes the window. Every press goes through window_click at the
+    place window_read gives."""
+    bad = []
+
+    def check(ok, what):
+        if not ok:
+            bad.append(what)
+
+    proc, sx = start(make_root(), "--user", "SYSTEM")
+    try:
+        for row, menu, item, says in (("Services", "Service", "Stop", "Choose a service in the list first."),
+                                      ("Users", "User", "Delete", None)):
+            sx.menu_open(row)
+            check(wait_window(sx, row), f"{row}: no window")
+            text = sx.read_window(row)
+            for kind, label in (("menubar", ""), ("menu", "File"), ("menu", menu),
+                                ("item", "Close"), ("item", item)):
+                check(element(text, kind, label) is not None, f"{row}: no {kind} {label!r}:\n{text}")
+            # Everything else lies below the bar.
+            bar = element(text, "menubar", "")
+            if bar is not None:
+                for line in text.split("\n")[1:]:
+                    m = re.match(r'^(label|list|button|field) \d+,(\d+),', line)
+                    check(m is None or int(m.group(2)) >= bar[3], f"{row}: under the bar: {line}")
+            note = [l for l in text.split("\n") if l.startswith("label")][-1]
+            check(click_element(sx, row, "menu", menu), f"{row}: {menu} not clicked")
+            check(wait_read(sx, row, ' open "' + menu + '"') is not None, f"{row}: {menu} not open")
+            check(click_element(sx, row, "item", item), f"{row}: {item} not clicked")
+            after = wait_read(sx, row, says) if says else None
+            if says is None:
+                end = time.monotonic() + 10
+                while time.monotonic() < end:
+                    after = sx.read_window(row)
+                    if [l for l in after.split("\n") if l.startswith("label")][-1] != note:
+                        break
+                    time.sleep(0.02)
+                check([l for l in after.split("\n") if l.startswith("label")][-1] != note,
+                      f"{row}: {menu}, {item} did nothing:\n{after}")
+            else:
+                check(after is not None, f"{row}: {menu}, {item} did not say {says!r}")
+            check(after is None or " open " not in after, f"{row}: the menu stayed open")
+            # File, Close closes the window as the close box does.
+            check(click_element(sx, row, "menu", "File"), f"{row}: File not clicked")
+            check(wait_read(sx, row, ' open "File"') is not None, f"{row}: File not open")
+            check(click_element(sx, row, "item", "Close"), f"{row}: Close not clicked")
+            check(wait_window(sx, row, there=False), f"{row}: File, Close left the window")
+        sx.quit()
+        check(ends(proc) == 0, f"exit code {proc.returncode}")
+    finally:
+        proc.kill()
+        proc.wait()
+    for what in bad:
+        print("tool_menus: " + what)
+    return len(bad)
+
+
+def tasks_rows(sx):
+    """The task manager's rows as window_read gives them (blanks at the ends kept off)."""
+    return [r.rstrip() for r in sx.read_window("Task manager").rstrip("\n").split("\n")]
+
+
+def task_manager():
+    """PLAN O4 and BUGS S66: the task manager scrolls past 25 rows (wheel, Page Up) and ends a
+    program: a click chooses its row, Delete ends it, as a person does it through the window
+    tools. The program is a one-word loop (JMP * to itself, as in test_run.c), so only an end
+    from outside stops it."""
+    bad = []
+
+    def check(ok, what):
+        if not ok:
+            bad.append(what)
+
+    root = make_root()
+    with open(os.path.join(root, "SYSTEM", "LOOP.BPUN"), "wb") as f:
+        f.write(bpun((0o124000,)))
+    proc, sx = start(root, "--user", "SYSTEM")
+    try:
+        # More rows than the window shows: twenty terminals, each a row of User programs.
+        for _ in range(20):
+            sx.open_terminal()
+        sx.menu_open("Task manager")
+        check(wait_window(sx, "Task manager"), "no task manager")
+        rows = tasks_rows(sx)
+        m = re.match(r"^Rows (\d+)-(\d+) of (\d+)\.", rows[-1]) if rows else None
+        check(m is not None, f"last row: {rows[-1:]}")
+        if m:
+            check(m.group(1) == "1" and int(m.group(3)) > 25, f"last row: {rows[-1]}")
+        # The wheel scrolls (window_scroll; negative steps go down the list).
+        sx.call("window_scroll", window="Task manager", x=100, y=100, steps=-100)
+        rows = tasks_rows(sx)
+        m2 = re.match(r"^Rows (\d+)-(\d+) of (\d+)\.", rows[-1])
+        check(m2 is not None and m is not None and m2.group(2) == m.group(3) and m2.group(1) != "1",
+              f"after the wheel: {rows[-1]}")
+        check(any("MCP server" in r for r in rows),
+              "the last rows (System parts) not in view:\n" + "\n".join(rows))
+        sx.type_into("Task manager", "", ["PageUp", "PageUp", "PageUp"])
+        check(tasks_rows(sx)[-1].startswith("Rows 1-"), f"Page Up: {tasks_rows(sx)[-1]}")
+        # A program that never ends by itself, ended from the task manager.
+        sx.waitfor(1, "@", 10000)
+        sx.send(1, "LOOP:BPUN\r")
+        target = None
+        end = time.monotonic() + 20
+        while target is None and time.monotonic() < end:
+            rows = tasks_rows(sx)
+            target = next((i for i, r in enumerate(rows[:-1]) if "LOOP" in r), None)
+            time.sleep(0.05)
+        check(target is not None, "LOOP not in the task manager:\n" + "\n".join(tasks_rows(sx)))
+        if target is not None:
+            # Shown row `target`: its middle at margin 4 + target * 10 + 4, times the scale 2.
+            sx.click("Task manager", 40, (4 + target * 10 + 4) * 2)
+            rows = tasks_rows(sx)
+            check(rows[target].startswith(">"), f"row not chosen: {rows[target]!r}")
+            sx.type_into("Task manager", "", ["Delete"])
+            check("told to end" in tasks_rows(sx)[-1], f"after Delete: {tasks_rows(sx)[-1]}")
+            end = time.monotonic() + 20
+            while any("LOOP" in r for r in tasks_rows(sx)[:-1]) and time.monotonic() < end:
+                time.sleep(0.05)
+            check(not any("LOOP" in r for r in tasks_rows(sx)[:-1]),
+                  "LOOP still listed:\n" + "\n".join(tasks_rows(sx)))
+            out = sx.call("run", terminal=1, line="who-is-on", timeout_ms=10000)
+            check(out.startswith("command\n"), "TERM 1 takes no command after the end:\n" + out)
+        # Delete with nothing chosen (row 0 is a heading): said, nothing ended.
+        sx.click("Task manager", 40, (4 + 4) * 2)
+        sx.type_into("Task manager", "", ["Delete"])
+        check("Choose a program first" in tasks_rows(sx)[-1], f"no choice: {tasks_rows(sx)[-1]}")
+        sx.quit()
+        check(ends(proc) == 0, f"exit code {proc.returncode}")
+    finally:
+        proc.kill()
+        proc.wait()
+    for what in bad:
+        print("task_manager: " + what)
+    return len(bad)
+
+
+def ui_tests():
+    """The desktop's own tests (ctest entry ui_app), apart from mcp_app's time limit."""
+    failures = tool_menus()
+    failures += task_manager()
+    print("ui_app: " + ("passed" if failures == 0 else f"{failures} failed"))
+    return failures
+
+
 def main():
     # A root of its own: ndmonlib makes the terminal's scratch file there, and without --root
     # that would be the folder ctest runs in.
@@ -1179,4 +1371,7 @@ if __name__ == "__main__":
     # "teardown": only teardown_signal, its own ctest entry (teardown_app), for the same reason.
     if len(sys.argv) > 3 and sys.argv[3] == "teardown":
         sys.exit(1 if teardown_signal() else 0)
+    # "ui": only the desktop's own tests (ui_tests), its own ctest entry (ui_app).
+    if len(sys.argv) > 3 and sys.argv[3] == "ui":
+        sys.exit(1 if ui_tests() else 0)
     sys.exit(main())

@@ -766,6 +766,45 @@ static void test_wm_locked(void)
     CHECK(sx_wm_hit(&g_wm, start.x + 2, start.y + 2).kind == SX_HIT_START);
 }
 
+/* PLAN O3: a terminal window (scalable, not resizable) takes its border too; the drag changes
+ * the scale, never the base size, so the 80 x 25 screen and its font fill the window. */
+static void test_wm_scale_drag(void)
+{
+    sx_wm_init(&g_wm, 2000, 1400);
+    static int dummy;
+    const int id = sx_wm_open(&g_wm, "t", SX_CONTENT_TERMINAL, &dummy, 640, 350, 1.0f, 0);
+    CHECK(sx_wm_set_scalable(&g_wm, id, true) == 0);
+    CHECK(sx_wm_set_scalable(&g_wm, 999, true) == -1);
+    const SxWindow *w = sx_wm_find(&g_wm, id);
+    const SxRect f = w->frame;
+    const int right = f.x + f.w;
+    const int bottom = f.y + f.h;
+    CHECK(sx_wm_hit(&g_wm, right - 1, bottom - 1).kind == SX_HIT_RESIZE);
+    CHECK(sx_wm_hit(&g_wm, right - 1, f.y + 60).kind == SX_HIT_RESIZE);
+    CHECK(sx_wm_hit(&g_wm, f.x + 50, f.y + 60).kind == SX_HIT_CONTENT);
+    /* The corner: 640 more across and 350 more down is scale 2. */
+    (void)sx_wm_mouse_down(&g_wm, right - 1, bottom - 1, 1);
+    CHECK(sx_wm_mouse_move(&g_wm, right - 1 + 640, bottom - 1 + 350));
+    CHECK(w->base_w == 640 && w->base_h == 350);
+    CHECK(w->scale > 1.99f && w->scale < 2.01f);
+    CHECK(w->frame.x == f.x && w->frame.y == f.y);
+    const SxRect c = sx_wm_content_rect(w);
+    CHECK(c.w >= 1279 && c.w <= 1281 && c.h >= 699 && c.h <= 701);
+    /* Only across: the width decides, the height follows. */
+    sx_wm_mouse_up(&g_wm);
+    const int r2 = w->frame.x + w->frame.w;
+    (void)sx_wm_mouse_down(&g_wm, r2 - 1, w->frame.y + 60, 1);
+    CHECK(sx_wm_mouse_move(&g_wm, r2 - 1 - 320, w->frame.y + 60));
+    CHECK(w->scale > 1.49f && w->scale < 1.51f);
+    /* Never smaller than SX_WM_MIN_SCALE. */
+    CHECK(sx_wm_mouse_move(&g_wm, f.x + 10, w->frame.y + 60));
+    CHECK(w->scale >= SX_WM_MIN_SCALE - 0.001f && w->scale <= SX_WM_MIN_SCALE + 0.001f);
+    sx_wm_mouse_up(&g_wm);
+    /* Off again: the border is content. */
+    CHECK(sx_wm_set_scalable(&g_wm, id, false) == 0);
+    CHECK(sx_wm_hit(&g_wm, w->frame.x + w->frame.w - 1, w->frame.y + 60).kind == SX_HIT_CONTENT);
+}
+
 const TestCase wm_tests[] = {
     {"wm_locked", test_wm_locked},
     {"wm_system_band", test_wm_system_band},
@@ -800,6 +839,7 @@ const TestCase wm_tests[] = {
     {"wm_set_resizable_while_maximized", test_wm_set_resizable_while_maximized},
     {"wm_move_resize", test_wm_move_resize},
     {"wm_place", test_wm_place},
+    {"wm_scale_drag", test_wm_scale_drag},
     {"wm_hidden", test_wm_hidden},
     {"wm_hidden_stops_drag", test_wm_hidden_stops_drag},
     {"wm_set_title", test_wm_set_title},

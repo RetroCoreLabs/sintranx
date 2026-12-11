@@ -543,6 +543,17 @@ int sx_wm_place(SxWm *wm, int id, int x, int y, int w, int h)
     return 0;
 }
 
+int sx_wm_set_scalable(SxWm *wm, int id, bool on)
+{
+    SxWindow *win = sx_wm_find(wm, id);
+    if (win == NULL)
+    {
+        return -1;
+    }
+    win->scalable = on;
+    return 0;
+}
+
 int sx_wm_set_hidden(SxWm *wm, int id, bool hidden)
 {
     SxWindow *win = sx_wm_find(wm, id);
@@ -925,7 +936,7 @@ static SxHit hit_taskbar(const SxWm *wm, int x, int y)
  * hold of. Returns true when any. */
 static bool grip_at(const SxWindow *win, int x, int y, bool *right, bool *bottom)
 {
-    const bool can = win->resizable && !win->maximized;
+    const bool can = (win->resizable || win->scalable) && !win->maximized;
     *right = can && (x >= win->frame.x + win->frame.w - SX_WM_GRIP);
     *bottom = can && (y >= win->frame.y + win->frame.h - SX_WM_GRIP);
     return *right || *bottom;
@@ -1095,6 +1106,20 @@ bool sx_wm_mouse_move(SxWm *wm, int x, int y)
     {
         wm->drag_id = -1;
         return false;
+    }
+    if (!win->resizable)
+    {
+        /* A scalable window (sx_wm_set_scalable): the dragged size gives the scale. */
+        const float w = (float)(x + wm->drag_dx - win->frame.x - (2 * SX_WM_BORDER));
+        const float h =
+            (float)(y + wm->drag_dy - win->frame.y - SX_WM_TITLE_H - (2 * SX_WM_BORDER));
+        const float sw = w / (float)win->base_w;
+        const float sh = h / (float)win->base_h;
+        float s = (wm->resize_w && wm->resize_h) ? ((sw < sh) ? sw : sh) : wm->resize_w ? sw : sh;
+        s = (s < SX_WM_MIN_SCALE) ? SX_WM_MIN_SCALE : s;
+        win->scale = s;
+        frame_size_for(win, s);
+        return true;
     }
     if (wm->resize_w)
     {

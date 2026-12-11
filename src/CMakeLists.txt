@@ -427,6 +427,12 @@ if(Python3_Interpreter_FOUND)
                                        $<TARGET_FILE:sintranx> ${CMAKE_CURRENT_SOURCE_DIR}/tools teardown)
     set_tests_properties(teardown_app PROPERTIES LABELS run TIMEOUT 120 RUN_SERIAL TRUE
                                                   ENVIRONMENT PYTHONDONTWRITEBYTECODE=1)
+    # The desktop's own tests (tests/test_mcp_app.py ui_tests): menus, windows, the tools, clicked
+    # through the window tools as a person uses them; apart from mcp_app for its time limit.
+    add_test(NAME ui_app COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/test_mcp_app.py
+                                 $<TARGET_FILE:sintranx> ${CMAKE_CURRENT_SOURCE_DIR}/tools ui)
+    set_tests_properties(ui_app PROPERTIES LABELS run TIMEOUT 120 RUN_SERIAL TRUE
+                                            ENVIRONMENT PYTHONDONTWRITEBYTECODE=1)
     # Every SINTRAN III command of ndmonlib's data file (test/commands/commands.json in the ndmonlib this
     # build uses) typed at the console through MCP (tests/test_commands_console.py). NOT RUN when that
     # ndmonlib has no data file.

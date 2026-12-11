@@ -57,6 +57,7 @@
 #define SX_WM_BOX         14  /* minimise, maximise and close boxes, pixels square */
 #define SX_WM_POPUP_MAX   8   /* items in a window's menu (sx_wm_popup_open) */
 #define SX_WM_POPUP_W     160 /* a window's menu width, pixels */
+#define SX_WM_MIN_SCALE   0.5f /* a scalable window's border drag goes no smaller */
 
 typedef struct
 {
@@ -94,6 +95,7 @@ typedef struct
     int restore_base_w; /* the base size to go back to; maximise changes a resizable window's */
     int restore_base_h;
     bool resizable; /* the content size changes, not the scale (sx_wm_set_resizable) */
+    bool scalable;  /* its border drags change the scale (sx_wm_set_scalable) */
     int min_w;      /* limits of a resizable window's base size, pixels */
     int min_h;
     int max_w;
@@ -285,6 +287,18 @@ int sx_wm_default_size(SxWm *wm, int id);
  * @return 0, or -1 when there is no such window or a limit is bad.
  */
 int sx_wm_set_resizable(SxWm *wm, int id, int min_w, int min_h, int max_w, int max_h);
+
+/**
+ * @brief Let a window that is not resizable be sized by its right and bottom border: the drag
+ *        changes its scale, never its base size, as maximise does (the owner rule above: an
+ *        80 x 25 terminal stays 80 x 25 and its font grows). Dragging both edges, the side that
+ *        fits first decides; one edge, that edge decides. Never below SX_WM_MIN_SCALE.
+ * @param wm The window manager.
+ * @param id The window.
+ * @param on True: its border sizes it.
+ * @return 0, or -1 when there is no such window.
+ */
+int sx_wm_set_scalable(SxWm *wm, int id, bool on);
 
 /**
  * @brief Move a window and set its content size, as a program asks; the user's right to resize

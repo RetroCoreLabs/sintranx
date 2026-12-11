@@ -10,6 +10,13 @@ window through the same window call (MON 175B) an ND program uses.
 Lists what runs: the console windows and their programs, the kernel thread every monitor call
 goes through, the SINTRAN core with its root folder, the MCP server, the services.
 
+The list scrolls with the mouse wheel and Page Up / Page Down; the last row says which rows are
+shown. To end a program, click its row (it is marked) and press Delete: a program in a terminal
+window ends as ESCAPE ends it, and the terminal goes back to the @ prompt; another program of
+this log-in is stopped as logging out stops it. Up and Down choose the program above or below.
+Services and system parts are not ended here (the Services tool starts and stops services); the
+last row says so.
+
 ![The task manager listing the running consoles, programs and system parts.](images/task-manager.png)
 
 ## File browser

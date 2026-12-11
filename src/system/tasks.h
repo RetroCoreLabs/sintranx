@@ -115,4 +115,20 @@ size_t sx_tasks_count(SxTasks *t, SxTaskGroup group);
 int sx_tasks_format(SxTasks *t, uint32_t login, const char *user, char *out, size_t rows,
                     size_t cols);
 
+/**
+ * @brief sx_tasks_format, and for each row written the id of the entry it shows (every row of
+ *        an entry whose what goes on in more rows), 0 for a heading, an empty or a "(none)" row:
+ *        the task manager finds the entry under a click with it (PLAN O4).
+ * @param t     The list.
+ * @param login As sx_tasks_format.
+ * @param user  As sx_tasks_format.
+ * @param out   As sx_tasks_format.
+ * @param ids   Receives rows ids; NULL: none written.
+ * @param rows  Rows in out and ids.
+ * @param cols  Columns in out.
+ * @return As sx_tasks_format.
+ */
+int sx_tasks_format_ids(SxTasks *t, uint32_t login, const char *user, char *out, int *ids,
+                        size_t rows, size_t cols);
+
 #endif

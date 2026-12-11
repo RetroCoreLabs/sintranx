@@ -350,6 +350,9 @@ typedef struct
     SxRunner *runner;
     SxUsersDoor *door;
     uint32_t window;
+    uint32_t bar;                     /* the menu bar: File and User */
+    uint32_t close_item;              /* File, Close: as the close box */
+    uint32_t menu_item[BUTTON_COUNT]; /* User: one item a button, the same action */
     uint32_t list;
     uint32_t name;
     uint32_t pages;
@@ -414,6 +417,24 @@ static void act(Tool *t, SxUsersAction a)
 }
 
 /* Make the window; false when a part of it was refused. */
+/* The menu bar: File (Close) and User (an item for each button, in the buttons' order). */
+static bool make_menus(Tool *t)
+{
+    static const SxRect NONE = {0, 0, 0, 0};
+    t->bar = sx_calls_create(&t->c, SX_WIN_MENU_BAR, t->window, NONE, "");
+    const uint32_t file = sx_calls_create(&t->c, SX_WIN_MENU, t->bar, NONE, "File");
+    const uint32_t user = sx_calls_create(&t->c, SX_WIN_MENU, t->bar, NONE, "User");
+    t->close_item = sx_calls_create(&t->c, SX_WIN_MENU_ITEM, file, NONE, "Close");
+    bool ok = t->bar != 0 && file != 0 && user != 0 && t->close_item != 0;
+    for (size_t i = 0; i < BUTTON_COUNT; i++)
+    {
+        t->menu_item[i] = sx_calls_create(&t->c, SX_WIN_MENU_ITEM, user, NONE, BUTTONS[i].text);
+        ok = ok && t->menu_item[i] != 0;
+    }
+    /* make_window placed everything one row down for it */
+    return ok && (int)sx_calls_get(&t->c, t->bar, SX_WIN_PROP_H) == sx_calls_row_h();
+}
+
 static bool make_window(Tool *t)
 {
     /* Every size from the texts (wincalls.h layout). */
@@ -422,18 +443,25 @@ static bool make_window(Tool *t)
     const int rh = sx_calls_row_h();
     const int list_w = sx_calls_list_w(LIST_CHARS);
     const int win_w = list_w + (2 * m);
-    const int list_y = m + rh;
+    /* The menu bar lies along the top of the content (window-call-design.md, Menus); a bar made
+     * with height 0 is one row high (wincall.c), so everything else starts one row lower. */
+    const int head_y = rh + m;
+    const int list_y = head_y + rh;
     const int list_h = (LIST_ROWS * rh) + 2;
     const int fields_y = list_y + list_h + gap + 4;
     const int buttons_y = fields_y + SX_CALLS_LINE;
     const int note_y = buttons_y + SX_CALLS_LINE + 4;
     const int win_h = note_y + (NOTE_ROWS * rh) + m;
     t->window = sx_calls_open(&t->c, win_w, win_h, SX_WIN_FLAG_MINIMISE, "Users");
+    if (t->window == 0 || !make_menus(t))
+    {
+        return false;
+    }
     char heading[SX_USERS_ROW_MAX];
     (void)snprintf(heading, sizeof heading, ROW_FORMAT, "Name", "Reserved pages", "Used pages");
     /* The heading lines up with the rows: the list's frame and padding before them. */
     const uint32_t head = sx_calls_create(&t->c, SX_WIN_LABEL, t->window,
-                                          (SxRect){m + 7, m, 0, 0}, heading);
+                                          (SxRect){m + 7, head_y, 0, 0}, heading);
     t->list = sx_calls_create(&t->c, SX_WIN_LIST, t->window, (SxRect){m, list_y, list_w, list_h},
                               "");
     int x = m;
@@ -483,7 +511,8 @@ static void tool_loop(Tool *t)
         {
             continue;
         }
-        if (ev.kind == SX_WIN_EV_CLOSE)
+        if (ev.kind == SX_WIN_EV_CLOSE ||
+            (ev.kind == SX_WIN_EV_CLICK && ev.element == t->close_item))
         {
             break;
         }
@@ -501,7 +530,7 @@ static void tool_loop(Tool *t)
         }
         for (size_t i = 0; ev.kind == SX_WIN_EV_CLICK && i < BUTTON_COUNT; i++)
         {
-            if (ev.element == t->button[i])
+            if (ev.element == t->button[i] || ev.element == t->menu_item[i])
             {
                 act(t, BUTTONS[i].action);
             }

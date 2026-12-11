@@ -90,6 +90,12 @@
 #define TASKS_MARGIN   4
 #define TASKS_BASE_W   ((SX_CONSOLE_COLS * FONT_PX) + (2 * TASKS_MARGIN))
 #define TASKS_BASE_H   ((SX_CONSOLE_ROWS * TASKS_ROW_PX) + (2 * TASKS_MARGIN))
+/* PLAN O4: the list scrolls; the window shows TASKS_SHOWN rows of it and a last row that says
+ * which rows are shown and how to end a program. TASKS_LINES holds the longest list: every entry
+ * with a what of SX_TASK_WHAT_MAX (96) in 4 rows (the what column starts at most at 2 + 32 + 1 +
+ * 16 + 1 = 52, leaving 28 of 80), the headings, (none) and empty rows. */
+#define TASKS_SHOWN    (SX_CONSOLE_ROWS - 1)
+#define TASKS_LINES    ((4 * SX_TASKS_MAX) + (3 * SX_TASK_GROUPS))
 #define FILES_BASE_W   960 /* the file browser's contents at scale 1, pixels */
 #define FILES_BASE_H   480
 #define TERM_DEF_SCALE 2.0f /* the default font size: 16 x 16 pixel cells */
@@ -518,6 +524,9 @@ static Terminal *terminal_open_as(SxWm *wm, int number, bool console)
     }
     (void)sx_wm_set_keyboard_box(wm, id, true); /* opens its on-screen keyboard */
     (void)sx_wm_set_menu_box(wm, id, true);     /* its Terminal menu (terminal_menu_open) */
+    /* PLAN O3: its border sizes it; the scale changes, so the 80 x 25 screen and its font fill
+     * the window (draw_terminal scales the 640 x 350 picture to the content). */
+    (void)sx_wm_set_scalable(wm, id, true);
     /* The console window opens as the log only (owner decision 2026-12-11): no session and no
      * shell until "Log in on console" (console_login_start). */
     t->session = console ? NULL
@@ -737,25 +746,278 @@ static void draw_terminal(SDL_Renderer *r, SxRect area, Terminal *t, bool front)
     (void)SDL_RenderTexture(r, t->texture, NULL, &dst);
 }
 
-/* The task manager: the task list as 80 x 25 text, grey on dark blue. */
-static void draw_tasks(SDL_Renderer *r, SxRect area, float scale)
+/* ---- the task manager (PLAN O4, BUGS S66) ----
+ * The whole list is formatted (sx_tasks_format_ids, every row with its entry's id); the window
+ * shows TASKS_SHOWN rows of it from the view's top row, and a last row. A left click chooses the
+ * entry under it, the wheel and Page Up / Page Down scroll, Up / Down choose the entry above or
+ * below, Delete ends the chosen one: a terminal's running program as ESCAPE does
+ * (sx_session_abort), a program of this log-in as log-out does (sx_program_stop). Services and
+ * system parts are not ended here; the last row says so. */
+
+typedef struct
 {
-    static char grid[SX_CONSOLE_ROWS][SX_CONSOLE_COLS];
-    (void)sx_tasks_format(s_tasks, s_login, login_user_name(), &grid[0][0], SX_CONSOLE_ROWS, SX_CONSOLE_COLS);
+    int window; /* the task manager's window id; 0 a free slot */
+    int top;    /* the first row shown */
+    int chosen; /* the chosen entry's id; 0 none */
+    char said[SX_CONSOLE_COLS + 1]; /* the last row after Delete; "" the usual text */
+} TasksView;
+
+static TasksView s_tasks_views[SX_WM_MAX_WINDOWS];
+static char s_tasks_grid[TASKS_LINES][SX_CONSOLE_COLS];
+static int s_tasks_ids[TASKS_LINES];
+
+/* The view of a task manager window, made when there is none. With wm, a slot of a window that
+ * is gone is taken again (window ids are never reused); tasks_open passes it, so a slot is
+ * there for each task manager opened. */
+static TasksView *tasks_view(const SxWm *wm, int window)
+{
+    TasksView *free_slot = NULL;
+    for (size_t i = 0; i < SX_WM_MAX_WINDOWS; i++)
+    {
+        TasksView *v = &s_tasks_views[i];
+        if (v->window == window)
+        {
+            return v;
+        }
+        if (free_slot == NULL &&
+            (v->window == 0 || (wm != NULL && sx_wm_find((SxWm *)wm, v->window) == NULL)))
+        {
+            free_slot = v;
+        }
+    }
+    if (free_slot != NULL)
+    {
+        SDL_zerop(free_slot);
+        free_slot->window = window;
+    }
+    return free_slot;
+}
+
+/* Format the list into s_tasks_grid / s_tasks_ids; the view's top kept inside it. Rows used. */
+static int tasks_lines(TasksView *v)
+{
+    int n = sx_tasks_format_ids(s_tasks, s_login, login_user_name(), &s_tasks_grid[0][0],
+                                s_tasks_ids, TASKS_LINES, SX_CONSOLE_COLS);
+    n = (n < 0) ? 0 : n;
+    if (v != NULL)
+    {
+        const int most = (n > TASKS_SHOWN) ? n - TASKS_SHOWN : 0;
+        v->top = SDL_clamp(v->top, 0, most);
+    }
+    return n;
+}
+
+/* Shown row `row` (0 .. TASKS_SHOWN) of the window as text, without its NUL: a list row with
+ * "> " over its first two blanks when it is the chosen entry's, or the last row. */
+static void tasks_row(const TasksView *v, int n, int row, char *line)
+{
+    SDL_memset(line, ' ', SX_CONSOLE_COLS);
+    line[SX_CONSOLE_COLS] = '\0';
+    if (row == TASKS_SHOWN)
+    {
+        char text[SX_CONSOLE_COLS + 1];
+        if (v->said[0] != '\0')
+        {
+            (void)snprintf(text, sizeof text, "%s", v->said);
+        }
+        else
+        {
+            const int last = SDL_min(n, v->top + TASKS_SHOWN);
+            (void)snprintf(text, sizeof text, "Rows %d-%d of %d. Click a program, Delete ends it.",
+                           (n > 0) ? v->top + 1 : 0, last, n);
+        }
+        SDL_memcpy(line, text, SDL_strlen(text));
+        return;
+    }
+    const int at = v->top + row;
+    if (at >= n)
+    {
+        return;
+    }
+    SDL_memcpy(line, s_tasks_grid[at], SX_CONSOLE_COLS);
+    if (v->chosen != 0 && s_tasks_ids[at] == v->chosen)
+    {
+        line[0] = '>';
+    }
+}
+
+/* The task manager: the list as 80 x 25 text, grey on dark blue; the chosen entry's rows on a
+ * lighter band. */
+static void draw_tasks(SDL_Renderer *r, const SxWindow *win)
+{
+    const SxRect area = sx_wm_content_rect(win);
+    const float scale = win->scale;
+    TasksView *v = tasks_view(NULL, win->id);
+    if (v == NULL)
+    {
+        return;
+    }
+    const int n = tasks_lines(v);
     fill(r, area, 10, 20, 40);
     SDL_SetRenderScale(r, scale, scale);
-    SDL_SetRenderDrawColor(r, 210, 210, 210, 255);
     /* Half a character of margin left and top, so the text does not touch the window's edge. */
     const float ox = ((float)area.x / scale) + (float)TASKS_MARGIN;
     const float oy = ((float)area.y / scale) + (float)TASKS_MARGIN;
     char line[SX_CONSOLE_COLS + 1];
-    for (int row = 0; row < SX_CONSOLE_ROWS; row++)
+    for (int row = 0; row <= TASKS_SHOWN; row++)
     {
-        SDL_memcpy(line, grid[row], SX_CONSOLE_COLS);
-        line[SX_CONSOLE_COLS] = '\0';
+        const int at = v->top + row;
+        if (row < TASKS_SHOWN && at < n && v->chosen != 0 && s_tasks_ids[at] == v->chosen)
+        {
+            const SDL_FRect band = {ox - 2.0f, oy + (float)(row * TASKS_ROW_PX) - 1.0f,
+                                    (float)(SX_CONSOLE_COLS * FONT_PX) + 4.0f,
+                                    (float)TASKS_ROW_PX};
+            SDL_SetRenderDrawColor(r, 40, 70, 120, 255);
+            (void)SDL_RenderFillRect(r, &band);
+        }
+        tasks_row(v, n, row, line);
+        SDL_SetRenderDrawColor(r, 210, 210, 210, 255);
         SDL_RenderDebugText(r, ox, oy + (float)(row * TASKS_ROW_PX), line);
     }
     SDL_SetRenderScale(r, 1.0f, 1.0f);
+}
+
+/* The shown row under a desktop point of a task manager window; -1 none. */
+static int tasks_row_at(const SxWindow *win, int x, int y)
+{
+    const SxRect rc = sx_wm_content_rect(win);
+    if (x < rc.x || x >= rc.x + rc.w || win->scale <= 0.0f)
+    {
+        return -1;
+    }
+    const float py = ((float)(y - rc.y) / win->scale) - (float)TASKS_MARGIN + 1.0f;
+    const int row = (py < 0.0f) ? -1 : (int)(py / (float)TASKS_ROW_PX);
+    return (row >= 0 && row < TASKS_SHOWN) ? row : -1;
+}
+
+/* A left click: the entry under it is chosen; a row of no entry chooses none. */
+static void tasks_click(const SxWm *wm, const SxWindow *win, int x, int y)
+{
+    TasksView *v = tasks_view(wm, win->id);
+    const int row = tasks_row_at(win, x, y);
+    if (v == NULL || row < 0)
+    {
+        return;
+    }
+    const int n = tasks_lines(v);
+    v->chosen = (v->top + row < n) ? s_tasks_ids[v->top + row] : 0;
+    v->said[0] = '\0';
+}
+
+/* Scroll the list by rows (negative: up). */
+static void tasks_scroll(const SxWm *wm, const SxWindow *win, int rows)
+{
+    TasksView *v = tasks_view(wm, win->id);
+    if (v != NULL)
+    {
+        v->top += rows;
+        (void)tasks_lines(v); /* keeps top inside the list */
+    }
+}
+
+/* Up / Down: the entry above or below the chosen one (the first when none is), brought into
+ * view. */
+static void tasks_step(const SxWm *wm, const SxWindow *win, int step)
+{
+    TasksView *v = tasks_view(wm, win->id);
+    if (v == NULL)
+    {
+        return;
+    }
+    const int n = tasks_lines(v);
+    int at = -1;
+    for (int i = 0; i < n && at < 0; i++)
+    {
+        at = (v->chosen != 0 && s_tasks_ids[i] == v->chosen) ? i : -1;
+    }
+    int i = (at < 0) ? ((step > 0) ? -1 : n) : at;
+    do
+    {
+        i += step;
+    } while (i >= 0 && i < n && (s_tasks_ids[i] == 0 || s_tasks_ids[i] == v->chosen));
+    if (i < 0 || i >= n)
+    {
+        return; /* no entry that way */
+    }
+    v->chosen = s_tasks_ids[i];
+    v->said[0] = '\0';
+    v->top = (i < v->top) ? i : (i >= v->top + TASKS_SHOWN) ? i - TASKS_SHOWN + 1 : v->top;
+}
+
+/* Delete: end the chosen entry, when it is one this log-in may end; the last row says what was
+ * done (or why not). */
+static void tasks_end(const SxWm *wm, const SxWindow *win)
+{
+    TasksView *v = tasks_view(wm, win->id);
+    if (v == NULL)
+    {
+        return;
+    }
+    if (v->chosen == 0)
+    {
+        (void)snprintf(v->said, sizeof v->said, "Choose a program first: click its row.");
+        return;
+    }
+    /* A terminal window of this log-in: the program running there ends, the shell stays. */
+    for (size_t i = 0; i < wm->count; i++)
+    {
+        const SxWindow *w = &wm->windows[i];
+        const Terminal *t = (w->kind == SX_CONTENT_TERMINAL) ? w->content : NULL;
+        if (t != NULL && w->session == s_login && t->task_id == v->chosen)
+        {
+            if (t->session == NULL)
+            {
+                (void)snprintf(v->said, sizeof v->said, "%s runs no program to end.", w->title);
+                return;
+            }
+            sx_session_abort(t->session);
+            (void)snprintf(v->said, sizeof v->said, "%s: its program was told to end.", w->title);
+            return;
+        }
+    }
+    /* A program of this log-in (proc.h): stopped as log-out stops it. */
+    uint32_t list[SX_TASKS_MAX];
+    size_t n = sx_procs_of(s_procs, s_login, list, SX_TASKS_MAX);
+    n = SDL_min(n, (size_t)SX_TASKS_MAX);
+    for (size_t i = 0; i < n; i++)
+    {
+        SxProcInfo info;
+        if (sx_proc_info(s_procs, list[i], &info) == 0 && info.task_id == v->chosen)
+        {
+            const int rc = sx_program_stop(s_subsystems, list[i]);
+            (void)snprintf(v->said, sizeof v->said, "%s", (rc == 0)
+                                                              ? "The program was told to end."
+                                                              : "The program has ended already.");
+            return;
+        }
+    }
+    (void)snprintf(v->said, sizeof v->said,
+                   "Not ended here: only programs of this log-in, not services or system parts.");
+}
+
+/* A key on a task manager window with the keyboard. */
+static void tasks_key(const SxWm *wm, const SxWindow *win, SDL_Keycode key)
+{
+    switch (key)
+    {
+    case SDLK_UP:
+        tasks_step(wm, win, -1);
+        break;
+    case SDLK_DOWN:
+        tasks_step(wm, win, 1);
+        break;
+    case SDLK_PAGEUP:
+        tasks_scroll(wm, win, -TASKS_SHOWN);
+        break;
+    case SDLK_PAGEDOWN:
+        tasks_scroll(wm, win, TASKS_SHOWN);
+        break;
+    case SDLK_DELETE:
+        tasks_end(wm, win);
+        break;
+    default:
+        break;
+    }
 }
 
 /* The scale of a keyboard window as rt_vk_render takes it. */
@@ -879,7 +1141,7 @@ static void draw_window(SDL_Renderer *r, const SxWindow *win, bool front)
     }
     if (win->kind == SX_CONTENT_TASKS)
     {
-        draw_tasks(r, sx_wm_content_rect(win), win->scale);
+        draw_tasks(r, win);
     }
     else if (win->kind == SX_CONTENT_PROGRAM)
     {
@@ -2865,9 +3127,21 @@ static int window_read(SxWm *wm, const UiRequest *r, const SxWindow *win)
     }
     case SX_CONTENT_TASKS:
     {
+        /* The rows as drawn (draw_tasks): the shown part of the list, "> " on the chosen entry's
+         * rows, and the last row. */
         static char grid[SX_CONSOLE_ROWS][SX_CONSOLE_COLS];
-        (void)sx_tasks_format(s_tasks, s_login, login_user_name(), &grid[0][0], SX_CONSOLE_ROWS,
-                              SX_CONSOLE_COLS);
+        TasksView *v = tasks_view(wm, win->id);
+        if (v == NULL)
+        {
+            break;
+        }
+        const int n = tasks_lines(v);
+        char line[SX_CONSOLE_COLS + 1];
+        for (int row = 0; row < SX_CONSOLE_ROWS; row++)
+        {
+            tasks_row(v, n, row, line);
+            SDL_memcpy(grid[row], line, SX_CONSOLE_COLS);
+        }
         grid_text(&grid[0][0], r->out, r->outn, &at);
         break;
     }
@@ -3859,8 +4133,12 @@ static void tasks_open(SxWm *wm)
             return;
         }
     }
-    (void)sx_wm_open(wm, "Task manager", SX_CONTENT_TASKS, NULL, TASKS_BASE_W, TASKS_BASE_H,
-                     TERM_DEF_SCALE, s_login);
+    const int id = sx_wm_open(wm, "Task manager", SX_CONTENT_TASKS, NULL, TASKS_BASE_W,
+                              TASKS_BASE_H, TERM_DEF_SCALE, s_login);
+    if (id > 0)
+    {
+        (void)tasks_view(wm, id); /* its view, in a slot of its own */
+    }
 }
 
 static void menu_new_terminal(SxWm *wm, int *next_number)
@@ -4390,6 +4668,10 @@ static void program_wheel(SxWm *wm, const SDL_MouseWheelEvent *e)
         const SxRect rc = sx_wm_content_rect(win);
         sx_win_wheel(s_win, (uint32_t)(uintptr_t)win->content, x - rc.x, y - rc.y, steps);
     }
+    else if (win != NULL && win->kind == SX_CONTENT_TASKS && steps != 0)
+    {
+        tasks_scroll(wm, win, -3 * steps); /* three rows a step, up for a step away */
+    }
     else if (win != NULL && win->kind == SX_CONTENT_FILES)
     {
         sx_files_wheel(((FilesWin *)win->content)->files, sx_wm_content_rect(win), x, y, steps);
@@ -4592,6 +4874,10 @@ static void mouse_down(SxWm *wm, int x, int y, int clicks, int *next_number)
             const SxRect rc = sx_wm_content_rect(win);
             sx_win_click(s_win, (uint32_t)(uintptr_t)win->content, x - rc.x, y - rc.y, clicks,
                          win_modifiers(SDL_GetModState()));
+        }
+        else if (win != NULL && win->kind == SX_CONTENT_TASKS)
+        {
+            tasks_click(wm, win, x, y);
         }
         else if (win != NULL && win->kind == SX_CONTENT_FILES)
         {
@@ -4804,6 +5090,11 @@ static void handle_event(const SDL_Event *ev, SxWm *wm, int *next_number)
         {
             sx_win_key(s_win, program, code, (uint16_t)((code != 0) ? 0 : b),
                        win_modifiers(ev->key.mod));
+        }
+        else if (program == 0 && sx_wm_focused(wm) != NULL &&
+                 sx_wm_focused(wm)->kind == SX_CONTENT_TASKS)
+        {
+            tasks_key(wm, sx_wm_focused(wm), ev->key.key);
         }
         else if (program == 0)
         {

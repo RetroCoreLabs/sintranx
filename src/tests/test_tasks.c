@@ -8,6 +8,7 @@
  * the GNU General Public License version 2 as published by the Free Software Foundation.
  * See the LICENSE file in the repository root.
  */
+#include <stdio.h>
 #include <string.h>
 
 #include "tasks.h"
@@ -148,7 +149,43 @@ static void test_tasks_wrap(void)
     sx_tasks_destroy(t);
 }
 
+/* PLAN O4: each row's entry id, every row of a wrapped what too; headings, empty rows and
+ * (none) are 0. More rows than 25 are written when the caller gives them. */
+static void test_tasks_ids(void)
+{
+    enum { MANY = 40, BIG = 64 };
+    static char grid[BIG][COLS];
+    static int ids[BIG];
+    SxTasks *t = sx_tasks_create(NULL);
+    int first = 0;
+    for (int i = 0; i < MANY; i++)
+    {
+        char name[16];
+        (void)snprintf(name, sizeof name, "Part %02d", i);
+        const int id = sx_tasks_add(t, SX_TASK_SYSTEM, name, "", "x", 0);
+        first = (i == 0) ? id : first;
+    }
+    const int n = sx_tasks_format_ids(t, SX_TASKS_ALL_SESSIONS, "", &grid[0][0], &ids[0], BIG,
+                                      COLS);
+    /* 4 headings, 3 (none), 3 empty rows between groups, MANY entries */
+    CHECK(n == 4 + 3 + 3 + MANY);
+    CHECK(ids[0] == 0 && ids[1] == 0 && ids[2] == 0);
+    int named = 0;
+    for (int r = 0; r < n; r++)
+    {
+        if (ids[r] != 0)
+        {
+            named++;
+            CHECK(strncmp(grid[r], "  Part ", 7) == 0);
+        }
+    }
+    CHECK(named == MANY);
+    CHECK(ids[n - 1] == first + MANY - 1 && strncmp(grid[n - 1], "  Part 39", 9) == 0);
+    sx_tasks_destroy(t);
+}
+
 const TestCase tasks_tests[] = {
+    {"tasks_ids", test_tasks_ids},
     {"tasks_wrap", test_tasks_wrap},
     {"tasks_empty", test_tasks_empty},
     {"tasks_add_change_remove", test_tasks_add_change_remove},

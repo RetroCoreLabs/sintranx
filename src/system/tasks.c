@@ -183,11 +183,30 @@ static bool listed(const TaskEntry *e, uint32_t login, const char *user)
 int sx_tasks_format(SxTasks *t, uint32_t login, const char *user, char *out, size_t rows,
                     size_t cols)
 {
+    return sx_tasks_format_ids(t, login, user, out, NULL, rows, cols);
+}
+
+/* The id of row r (written just before) when ids is given. */
+static void put_id(int *ids, size_t rows, size_t r, int id)
+{
+    if (ids != NULL && r < rows)
+    {
+        ids[r] = id;
+    }
+}
+
+int sx_tasks_format_ids(SxTasks *t, uint32_t login, const char *user, char *out, int *ids,
+                        size_t rows, size_t cols)
+{
     if (t == NULL || user == NULL || out == NULL || rows == 0 || cols == 0)
     {
         return -1;
     }
     memset(out, ' ', rows * cols);
+    if (ids != NULL)
+    {
+        memset(ids, 0, rows * sizeof ids[0]);
+    }
     char line[SX_TASK_NAME_MAX + SX_TASK_OWNER_MAX + SX_TASK_WHAT_MAX + 8];
     size_t r = 0;
     SDL_LockMutex(t->lock);
@@ -240,6 +259,7 @@ int sx_tasks_format(SxTasks *t, uint32_t login, const char *user, char *out, siz
                 (void)snprintf(line, sizeof line, "  %-*s %-*s %.*s", name_w,
                                first ? e->name : "", owner_w, first ? e->owner : "", (int)n,
                                what);
+                put_id(ids, rows, r, e->id);
                 r = put_row(out, rows, cols, r, line);
                 what += n;
                 while (*what == ' ')
