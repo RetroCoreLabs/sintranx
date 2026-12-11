@@ -658,10 +658,15 @@ Needs: A1. Rows that need terminals, XMSG or RT name it.
   with `Get_Dummy_RTD, position: 0, error # -1` and `XMFIDO:  ABORTS, cannot initialize.`, BACKUP-SERV-H01
   and -H04 with `DMA-SERVER RT names not found`; none stops. Whether lane 2 prints the same was not
   compared.
-- [ ] **H18** 343B function 6B, index 42B, subindex 1B from an ND-100 program (S3-CONFIG, S3-CONFIGURATION,
+- [_] **H18** 343B function 6B, index 42B, subindex 1B from an ND-100 program (S3-CONFIG, S3-CONFIGURATION,
   S3-CONFIG-C00, S3-CONFIG-D00; at P=043426, 027371, 040343): stops with "the special function was not
   measured". Measure on lane 2, build in ndmonlib, run the four again. Repo: ndmonlib. Needs: A1. Lane: MON.
   from: H4 rerun 2026-12-11.
+  Part done 2026-12-11: measured on lane 2 (nd-lang probes MONMT, MONMU,
+  docs/measurements/moncall-343b-f6-hdlc-nd100-2026-12-11.md): as SYSTEM the skip return with the logical
+  device number (1360B for subindex 1; 1360B-1372B for 1-6, 700B-712B for 7-14B), A D T X as loaded, 15B
+  3201B; user RT 25B for 1-15B. Built in ndmonlib 3a4d584 (NDInsight 6de4f7cf, nd500x b6391e1, nd100x
+  ad0a1ad). Left: run the four programs again; the sintranx pin was not moved.
 - [ ] **H19** SERVER-ADM and P-BACKUP-SERV-I: after the 1-BANK warning no monitor call comes (90 s, MON-LOG
   empty, the ND-100 program's task still running). Find where the program runs (P, the loop) and what
   lane 2 does with the same file. Repo: sintranx, nd100x. Needs: -. Lane: SX. from: H6 rerun 2026-12-11.
@@ -1407,7 +1412,7 @@ flowchart TD
         tH5["[X] H5 MON 151B the work part monwork151B 7"]:::done
         tH6["[_] H6 122B ReserveResource from an ND-100"]:::started
         tH7["[X] H7 323B SegmentOverlay, what still stops a"]:::done
-        tH18["[ ] H18 343B function 6B index 42B subindex 1B"]:::open
+        tH18["[_] H18 343B function 6B index 42B subindex 1B"]:::started
         tH19["[ ] H19 SERVER-ADM and P-BACKUP-SERV-I make no"]:::open
         tH8["[_] H8 215B GetObjectEntry of a LINK file"]:::started
         tH13["[ ] H13 Find a :LINK file and what reads it"]:::open
