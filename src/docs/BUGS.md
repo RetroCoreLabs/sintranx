@@ -252,6 +252,17 @@ each other, twice: 2 of 80 failed, both at a log-out. The server now waits for t
 the plain build (60 copies, load average 27 to 64) and 160 of 160 in the sanitizer build (40 copies). Not known:
 whether the first failure, whose log is lost, was this one.
 
+## S76 - Host paths in sintranx's own refusals on the user's screen (partly fixed, 2026-12-11)
+
+Seen in the B2 sweep of 2026-12-11: `SIBAS-SERV-MH-D:BPUN` printed
+`/tmp/.../root/SYSTEM/SIBAS-SERV-MH-D.BPUN: a :BPUN that does not start by itself (action 47040)`. A user
+must not see the host's folders (house rule; nd100x's own texts lost theirs in BUGS S75).
+Fixed: that text (nd100.c load) now names the file only (`SIBAS-SERV-MH-D.BPUN: ...`); test `run/run_texts`
+(HELD.BPUN) failed first with the /tmp path, passes now.
+Still with the host path, read in the code, not changed: nd100.c "an RT program is started by RT only";
+nd500.c the place-failed text (`<path>: <why>`, test `run/run_texts` NONE.DOM expects the path);
+native_programs.c (three texts); snx.c (four texts). Settled by: the file name in each, tests changed first.
+
 ## S23 - A monitor call that never returns holds up Shutdown, quit and SIGTERM - FIXED 2026-12-11
 
 Fixed 2026-12-11: after the main loop has ended (quit, SIGTERM/SIGINT, `--exit-after`), a watch thread

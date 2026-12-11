@@ -352,8 +352,10 @@ static bool load_program(Run100 *m, const SxProgram *p, char *msg, size_t msgn)
     }
     if (job->result == ND100_LOAD_HELD)
     {
+        /* The file's own name, never the host path (house rule; BUGS S75 for nd100x's texts). */
+        const char *slash = strrchr(p->path, '/');
         (void)snprintf(msg, msgn, "%s: a :BPUN that does not start by itself (action %o)",
-                       p->path, (unsigned)job->loaded.action);
+                       (slash != NULL) ? slash + 1 : p->path, (unsigned)job->loaded.action);
         return false;
     }
     return true;

@@ -886,7 +886,8 @@ static void test_run_texts(void)
     CHECK(write_bpun(path, PROGRAM, 8) == 0);
     FILE *f = fopen(path, "r+b");
     CHECK(f != NULL && fseek(f, -1, SEEK_END) == 0 && fputc(1, f) == 1 && fclose(f) == 0);
-    text_of_run(r, s, path, "", ": a :BPUN that does not start by itself (action 1)");
+    /* the file's name, not its host path (seen with the full /tmp path in the B2 sweep 2026-12-11) */
+    text_of_run(r, s, path, "HELD.BPUN: a :BPUN that does not start by itself (action 1)", NULL);
     static const uint16_t UNKNOWN_MON[] = {0153145, 0153000};
     (void)snprintf(path, sizeof path, "%s/BADMON.BPUN", dir);
     CHECK(write_bpun(path, UNKNOWN_MON, 2) == 0);
