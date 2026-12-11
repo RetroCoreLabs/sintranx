@@ -889,7 +889,12 @@ def console_window():
         if not written.startswith(boot):
             bad.append(f"first window's bytes: {written[:120]!r}")
         sx.send(1, "who-is-on\r")
-        screen = sx.waitfor(1, "===>", 10000)
+        # Wait for the whole row: WHO-IS-ON's reply comes in several writes, and CI once read the
+        # screen after "===>      1  S" (run 48703953627).
+        try:
+            screen = sx.waitfor(1, "===>      1  SYSTEM", 10000)
+        except SintranxError as e:
+            screen = str(e)
         if "===>      1  SYSTEM" not in screen:
             bad.append("the first window is not terminal 1:\n" + screen)
         other = sx.open_terminal()
