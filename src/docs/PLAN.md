@@ -425,10 +425,19 @@ Needs: C1 (the line editor), A1.
   treat batch1's time bytes, ESCAPE and wait lines in the format. Repo: NDInsight, sintranx, nd-lang.
   Needs: A1. Lane: CMD. from: PLAN 2026-12-09 "SINTRAN command parsing at 100%"; memory "bak 100%
   decision", "Port S3CP, no hand rules".
-- [ ] **E2** The command table as data, lookup and dispatcher ported from S3CP, with the class word: closes
+- [_] **E2** The command table as data, lookup and dispatcher ported from S3CP, with the class word: closes
   S3 (a full name that also starts a longer one), S4 (sintranx's own answer texts), S35 (capitals),
   S37 (PROTECTED COMMAND before carrying out). Repo: ndmonlib, sintranx. Needs: E1. Lane: CMD.
   from: BUGS S3, S4, S35, S37; plan-bak.md.
+  First step done 2026-12-11: ndmonlib 69359ff (nd500x 4c8b3fa, nd100x cb96952). tools/gen_s3cp_cmdtable.py
+  writes 3COMT from the L07 carve of 003-S3CP (all 256 records, the 13 parameter lists), with --check (ctest,
+  and CI against NDInsight main); the hand lists sintran_commands[], command_marks and s3fs_commands[] are
+  gone; HELP's names and marks still equal lane 2's list. Lane 2 as LANE2 (nd-lang
+  docs/measurements/s3cp-command-table-lane2-2026-12-11.md): COLD, STOP-SYS, RESTART-S give AMBIGUOUS
+  COMMAND (both records of a doubled command count), the whole names PROTECTED COMMAND; the @ prompt now
+  walks all records and takes the class from the found record's word 3. Left: dispatch on word 1 beyond the
+  file system test (the 16 one-call commands with their parameter lists, the S3CP routines) and 70B's lookup,
+  which still uses each name once (the doubled names through 70B were not measured).
 - [ ] **E3** ndmonlib M99 and M100: the open parts of the @ prompt's parsing and of MODE ported from S3CP;
   M57 (the command list: not built or not measured); M61 (open parts of class and capitals).
   Repo: ndmonlib. Needs: E1. Lane: CMD. from: ndmonlib M99, M100, M57, M61.
@@ -1347,7 +1356,7 @@ flowchart TD
     end
     subgraph phaseE["Phase E"]
         tE1["[_] E1 The S3CP carve list and the comparison"]:::started
-        tE2["[ ] E2 The command table as data, lookup and"]:::open
+        tE2["[_] E2 The command table as data, lookup and"]:::started
         tE3["[ ] E3 ndmonlib M99 and M100 the open parts of"]:::open
         tE4["[X] E4 Bare name runs DOM too, after the real"]:::done
         tE5["[_] E5 TAB completion of programs in the"]:::started
@@ -1521,7 +1530,7 @@ flowchart TD
 ```mermaid
 flowchart TD
     subgraph otherI["needed from other phases"]
-        tE2["[ ] E2"]:::open
+        tE2["[_] E2"]:::started
         tG5["[ ] G5"]:::open
     end
     subgraph phaseI["Phase I"]
@@ -1577,7 +1586,7 @@ flowchart TD
 ```mermaid
 flowchart TD
     subgraph otherK["needed from other phases"]
-        tE2["[ ] E2"]:::open
+        tE2["[_] E2"]:::started
         tJ1["[ ] J1"]:::open
     end
     subgraph phaseK["Phase K"]
@@ -1650,7 +1659,7 @@ flowchart TD
 ```mermaid
 flowchart TD
     subgraph otherN["needed from other phases"]
-        tE2["[ ] E2"]:::open
+        tE2["[_] E2"]:::started
     end
     subgraph phaseN["Phase N"]
         tN1["[_] N1 Reentrant programs quick form a name"]:::started
