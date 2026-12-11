@@ -1126,6 +1126,11 @@ Needs: -.
   Done 2026-12-11 (part): reading the input path found a real loss on the telnet and DAP paths, fixed in
   nd100x 7bf0124 (the queue count was a plain volatile shared by two threads; test terminal_queue_threads
   failed first). Not the --pipe stalls (one thread there); those stay open in nd100x BUGS D5.
+  2026-12-11 round 2: not reproduced, no cause found. Trap for the next try: planc100-oracle.sh runs the
+  shell lane by default now (no SINTRAN boot, no console), so a D5 run needs ORACLE_SHELL=0. Of 12 such
+  sessions side by side (60 sources each, input trace on), several ended at once with exit 2 and no text;
+  not looked into, the run was stopped at the time limit. Also done: nd100x BUGS T3 (a second DAP client
+  reset after a disconnect) fixed at its cause in libdap 449ee5d, nd500x d9ce300, nd100x 09aa576.
 - [X] **P2** nd100x P27: nd120_tpe_pipe sometimes stops with "TPE42 The clock does not work" (a clock pulse
   among 152,001 instructions is a matter of phase at full speed). Repo: nd100x. Needs: -. Lane: EMU.
   from: nd-lang BUGS P27.
