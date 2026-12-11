@@ -269,7 +269,8 @@ Needs: A1. Others build on it: D, E, H (device-0 reads), O (terminal emulation).
   the array. Built in ndmonlib 86bec90 (NDInsight 62b2eaad, nd500x bbd5b65, nd100x 765bd02). In nd100x
   --shell on a fresh copy of ~/sintranx-test/root both now pass 336B: TCPIP-MONITOR prints its banner and
   stops at 200B by name (XMSG not started in the host); OWS-MAIN-A01 prints NO SUCH SEGMENT NAME and ends
-  with MON 0 (which call answered that is not found yet: the shell keeps no monitor-call log). Left: 100B of
+  with MON 0: the answer is 322B GetSegmentNo for OWSUTIL' (P+1, A 177777B), a segment the shell's root does
+  not have (nd100x --mon-log=FILE, new 2026-12-11 in nd100x 3960362; ndmonlib BUGS M63). Left: 100B of
   101B, 102B, 107B (wait for C9), 2B mode 1 and devices other than 0. Still open, not followed: S3-CONFIG-C00
   run on the same root just after S3-CONFIG and S3-CONFIGURATION ended at once with MON 0 and printed
   nothing; on a fresh root it draws its screen. A piped shell session cannot reach it (ESCAPE does not get
@@ -461,6 +462,9 @@ Needs: C1 (the line editor), A1.
   ndmonlib BUGS M120, 671f6c9): through 70B a leading space runs nothing, '(' ends the name (CC(X) is CC and
   prints nothing), extra name parts make a program name, TERMINAL-MODE-MODE gives TOO LONG PARAMETER. ndmonlib
   differs on CC(X) and TERMINAL-MODE-MODE; the move of 70B onto s3cp_sinco_word and s3cp_comab is not done.
+  Done 2026-12-11: 70B from an ND-100 program reads the name with SINCO/COMAB in 3COMT (ndmonlib 5fb0a89,
+  NDInsight 2b31e716, nd500x 649a4b7, nd100x 411b5a8): CC(X) is CC, a leading space runs nothing. Left (M120):
+  TERMINAL-MODE-MODE still stops by name (cause of TOO LONG PARAMETER not measured).
   The doubled records (COLD, STOP-SYS, RESTART-S) through 70B are still not measured.
 - [ ] **E3** ndmonlib M99 and M100: the open parts of the @ prompt's parsing and of MODE ported from S3CP;
   M57 (the command list: not built or not measured); M61 (open parts of class and capitals).
@@ -860,6 +864,11 @@ Needs: A1. Rows that need terminals, XMSG or RT name it.
   nd500x 26654d0, nd100x 298d254). Left: M104 (60B, 347B), M105 (241B with accounting, 142B report, 315B), M95
   (220B cases, ENABLE-TERMINATION-HANDLING), M111 (RT program), M3, M10, M24, M30, M31, M47 (7600B-7604B, the
   ND-500 form of 334B above 400B, 64B/65B codes not in the file). The sintranx pin was not moved.
+  Part done 2026-12-11 (round 5): M10 2B and 22B to numbers above 177B from an ND-100 program (nd-lang probe
+  MONTF, docs/measurements/moncall-2b-22b-devices-above-177b-2026-12-11.md): 377B, 400B, 7777B, 77777B equal;
+  200B and 1000B give 5 DEVICE NOT RESERVED on lane 2 where ndmonlib gives 123B/240B - recorded in M10, not
+  fixed (no device model for those numbers); ndmonlib 7477650 (nd500x dd7c932, nd100x ca68217). The other
+  entries of the list were not reached this round.
 - [ ] **H15** File layer leftovers: ndmonlib M48 and M51 (file dates and the clock), M44 (the terminal scratch
   file), M54 (a SINTRAN name reaching outside the root, part open), M56. Repo: ndmonlib. Needs: A1.
   Lane: MON. from: ndmonlib M48, M51, M44, M54.
