@@ -488,14 +488,24 @@ Needs: A1. Rows that need terminals, XMSG or RT name it.
   Done: the ND-100 forms of 217B, 67B and 325B (probe MONLA; ndmonlib 293b162, 7e2210d, 0c08413; NDInsight
   f3fa46d, 12af728, 1bc82d4; nd-lang 4aa3cc0, a8d4b43; M115) and of 315B (probes MONLB, MONLC; ndmonlib
   cec4400, NDInsight 08d0213, nd-lang 16f9c68; M116); unmeasured cases stop by name.
-- [ ] **H4** 343B function 2B index 22B (a live count; 5 S3-CONFIG programs) and ndmonlib M67 (343B on the
+- [_] **H4** 343B function 2B index 22B (a live count; 5 S3-CONFIG programs) and ndmonlib M67 (343B on the
   ND-100 only reads subindex 0 by SYSTEM); S48 follow-up so S3-CONFIG gets back on the screenshots page.
+  Left: function 5 of 20B and 21B (free RT programs and segments), writes that change the save area, the
+  elements of 36B, 37B and 41B, and running the 5 programs again once sintranx's ndmonlib pin is past 7893e63.
   Repo: ndmonlib. Needs: A1. Lane: MON. from: not-implemented-stops.md row 10; ndmonlib M67; BUGS S48.
-- [ ] **H5** MON 151B: the work part `mon_work_151B` (7 programs, X25 and BACKUP-SERV). Repo: ndmonlib.
+  Done: 22B (TERCNT) in ndmonlib b72d92b; functions 0, 3 (above the maximum), 6 (subindex 0) and 7, other
+  users, and subindexes with the descriptor entries in ndmonlib 7893e63 (probes MONMA, MONMB, MONMD; NDInsight
+  315458d; nd-lang 9cd7f28, docs/measurements/moncall-151b-122b-343b-nd100-2026-12-11.md).
+- [X] **H5** MON 151B: the work part `mon_work_151B` (7 programs, X25 and BACKUP-SERV). Repo: ndmonlib.
   Needs: A1. Lane: MON. from: not-implemented-stops.md row 11.
-- [ ] **H6** 122B ReserveResource from an ND-100 program: this device, part or wait flag (5 programs);
+  Done: built as measured with probe MONMC in ndmonlib 7893e63 (M117; NDInsight 315458d; nd-lang 9cd7f28);
+  lane 2's own RT programs (DUMMY, DMASRV) are not programs of this system and give 177777B.
+- [_] **H6** 122B ReserveResource from an ND-100 program: this device, part or wait flag (5 programs);
   ndmonlib M2 above the measured device lists. Repo: ndmonlib. Needs: A1. Lane: MON.
   from: not-implemented-stops.md row 12; ndmonlib M2.
+  Left: wait flag 0 on other devices; why the ND-100 program got 177777B where the ND-500 sweep reserved.
+  Done: 377B and 310B input part, wait flag 0, give 177777B as measured (probe MONMC; ndmonlib 7893e63);
+  SERVER-ADM now ends with ERROR 24 PRIVILEGED INSTRUCTION, SINTRAN's own answer.
 - [ ] **H7** 323B SegmentOverlay, what still stops (a subsystem's first 323B with another segment; the same
   segment over other areas with a page in both); ndmonlib M45 (only SegmentNo 0 from an ND-100 program).
   The four programs that part from lane 2 after it are B4. Repo: ndmonlib. Needs: N1. Lane: MON.
@@ -1154,9 +1164,9 @@ flowchart TD
         tH1["[_] H1 MON 205B from an ND-100 program"]:::started
         tH2["[X] H2 220B DirectOpen by SYSTEM or RT on"]:::done
         tH3["[_] H3 MON 60B, 347B with no ND-100 form"]:::started
-        tH4["[ ] H4 343B function 2B index 22B a live count"]:::open
-        tH5["[ ] H5 MON 151B the work part monwork151B 7"]:::open
-        tH6["[ ] H6 122B ReserveResource from an ND-100"]:::open
+        tH4["[_] H4 343B function 2B index 22B a live count"]:::started
+        tH5["[X] H5 MON 151B the work part monwork151B 7"]:::done
+        tH6["[_] H6 122B ReserveResource from an ND-100"]:::started
         tH7["[ ] H7 323B SegmentOverlay, what still stops a"]:::open
         tH8["[ ] H8 215B GetObjectEntry of a LINK file"]:::open
         tH9["[ ] H9 50B OpenFile with the name read from"]:::open
