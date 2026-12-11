@@ -871,11 +871,15 @@ def admin_rows_refused():
 
 
 def console_window():
-    """Terminal 1, the console (owner 2026-12-10): the first terminal window takes terminal 1 and
-    shows the screen kept from boot - the initial commands' texts as lane 2 prints them (nd-lang
-    docs/measurements/initial-command-fails-lane2-2026-12-10.md); the next window is 44B; the start
-    menu row Console brings terminal 1's window to the front, or opens it again with the same screen
-    after it was closed (while another window stays on 44B); GUEST may open it too."""
+    """Terminal 1, the console (owner decision 2026-12-11): a terminal window is never terminal 1
+    (the first is 44B); the start menu row Console opens terminal 1's window as a log - the screen
+    kept from boot, the initial commands' texts as lane 2 prints them (nd-lang
+    docs/measurements/initial-command-fails-lane2-2026-12-10.md) - where typing does nothing;
+    "Log in on console" (console_login) makes it terminal 1: silent until ESCAPE, then CR LF, the
+    date line, the version line, CR LF and ENTER (nd-lang
+    docs/measurements/error-device-report-terminal1-lane2-2026-12-11.md section 3); any user logs
+    in there. A lock ends that log-in: the next desktop user (GUEST) opens Console and logs in on
+    terminal 1 himself."""
     bad = []
     root = make_root()
     os.makedirs(os.path.join(root, "SINTRANX"), exist_ok=True)
@@ -883,76 +887,77 @@ def console_window():
         f.write(b"XYZZY-NONE\r\nSET-ERROR-DEVICE 1\r\nRT XYZ\r\n")
     boot = b'"XYZZY-NONE"\r\nNO SUCH FILE NAME\r\n\r\nILLEGAL PARAMETER\r\n'
     proc, sx = start(root, "--user", "SYSTEM", log=os.environ.get("SX_CON_LOG", os.devnull))
+
+    def screen_has(term, text):
+        try:
+            return text in sx.waitfor(term, text, 10000)
+        except SintranxError as e:
+            bad.append(f"TERM {term}: no '{text}':\n{e}")
+            return False
+
+    def log_in(con, user):
+        """console_login, ESCAPE, the name and an empty password; WHO-IS-ON says terminal 1."""
+        sx.console_login(con)
+        start_at, _ = sx.output(con, 0)
+        sx.send(con, "", ["ESCAPE"])
+        # The screen may hold an older header (the console's screen is kept): read the bytes
+        # written since ESCAPE once the screen is quiet.
+        sx.settle(con, 300)
+        _, header = sx.output(con, start_at)
+        if not (header.startswith(b"\r\n ") and b"\r\n SINTRAN III - VSX/500 L\r\n" in header
+                and header.endswith(b"\r\nENTER ")):
+            bad.append(f"TERM {con}: the log-in header: {header!r}")
+        sx.send(con, user + "\r\r")
+        # The bytes since ESCAPE, not the screen: it may still show an earlier log-in's lines.
+        want = [b"OK\r\n", b"@"]
+
+        def wait_bytes():
+            for _ in range(20):
+                sx.settle(con, 300)
+                if all(w in sx.output(con, start_at)[1] for w in want):
+                    return
+
+        wait_bytes()
+        sx.send(con, "who-is-on\r")
+        # The whole row: WHO-IS-ON's reply comes in several writes (CI run 48703953627).
+        want.append(f"===>      1  {user}".encode())
+        wait_bytes()
+        got = sx.output(con, start_at)[1]
+        if not all(w in got for w in want):
+            bad.append(f"TERM {con}: {user} not logged in on terminal 1: {got!r}")
+
     try:
         sx.waitfor(1, "@", 10000)
         _, written = sx.output(1, 0)
-        if not written.startswith(boot):
-            bad.append(f"first window's bytes: {written[:120]!r}")
-        sx.send(1, "who-is-on\r")
-        # Wait for the whole row: WHO-IS-ON's reply comes in several writes, and CI once read the
-        # screen after "===>      1  S" (run 48703953627).
-        try:
-            screen = sx.waitfor(1, "===>      1  SYSTEM", 10000)
-        except SintranxError as e:
-            screen = str(e)
-        if "===>      1  SYSTEM" not in screen:
-            bad.append("the first window is not terminal 1:\n" + screen)
-        other = sx.open_terminal()
-        sx.waitfor(other, "@", 10000)
-        _, written = sx.output(other, 0)
         if boot in written:
-            bad.append("the boot texts are on the second window too")
-        sx.send(other, "who-is-on\r")
-        # The whole row, as above (CI read "===>     36" alone, run 48706302400).
-        try:
-            screen = sx.waitfor(other, "===>     36  SYSTEM", 10000)
-        except SintranxError as e:
-            screen = str(e)
-        if "===>     36  SYSTEM" not in screen:  # WHO-IS-ON prints the number in decimal: 44B
-            bad.append("the second window is not terminal 44B:\n" + screen)
+            bad.append("the boot texts are on the first terminal window")
+        sx.send(1, "who-is-on\r")
+        screen_has(1, "===>     36  SYSTEM")  # WHO-IS-ON prints the number in decimal: 44B
+        sx.menu_open("Console")
+        con = max(sx.terminals())
+        count, written = sx.output(con, 0)
+        if con == 1 or not written.startswith(boot):
+            bad.append(f"console {con}: {written[:120]!r}")
+        # The log: typing does nothing (no prompt, no echo).
+        sx.send(con, "who-is-on\r")
+        sx.settle(con, 300)
+        if sx.output(con, 0)[0] != count:
+            bad.append(f"the console log answered typing: {sx.output(con, count)[1]!r}")
         numbers = sx.terminals()
         sx.menu_open("Console")
         if sx.terminals() != numbers:
             bad.append(f"Console opened another window: {sx.terminals()}")
-        sx.close_terminal(1)
+        log_in(con, "GUEST")
+        sx.lock()
+        sx.login("GUEST")
         sx.menu_open("Console")
-        con = max(sx.terminals())  # the newest window; terminal_list is not in number order
-        _, written = sx.output(con, 0)
-        if con == other or not written.startswith(boot):
-            bad.append(f"console {con} after reopening: {written[:120]!r}")
-        sx.waitfor(con, "@", 10000)
-        sx.send(con, "who-is-on\r")
-        try:
-            screen = sx.waitfor(con, "===>      1  SYSTEM", 10000)
-        except SintranxError as e:
-            screen = str(e)
-        if "===>      1  SYSTEM" not in screen:
-            bad.append("the reopened console is not terminal 1:\n" + screen)
+        con2 = max(sx.terminals())
+        if con2 == con:
+            bad.append("GUEST got SYSTEM's console window")
+        log_in(con2, "GUEST")
         sx.quit()
         if ends(proc) != 0:
             bad.append(f"exit code {proc.returncode}")
-    finally:
-        proc.kill()
-        proc.wait()
-    proc, sx = start(make_root(), "--user", "GUEST")
-    try:
-        sx.waitfor(1, "@", 10000)
-        sx.close_terminal(1)
-        why = refused(sx.menu_open, "Console")
-        if why is not None:
-            bad.append(f"GUEST: Console refused: {why}")
-        else:
-            con = max(sx.terminals())
-            sx.waitfor(con, "@", 10000)
-            sx.send(con, "who-is-on\r")
-            try:
-                screen = sx.waitfor(con, "===>      1  GUEST", 10000)
-            except SintranxError as e:
-                screen = str(e)
-            if "===>      1  GUEST" not in screen:
-                bad.append("GUEST's console is not terminal 1:\n" + screen)
-        sx.quit()
-        ends(proc)
     finally:
         proc.kill()
         proc.wait()

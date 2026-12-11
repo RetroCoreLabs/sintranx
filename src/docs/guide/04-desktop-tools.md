@@ -84,12 +84,23 @@ in your keyboard language and the PC keys that send it.
 
 ## Console
 
-Terminal 1 is SINTRAN III's operator console. As on a real machine, any user may use it. sintranx
-keeps terminal 1's screen from the moment it starts, so the window on terminal 1 shows what was
-printed there before it opened - first of all the texts of the initial commands (chapter 5).
+Terminal 1 is SINTRAN III's operator console. In sintranx it is a window of its own: start menu,
+**System tools**, **Console**. Any desktop user may open it.
 
-The first terminal window you open takes terminal 1 while it is free, as SINTRAN gives a terminal
-the lowest free number of its list; further windows get 44B, 45B and on (`WHO-IS-ON` prints the
-numbers in decimal: 1, 36, 37). The start menu row **Console** brings terminal 1's window to the
-front, or opens it again after it was closed, with its screen as it was. What an RT program writes
-on its device 1 while no window is on terminal 1 is kept on that screen too.
+When it opens it is a log you can scroll back in: sintranx keeps terminal 1's screen from the
+moment it starts, so the window shows what was printed there - the texts of the initial commands
+(chapter 5), the error reports SINTRAN prints on the error device (terminal 1), and what programs
+with no terminal of their own (RT programs) write on their device 1. Typing in it does nothing.
+
+**Log in on console** in the window's Terminal menu (the T box in its title bar) makes it
+terminal 1 as on a real machine: it shows nothing until you press ESCAPE; ESCAPE prints an empty
+line, the date line, the version line (and the system's name, if it has one), an empty line and
+`ENTER `. Any SINTRAN user may log in there, not only the desktop's user. After `LOGOUT` the
+terminal waits for ESCAPE again.
+
+That log-in belongs to the desktop user who chose it. When the desktop is locked or another user
+logs in on the desktop, sintranx logs the console session out (a program running there is
+stopped) and closes the console window; the screen is kept for the next Console window.
+
+Terminal windows (New terminal) never take terminal 1: they get 44B, 45B and on (`WHO-IS-ON`
+prints the numbers in decimal: 36, 37).

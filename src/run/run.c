@@ -30,6 +30,7 @@
 #include "mon_command_line.h"
 #include "mon_config.h"
 #include "mon_file_table.h"
+#include "mon_login.h"
 #include "mon_mode.h"
 #include "mon_password.h"
 #include "mon_rt_loader.h"
@@ -45,6 +46,7 @@
 #include "own_commands.h"
 #include "snx.h"
 #include "program.h"
+#include "password.h"
 
 /* A terminal's session. */
 struct SxSession
@@ -471,7 +473,8 @@ static int session_init_call(void *arg)
     SxSession *s = arg;
     mon_session_init(&s->mon);
     s->mon.console = &s->io;
-    if (mon_session_set_user(&s->mon, s->user) != MON_PASSWORD_OK)
+    /* No user yet: terminal 1 before its log-in (sx_session_console_login); mon_login_done sets it. */
+    if (s->user[0] != 0 && mon_session_set_user(&s->mon, s->user) != MON_PASSWORD_OK)
     {
         return -1;
     }
@@ -589,6 +592,195 @@ SxSession *sx_session_create_console(SxRunner *r, const char *user, uint32_t log
         return NULL;
     }
     return create(r, r->console1, user, login, true, SX_CONSOLE_TERMINAL);
+}
+
+/* ---- terminal 1's log-in (sx_session_console_login) ---- */
+
+#define CONSOLE_ESCAPE  033
+#define CONSOLE_TICK_MS 15000u /* mon_login.h: mon_login_tick every 15 s */
+
+typedef struct
+{
+    SxSession *s;
+    MonLogIn *l;
+    uint8_t byte;
+    bool right;
+} ConsoleLoginJob;
+
+static int console_begin_call(void *arg)
+{
+    ConsoleLoginJob *j = arg;
+    mon_login_begin(j->l, &j->s->mon);
+    return 0;
+}
+
+static int console_byte_call(void *arg)
+{
+    ConsoleLoginJob *j = arg;
+    return mon_login_byte(j->l, j->byte);
+}
+
+static int console_tick_call(void *arg)
+{
+    ConsoleLoginJob *j = arg;
+    return mon_login_tick(j->l);
+}
+
+static int console_done_call(void *arg)
+{
+    ConsoleLoginJob *j = arg;
+    const int rc = mon_login_done(j->l, j->right);
+    if (rc == MON_LOGIN_IN)
+    {
+        /* The name as ndmonlib set it (mon_session_set_user), for the shell and the task list. */
+        (void)snprintf(j->s->user, sizeof j->s->user, "%s", j->s->mon.user);
+    }
+    return rc;
+}
+
+/* Wait the delay ndmonlib gives a wrong attempt, or until the console closes. Keys typed in the
+ * meantime stay in the console's queue (mon_login.h: they are the host's to hold). false: closed. */
+static bool console_delay(SxConsole *con, uint32_t ms)
+{
+    const Uint64 end = SDL_GetTicks() + ms;
+    for (Uint64 now = SDL_GetTicks(); now < end; now = SDL_GetTicks())
+    {
+        /* seen = SIZE_MAX: no key count wakes it, only the time, a wake or the close */
+        if (sx_console_wait_keys_until(con, SIZE_MAX, (uint32_t)(end - now)) < 0)
+        {
+            return false;
+        }
+    }
+    return true;
+}
+
+/* Until ESCAPE: every other key is dropped and nothing is printed (lane 2, terminal 1 with nobody
+ * logged in). false: the console closed. */
+static bool console_wait_escape(SxConsole *con)
+{
+    for (;;)
+    {
+        const int key = sx_console_read_key(con);
+        if (key < 0)
+        {
+            return false;
+        }
+        if (key == CONSOLE_ESCAPE)
+        {
+            return true;
+        }
+    }
+}
+
+/* One log-in on a session made for it: MON_LOGIN_IN, MON_LOGIN_ABORTED, or -1 when the console
+ * closed or a kernel call failed. */
+static int console_login_once(SxRunner *r, SxConsole *con, SxSession *s)
+{
+    MonLogIn l;
+    ConsoleLoginJob j = {.s = s, .l = &l};
+    int rc = MON_LOGIN_MORE;
+    if (sx_kernel_call(r->kernel, console_begin_call, &j, NULL) != 0)
+    {
+        return -1;
+    }
+    Uint64 tick_at = SDL_GetTicks() + CONSOLE_TICK_MS;
+    for (;;)
+    {
+        const Uint64 now = SDL_GetTicks();
+        const int got =
+            (now < tick_at) ? sx_console_wait_keys_until(con, 0, (uint32_t)(tick_at - now)) : 0;
+        if (got < 0)
+        {
+            return -1;
+        }
+        if (got == 0 && SDL_GetTicks() < tick_at)
+        {
+            continue; /* woken (sx_console_wake) before the 15 s were up */
+        }
+        if (got == 0)
+        {
+            tick_at = SDL_GetTicks() + CONSOLE_TICK_MS;
+            if (sx_kernel_call(r->kernel, console_tick_call, &j, &rc) != 0)
+            {
+                return -1;
+            }
+            if (rc == MON_LOGIN_ABORTED)
+            {
+                return rc;
+            }
+            continue;
+        }
+        const int key = sx_console_poll_key(con);
+        if (key < 0 || key > 0377)
+        {
+            continue; /* an SX_KEY_ code (cursor, editing): the log-in reads bytes only */
+        }
+        j.byte = (uint8_t)key;
+        if (sx_kernel_call(r->kernel, console_byte_call, &j, &rc) != 0)
+        {
+            return -1;
+        }
+        if (rc != MON_LOGIN_CHECK)
+        {
+            continue;
+        }
+        /* The slow hash on this thread, not on the kernel's (password.h). */
+        const SxPasswordAnswer a = sx_password_check(r, l.user, l.password);
+        sx_password_wipe(l.password, sizeof l.password);
+        if (a == SX_PASSWORD_WORD_ONLY || a == SX_PASSWORD_ERROR)
+        {
+            /* Not let in, and the log says why by name: choosing a password at terminal 1 is
+             * not built; a broken USERS.JSON is named by sx_password_check's own log line. */
+            SDL_Log("terminal 1 log-in of %s refused: %s", l.user,
+                    (a == SX_PASSWORD_ERROR) ? "the password check failed (see the line above)"
+                                             : "the user must choose a password first (not built)");
+        }
+        j.right = (a == SX_PASSWORD_RIGHT || a == SX_PASSWORD_NONE);
+        if (!j.right && !console_delay(con, mon_login_delay_ms(&l)))
+        {
+            return -1;
+        }
+        if (sx_kernel_call(r->kernel, console_done_call, &j, &rc) != 0)
+        {
+            return -1;
+        }
+        if (rc == MON_LOGIN_IN)
+        {
+            return rc;
+        }
+    }
+}
+
+SxSession *sx_session_console_login(SxRunner *r, uint32_t login)
+{
+    if (r == NULL || r->console1 == NULL)
+    {
+        return NULL;
+    }
+    SxConsole *con = r->console1;
+    for (;;)
+    {
+        if (!console_wait_escape(con))
+        {
+            return NULL;
+        }
+        SxSession *s = create(r, con, "", login, true, SX_CONSOLE_TERMINAL);
+        if (s == NULL)
+        {
+            return NULL;
+        }
+        const int rc = console_login_once(r, con, s);
+        if (rc == MON_LOGIN_IN)
+        {
+            return s;
+        }
+        sx_session_destroy(r, s);
+        if (rc < 0)
+        {
+            return NULL;
+        }
+        /* MON_LOGIN_ABORTED: nobody logged in; the terminal is free and waits for ESCAPE again */
+    }
 }
 
 /* What the session holds is given back (files, reservations, its scratch file). The written pages

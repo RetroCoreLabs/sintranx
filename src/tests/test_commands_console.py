@@ -85,8 +85,11 @@ def main():
     passed = failed = skipped = 0
     try:
         sx = Sintranx(wait_for_port(proc, log))
-        term = sx.terminals()[0]
-        sx.waitfor(term, "@", 30000)
+        # lane 2's answers were taken on terminal 1, the console: log in there as on lane 2.
+        # The desktop's own terminal window (44B) was not there on lane 2.
+        for other in sx.terminals():
+            sx.close_terminal(other)
+        term = sx.console_log_in("LANE2")
         sx.settle(term, quiet_ms=500)
         own = own_terminal(sx, term)
         listed = enabled = 0
@@ -139,10 +142,9 @@ def main():
                     want = want_head + "(the rest not checked)"
                 if c["result"] == "asked":
                     # what SINTRAN III does with ESCAPE at a question is not measured; the window is closed
-                    # instead (its question ends with it) and a new one opened
+                    # instead (its question ends with it) and the console logged in again
                     sx.close_terminal(term)
-                    term = sx.open_terminal()
-                    sx.waitfor(term, "@", 30000)
+                    term = sx.console_log_in("LANE2")
                     sx.settle(term, quiet_ms=500)
                     own = own_terminal(sx, term)
                 if ok:

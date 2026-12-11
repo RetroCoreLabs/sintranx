@@ -144,6 +144,22 @@ SxConsole *sx_runner_console(const SxRunner *r);
 SxSession *sx_session_create_console(SxRunner *r, const char *user, uint32_t login);
 
 /**
+ * @brief Terminal 1's log-in as SINTRAN III does it (owner decision 2026-12-11; nd-lang
+ *        docs/measurements/error-device-report-terminal1-lane2-2026-12-11.md section 3): nothing is
+ *        printed and every key is dropped until ESCAPE; ESCAPE gives ndmonlib's log-in header and
+ *        "ENTER " (mon_login_begin: CR LF, the date line, the version line, the system name line,
+ *        CR LF, "ENTER "); then the name and the password as ndmonlib takes them (mon_login_byte),
+ *        checked by sx_password_check, a wrong one answered after mon_login_delay_ms; every 15 s
+ *        without a key mon_login_tick, and when it gives up the terminal waits for ESCAPE again.
+ *        Any user of the root's USERS.JSON may log in. Waits; not on the kernel thread or the UI's.
+ * @param r     The runner, with its console (sx_runner_set_console).
+ * @param login The desktop log-in session the SINTRAN session belongs to (session.h).
+ * @return The session on terminal 1, logged in as the user typed; NULL when the console was
+ *         closed (sx_console_close), r has no console, or terminal 1 has a session already.
+ */
+SxSession *sx_session_console_login(SxRunner *r, uint32_t login);
+
+/**
  * @brief The session's terminal is at the other end of a network line (net/line.h), not a
  *        window. LOGOUT at @ ends it, programs may not make the window call (MON 175B), and a
  *        program waits in room before each monitor call. Before the first program runs.

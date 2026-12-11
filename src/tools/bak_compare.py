@@ -198,8 +198,11 @@ def run_sintranx(program, corpus, out):
     try:
         proc, port = start_sintranx(program, root, user, log)
         sx = Sintranx(port)
-        term = sx.terminals()[0]
-        sx.waitfor(term, "@")
+        # lane 2's corpora were typed on terminal 1, the console: log in there as on lane 2.
+        # The desktop's own terminal window (44B) was not there on lane 2 (WHO-IS-ON lists it).
+        for other in sx.terminals():
+            sx.close_terminal(other)
+        term = sx.console_log_in(user)
         for n, line in enumerate(lines, 1):
             # lane 2 marks the console at the typing: what came before it belongs to no line.
             mark, _ = sx.output(term, 1 << 62)

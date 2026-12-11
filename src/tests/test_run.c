@@ -1474,6 +1474,136 @@ static void test_shell_privileged_bpun_console(void)
     privileged_bpun(true);
 }
 
+typedef struct
+{
+    SxRunner *r;
+    SxSession *s;
+} ConsoleLoginArgs;
+
+static int SDLCALL console_login_thread(void *arg)
+{
+    ConsoleLoginArgs *a = arg;
+    a->s = sx_session_console_login(a->r, 0);
+    return 0;
+}
+
+/* Wait (on the screen's change signal, at most 30 s) until the console's bytes since the start
+ * hold needle `times` times; out gets them. */
+static bool console_output_has(SxConsole *c, const char *needle, int times, char *out, size_t cap)
+{
+    const uint64_t deadline = SDL_GetTicks() + 30000u;
+    for (;;)
+    {
+        static char grid[SX_CONSOLE_ROWS][SX_CONSOLE_COLS];
+        const uint64_t gen = sx_console_read_grid(c, grid, NULL, NULL);
+        const size_t n = sx_console_output_since(c, 0, out, cap - 1u, NULL);
+        out[n] = '\0';
+        int found = 0;
+        for (const char *p = strstr(out, needle); p != NULL; p = strstr(p + 1, needle))
+        {
+            found++;
+        }
+        if (found >= times)
+        {
+            return true;
+        }
+        if (SDL_GetTicks() >= deadline)
+        {
+            printf("console_output_has: no %dx \"%s\" in: %s\n", times, needle, out);
+            return false;
+        }
+        (void)sx_console_wait_change(c, gen, 50);
+    }
+}
+
+/* Terminal 1's log-in (owner decision 2026-12-11; lane 2: nd-lang
+ * docs/measurements/error-device-report-terminal1-lane2-2026-12-11.md section 3): keys before
+ * ESCAPE print nothing; ESCAPE gives CR LF, the date line, the version line, CR LF and "ENTER "; a
+ * user not in USERS.JSON gets CR LF, an empty line and "ENTER " again; GUEST (no password) logs in,
+ * "OK", and the session is terminal 1 as GUEST. A closed console ends the wait with NULL. */
+static void test_console_login(void)
+{
+    char dir[] = "/tmp/sxcliXXXXXX";
+    CHECK(mkdtemp(dir) != NULL);
+    CHECK(write_users(dir) == 0);
+    char path[600];
+    (void)snprintf(path, sizeof path, "%s/GUEST", dir);
+    CHECK(mkdir(path, 0755) == 0);
+    SxKernel *k = sx_kernel_start();
+    CHECK(sx_core_start(k, dir) == 0);
+    char why[512] = "";
+    SxRunner *r = sx_runner_create(k, dir, why, sizeof why);
+    Procs procs;
+    procs_up(&procs, r);
+    SxConsole *c = sx_console_create();
+    sx_runner_set_console(r, c);
+    ConsoleLoginArgs a = {r, NULL};
+    SDL_Thread *t = SDL_CreateThread(console_login_thread, "login", &a);
+    CHECK(t != NULL);
+    /* Keys before ESCAPE: taken and dropped, nothing printed. Wait until all are read and the
+     * reader waits again (sx_console_key_waits wakes the change signal). */
+    const uint64_t waits = sx_console_key_waits(c);
+    for (const char *p = "AB\r"; *p != '\0'; p++)
+    {
+        (void)sx_console_put_key(c, (uint16_t)(unsigned char)*p);
+    }
+    const uint64_t deadline = SDL_GetTicks() + 30000u;
+    while ((sx_console_peek_keys(c, NULL, 0) != 0 || sx_console_key_waits(c) <= waits) &&
+           SDL_GetTicks() < deadline)
+    {
+        static char grid[SX_CONSOLE_ROWS][SX_CONSOLE_COLS];
+        (void)sx_console_wait_change(c, sx_console_read_grid(c, grid, NULL, NULL), 50);
+    }
+    static char out[4096];
+    uint64_t total = 1;
+    (void)sx_console_output_since(c, 0, out, sizeof out, &total);
+    CHECK(sx_console_peek_keys(c, NULL, 0) == 0);
+    CHECK(total == 0);
+    (void)sx_console_put_key(c, 033);
+    CHECK(console_output_has(c, "ENTER ", 1, out, sizeof out));
+    CHECK(strncmp(out, "\r\n ", 3) == 0);
+    CHECK(strstr(out, "\r\n SINTRAN III - VSX/500 L\r\n") != NULL);
+    const size_t len = strlen(out);
+    CHECK(len > 8 && strcmp(out + len - 8, "\r\nENTER ") == 0);
+    CHECK(strstr(out, "AB") == NULL);
+    for (const char *p = "NOBODY\r\r"; *p != '\0'; p++)
+    {
+        (void)sx_console_put_key(c, (uint16_t)(unsigned char)*p);
+    }
+    CHECK(console_output_has(c, "ENTER ", 2, out, sizeof out));
+    CHECK(strstr(out, "NOBODY\r\n") != NULL);
+    for (const char *p = "GUEST\r\r"; *p != '\0'; p++)
+    {
+        (void)sx_console_put_key(c, (uint16_t)(unsigned char)*p);
+    }
+    SDL_WaitThread(t, NULL);
+    CHECK(a.s != NULL);
+    CHECK(console_output_has(c, "OK\r\n", 1, out, sizeof out));
+    ShellArgs sa = {c, r, a.s};
+    SDL_Thread *shell = SDL_CreateThread(shell_thread, "shell", &sa);
+    CHECK(shell != NULL);
+    shell_line(c, a.s, "WHO-IS-ON");
+    char text[SX_CONSOLE_ROWS * (SX_CONSOLE_COLS + 1) + 1];
+    (void)screen_text(c, text, sizeof text);
+    const bool one = strstr(text, "===>      1  GUEST") != NULL;
+    if (!one)
+    {
+        printf("%s\n", text);
+    }
+    CHECK(one);
+    sx_console_close(c);
+    SDL_WaitThread(shell, NULL);
+    sx_session_destroy(r, a.s);
+    /* A closed console: the wait for ESCAPE ends at once. */
+    CHECK(sx_session_console_login(r, 0) == NULL);
+    sx_runner_destroy(r);
+    sx_console_destroy(c);
+    procs_check_and_free(&procs, 0);
+    CHECK(sx_core_stop(k) == 0);
+    sx_kernel_stop(k);
+    remove_tree(dir);
+}
+
 /* A :BPUN made as nd-lang docs/measurements/load-place-goto-2026-12-10.md section 1 makes its probe
  * files: the preamble text, '!', the block's address and word count, the words, the checksum (the
  * 16-bit sum of the words, or `checksum` when bad) and an action word 0, every word high byte first.
@@ -3611,6 +3741,7 @@ const TestCase run_tests[] = {
     {"shell_file_commands", test_shell_file_commands},
     {"shell_privileged_bpun", test_shell_privileged_bpun},
     {"shell_privileged_bpun_console", test_shell_privileged_bpun_console},
+    {"console_login", test_console_login},
     {"shell_user_commands", test_shell_user_commands},
     {"run_nd500_program", test_run_nd500_program},
     {"run_nd100_program", test_run_nd100_program},

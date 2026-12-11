@@ -127,6 +127,8 @@ typedef struct
     SxSession *session; /* its SINTRAN session (run.h); NULL when programs cannot run */
     SDL_AtomicInt exited; /* EXIT was typed: the main loop closes the window */
     bool console; /* the window of terminal 1: its console s_console1 is kept when it closes */
+    uint32_t console_login; /* the console window: the desktop log-in session its "Log in on
+                             * console" was chosen in; 0 while it is only the log (no log-in) */
     /* The picture (UI thread only): the screen copied from the console, drawn by rt_render
      * into pixels, shown as a texture. The texture is freed by terminal_end, on this thread. */
     RtScreen *screen;
@@ -316,6 +318,34 @@ static int SDLCALL shell_thread(void *arg)
     return rc;
 }
 
+/* The console window after "Log in on console" (owner decision 2026-12-11): terminal 1 as on a
+ * SINTRAN III machine - silent until ESCAPE, then the log-in (run.h sx_session_console_login), any
+ * user of USERS.JSON. After LOGOUT (or EXIT) the session ends and terminal 1 waits for ESCAPE
+ * again; the window stays. The thread owns the session: t->session stays NULL for the console
+ * window; the MCP tool run gets it while it lasts (sx_mcp_set_session). Ends when the window closes (the console is
+ * closed: the wait or the shell returns -1). */
+static int SDLCALL console_thread(void *arg)
+{
+    Terminal *t = arg;
+    for (;;)
+    {
+        SxSession *s = sx_session_console_login(s_runner, t->console_login);
+        if (s == NULL)
+        {
+            return -1;
+        }
+        (void)sx_session_set_window_type(s_runner, s);
+        sx_mcp_set_session(s_mcp, t->number, s); /* the run tool, while he is logged in */
+        const int rc = sx_shell_run(t->con, s_runner, s);
+        sx_mcp_set_session(s_mcp, t->number, NULL);
+        sx_session_destroy(s_runner, s);
+        if (rc <= 0)
+        {
+            return rc; /* 0: the window closed */
+        }
+    }
+}
+
 /* Turn one SDL key event into the byte a terminal sends, or an SX_KEY_ code for a cursor or
  * editing key. Returns -1 for keys that send nothing here (printable keys come as
  * SDL_EVENT_TEXT_INPUT instead). */
@@ -468,7 +498,9 @@ static Terminal *terminal_open_as(SxWm *wm, int number, bool console)
     }
     (void)sx_wm_set_keyboard_box(wm, id, true); /* opens its on-screen keyboard */
     (void)sx_wm_set_menu_box(wm, id, true);     /* its Terminal menu (terminal_menu_open) */
-    t->session = console ? sx_session_create_console(s_runner, login_user_name(), s_login)
+    /* The console window opens as the log only (owner decision 2026-12-11): no session and no
+     * shell until "Log in on console" (console_login_start). */
+    t->session = console ? NULL
                          : sx_session_create(s_runner, t->con, login_user_name(), s_login); /* NULL: no runner */
     if (t->session != NULL)
     {
@@ -476,14 +508,20 @@ static Terminal *terminal_open_as(SxWm *wm, int number, bool console)
          * (ndmonlib's own default is 6, a VT100). */
         (void)sx_session_set_window_type(s_runner, t->session);
     }
-    t->shell = SDL_CreateThread(shell_thread, "shell", t);
-    if (t->shell == NULL)
+    if (!console)
     {
-        SDL_Log("shell thread: %s", SDL_GetError());
+        t->shell = SDL_CreateThread(shell_thread, "shell", t);
+        if (t->shell == NULL)
+        {
+            SDL_Log("shell thread: %s", SDL_GetError());
+        }
     }
     (void)sx_mcp_add_terminal(s_mcp, number, t->con, t->session); /* NULL server: nothing */
     t->task_id = sx_tasks_add(s_tasks, SX_TASK_USER, title, login_user_name(),
-                              (t->shell != NULL) ? "shell" : "shell did not start", s_login);
+                              console              ? "console log"
+                              : (t->shell != NULL) ? "shell"
+                                                   : "shell did not start",
+                              s_login);
     return t;
 }
 
@@ -514,15 +552,32 @@ static bool console_ending(void)
     return ending;
 }
 
-/* A new terminal window. While terminal 1 is free it is the console window: SINTRAN III gives a
- * terminal the lowest free number of its list (ndmonlib mon_session_add, measured on lane 2,
- * nd-lang docs/measurements/sessions-2026-12-02.md), and 1 is the first; and any user may log in
- * at terminal 1 (lane 2: user LANE2 there in the corpora under src/tests/bak-corpus). The window
- * on terminal 1 always shows s_console1, the screen kept from boot. */
+/* A new terminal window, logged in as the desktop's user on the first free terminal other than
+ * terminal 1 (run.h sx_runner_set_console). Terminal 1 is the console window's only (owner
+ * decision 2026-12-11: start menu, System tools, Console). */
 static Terminal *terminal_open(SxWm *wm, int number)
 {
-    const bool console = s_console1 != NULL && console_window(wm) < 0 && !console_ending();
-    return terminal_open_as(wm, number, console);
+    return terminal_open_as(wm, number, false);
+}
+
+/* "Log in on console" (the console window's Terminal menu, MCP console_login): terminal 1 now
+ * waits for ESCAPE and a SINTRAN log-in (console_thread). The session belongs to the desktop
+ * log-in session that chose it. 0; -1 when t is no console window or its log-in is started. */
+static int console_login_start(Terminal *t)
+{
+    if (t == NULL || !t->console || t->shell != NULL || s_runner == NULL)
+    {
+        return -1;
+    }
+    t->console_login = s_login;
+    t->shell = SDL_CreateThread(console_thread, "console", t);
+    if (t->shell == NULL)
+    {
+        SDL_Log("console thread: %s", SDL_GetError());
+        t->console_login = 0;
+        return -1;
+    }
+    return 0;
 }
 
 /* The reaper's part of a terminal's end: wait for its shell and free it. */
@@ -1053,8 +1108,9 @@ typedef enum
     UI_WINDOW_PLACE,    /* a window by its title (name): frame to place[0..3], x y w h */
     UI_WINDOW_ACT,      /* a desktop tool on a window (window_act): user the action, name the
                          * window, answer the text, keys/key_count, place[] x y clicks button */
-    UI_EMULATION        /* a terminal's emulation: number the terminal, name the emulation
+    UI_EMULATION,       /* a terminal's emulation: number the terminal, name the emulation
                          * ("" or NULL: only tell which it is) */
+    UI_CONSOLE_LOGIN    /* "Log in on console" for terminal window number */
 } UiKind;
 
 typedef struct UiRequest
@@ -1159,9 +1215,25 @@ static void page_show_password(PageMode mode, const char *heading)
     (void)sx_page_add_button(&s_page, "Cancel");
 }
 
+/* A lock or a desktop user switch ends a console log-in (owner decision 2026-12-11: the next
+ * desktop user never sees or uses it): a console window whose "Log in on console" was chosen is
+ * closed, so its SINTRAN session on terminal 1 ends (logged out, a program there stopped) and
+ * terminal 1 is free. The screen stays in s_console1 for the next Console window. A console window
+ * that is only the log stays; it is hidden with the rest of the user's windows. */
+static void console_logout(SxWm *wm)
+{
+    const int id = console_window(wm);
+    const SxWindow *win = (id >= 0) ? sx_wm_find(wm, id) : NULL;
+    if (win != NULL && ((const Terminal *)win->content)->shell != NULL)
+    {
+        close_window(wm, id);
+    }
+}
+
 /* Show the log-in page: its heading and fields, and the users whose session is locked. */
 static void page_show(SxWm *wm)
 {
+    console_logout(wm);
     s_login = 0;
     sx_wm_show_session(wm, 0);
     menu_up(wm);
@@ -2629,6 +2701,7 @@ static int window_place_from_mcp(SxWm *wm, const UiRequest *r)
 
 static int menu_open_from_mcp(SxWm *wm, int *next_number, const UiRequest *r);
 static int emulation_from_mcp(SxWm *wm, const UiRequest *r);
+static int console_login_from_mcp(SxWm *wm, const UiRequest *r);
 static void handle_event(const SDL_Event *ev, SxWm *wm, int *next_number);
 
 /* ---- the desktop tools on windows (MCP window_*; every action as the mouse and keys do it) */
@@ -3076,6 +3149,8 @@ static int ui_run_one(SxWm *wm, int *next_number, const UiRequest *r)
         return window_act_from_mcp(wm, next_number, r);
     case UI_EMULATION:
         return emulation_from_mcp(wm, r);
+    case UI_CONSOLE_LOGIN:
+        return console_login_from_mcp(wm, r);
     default:
         return -1;
     }
@@ -3317,6 +3392,13 @@ static int host_terminal_emulation(void *ctx, int number, const char *emulation,
     return ui_send(&r);
 }
 
+static int host_console_login(void *ctx, int number, char *out, size_t outn)
+{
+    (void)ctx;
+    UiRequest r = {.kind = UI_CONSOLE_LOGIN, .number = number, .out = out, .outn = outn};
+    return ui_send(&r);
+}
+
 static int host_window_list(void *ctx, char *out, size_t outn)
 {
     (void)ctx;
@@ -3477,6 +3559,9 @@ static const Emulation EMULATIONS[] = {
     {"VT100", RT_MODEL_VT100, SX_VT100_TERMINAL_TYPE},
 };
 #define EMULATION_COUNT (sizeof EMULATIONS / sizeof EMULATIONS[0])
+/* The console window's last Terminal menu row (terminal_menu_toggle). */
+#define CONSOLE_LOGIN_ROW "Log in on console"
+_Static_assert(EMULATION_COUNT + 1 <= SX_WM_POPUP_MAX, "the Terminal menu holds SX_WM_POPUP_MAX rows");
 
 /* The index in EMULATIONS of a terminal's model now. */
 static size_t emulation_of(const Terminal *t)
@@ -3538,15 +3623,51 @@ static void terminal_menu_toggle(SxWm *wm, int id)
         sx_wm_popup_close(wm);
         return;
     }
-    static const char *rows[EMULATION_COUNT];
-    bool checked[EMULATION_COUNT];
-    const size_t now = emulation_of((const Terminal *)win->content);
+    static const char *rows[EMULATION_COUNT + 1];
+    bool checked[EMULATION_COUNT + 1];
+    bool greyed[EMULATION_COUNT + 1];
+    const Terminal *t = win->content;
+    const size_t now = emulation_of(t);
     for (size_t i = 0; i < EMULATION_COUNT; i++)
     {
         rows[i] = EMULATIONS[i].name;
         checked[i] = (i == now);
+        greyed[i] = false;
     }
-    (void)sx_wm_popup_open(wm, id, rows, checked, NULL, EMULATION_COUNT);
+    /* The console window: "Log in on console" (console_login_start), greyed once chosen. */
+    rows[EMULATION_COUNT] = CONSOLE_LOGIN_ROW;
+    checked[EMULATION_COUNT] = false;
+    greyed[EMULATION_COUNT] = t->shell != NULL;
+    (void)sx_wm_popup_open(wm, id, rows, checked, greyed,
+                           t->console ? EMULATION_COUNT + 1 : EMULATION_COUNT);
+}
+
+/* UI_CONSOLE_LOGIN: the MCP tool console_login, what the console window's menu row does. */
+static int console_login_from_mcp(SxWm *wm, const UiRequest *r)
+{
+    for (size_t i = 0; i < wm->count; i++)
+    {
+        const SxWindow *w = &wm->windows[i];
+        if (w->kind == SX_CONTENT_TERMINAL && w->session == s_login &&
+            ((Terminal *)w->content)->number == r->number)
+        {
+            Terminal *t = w->content;
+            if (!t->console)
+            {
+                (void)snprintf(r->out, r->outn, "TERM %d is not the console window", r->number);
+                return -1;
+            }
+            if (console_login_start(t) != 0)
+            {
+                (void)snprintf(r->out, r->outn, "TERM %d: the log-in is chosen already", r->number);
+                return -1;
+            }
+            (void)snprintf(r->out, r->outn, "TERM %d is terminal 1: ESCAPE to log in", r->number);
+            return 0;
+        }
+    }
+    (void)snprintf(r->out, r->outn, "no terminal %d", r->number);
+    return -1;
 }
 
 /* UI_EMULATION: the MCP tool terminal_emulation, what the menu does. */
@@ -3730,16 +3851,29 @@ static void menu_new_terminal(SxWm *wm, int *next_number)
     }
 }
 
-/* Console (owner, 2026-12-10): the window of terminal 1, the operator console, for any logged-in
- * user, as any user may log in at terminal 1 of a real SINTRAN III. Open already: it comes to the
- * front. Its screen is s_console1, kept from the start, so it shows what was printed on terminal 1
- * before it opened (the initial commands' texts). */
+/* Console (owner decision 2026-12-11; start menu, System tools): the window of terminal 1, for
+ * any desktop user. It opens as a scrolling log of terminal 1 - the boot texts, the error-device
+ * reports, the output of programs with no terminal of their own - kept in s_console1 from the
+ * start; "Log in on console" in its Terminal menu makes it terminal 1 with SINTRAN's log-in
+ * (console_login_start). Open already for this desktop user: it comes to the front. Left open by
+ * another desktop user (hidden from this one): that one is only a log, as a lock or a user switch
+ * ends a console log-in (console_logout), so it is closed and this user gets a window of his own. */
 static void menu_console(SxWm *wm, int *next_number)
 {
     const int open = console_window(wm);
-    if (open >= 0)
+    const SxWindow *win = (open >= 0) ? sx_wm_find(wm, open) : NULL;
+    if (win != NULL && win->session == s_login)
     {
         (void)sx_wm_raise(wm, open);
+        return;
+    }
+    if (win != NULL)
+    {
+        close_window(wm, open);
+    }
+    if (console_ending())
+    {
+        SDL_Log("console: not opened (the console window before it is still ending)");
         return;
     }
     if (terminal_open_as(wm, *next_number, true) != NULL)
@@ -4041,7 +4175,6 @@ typedef struct
 
 static const MenuEntry MENU[] = {
     {"New terminal", menu_new_terminal, false, false},
-    {"Console", menu_console, false, false},
     {"File browser", menu_file_browser, false, false},
     {"Text editor", menu_text_editor, false, false},
     {"Window demo", menu_window_demo, false, false},
@@ -4053,6 +4186,8 @@ static const MenuEntry MENU[] = {
     {"Keyboard keys", menu_keyboard_keys, false, false},
     {"Key list", menu_key_list, false, false},
     {"SINTRAN help", menu_sintran_help, false, false},
+    {"System tools", NULL, true, false}, /* a heading: no action (wm has no sub-menus) */
+    {"Console", menu_console, false, false},
     {"Change password", menu_change_password, true, false},
     {"Lock", menu_lock, false, false},
     {"Logout", menu_logout, false, false},
@@ -4108,6 +4243,12 @@ static int menu_open_from_mcp(SxWm *wm, int *next_number, const UiRequest *r)
     {
         (void)snprintf(r->out, r->outn, "only %s may open %s; %s is logged in", SX_SERVICES_ADMIN,
                        MENU[row].label, login_user_name());
+        return -1;
+    }
+    if (MENU[row].open == NULL)
+    {
+        (void)snprintf(r->out, r->outn, "%s is a heading of the start menu, not a program",
+                       MENU[row].label);
         return -1;
     }
     MENU[row].open(wm, next_number);
@@ -4385,12 +4526,22 @@ static void mouse_down(SxWm *wm, int x, int y, int clicks, int *next_number)
         const SxWindow *win = sx_wm_find(wm, hit.window_id);
         if (hit.item >= 0 && win != NULL && win->kind == SX_CONTENT_TERMINAL)
         {
-            (void)terminal_set_emulation(wm, (Terminal *)win->content, (size_t)hit.item);
+            if ((size_t)hit.item == EMULATION_COUNT)
+            {
+                (void)console_login_start((Terminal *)win->content);
+            }
+            else
+            {
+                (void)terminal_set_emulation(wm, (Terminal *)win->content, (size_t)hit.item);
+            }
         }
     }
     else if (hit.kind == SX_HIT_MENU_ITEM && hit.item >= 0 && (size_t)hit.item < s_menu_count)
     {
-        MENU[s_menu_rows[hit.item]].open(wm, next_number);
+        if (MENU[s_menu_rows[hit.item]].open != NULL) /* NULL: a heading */
+        {
+            MENU[s_menu_rows[hit.item]].open(wm, next_number);
+        }
     }
     else if (hit.kind == SX_HIT_CLOSE)
     {
@@ -5001,7 +5152,8 @@ int main(int argc, char *argv[])
                             .window_list = host_window_list,
                             .window_place = host_window_place,
                             .window_act = host_window_act,
-                            .terminal_emulation = host_terminal_emulation};
+                            .terminal_emulation = host_terminal_emulation,
+                            .console_login = host_console_login};
     s_ren = ren;
     sx_mcp_set_host(s_mcp, &host);
     if (s_mcp == NULL)
@@ -5092,7 +5244,7 @@ int main(int argc, char *argv[])
                            MENU[row].label, SX_SERVICES_ADMIN, MENU[row].label, login_user_name());
             notice_show(text);
         }
-        else if (row < MENU_COUNT)
+        else if (row < MENU_COUNT && MENU[row].open != NULL)
         {
             MENU[row].open(&wm, &next_number);
         }

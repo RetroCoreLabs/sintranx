@@ -81,6 +81,9 @@ typedef struct
      * "TERM <n>: <emulation>, terminal type <type>", or why it was refused. */
     int (*terminal_emulation)(void *ctx, int number, const char *emulation, char *out,
                               size_t outn);
+    /* console_login: "Log in on console" in the console window's Terminal menu, for terminal
+     * window number; out gets what happened, or why it was refused. */
+    int (*console_login)(void *ctx, int number, char *out, size_t outn);
 } SxMcpHost;
 
 /**
@@ -149,6 +152,16 @@ int sx_mcp_add_terminal(SxMcp *m, int number, SxConsole *con, SxSession *session
  * @param number The terminal's number.
  */
 void sx_mcp_hide_terminal(SxMcp *m, int number);
+
+/**
+ * @brief Give a terminal its SINTRAN session for the run tool later, or take it away (NULL): the
+ *        console window gets one at each log-in on terminal 1 and loses it at the log-out. Taking
+ *        it away waits until no tool call uses the terminal, so the session may be freed after.
+ * @param m       The server; NULL does nothing.
+ * @param number  The terminal's number.
+ * @param session The session, or NULL.
+ */
+void sx_mcp_set_session(SxMcp *m, int number, SxSession *session);
 
 /**
  * @brief Take a terminal away from the tools. Returns when no tool call uses its console any

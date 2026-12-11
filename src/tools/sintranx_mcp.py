@@ -14,6 +14,7 @@
 #     print(sx.screen(1))
 
 import json
+import time
 import urllib.request
 
 PORT = 5800
@@ -163,6 +164,33 @@ class Sintranx:
         """Run a start menu row by its label ("File browser", "Task manager", ...), with the
         start menu's rules: rows for SYSTEM only are refused for other users."""
         return self.call("menu_open", row=row)
+
+    def console_login(self, terminal):
+        """"Log in on console" in the console window's Terminal menu: the window becomes terminal 1,
+        silent until ESCAPE, then SINTRAN's log-in."""
+        return self.call("console_login", terminal=terminal)
+
+    def console_log_in(self, user, password="", timeout_s=30):
+        """Open the Console window (start menu, System tools), choose "Log in on console", press
+        ESCAPE and log user in on terminal 1, as a person at the console does. Returns the window's
+        terminal number once the @ prompt has come. Raises SintranxError when it does not come."""
+        self.menu_open("Console")
+        term = max(self.terminals())
+        self.console_login(term)
+        mark, _ = self.output(term, 1 << 62)
+        self.send(term, "", ["ESCAPE"])
+        steps = [(b"ENTER ", user + "\r"), (b"PASSWORD: ", password + "\r"), (b"@", None)]
+        end = time.monotonic() + timeout_s
+        for want, typed in steps:
+            while want not in self.output(term, mark)[1]:
+                if time.monotonic() > end:
+                    raise SintranxError(f"console log-in of {user}: no {want!r} in "
+                                        f"{self.output(term, mark)[1]!r}")
+                time.sleep(0.02)
+            mark, _ = self.output(term, 1 << 62)
+            if typed is not None:
+                self.send(term, typed)
+        return term
 
     def windows(self):
         """The desktop's windows, one a line: id, then the title; the window in front last."""

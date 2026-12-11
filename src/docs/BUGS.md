@@ -542,7 +542,9 @@ pass. What still differs, each a separate cause:
    boot and shown by the window on terminal 1 (start menu row Console) (`services/initial_commands.c` sx_initial_commands_boot_text;
    unit tests services initial_boot_text, initial_commands_console; mcp_app console_window). What is not
    measured (the banner, terminal 1 with nobody logged in, the text of a line sintranx does not carry out) is
-   PLAN D15.
+   PLAN D15. 2026-12-11: terminal 1 with nobody logged in is measured and built (PLAN D16): the Console window
+   (start menu, System tools) is the log of terminal 1 until "Log in on console", then silent until ESCAPE
+   and SINTRAN's log-in; terminal windows no longer take terminal 1. The boot header is still missing (D15).
 2. **Commands not carried out**: for RT/SYSTEM, who pass the class: LIST-RT-PROGRAMS, LIST-RT-ACCOUNT,
    LIST-INITIAL-COMMANDS, GET-ERROR-DEVICE, LIST-SERVERS print `not in sintranx yet`. (RT XYZ and
    LIST-RT-DESCRIPTION XYZ now give lane 2's `ILLEGAL PARAMETER`, ndmonlib 3af8dc9, and no longer differ.)

@@ -185,6 +185,29 @@ void sx_mcp_remove_terminal(SxMcp *m, int number)
     SDL_UnlockMutex(m->lock);
 }
 
+void sx_mcp_set_session(SxMcp *m, int number, SxSession *session)
+{
+    if (m == NULL)
+    {
+        return;
+    }
+    SDL_LockMutex(m->lock);
+    for (int i = 0; i < MAX_TERMINALS; i++)
+    {
+        if (m->terms[i].number == number)
+        {
+            /* Taken away: no tool call may still hold the old one when this returns. */
+            while (session == NULL && m->terms[i].refs > 0)
+            {
+                SDL_WaitCondition(m->released, m->lock);
+            }
+            m->terms[i].session = session;
+            break;
+        }
+    }
+    SDL_UnlockMutex(m->lock);
+}
+
 /* ---- the screen as text ---- */
 
 #define SCREEN_BYTES SX_CONSOLE_TEXT_MAX
@@ -257,6 +280,12 @@ static const ToolInfo TOOLS[] = {
      "which one the window has.",
      "{\"type\":\"object\",\"properties\":{\"terminal\":{\"type\":\"integer\"},"
      "\"emulation\":{\"type\":\"string\",\"enum\":[\"TDV 2200\",\"VT100\"]}},"
+     "\"required\":[\"terminal\"]}"},
+    {"console_login",
+     "Choose \"Log in on console\" in the console window's Terminal menu: the window (the start "
+     "menu row Console, a scrolling log of terminal 1 until then) becomes SINTRAN's terminal 1, "
+     "silent until ESCAPE, then the log-in: ENTER, the user name, the password.",
+     "{\"type\":\"object\",\"properties\":{\"terminal\":{\"type\":\"integer\"}},"
      "\"required\":[\"terminal\"]}"},
     {"run",
      "Type a command line at a terminal's @ prompt and wait until the shell has finished it. "
@@ -906,6 +935,22 @@ static cJSON *tool_desktop(SxMcp *m, const char *n, const cJSON *args)
                                                sizeof answer);
         return text_result(answer, rc != 0);
     }
+    if (strcmp(n, "console_login") == 0)
+    {
+        const cJSON *tn = cJSON_GetObjectItemCaseSensitive(args, "terminal");
+        char answer[128];
+        if (host.console_login == NULL)
+        {
+            return text_result("console_login is not available", true);
+        }
+        if (!cJSON_IsNumber(tn))
+        {
+            return text_result("console_login: terminal is missing", true);
+        }
+        (void)snprintf(answer, sizeof answer, "no terminal %d", tn->valueint);
+        const int rc = host.console_login(host.ctx, tn->valueint, answer, sizeof answer);
+        return text_result(answer, rc != 0);
+    }
     if (host.quit == NULL || host.quit(host.ctx) != 0)
     {
         return text_result("quit is not available", true);
@@ -1193,7 +1238,8 @@ static cJSON *call_tool(SxMcp *m, const cJSON *params)
         res = tool_tasks(m);
     }
     else if (strcmp(n, "terminal_open") == 0 || strcmp(n, "terminal_close") == 0 ||
-             strcmp(n, "terminal_emulation") == 0 || strcmp(n, "quit") == 0)
+             strcmp(n, "terminal_emulation") == 0 || strcmp(n, "console_login") == 0 ||
+             strcmp(n, "quit") == 0)
     {
         res = tool_desktop(m, n, args);
     }
