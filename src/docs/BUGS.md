@@ -37,6 +37,12 @@ driver (no symbols). No sintranx or ndmonlib frame is on it. The unit tests, whi
 under the sanitizers, open no window and report no leak. Open: whether SDL or the driver
 should free it; to be checked on a machine with another OpenGL driver.
 
+2026-12-11: the same sanitizer build (build-san, at 06b1bc4) run 3 s with `SDL_VIDEO_DRIVER=dummy
+SDL_RENDER_DRIVER=software` (`--exit-after 3000`) ended with code 0 and LeakSanitizer reported nothing: with
+no OpenGL renderer there is no leak, which fits the stack above. With `SDL_VIDEO_DRIVER=offscreen
+SDL_RENDER_DRIVER=opengles2` the app printed nothing and did not end within 120 s (killed); why was not
+looked into. Still open: SDL or the driver.
+
 ## S6 - A terminal read that waits for a key would hold the kernel thread - FIXED 2026-12-02
 
 Found 2026-12-01 while wiring the run libraries (not built yet). ndmonlib answers a terminal

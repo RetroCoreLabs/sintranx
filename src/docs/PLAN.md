@@ -84,6 +84,8 @@ Needs: nothing.
   Lane: every lane. from: memory "CI after every push", "CI is Release -O3 -Werror".
 - [ ] **A3** S5: the sanitizer build of the app reports 112 bytes leaked inside the OpenGL driver; find
   whether SDL or the driver owns them. Repo: sintranx. Needs: -. Lane: SX. from: BUGS S5.
+  Done 2026-12-11: with the software renderer the sanitizer app reports no leak (BUGS S5), so it is on the
+  OpenGL path. Left: SDL or the driver (another OpenGL driver, or SDL's GL renderer read).
 - [ ] **A4** S16 and S30: a run ended with signal 9 (cause not known) and memcheck_unit_logout failed once in
   a parallel ctest run; a run that shows the cause. Repo: sintranx. Needs: -. Lane: SX. from: BUGS S16, S30.
 - [ ] **A5** ndmonlib M49: test_file_table left its folder behind. Repo: ndmonlib. Needs: -. Lane: CI.
@@ -1046,12 +1048,13 @@ flowchart TD
     subgraph phaseA["Phase A"]
         tA1["[X] A1 Fix the Release -O3 -Werror"]:::done
         tA2["[ ] A2 After each push in any lane, check the"]:::open
-        tA3["[ ] A3 S5 the sanitizer build of the app"]:::open
+        tA3["[_] A3 S5 the sanitizer build of the app"]:::started
         tA4["[ ] A4 S16 and S30 a run ended with signal 9"]:::open
         tA5["[ ] A5 ndmonlib M49 testfiletable left its"]:::open
         tA6["[ ] A6 No lane-2 comparison in GitHub CI while"]:::open
     end
     classDef done fill:#d4edda,stroke:#1e7e34,color:#0b3d17
+    classDef started fill:#fff3cd,stroke:#b8860b,color:#5c4400
     classDef open fill:#f8f9fa,stroke:#6c757d,color:#212529
 ```
 
