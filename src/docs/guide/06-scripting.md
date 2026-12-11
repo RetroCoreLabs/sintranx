@@ -11,7 +11,7 @@ The tools, by group:
 | Group | Tools |
 |---|---|
 | Consoles | `terminal_list`, `terminal_open`, `terminal_close`, `terminal_readscreen`, `terminal_send`, `terminal_waitfor`, `terminal_settle` (waits until the screen has had no change for a quiet time), `terminal_output`, `run` |
-| Desktop | `menu_open`, `window_list`, `screenshot`, `tasks_list`, `quit` |
+| Desktop | `menu_open`, `menu_show` (opens the start menu and lists its rows with their click points), `window_list`, `windows`, `window_place`, `window_raise`, `window_close`, `window_type`, `window_click`, `window_scroll`, `window_drag` (press, move, release in desktop pixels: a border drag sizes a window, a title bar drag moves it), `window_read`, `screenshot`, `tasks_list`, `quit` |
 | Sessions | `session_list`, `login`, `lock`, `logout`, `shutdown` |
 | Services | `service_list`, `service_start`, `service_stop`, `service_set_mode`, `service_depends` |
 | SINTRAN help | `help_search` (a query: names, short forms, words of the descriptions; one line a command with its mark), `help_show` (a command's description; a short form is taken, an unknown or ambiguous name is an error) |

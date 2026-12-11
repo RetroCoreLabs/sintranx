@@ -49,6 +49,7 @@
 #include "kernel.h"
 #include "keyboard_setting.h"
 #include "keys_tool.h"
+#include "control_panel.h"
 #include "help_tool.h"
 #include "logout.h"
 #include "mcp.h"
@@ -197,6 +198,7 @@ static RtLanguage s_language = SX_KEYBOARD_DEFAULT;
 static SxKeyboardUser s_user_keys;
 static SDL_AtomicInt s_keys_changed;
 static SxKeysHost s_keys_host;
+static SxControlPanelHost s_panel_host; /* the Control Panel opens start menu rows */
 
 /* The log-in sessions (session/session.h), and the one the desktop shows; 0: none. */
 static SxLogins *s_logins;
@@ -3269,6 +3271,87 @@ static void click_at(SxWm *wm, int *next_number, int x, int y, int clicks, Uint8
     }
 }
 
+static bool menu_row_is_heading(size_t row);
+
+/* UI thread: window_drag (act "drag": press the left button at r->place[0], [1], move to [2],
+ * [3] in steps of at most 8 pixels, release; desktop pixels, the same events a mouse gives) and
+ * menu_show (act "menu": a click on the start button when the start menu is closed, then its
+ * rows with their click points). */
+static int desktop_mouse_from_mcp(SxWm *wm, int *next_number, const UiRequest *r, bool page)
+{
+    if (page)
+    {
+        (void)snprintf(r->out, r->outn, "the %s page covers the desktop", s_page.heading);
+        return -1;
+    }
+    if (SDL_strcmp(r->user, "menu") == 0)
+    {
+        if (s_login == 0 || wm->locked)
+        {
+            (void)snprintf(r->out, r->outn, "menu_show: the desktop has no start menu now "
+                           "(nobody logged in, or locked)");
+            return -1;
+        }
+        if (!wm->menu_open)
+        {
+            const SxRect b = sx_wm_new_button_rect(wm);
+            click_at(wm, next_number, b.x + (b.w / 2), b.y + (b.h / 2), 1, SDL_BUTTON_LEFT);
+        }
+        size_t used = 0;
+        r->out[0] = '\0';
+        for (size_t i = 0; i < wm->menu_count && used < r->outn; i++)
+        {
+            const SxRect it = sx_wm_menu_item_rect(wm, i);
+            const int n = snprintf(r->out + used, r->outn - used, "%d,%d \"%s\"%s\n",
+                                   it.x + (it.w / 2), it.y + (it.h / 2), wm->menu_items[i],
+                                   menu_row_is_heading(i) ? " heading" : "");
+            used += (n > 0) ? (size_t)n : 0u;
+        }
+        return wm->menu_open ? 0 : -1;
+    }
+    const int x0 = r->place[0];
+    const int y0 = r->place[1];
+    const int x1 = r->place[2];
+    const int y1 = r->place[3];
+    SDL_Event ev;
+    SDL_zero(ev);
+    ev.type = SDL_EVENT_MOUSE_MOTION;
+    ev.motion.x = (float)x0;
+    ev.motion.y = (float)y0;
+    handle_event(&ev, wm, next_number);
+    SDL_zero(ev);
+    ev.type = SDL_EVENT_MOUSE_BUTTON_DOWN;
+    ev.button.button = SDL_BUTTON_LEFT;
+    ev.button.down = true;
+    ev.button.clicks = 1;
+    ev.button.x = (float)x0;
+    ev.button.y = (float)y0;
+    handle_event(&ev, wm, next_number);
+    const int dx = x1 - x0;
+    const int dy = y1 - y0;
+    const int far = SDL_max(SDL_abs(dx), SDL_abs(dy));
+    const int steps = SDL_max(1, (far + 7) / 8);
+    for (int s = 1; s <= steps; s++)
+    {
+        SDL_zero(ev);
+        ev.type = SDL_EVENT_MOUSE_MOTION;
+        ev.motion.state = SDL_BUTTON_LMASK;
+        ev.motion.x = (float)(x0 + ((dx * s) / steps));
+        ev.motion.y = (float)(y0 + ((dy * s) / steps));
+        handle_event(&ev, wm, next_number);
+    }
+    SDL_zero(ev);
+    ev.type = SDL_EVENT_MOUSE_BUTTON_UP;
+    ev.button.button = SDL_BUTTON_LEFT;
+    ev.button.down = false;
+    ev.button.clicks = 1;
+    ev.button.x = (float)x1;
+    ev.button.y = (float)y1;
+    handle_event(&ev, wm, next_number);
+    (void)snprintf(r->out, r->outn, "dragged %d,%d to %d,%d", x0, y0, x1, y1);
+    return 0;
+}
+
 /* UI thread: the window tools (SxMcpHost.window_act). r->user is the action, r->name the
  * window (id or title; "page" the log-in or change-password page). */
 static int window_act_from_mcp(SxWm *wm, int *next_number, const UiRequest *r)
@@ -3279,6 +3362,10 @@ static int window_act_from_mcp(SxWm *wm, int *next_number, const UiRequest *r)
         return windows_from_mcp(wm, r);
     }
     const bool page = page_is_shown();
+    if (SDL_strcmp(act, "drag") == 0 || SDL_strcmp(act, "menu") == 0)
+    {
+        return desktop_mouse_from_mcp(wm, next_number, r, page);
+    }
     if (SDL_strcmp(act, "type") == 0 && (r->name == NULL || r->name[0] == '\0'))
     {
         return window_type(wm, next_number, r); /* the window that has the keyboard */
@@ -4285,6 +4372,7 @@ static bool subsystems_up(void)
         }
         sx_subsystems_set_procs(s_subsystems, s_procs);
     }
+    s_panel_host = (SxControlPanelHost){.open_row = host_menu_open, .ctx = NULL};
     s_keys_host = (SxKeysHost){.runner = s_runner,
                                .system_language = &s_language,
                                .changed = user_keys_changed,
@@ -4300,6 +4388,7 @@ static bool subsystems_up(void)
            sx_native_add(s_subsystems, sx_services_tool_program(), &s_svc_host) == 0 &&
            sx_native_add(s_subsystems, sx_users_tool_program(), s_runner) == 0 &&
            sx_native_add(s_subsystems, sx_help_tool_program(), NULL) == 0 &&
+           sx_native_add(s_subsystems, sx_control_panel_program(), &s_panel_host) == 0 &&
            sx_native_add(s_subsystems, sx_vm_tool_program(), s_runner) == 0 &&
            sx_native_add(s_subsystems, sx_keys_tool_program(), &s_keys_host) == 0 &&
            sx_native_add(s_subsystems, sx_key_list_program(), &s_keys_host) == 0;
@@ -4417,6 +4506,15 @@ static void menu_key_list(SxWm *wm, int *next_number)
 }
 
 /* SINTRAN help, any user's window: the commands and their descriptions (help_tool.h). */
+/* Control Panel, any user's window with an area a button (control_panel.h); the areas for
+ * SYSTEM only are refused there by the start menu's own rule (menu_open_from_mcp). */
+static void menu_control_panel(SxWm *wm, int *next_number)
+{
+    (void)wm;
+    (void)next_number;
+    (void)start_native(sx_control_panel_program(), "");
+}
+
 static void menu_sintran_help(SxWm *wm, int *next_number)
 {
     (void)next_number;
@@ -4478,6 +4576,7 @@ static const MenuEntry MENU[] = {
     {"Window demo", menu_window_demo, false, false},
     {"Drawing demo", menu_drawing_demo, false, false},
     {"Task manager", menu_task_manager, false, false},
+    {"Control Panel", menu_control_panel, false, false},
     {"Services", menu_services, false, true},
     {"Users", menu_users, false, true},
     {"Virtual machines", menu_virtual_machines, false, true},
@@ -4497,6 +4596,12 @@ _Static_assert(MENU_COUNT <= SX_WM_MENU_MAX, "the start menu holds SX_WM_MENU_MA
 /* The menu's shown rows: which MENU entry each is. */
 static size_t s_menu_rows[MENU_COUNT];
 static size_t s_menu_count;
+
+/* A shown start menu row that is a heading (no program to open). */
+static bool menu_row_is_heading(size_t row)
+{
+    return row < s_menu_count && MENU[s_menu_rows[row]].open == NULL;
+}
 
 /* The start menu for the desktop's user: rows for SYSTEM only are left out for the others. */
 static void menu_up(SxWm *wm)

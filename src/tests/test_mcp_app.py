@@ -9,7 +9,6 @@
 # answer, then types at terminal 1 and reads what the shell answers. The program is this
 # test's own child and is ended by its handle at the end.
 
-import atexit
 import hashlib
 import ctypes
 import json
@@ -66,11 +65,36 @@ def refused(call, *args):
         return str(e)
 
 
+# The remover: a small Python process in a session of its own, so a SIGKILL of this test (ctest's
+# TIMEOUT) does not reach it. It reads folder names, one a line, from a pipe this test holds open;
+# when the pipe ends - this test ended in any way - it removes them all, and once more two seconds
+# later for files a sintranx still running wrote after the first pass.
+REMOVER = """
+import shutil, sys, time
+names = [line.rstrip("\\n") for line in sys.stdin]
+for _ in range(2):
+    for name in names:
+        shutil.rmtree(name, True)
+    time.sleep(2)
+"""
+_remover = None
+
+
+def remove_at_end(path):
+    """path is removed when this test ends, also when it is killed."""
+    global _remover
+    if _remover is None:
+        _remover = subprocess.Popen([sys.executable, "-c", REMOVER], stdin=subprocess.PIPE,
+                                    text=True, start_new_session=True)
+    _remover.stdin.write(path + "\n")
+    _remover.stdin.flush()
+
+
 def make_root():
     root = tempfile.mkdtemp(prefix="sxmcp")
-    atexit.register(shutil.rmtree, root, True)
+    remove_at_end(root)
     # ndmonlib puts a faulted program's dump beside the root (<root>-DUMPS, ndmonlib 590a44b)
-    atexit.register(shutil.rmtree, root + "-DUMPS", True)
+    remove_at_end(root + "-DUMPS")
     with open(os.path.join(root, "USERS.JSON"), "w", encoding="ascii") as f:
         json.dump({"users": [{"name": "SYSTEM", "directory_index": 0, "user_index": 0},
                              {"name": "GUEST", "directory_index": 0, "user_index": 9}]}, f)
@@ -871,7 +895,7 @@ def admin_rows_refused():
     box and a log line naming the row, and the tool does not start."""
     bad = []
     folder = tempfile.mkdtemp(prefix="sxadm")
-    atexit.register(shutil.rmtree, folder, True)
+    remove_at_end(folder)
     services_lines = None
     for row in ("Users", "Services"):
         log = os.path.join(folder, row + ".log")
@@ -1230,9 +1254,297 @@ def task_manager():
     return len(bad)
 
 
+def roots_removed_when_killed():
+    """A root made by make_root is removed also when this test is killed (ctest's TIMEOUT ends a
+    test with SIGKILL, so atexit never runs; 38 roots were found left in /tmp on 2026-12-11).
+    A child copy of this script makes a root, says its path, and is killed with SIGKILL."""
+    child = subprocess.Popen([sys.executable, os.path.abspath(__file__), sys.argv[1], sys.argv[2],
+                              "make-root"], stdout=subprocess.PIPE, text=True)
+    root = child.stdout.readline().strip()
+    child.kill()
+    child.wait()
+    end = time.monotonic() + 10
+    while root and os.path.exists(root) and time.monotonic() < end:
+        time.sleep(0.05)
+    left = (not root) or os.path.exists(root)
+    if left:
+        print(f"roots_removed_when_killed: {root!r} left after SIGKILL")
+        if root:
+            shutil.rmtree(root, True)
+    return 1 if left else 0
+
+
+def shot_size(sx, window, folder):
+    """A window's drawn size, WIDTHxHEIGHT as the screenshot tool says it."""
+    said = sx.screenshot(os.path.join(folder, "w.png"), window)
+    m = re.search(r"(\d+)x(\d+)", said)
+    return (int(m.group(1)), int(m.group(2))) if m else None
+
+
+def drag_and_menu():
+    """PLAN O2, O3: window_drag sizes a terminal by its right-bottom border as a mouse does (the
+    80x25 screen scales with it), and moves a window by its title bar; menu_show opens the start
+    menu and gives its rows, and a click on a row's point opens it."""
+    bad = []
+
+    def check(ok, what):
+        if not ok:
+            bad.append(what)
+
+    root = make_root()
+    folder = tempfile.mkdtemp(prefix="sxdrag")
+    remove_at_end(folder)
+    proc, sx = start(root, "--user", "SYSTEM")
+    try:
+        title = None
+        end = time.monotonic() + 20
+        while title is None and time.monotonic() < end:
+            title = next((r.split(" ", 3)[3] for r in sx.call("windows").split("\n")
+                          if " terminal " in r), None)
+            time.sleep(0.05)
+        check(title is not None, "no terminal window:\n" + sx.call("windows"))
+        if title is not None:
+            got = sx.place(title, 20, 20, 500, 330)
+            x, y, w, h = (int(v) for v in re.findall(r"-?\d+", got)[-4:])
+            before = shot_size(sx, title, folder)
+            # The bottom right corner, one pixel inside the frame, pulled 300 right and 150 down.
+            sx.call("window_drag", x=x + w - 2, y=y + h - 2, to_x=x + w - 2 + 300,
+                    to_y=y + h - 2 + 150)
+            after = shot_size(sx, title, folder)
+            check(before is not None and after is not None and after[0] > before[0] + 100
+                  and after[1] > before[1] + 50, f"border drag: {before} -> {after}")
+            # The screen still shows its 25 rows.
+            shown = sx.read_window(title)
+            check(len(shown.split("\n")) in (25, 26), f"rows after the drag: {shown!r}")
+            # The title bar moves it: the size stays.
+            sx.call("window_drag", x=x + 60, y=y + 8, to_x=x + 160, to_y=y + 58)
+            check(shot_size(sx, title, folder) == after, "a title bar drag changed the size")
+        rows = sx.call("menu_show").rstrip("\n").split("\n")
+        tm = next((r for r in rows if '"Task manager"' in r), None)
+        check(tm is not None and any('"Users"' in r for r in rows),
+              "menu_show rows:\n" + "\n".join(rows))
+        if tm is not None:
+            mx, my = (int(v) for v in tm.split(" ", 1)[0].split(","))
+            sx.call("window_drag", x=mx, y=my, to_x=mx, to_y=my)  # a press and release: a click
+            check(wait_window(sx, "Task manager"), "the Task manager row did not open it")
+        sx.quit()
+        check(ends(proc) == 0, f"exit code {proc.returncode}")
+    finally:
+        proc.kill()
+        proc.wait()
+    for what in bad:
+        print("drag_and_menu: " + what)
+    return len(bad)
+
+
+CONTROL_PANEL_AREAS = (("Directories & images", None), ("Network", None), ("Users", "Users"),
+                       ("Services", "Services"), ("Terminals", None), ("Printers", None),
+                       ("Desktop", None), ("Time & date", None), ("Keyboard", "Keyboard keys"),
+                       ("Sound", None))
+
+
+def control_panel():
+    """PLAN J1: the Control Panel's buttons, each clicked as a person does. SYSTEM: Users,
+    Services and Keyboard open their tools; the others say "not built yet". GUEST: Users and
+    Services are refused by name, Keyboard opens."""
+    bad = []
+
+    def check(ok, what):
+        if not ok:
+            bad.append(what)
+
+    for user in ("SYSTEM", "GUEST"):
+        proc, sx = start(make_root(), "--user", user)
+        try:
+            sx.menu_open("Control Panel")
+            check(wait_window(sx, "Control Panel"), f"{user}: no Control Panel window")
+            # PLAN O4: a new part is in the task list by itself.
+            check("Control Panel" in sx.tasks(), f"{user}: not in the task list:\n{sx.tasks()}")
+            for label, tool in CONTROL_PANEL_AREAS:
+                check(click_element(sx, "Control Panel", "button", label),
+                      f"{user}: no button {label!r}:\n{sx.read_window('Control Panel')}")
+                if tool is None:
+                    said = label + ": not built yet."
+                elif user == "GUEST" and tool in ("Users", "Services"):
+                    said = label + ": refused: only SYSTEM may open"
+                else:
+                    said = label + ": opened."
+                check(wait_read(sx, "Control Panel", said) is not None,
+                      f"{user}: {label} did not say {said!r}:\n{sx.read_window('Control Panel')}")
+                if tool is not None and said.endswith("opened."):
+                    check(wait_window(sx, tool), f"{user}: {label} opened no {tool} window")
+                    sx.close_window(tool)
+                    check(wait_window(sx, tool, there=False), f"{user}: {tool} not closed")
+                if tool is not None and not said.endswith("opened."):
+                    check(not wait_window(sx, tool, seconds=1), f"{user}: {tool} opened anyway")
+            sx.quit()
+            check(ends(proc) == 0, f"{user}: exit code {proc.returncode}")
+        finally:
+            proc.kill()
+            proc.wait()
+    for what in bad:
+        print("control_panel: " + what)
+    return len(bad)
+
+
+def question_title(sx, part):
+    """The title of a shown window holding part (a question box), or None."""
+    return next((t for _, _, _, t in sx.window_rows() if part in t), None)
+
+
+def wait_question_box(sx, part, seconds=10):
+    end = time.monotonic() + seconds
+    while time.monotonic() < end:
+        title = question_title(sx, part)
+        if title is not None:
+            return title
+        time.sleep(0.02)
+    return None
+
+
+def question_boxes():
+    """PLAN O11: the Users tool's and the Services tool's question boxes, clicked as a person
+    does. Users: Delete GUEST asks; Cancel keeps GUEST, Delete deletes it. Services: a stop of
+    a running service another one depends on asks; Cancel keeps both running, Stop stops both."""
+    bad = []
+
+    def check(ok, what):
+        if not ok:
+            bad.append(what)
+
+    proc, sx = start(make_root(), "--user", "SYSTEM")
+    try:
+        sx.menu_open("Users")
+        check(wait_window(sx, "Users"), "no Users window")
+        for answer in ("Cancel", "Delete"):
+            text = sx.read_window("Users")
+            field = next((l for l in text.split("\n") if l.startswith("field ")), None)
+            check(field is not None, "Users: no name field:\n" + text)
+            if field is None:
+                break
+            fx, fy, fw, fh = (int(v) for v in field.split(" ")[1].split(","))
+            sx.click("Users", fx + 4, fy + fh // 2)
+            if "| GUEST" not in text:  # after Cancel the field still holds the name
+                sx.type_into("Users", "GUEST")
+            check(click_element(sx, "Users", "button", "Delete"), "Users: no Delete button")
+            title = wait_question_box(sx, "Delete a user")
+            check(title is not None, f"Users: no question box:\n{sx.window_rows()}")
+            if title is None:
+                break
+            box = sx.read_window(title)
+            check("GUEST" in box, "Users: the question does not name GUEST:\n" + box)
+            check(click_element(sx, title, "button", answer), f"Users: no {answer} in the box")
+            check(wait_question_box(sx, "Delete a user", 0) is None or
+                  wait_window(sx, title, there=False), "Users: the box stayed")
+            said = "User GUEST: not deleted." if answer == "Cancel" else None
+            if said:
+                check(wait_read(sx, "Users", said) is not None,
+                      "Users: Cancel did not say so:\n" + sx.read_window("Users"))
+            end = time.monotonic() + 10
+            while True:
+                rows = sx.read_window("Users")
+                listed = any(l.startswith("    GUEST") for l in rows.split("\n"))
+                if listed == (answer == "Cancel") or time.monotonic() > end:
+                    break
+                time.sleep(0.05)
+            check(listed == (answer == "Cancel"), f"Users: after {answer}:\n{rows}")
+        sx.close_window("Users")
+        # Services: SSH depends on FASERV; both started; FASERV's stop asks.
+        sx.call("service_depends", name="SSH", after="FASERV")
+        import socket
+        with socket.socket() as s:
+            s.bind(("127.0.0.1", 0))
+            free = s.getsockname()[1]
+        sx.call("service_set_settings", name="SSH", settings=f"port={free} address=127.0.0.1")
+        sx.call("service_set_settings", name="FASERV", settings="token=90BB conversation=42")
+        for name in ("FASERV", "SSH"):
+            sx.call("service_start", name=name)
+        states = sx.call("service_list")
+        running = all(re.search(rf"^{n}\s+running", states, re.M) for n in ("FASERV", "SSH"))
+        check(running, "Services: FASERV and SSH not both running:\n" + states)
+        sx.menu_open("Services")
+        check(wait_window(sx, "Services"), "no Services window")
+        for answer in ("Cancel", "Stop"):
+            text = sx.read_window("Services")
+            lines = text.split("\n")
+            lst = element(text, "list", "")
+            at = next((i for i, l in enumerate(lines) if l.startswith("list ")), None)
+            row = next((i for i, l in enumerate(lines[at + 1:] if at is not None else [])
+                        if l.lstrip(" >").startswith("FASERV")), None)
+            check(row is not None and lst is not None, "Services: no FASERV row:\n" + text)
+            if row is None or lst is None:
+                break
+            # A list row is one text row high (the tools' 22 pixels), from the list's top.
+            sx.click("Services", lst[0] + 20, lst[1] + row * 22 + 11)
+            check(click_element(sx, "Services", "button", "Stop"), "Services: no Stop button")
+            title = wait_question_box(sx, "Stop a service")
+            check(title is not None, "Services: no question box:\n" + sx.read_window("Services"))
+            if title is None:
+                break
+            box = sx.read_window(title)
+            check("SSH" in box, "Services: the question does not name SSH:\n" + box)
+            check(click_element(sx, title, "button", answer), f"Services: no {answer} in the box")
+            check(wait_window(sx, title, there=False), "Services: the box stayed")
+            end = time.monotonic() + 10
+            want = "running" if answer == "Cancel" else "stopped"
+            while time.monotonic() < end and not re.search(
+                    rf"^FASERV\s+{want}", sx.call("service_list"), re.M):
+                time.sleep(0.05)
+            states = sx.call("service_list")
+            check(re.search(rf"^FASERV\s+{want}", states, re.M) and
+                  re.search(rf"^SSH\s+{want}", states, re.M), f"Services after {answer}:\n{states}")
+        sx.quit()
+        check(ends(proc) == 0, f"exit code {proc.returncode}")
+    finally:
+        proc.kill()
+        proc.wait()
+    for what in bad:
+        print("question_boxes: " + what)
+    return len(bad)
+
+
+def parts_in_task_list():
+    """PLAN O4: every part a start menu row starts adds a row of its own to the task list. Rows
+    that start nothing that runs (a heading, Console, Change password, Lock, Logout, Shutdown)
+    are left out; the Task manager is the desktop's own window and shows the list itself."""
+    bad = []
+    skip = {"Console", "Change password", "Lock", "Logout", "Shutdown", "Task manager"}
+    proc, sx = start(make_root(), "--user", "SYSTEM")
+    try:
+        rows = [re.match(r'^\S+ "(.*)"( heading)?$', r) for r in
+                sx.call("menu_show").rstrip("\n").split("\n")]
+        labels = [m.group(1) for m in rows if m and not m.group(2) and m.group(1) not in skip]
+        if len(labels) < 10:
+            bad.append(f"menu_show gave {labels}")
+        for label in labels:
+            before = sx.tasks().split("\n")
+            sx.menu_open(label)
+            end = time.monotonic() + 10
+            after = before
+            while len(after) <= len(before) and time.monotonic() < end:
+                time.sleep(0.05)
+                after = sx.tasks().split("\n")
+            if len(after) <= len(before):
+                bad.append(f"{label}: no new row in the task list:\n" + "\n".join(after))
+        sx.quit()
+        if ends(proc) != 0:
+            bad.append(f"exit code {proc.returncode}")
+    finally:
+        proc.kill()
+        proc.wait()
+    for what in bad:
+        print("parts_in_task_list: " + what)
+    return len(bad)
+
+
 def ui_tests():
     """The desktop's own tests (ctest entry ui_app), apart from mcp_app's time limit."""
-    failures = tool_menus()
+    failures = roots_removed_when_killed()
+    failures += parts_in_task_list()
+    failures += question_boxes()
+    failures += control_panel()
+    failures += drag_and_menu()
+    failures += tool_menus()
     failures += task_manager()
     print("ui_app: " + ("passed" if failures == 0 else f"{failures} failed"))
     return failures
@@ -1374,4 +1686,25 @@ if __name__ == "__main__":
     # "ui": only the desktop's own tests (ui_tests), its own ctest entry (ui_app).
     if len(sys.argv) > 3 and sys.argv[3] == "ui":
         sys.exit(1 if ui_tests() else 0)
+    # "make-root": a root as make_root makes it, its path on stdout, then wait to be killed
+    # (roots_removed_when_killed).
+    if len(sys.argv) > 3 and sys.argv[3] == "make-root":
+        print(make_root(), flush=True)
+        time.sleep(60)
+        sys.exit(0)
+    # "drag": only drag_and_menu.
+    if len(sys.argv) > 3 and sys.argv[3] == "drag":
+        sys.exit(drag_and_menu())
+    # "questions": only question_boxes.
+    if len(sys.argv) > 3 and sys.argv[3] == "questions":
+        sys.exit(question_boxes())
+    # "parts": only parts_in_task_list.
+    if len(sys.argv) > 3 and sys.argv[3] == "parts":
+        sys.exit(parts_in_task_list())
+    # "panel": only control_panel.
+    if len(sys.argv) > 3 and sys.argv[3] == "panel":
+        sys.exit(control_panel())
+    # "roots": only roots_removed_when_killed.
+    if len(sys.argv) > 3 and sys.argv[3] == "roots":
+        sys.exit(roots_removed_when_killed())
     sys.exit(main())

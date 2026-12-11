@@ -450,6 +450,18 @@ static const ToolInfo TOOLS[] = {
      "{\"type\":\"object\",\"properties\":{\"window\":{\"type\":\"string\"},"
      "\"x\":{\"type\":\"integer\"},\"y\":{\"type\":\"integer\"},\"clicks\":{\"type\":\"integer\"},"
      "\"button\":{\"type\":\"integer\"}},\"required\":[\"window\",\"x\",\"y\"]}"},
+    {"window_drag",
+     "Drag with the mouse as a person does: press the left button at x, y, move to to_x, to_y "
+     "in small steps, release. Desktop pixels (window_list and windows give no frames; "
+     "window_place says one). A drag on a border sizes a window, on the title bar moves it.",
+     "{\"type\":\"object\",\"properties\":{\"x\":{\"type\":\"integer\"},"
+     "\"y\":{\"type\":\"integer\"},\"to_x\":{\"type\":\"integer\"},\"to_y\":{\"type\":\"integer\"}},"
+     "\"required\":[\"x\",\"y\",\"to_x\",\"to_y\"]}"},
+    {"menu_show",
+     "Open the start menu as a click on its button does (it stays open and drawn, for a "
+     "screenshot) and list its rows, one a line: the click point x,y in desktop pixels, the "
+     "label, and \"heading\" for a row that opens nothing. Only the rows the user may see.",
+     "{\"type\":\"object\",\"properties\":{}}"},
     {"window_scroll",
      "Turn the mouse wheel over x, y of a window's content: steps above 0 away from the user "
      "(towards the top of a list or text), below 0 towards the user.",
@@ -1095,7 +1107,29 @@ static cJSON *tool_window(SxMcp *m, const char *n, const cJSON *args)
     SDL_UnlockMutex(m->lock);
     static char text[65536]; /* tool calls run one at a time (call_lock) */
     (void)snprintf(text, sizeof text, "%s is not available", n);
-    const char *action = (strcmp(n, "windows") == 0) ? "list" : n + 7; /* after "window_" */
+    const char *action = (strcmp(n, "windows") == 0)     ? "list"
+                         : (strcmp(n, "menu_show") == 0) ? "menu"
+                                                         : n + 7; /* after "window_" */
+    if (strcmp(action, "drag") == 0)
+    {
+        /* drag: x, y, to_x, to_y, all needed (desktop pixels) */
+        static const char *const DRAG[4] = {"x", "y", "to_x", "to_y"};
+        int at[4] = {0, 0, 0, 0};
+        for (size_t i = 0; i < 4u; i++)
+        {
+            const cJSON *a = cJSON_GetObjectItemCaseSensitive(args, DRAG[i]);
+            if (!cJSON_IsNumber(a))
+            {
+                return text_result("window_drag: x, y, to_x and to_y are all needed", true);
+            }
+            at[i] = a->valueint;
+        }
+        const int rc = (host.window_act != NULL)
+                           ? host.window_act(host.ctx, action, "", "", NULL, 0, at, text,
+                                             sizeof text)
+                           : -1;
+        return text_result(text, rc != 0);
+    }
     const char *keys[64];
     size_t key_count = 0;
     const cJSON *list = cJSON_GetObjectItemCaseSensitive(args, "keys");
@@ -1263,7 +1297,8 @@ static cJSON *call_tool(SxMcp *m, const cJSON *params)
     else if (strcmp(n, "windows") == 0 || strcmp(n, "window_raise") == 0 ||
              strcmp(n, "window_close") == 0 || strcmp(n, "window_type") == 0 ||
              strcmp(n, "window_click") == 0 || strcmp(n, "window_read") == 0 ||
-             strcmp(n, "window_scroll") == 0)
+             strcmp(n, "window_scroll") == 0 || strcmp(n, "window_drag") == 0 ||
+             strcmp(n, "menu_show") == 0)
     {
         res = tool_window(m, n, args);
     }

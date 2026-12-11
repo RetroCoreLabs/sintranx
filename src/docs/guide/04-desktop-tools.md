@@ -19,6 +19,15 @@ last row says so.
 
 ![The task manager listing the running consoles, programs and system parts.](images/task-manager.png)
 
+## Control Panel
+
+One window with a button for each area of the system: Directories & images, Network, Users,
+Services, Terminals, Printers, Desktop, Time & date, Keyboard, Sound. Users, Services and
+Keyboard open the tools of those names (Keyboard opens Keyboard keys). Users and Services are
+for SYSTEM only: for another user the line at the bottom of the window says the area is refused
+and who may open it. The other areas have no window yet, and the line says so, for example
+"Network: not built yet."
+
 ## File browser
 
 Users on the left, the chosen user's files in the middle, the chosen file's details on the right.
