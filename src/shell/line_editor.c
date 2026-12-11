@@ -187,7 +187,7 @@ static SxEditResult complete_word(SxEditor *ed, bool second_tab)
             break;
         }
     }
-    char word[SX_EDIT_MAX + 1];
+    char word[SX_EDIT_TEXT];
     size_t wlen = ed->e->pos - from;
     memcpy(word, &ed->e->text[from], wlen);
     word[wlen] = '\0';

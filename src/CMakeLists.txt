@@ -416,6 +416,11 @@ if(Python3_Interpreter_FOUND)
                                   $<TARGET_FILE:sintranx> ${CMAKE_CURRENT_SOURCE_DIR}/tools)
     set_tests_properties(mcp_app PROPERTIES LABELS run TIMEOUT 120 RUN_SERIAL TRUE
                                              ENVIRONMENT PYTHONDONTWRITEBYTECODE=1)
+    # Terminal 1, the console window (tests/test_mcp_app.py console_window), apart from mcp_app.
+    add_test(NAME console_app COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/test_mcp_app.py
+                                      $<TARGET_FILE:sintranx> ${CMAKE_CURRENT_SOURCE_DIR}/tools console)
+    set_tests_properties(console_app PROPERTIES LABELS run TIMEOUT 120 RUN_SERIAL TRUE
+                                                 ENVIRONMENT PYTHONDONTWRITEBYTECODE=1)
     # Every SINTRAN III command of ndmonlib's data file (test/commands/commands.json in the ndmonlib this
     # build uses) typed at the console through MCP (tests/test_commands_console.py). NOT RUN when that
     # ndmonlib has no data file.

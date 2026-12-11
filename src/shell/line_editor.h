@@ -53,6 +53,9 @@
 #include "ndmon/mon_line_edit.h"
 
 #define SX_EDIT_MAX     MON_EDIT_MAX /* characters in a line; with its CR 104 (EDIT 027257, index 150) */
+/* Room for a copy of the line being edited: with cut_long it holds up to MON_EDIT_CUT (104)
+ * characters before the cut, one more than SX_EDIT_MAX (MonLineEdit.text). */
+#define SX_EDIT_TEXT    (MON_EDIT_CUT + 1)
 #define SX_HISTORY_MAX  100 /* lines kept in the history */
 #define SX_CANDS_MAX    256 /* completion candidates kept for one TAB */
 #define SX_ECHO_MAX     MON_EDIT_ECHO_MAX /* bytes one key can print (CTRL-R: LF, old line, CR LF, new line) */

@@ -940,7 +940,7 @@ int sx_shell_run(SxConsole *con, SxRunner *runner, SxSession *session)
             {
                 return 0; /* the window closed */
             }
-            char before[SX_EDIT_MAX + 1];
+            char before[SX_EDIT_TEXT]; /* the line may hold 104 before a cut */
             const size_t before_len = ed.e->len;
             const size_t before_pos = ed.e->pos;
             memcpy(before, ed.e->text, before_len + 1);

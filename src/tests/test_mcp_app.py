@@ -1109,11 +1109,14 @@ def main():
     failures += desktop_tools()
     failures += desktop_size()
     failures += admin_rows_refused()
-    failures += console_window()
     failures += silent_about_passwords(os.path.dirname(os.path.abspath(sys.argv[2])))
     print("mcp_app: " + ("passed" if failures == 0 else f"{failures} failed"))
     return 1 if failures else 0
 
 
 if __name__ == "__main__":
+    # A third argument "console": only console_window, its own ctest entry (console_app), so mcp_app
+    # stays inside its time limit under the sanitizers.
+    if len(sys.argv) > 3 and sys.argv[3] == "console":
+        sys.exit(1 if console_window() else 0)
     sys.exit(main())
