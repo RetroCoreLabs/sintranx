@@ -903,7 +903,11 @@ def console_window():
         if boot in written:
             bad.append("the boot texts are on the second window too")
         sx.send(other, "who-is-on\r")
-        screen = sx.waitfor(other, "===>", 10000)
+        # The whole row, as above (CI read "===>     36" alone, run 48706302400).
+        try:
+            screen = sx.waitfor(other, "===>     36  SYSTEM", 10000)
+        except SintranxError as e:
+            screen = str(e)
         if "===>     36  SYSTEM" not in screen:  # WHO-IS-ON prints the number in decimal: 44B
             bad.append("the second window is not terminal 44B:\n" + screen)
         numbers = sx.terminals()
@@ -918,7 +922,10 @@ def console_window():
             bad.append(f"console {con} after reopening: {written[:120]!r}")
         sx.waitfor(con, "@", 10000)
         sx.send(con, "who-is-on\r")
-        screen = sx.waitfor(con, "===>", 10000)
+        try:
+            screen = sx.waitfor(con, "===>      1  SYSTEM", 10000)
+        except SintranxError as e:
+            screen = str(e)
         if "===>      1  SYSTEM" not in screen:
             bad.append("the reopened console is not terminal 1:\n" + screen)
         sx.quit()
@@ -938,7 +945,10 @@ def console_window():
             con = max(sx.terminals())
             sx.waitfor(con, "@", 10000)
             sx.send(con, "who-is-on\r")
-            screen = sx.waitfor(con, "===>", 10000)
+            try:
+                screen = sx.waitfor(con, "===>      1  GUEST", 10000)
+            except SintranxError as e:
+                screen = str(e)
             if "===>      1  GUEST" not in screen:
                 bad.append("GUEST's console is not terminal 1:\n" + screen)
         sx.quit()
