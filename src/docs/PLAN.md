@@ -156,8 +156,9 @@ Needs: A1.
 - [X] **B7** Where a fault's dump file goes: owner 2026-12-11, a dump folder beside the SINTRAN root,
   outside every user's area. Repo: ndmonlib. Needs: -. Lane: MON. from: BUGS S75.
   Done: ndmonlib 590a44b and 10835c3 (`<root>-DUMPS/<USER>/NAME-nnn.DUMP`, no side file, folders 0700, files
-  0600; test test_dump; `docs/dump-files.md`), nd500x f30086d, nd100x 52bd67d. The sintranx pins are not moved
-  (another agent works in sintranx): sintranx gets it at its next pin move; BUGS S75's dump part can then close.
+  0600; test test_dump; `docs/dump-files.md`), nd500x f30086d, nd100x 52bd67d. In sintranx with the pins at
+  nd100x ea2e597 / ndmonlib 1afe18a: tests run/nd100_fault, nd500_fault, shell_*_bpun* check the dump in
+  `<root>-DUMPS/SYSTEM/` and not in the user's area (failed first: 5 tests), and remove that folder; BUGS S75 closed.
 
 ## Phase C - Terminal input and the line editor, shared in ndmonlib
 
@@ -653,7 +654,11 @@ Needs: A1. Rows that need terminals, XMSG or RT name it.
   from: those ndmonlib entries.
   Part done 2026-12-11: 327B function 3 on an open disk file from an ND-100 program (the full name and an
   apostrophe byte by byte at X, the byte after it kept; nd-lang probe MONWA row i), ndmonlib 5f90128 (NDInsight
-  4454ab2e, nd500x 095ffda, nd100x 9beb06e). Left: the rest of the list above. The sintranx pin was not moved.
+  4454ab2e, nd500x 095ffda, nd100x 9beb06e). 214B register form from an ND-100 program (M62; nd-lang probe
+  MONUX, docs/measurements/moncall-214b-nd100-2026-12-11.md): the name and an apostrophe only, the byte after
+  it kept, 250B no such user, 026B directory 1 or 7; ndmonlib 30d355f (NDInsight 927b20ff, nd500x 5e42bc4,
+  nd100x aa6fca7); a remote user (bit 15 of X) still stops. Left: the rest of the list above. The sintranx
+  pin was not moved.
 - [ ] **H15** File layer leftovers: ndmonlib M48 and M51 (file dates and the clock), M44 (the terminal scratch
   file), M54 (a SINTRAN name reaching outside the root, part open), M56. Repo: ndmonlib. Needs: A1.
   Lane: MON. from: ndmonlib M48, M51, M44, M54.
