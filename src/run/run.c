@@ -1458,10 +1458,22 @@ int sx_session_error_report(const SxSession *s, const char *msg, char *out, size
     {
         return -1;
     }
-    /* The ERROR line the run library prints for SINTRAN III's error 24 (privileged instruction):
-     * "  ERROR 24 AT <octal>; PRIVILEGED INSTRUCTION". */
+    /* The ERROR line the run library prints for SINTRAN III's error 24:
+     * "  ERROR 24 AT <octal>; PRIVILEGED INSTRUCTION" or "...; ILLEGAL INSTRUCTION", and the
+     * error device's code and text lane 2 printed for each on terminal 1 (privileged: nd-lang
+     * docs/measurements/error-device-report-terminal1-lane2-2026-12-11.md; illegal:
+     * error-device-report-faults-lane2-2026-12-11.md). The run libraries print no other fault
+     * line today. */
+    static const struct
+    {
+        const char *tail;
+        const char *code;
+        const char *text;
+    } FAULTS[] = {
+        {"; PRIVILEGED INSTRUCTION", "15B:44B", "Privileged instruction"},
+        {"; ILLEGAL INSTRUCTION", "15B:42B", "Illegal instruction"},
+    };
     static const char LEAD[] = "ERROR 24 AT";
-    static const char TAIL[] = "; PRIVILEGED INSTRUCTION";
     const char *at = strstr(msg, LEAD);
     if (at == NULL)
     {
@@ -1469,7 +1481,16 @@ int sx_session_error_report(const SxSession *s, const char *msg, char *out, size
     }
     char *end = NULL;
     const unsigned long address = strtoul(at + sizeof LEAD - 1u, &end, 8);
-    if (end == at + sizeof LEAD - 1u || strncmp(end, TAIL, sizeof TAIL - 1u) != 0)
+    if (end == at + sizeof LEAD - 1u)
+    {
+        return -1;
+    }
+    size_t f = 0u;
+    while (f < sizeof FAULTS / sizeof FAULTS[0] && strncmp(end, FAULTS[f].tail, strlen(FAULTS[f].tail)) != 0)
+    {
+        f++;
+    }
+    if (f == sizeof FAULTS / sizeof FAULTS[0])
     {
         return -1;
     }
@@ -1481,11 +1502,11 @@ int sx_session_error_report(const SxSession *s, const char *msg, char *out, size
     /* "15B:44B" and "BAK01" as lane 2 printed them for a program on terminal 1 (LANE2 logged in
      * there); what they are for programs on other terminals is not measured. */
     (void)snprintf(out, outn,
-                   "\r\nERROR   * 15B:44B * %04d-%02d-%02d %02d:%02d:%02d * BAK01.%loB\r\n"
+                   "\r\nERROR   * %s * %04d-%02d-%02d %02d:%02d:%02d * BAK01.%loB\r\n"
                    "          SINTRAN III Runtime System\r\n"
-                   "          Privileged instruction\r\n",
-                   d.tm_year + 1900, d.tm_mon + 1, d.tm_mday, d.tm_hour, d.tm_min, d.tm_sec,
-                   address);
+                   "          %s\r\n",
+                   FAULTS[f].code, d.tm_year + 1900, d.tm_mon + 1, d.tm_mday, d.tm_hour, d.tm_min,
+                   d.tm_sec, address, FAULTS[f].text);
     return 0;
 }
 

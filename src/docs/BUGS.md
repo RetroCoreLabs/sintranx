@@ -1342,6 +1342,11 @@ Fixed 2026-12-11 (sintranx, nd100x 3d30037):
   `          Privileged instruction`, each ending CR LF, and no `@` after it. Built: the shell prints it on
   terminal 1 for ERROR 24 PRIVILEGED INSTRUCTION (`sx_session_error_report`, run.c); test
   `run/shell_privileged_bpun_console` (failed first). The reports of other faults: PLAN B9.
+- ILLEGAL INSTRUCTION on terminal 1, measured 2026-12-11 (nd-lang
+  `docs/measurements/error-device-report-faults-lane2-2026-12-11.md`, probe ERDA): the same report with
+  `15B:42B` and `Illegal instruction`. Built in `sx_session_error_report`; test
+  `run/shell_illegal_bpun_console` (failed first: no report). Outside segment bounds (15B:16B, a fourth
+  line `Page number...........<n>B`) is measured there too but not printed: nd100x prints no ERROR 14 line.
 - The dump line after an ND-500 fault and after an ND-100 or ND-500 monitor-call stop is gone too (owner
   2026-12-11: users see no dump, as on SINTRAN III; the files go to a dump folder, ndmonlib B7): the name
   goes to the host log. Test `run/nd500_fault` (failed first). PLAN B8.

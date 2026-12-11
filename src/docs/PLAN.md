@@ -143,9 +143,14 @@ Needs: A1.
   2026-12-11: dump files go to a dump folder, users see nothing, as on SINTRAN III; ndmonlib moves the files
   in B7). Repo: sintranx. Needs: -. Lane: SX. from: owner 2026-12-11.
   Done: nd100.c and nd500.c tell_end log the dump with SDL_Log; test run/nd500_fault checks no dump line.
-- [ ] **B9** The error-device report of the other faults on terminal 1 (ILLEGAL INSTRUCTION, protection
+- [_] **B9** The error-device report of the other faults on terminal 1 (ILLEGAL INSTRUCTION, protection
   violation, ND-500 faults): measure each on lane 2 as B6 did, then print it. Today none is printed for them.
   Repo: sintranx, nd-lang (docs). Needs: -. Lane: MEAS. from: B6.
+  Done 2026-12-11: ILLEGAL INSTRUCTION measured (nd-lang 660dbf26,
+  docs/measurements/error-device-report-faults-lane2-2026-12-11.md: 15B:42B, Illegal instruction) and printed
+  (sx_session_error_report; test run/shell_illegal_bpun_console). Outside segment bounds measured (15B:16B and a
+  Page number line), not printed: no run library prints ERROR 14 yet. Left: protect violation and page fault
+  of an ND-100 program (no probe made one), ND-500 faults (not measured).
 - [X] **B7** Where a fault's dump file goes: owner 2026-12-11, a dump folder beside the SINTRAN root,
   outside every user's area. Repo: ndmonlib. Needs: -. Lane: MON. from: BUGS S75.
   Done: ndmonlib 590a44b and 10835c3 (`<root>-DUMPS/<USER>/NAME-nnn.DUMP`, no side file, folders 0700, files
@@ -452,9 +457,13 @@ Goal: sintranx and a real SINTRAN on nd100x talk CONNECT-TO and COSMOS file acce
 RetroServer. Partner: a private copy of the D100 machine (sintranx port block 20300), never the owner's own.
 Needs: F2, F6.
 
-- [ ] **G1** A message to a closed port ends the whole link; real SINTRAN answers XEIMA. Needs a libxmsg change
+- [X] **G1** A message to a closed port ends the whole link; real SINTRAN answers XEIMA. Needs a libxmsg change
   (requested from its owner session 2026-12-09). Repo: libxmsg, ndmonlib. Needs: -. Lane: WIRE.
   from: PLAN 2026-12-09 phase 2; ndmonlib M79 item 6.
+  Done: libxmsg 0755090 (data for a closed port gets a 14-byte XEIMA error frame, no ACK) is in the libxmsg
+  pin 6c47e5a that sintranx's ndmonlib pin 7893e63 carries; ndmonlib turns reject_closed_ports on
+  (mon_xmsg_net.c on_port_open), test xmsg_net test_closed_port (the D100 FD poll to a dead TAD port: refused,
+  the link goes on). Retested 2026-12-11 as unit tests only; not rerun against a D100 copy.
 - [ ] **G2** Link faults from the RetroServer run: a dropped TCP connection ends the listener for good; both
   sides answer the idle link poll forever. Repo: libxmsg, sintranx (wiring). Needs: G1. Lane: WIRE.
   from: PLAN 2026-12-09 phase 2; nd-lang measurements/retroserver-sintranx-2026-12-08.md.
@@ -1063,7 +1072,7 @@ flowchart TD
         tB6["[X] B6 The error-device report for a program"]:::done
         tB7["[X] B7 Where a faults dump file goes"]:::done
         tB8["[X] B8 No dump line on the users screen"]:::done
-        tB9["[ ] B9 The error-device report of the other"]:::open
+        tB9["[_] B9 The error-device report of the other"]:::started
     end
     tA1 --> tB1
     tF3 --> tB4
@@ -1233,7 +1242,7 @@ flowchart TD
         tF2["[ ] F2"]:::open
     end
     subgraph phaseG["Phase G"]
-        tG1["[ ] G1 A message to a closed port ends the"]:::open
+        tG1["[X] G1 A message to a closed port ends the"]:::done
         tG2["[ ] G2 Link faults from the RetroServer run a"]:::open
         tG3["[ ] G3 COSMOS file server and client against"]:::open
         tG4["[ ] G4 The built-in file server service FASERV"]:::open

@@ -1393,7 +1393,27 @@ static void test_shell_file_commands(void)
  * System\r\n          Privileged instruction\r\n", no @ after it). On another terminal nothing is
  * printed (BUGS S75: measured on terminal 39). The clock is pinned to SINTRAN III's
  * 1988-12-16 09:34:43 for the date. */
+typedef struct
+{
+    const char *name;  /* the :BPUN's name */
+    uint16_t word;     /* the faulting word, at 1000B */
+    const char *error; /* the terminal's ERROR line */
+    const char *code;  /* the error device's 15B:<n> */
+    const char *text;  /* the error device's text line */
+} FaultCase;
+
+static const FaultCase PRIVILEGED_CASE = {"PRIV", 0150401, /* IOF */
+                                          "  ERROR 24 AT   1001; PRIVILEGED INSTRUCTION", "15B:44B",
+                                          "          Privileged instruction"};
+
+static void fault_bpun(bool console, const FaultCase *f);
+
 static void privileged_bpun(bool console)
+{
+    fault_bpun(console, &PRIVILEGED_CASE);
+}
+
+static void fault_bpun(bool console, const FaultCase *f)
 {
     char dir[] = "/tmp/sxprvXXXXXX";
     CHECK(mkdtemp(dir) != NULL);
@@ -1401,9 +1421,9 @@ static void privileged_bpun(bool console)
     char path[600];
     (void)snprintf(path, sizeof path, "%s/SYSTEM", dir);
     CHECK(mkdir(path, 0755) == 0);
-    static const uint16_t PRIVILEGED[] = {0150401, 0153000}; /* IOF */
-    (void)snprintf(path, sizeof path, "%s/SYSTEM/PRIV.BPUN", dir);
-    CHECK(write_bpun(path, PRIVILEGED, 2) == 0);
+    const uint16_t words[] = {f->word, 0153000};
+    (void)snprintf(path, sizeof path, "%s/SYSTEM/%s.BPUN", dir, f->name);
+    CHECK(write_bpun(path, words, 2) == 0);
     SxKernel *k = sx_kernel_start();
     CHECK(sx_core_start(k, dir) == 0);
     char why[512] = "";
@@ -1422,13 +1442,16 @@ static void privileged_bpun(bool console)
     ShellArgs a = {c, r, s};
     SDL_Thread *t = SDL_CreateThread(shell_thread, "shell", &a);
     CHECK(t != NULL);
-    shell_line(c, s, "PRIV:BPUN");
+    char command[40];
+    (void)snprintf(command, sizeof command, "%s:BPUN", f->name);
+    shell_line(c, s, command);
+    char echo[48];
+    (void)snprintf(echo, sizeof echo, "@%s", command);
     char text[SX_CONSOLE_ROWS * (SX_CONSOLE_COLS + 1) + 1];
     (void)screen_text(c, text, sizeof text);
     char want[6 * (SX_CONSOLE_COLS + 1) + 1];
     (void)snprintf(want, sizeof want, "%-*s\n%-*s\n%-*s\n%-*s\n%-*s\n@", SX_CONSOLE_COLS,
-                   "@PRIV:BPUN", SX_CONSOLE_COLS, "", SX_CONSOLE_COLS,
-                   "  ERROR 24 AT   1001; PRIVILEGED INSTRUCTION", SX_CONSOLE_COLS, "",
+                   echo, SX_CONSOLE_COLS, "", SX_CONSOLE_COLS, f->error, SX_CONSOLE_COLS, "",
                    SX_CONSOLE_COLS, "");
     const bool same = strstr(text, want) != NULL;
     if (!same)
@@ -1437,11 +1460,12 @@ static void privileged_bpun(bool console)
     }
     CHECK(same);
     CHECK(strstr(text, "dump") == NULL);
+    char head[80];
+    (void)snprintf(head, sizeof head, "ERROR   * %s * 1988-12-16 09:34:43 * BAK01.1001B", f->code);
     char report[4 * (SX_CONSOLE_COLS + 1) + 1];
     (void)snprintf(report, sizeof report, "%-*s\n%-*s\n%-*s\n%-*s\n", SX_CONSOLE_COLS, "@",
-                   SX_CONSOLE_COLS, "ERROR   * 15B:44B * 1988-12-16 09:34:43 * BAK01.1001B",
-                   SX_CONSOLE_COLS, "          SINTRAN III Runtime System", SX_CONSOLE_COLS,
-                   "          Privileged instruction");
+                   SX_CONSOLE_COLS, head, SX_CONSOLE_COLS, "          SINTRAN III Runtime System",
+                   SX_CONSOLE_COLS, f->text);
     const bool has_report = strstr(text, report) != NULL;
     if (has_report != console)
     {
@@ -1451,7 +1475,7 @@ static void privileged_bpun(bool console)
     CHECK(console || strstr(text, "Runtime System") == NULL);
     mon_clock_clear_deterministic();
     struct stat st;
-    (void)snprintf(path, sizeof path, "%s/SYSTEM/PRIV-001.DUMP", dir);
+    (void)snprintf(path, sizeof path, "%s/SYSTEM/%s-001.DUMP", dir, f->name);
     CHECK(stat(path, &st) == 0);
     sx_console_close(c);
     SDL_WaitThread(t, NULL);
@@ -1472,6 +1496,15 @@ static void test_shell_privileged_bpun(void)
 static void test_shell_privileged_bpun_console(void)
 {
     privileged_bpun(true);
+}
+
+/* PLAN B9: an illegal instruction (140177B, nd-lang probe ERDA) on terminal 1. Lane 2 printed
+ * 15B:42B and "Illegal instruction" (nd-lang docs/measurements/error-device-report-faults-lane2-2026-12-11.md). */
+static void test_shell_illegal_bpun_console(void)
+{
+    static const FaultCase ILLEGAL = {"ILL", 0140177, "  ERROR 24 AT   1001; ILLEGAL INSTRUCTION", "15B:42B",
+                                      "          Illegal instruction"};
+    fault_bpun(true, &ILLEGAL);
 }
 
 typedef struct
@@ -3741,6 +3774,7 @@ const TestCase run_tests[] = {
     {"shell_file_commands", test_shell_file_commands},
     {"shell_privileged_bpun", test_shell_privileged_bpun},
     {"shell_privileged_bpun_console", test_shell_privileged_bpun_console},
+    {"shell_illegal_bpun_console", test_shell_illegal_bpun_console},
     {"console_login", test_console_login},
     {"shell_user_commands", test_shell_user_commands},
     {"run_nd500_program", test_run_nd500_program},
