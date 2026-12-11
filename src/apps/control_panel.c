@@ -61,11 +61,9 @@ int sx_control_panel_press(const SxControlPanelHost *host, size_t area, char *ou
 // clang-format off
 enum
 {
-    COLUMNS = 5,
-    BUTTON_W = 168, /* "Directories & images" whole at the tool font */
+    COLUMNS = 3,
     BUTTON_H = 56,
-    WIN_W = (2 * SX_CALLS_MARGIN) + (COLUMNS * BUTTON_W) + ((COLUMNS - 1) * SX_CALLS_GAP),
-    NOTE_Y = SX_CALLS_MARGIN + (2 * BUTTON_H) + (2 * SX_CALLS_GAP),
+    NOTE_Y = SX_CALLS_MARGIN + (4 * BUTTON_H) + (4 * SX_CALLS_GAP),
 };
 // clang-format on
 
@@ -97,8 +95,15 @@ static void panel_destroy(void *program)
 static bool make_window(Panel *panel)
 {
     const int rh = sx_calls_row_h();
+    /* Every button as wide as the longest label needs, so none is cut. */
+    int button_w = 0;
+    for (size_t i = 0; i < SX_CONTROL_PANEL_AREAS; i++)
+    {
+        button_w = SDL_max(button_w, sx_calls_button_w(AREAS[i].label));
+    }
+    const int win_w = (2 * SX_CALLS_MARGIN) + (COLUMNS * button_w) + ((COLUMNS - 1) * SX_CALLS_GAP);
     const int win_h = NOTE_Y + rh + SX_CALLS_MARGIN;
-    panel->window = sx_calls_open(&panel->c, WIN_W, win_h, SX_WIN_FLAG_MINIMISE, "Control Panel");
+    panel->window = sx_calls_open(&panel->c, win_w, win_h, SX_WIN_FLAG_MINIMISE, "Control Panel");
     if (panel->window == 0)
     {
         return false;
@@ -107,13 +112,13 @@ static bool make_window(Panel *panel)
     {
         const int col = (int)(i % COLUMNS);
         const int row = (int)(i / COLUMNS);
-        const SxRect r = {SX_CALLS_MARGIN + (col * (BUTTON_W + SX_CALLS_GAP)),
-                          SX_CALLS_MARGIN + (row * (BUTTON_H + SX_CALLS_GAP)), BUTTON_W, BUTTON_H};
+        const SxRect r = {SX_CALLS_MARGIN + (col * (button_w + SX_CALLS_GAP)),
+                          SX_CALLS_MARGIN + (row * (BUTTON_H + SX_CALLS_GAP)), button_w, BUTTON_H};
         panel->button[i] = sx_calls_create(&panel->c, SX_WIN_BUTTON, panel->window, r,
                                            AREAS[i].label);
     }
     panel->note = sx_calls_create(&panel->c, SX_WIN_LABEL, panel->window,
-                                  (SxRect){SX_CALLS_MARGIN, NOTE_Y, WIN_W - (2 * SX_CALLS_MARGIN),
+                                  (SxRect){SX_CALLS_MARGIN, NOTE_Y, win_w - (2 * SX_CALLS_MARGIN),
                                            rh},
                                   "Choose an area.");
     return panel->note != 0;
