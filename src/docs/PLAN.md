@@ -298,6 +298,12 @@ Needs: C1 for D4-D6; the rest needs A1.
   without waking the console, and mon_wait_time (no console) sleeps 20 ms at a time. Needed in ndmonlib: wait
   the whole time left in one console wait (the host wakes it on a stop), and a host wake hook for
   mon_wait_time. Nothing left to do in sintranx until then.
+  ndmonlib half done 2026-12-11 (ndmonlib 0c71a82; pins nd500x 2e61ab4, nd100x 8e94d24): mon_wait_time_or_typed
+  gives the console wait the whole time left in one call; mon_wait_time is one wait on a condition, ended
+  early only by `mon_wait_wake()` or `mon_wait_stop(flag, value)` (mon_wait.h). A flag set with no wake is now
+  seen only at the end of the wait. Left in sintranx, when its ndmonlib pin passes 0c71a82: program_wake
+  (run.c) also calls mon_wait_wake(), or sx_program_stop sets the flag with mon_wait_stop; the other direct
+  stores of the stop flag (subsys/nd100/nd100.c, run/run.c) likewise.
 - [ ] **D9** ndmonlib M94: DISABLE- and ENABLE-ESCAPE-FUNCTION, the rest that stops by name; and 321B
   function 8 (lane 2 gave 174B; the worker passes only when the word at 144075B is 2, no store of 2 found
   in S3CP). Repo: ndmonlib. Needs: A1. Lane: CMD. from: ndmonlib M94; not-implemented-stops.md row 8.
@@ -495,6 +501,15 @@ Needs: A1. Others build on it: G, K, L, M.
   (the XFWTF wait through the central thread, ndmonlib plan-xmsg step 4); check it is complete for XMSG
   waits. Repo: sintranx, ndmonlib. Needs: F2. Lane: XMSG. from: PLAN 2026-12-09 "Kernel";
   ndmonlib plan-xmsg.md step 4.
+- [X] **F11** A remote LIST-FILES or COPY-FILE held the kernel thread until the other system answered (up to
+  10 minutes), so every other terminal and program waited (nd-lang docs/analysis-cosmos-xmsg-placement.md,
+  owner's Option 3 step 1). The COSMOS client becomes a job the kernel steps after each call; the terminal
+  waits on its own thread; the hooks (link, time, wake, link still up) go through ndmonlib's
+  MonFaClientHost; shell mode stops a remote name with a plain text. Repo: ndmonlib, sintranx. Needs: -.
+  Lane: XMSG. from: owner 2026-12-11; ndmonlib BUGS M119; BUGS S77.
+  Done: ndmonlib 73e3517, 62bed0d (test_fa_client quiet_server); nd500x de22c09, nd100x 6f19573; sintranx
+  net/xlink.c, run.c sx_session_line_remote_wait, kernel news; test fa_link_app (SXA frozen, a second
+  terminal answered while a remote LIST-FILES waits).
 
 ## Phase G - CONNECT-TO and the COSMOS file server against real SINTRAN
 
@@ -1074,7 +1089,7 @@ flowchart TD
     phC["[_] C - Terminal input and the line editor, shared in ndmonlib: 3 done, 2 started, 4 open"]:::started
     phD["[_] D - Sessions per terminal, batch and ESCAPE: 3 done, 3 started, 9 open"]:::started
     phE["[_] E - Command parsing at 100 and every SINTRAN command: 0 done, 7 started, 7 open"]:::started
-    phF["[ ] F - XMSG kernel pieces: 0 done, 0 started, 10 open"]:::open
+    phF["[_] F - XMSG kernel pieces: 1 done, 0 started, 10 open"]:::started
     phG["[_] G - CONNECT-TO and the COSMOS file server against real SINTRAN: 1 done, 2 started, 10 open"]:::started
     phH["[_] H - Monitor calls that stop real programs: 1 done, 3 started, 13 open"]:::started
     phI["[ ] I - Directories, disc images and the file apps: 0 done, 0 started, 7 open"]:::open
@@ -1200,7 +1215,7 @@ flowchart TD
         tD5["[_] D5 Terminal memory, what is left after"]:::started
         tD6["[ ] D6 STOP-TERMINAL by SYSTEM of a terminal"]:::open
         tD7["[ ] D7 ESCAPE into a user escape handler 300B"]:::open
-        tD8["[_] D8 The ESCAPE wake of a 104B wait is done"]:::started
+        tD8["[_] D8 104B wait wake: ndmonlib done, sintranx wake call left"]:::started
         tD9["[ ] D9 ndmonlib M94 DISABLE- and"]:::open
         tD10["[ ] D10 ndmonlib M55, M53, M81, M60 sessions"]:::open
         tD11["[X] D11 S23 a monitor call that never returns"]:::done
@@ -1287,6 +1302,7 @@ flowchart TD
         tF8["[ ] F8 XMSG library steps 3-5 move the kernel"]:::open
         tF9["[ ] F9 XMSG library steps 6-7 and open"]:::open
         tF10["[ ] F10 A MON call that waits gives the kernel"]:::open
+        tF11["[X] F11 A remote LIST-FILES or COPY-FILE held"]:::done
     end
     tA1 --> tF1
     tA1 --> tF2
