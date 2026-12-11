@@ -645,7 +645,9 @@ an MCP tool on the same live state. The user guide's tour (`src/tools/docs_tour.
 - MCP tool needed: `clipboard_get`, `clipboard_paste`, `window_drag` - copy and paste.
 - MCP tool needed: `menu_show` - the start menu drawn open.
 
-The tools that exist since this entry: `screenshot`, `menu_open`, `window_list`.
+The tools that exist since this entry: `screenshot`, `menu_open`, `window_list`, `windows`,
+`window_click`, `window_type`, `window_read`, `window_scroll`, `window_drag` and `menu_show`
+(sintranx 4dffd09).
 
 ## S43 - The terminal scratch file is not open as file 100B in a program - FIXED 2026-12-04
 
