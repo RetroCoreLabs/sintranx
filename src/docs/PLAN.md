@@ -457,6 +457,11 @@ Needs: C1 (the line editor), A1.
   walks all records and takes the class from the found record's word 3. Left: dispatch on word 1 beyond the
   file system test (the 16 one-call commands with their parameter lists, the S3CP routines) and 70B's lookup,
   which still uses each name once (the doubled names through 70B were not measured).
+  70B measured 2026-12-11 (nd-lang probes MONNC, MONND, docs/measurements/moncall-70b-lookup-lane2-2026-12-11.md;
+  ndmonlib BUGS M120, 671f6c9): through 70B a leading space runs nothing, '(' ends the name (CC(X) is CC and
+  prints nothing), extra name parts make a program name, TERMINAL-MODE-MODE gives TOO LONG PARAMETER. ndmonlib
+  differs on CC(X) and TERMINAL-MODE-MODE; the move of 70B onto s3cp_sinco_word and s3cp_comab is not done.
+  The doubled records (COLD, STOP-SYS, RESTART-S) through 70B are still not measured.
 - [ ] **E3** ndmonlib M99 and M100: the open parts of the @ prompt's parsing and of MODE ported from S3CP;
   M57 (the command list: not built or not measured); M61 (open parts of class and capitals).
   Repo: ndmonlib. Needs: E1. Lane: CMD. from: ndmonlib M99, M100, M57, M61.
