@@ -146,8 +146,16 @@ static Run500 *new_machine(SxKernel *k, char *msg, size_t msgn)
 /* How a placed program's run ended, and its text for the user. */
 static SxProgramEnd tell_end(const Nd500RunResult *res, char *msg, size_t msgn)
 {
-    const char *dump = (res->dump.name[0] != '\0') ? res->dump.name : res->dump.why;
-    const char *before = (res->dump.name[0] != '\0') ? "\n-- dump " : "\n-- no dump: ";
+    /* The dump (ndmonlib docs/dump-files.md) is named in the host log only: SINTRAN III shows the
+     * user no dump (owner 2026-12-11, PLAN B8). */
+    if (res->dump.name[0] != '\0')
+    {
+        SDL_Log("sintranx: the ended ND-500 program's dump is %s", res->dump.name);
+    }
+    else if (res->dump.why[0] != '\0')
+    {
+        SDL_Log("sintranx: no dump of the ended ND-500 program: %s", res->dump.why);
+    }
     switch (res->end)
     {
     case ND500_RUN_ENDED:
@@ -162,11 +170,10 @@ static SxProgramEnd tell_end(const Nd500RunResult *res, char *msg, size_t msgn)
     case ND500_RUN_FAULT:
     case ND500_RUN_FAULTS:
     case ND500_RUN_STEP_LIMIT:
-        (void)snprintf(msg, msgn, "%s%s%s%s",
+        (void)snprintf(msg, msgn, "%s",
                        (res->end == ND500_RUN_STEP_LIMIT) ? "the limit of instructions is reached"
                        : (res->text[0] != '\0')           ? res->text
-                                                          : "the CPU stopped",
-                       (dump[0] != '\0') ? before : "", dump, (dump[0] != '\0') ? " --\n" : "");
+                                                          : "the CPU stopped");
         return (res->end == ND500_RUN_MON_STOP)     ? SX_END_MON_STOP
                : (res->end == ND500_RUN_STEP_LIMIT) ? SX_END_UNKNOWN
                                                     : SX_END_FAULT;

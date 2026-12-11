@@ -18,6 +18,7 @@
 #include <errno.h>
 #include <stddef.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
 #include <time.h>
@@ -37,6 +38,7 @@
 #include "mon_terminal_state.h"
 #include "mon_xmsg.h"
 #include "mon175.h"
+#include "ndmon/mon_clock.h"
 #include "nd100.h"
 #include "native_programs.h"
 #include "nd500.h"
@@ -1255,6 +1257,44 @@ int sx_session_terminal_type(SxRunner *r, SxSession *s, int32_t *type)
     }
     int rc = -1;
     return (sx_session_kernel_call(r, s, terminal_type_call, type, &rc) == 0 && rc == 0) ? 0 : -1;
+}
+
+int sx_session_error_report(const SxSession *s, const char *msg, char *out, size_t outn)
+{
+    if (s == NULL || msg == NULL || out == NULL || outn == 0u || !s->on_terminal ||
+        s->terminal_want != SX_CONSOLE_TERMINAL)
+    {
+        return -1;
+    }
+    /* The ERROR line the run library prints for SINTRAN III's error 24 (privileged instruction):
+     * "  ERROR 24 AT <octal>; PRIVILEGED INSTRUCTION". */
+    static const char LEAD[] = "ERROR 24 AT";
+    static const char TAIL[] = "; PRIVILEGED INSTRUCTION";
+    const char *at = strstr(msg, LEAD);
+    if (at == NULL)
+    {
+        return -1;
+    }
+    char *end = NULL;
+    const unsigned long address = strtoul(at + sizeof LEAD - 1u, &end, 8);
+    if (end == at + sizeof LEAD - 1u || strncmp(end, TAIL, sizeof TAIL - 1u) != 0)
+    {
+        return -1;
+    }
+    struct tm d;
+    if (mon_date_host_to_sintran(mon_clock_now(), &d) == NULL)
+    {
+        return -1;
+    }
+    /* "15B:44B" and "BAK01" as lane 2 printed them for a program on terminal 1 (LANE2 logged in
+     * there); what they are for programs on other terminals is not measured. */
+    (void)snprintf(out, outn,
+                   "\r\nERROR   * 15B:44B * %04d-%02d-%02d %02d:%02d:%02d * BAK01.%loB\r\n"
+                   "          SINTRAN III Runtime System\r\n"
+                   "          Privileged instruction\r\n",
+                   d.tm_year + 1900, d.tm_mon + 1, d.tm_mday, d.tm_hour, d.tm_min, d.tm_sec,
+                   address);
+    return 0;
 }
 
 int sx_session_set_terminal_type(SxRunner *r, SxSession *s, int32_t type)

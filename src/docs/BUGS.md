@@ -1325,8 +1325,7 @@ Fixed 2026-12-11 (sintranx, nd100x 3d30037):
   leaves a dump", ndmonlib ba8f8b0 and `docs/dump-files.md`), so it was not removed. Only its line on the
   terminal is gone for an ND-100 fault: the name goes to the host log (`SDL_Log`). The file is still
   written into the user's own folder, which lane 2 does not do; where it should go is the owner's call
-  (PLAN B7). ND-500 faults and ND-100 monitor-call stops still print the dump line (no lane-2 comparison
-  of those yet).
+  (PLAN B7). ND-500 faults and monitor-call stops: see the last item.
 - The error-device report, measured 2026-12-11 on lane 2 (SINTRAN III VSX/500 L, nd-lang
   `tools/image/lane2-commands.sh` with a telnet terminal, private pack copy; commands: SYSTEM
   SET-AVAILABLE on terminal 1, LANE2 logged in on terminal 1 and on terminal 39,
@@ -1335,6 +1334,15 @@ Fixed 2026-12-11 (sintranx, nd100x 3d30037):
   lines, `@`, and no report; terminal 1 (the console) showed nothing either. So the report is not printed
   for a program on another terminal; the B3 run saw it only because the program ran on terminal 1. Left:
   the report for a program on terminal 1 (its exact bytes were not kept by B3), PLAN B6.
+- The report on terminal 1, measured 2026-12-11 (nd-lang
+  `docs/measurements/error-device-report-terminal1-lane2-2026-12-11.md`): after the next `@`, CR LF,
+  `ERROR   * 15B:44B * YYYY-MM-DD HH:MM:SS * BAK01.<address>B`, `          SINTRAN III Runtime System`,
+  `          Privileged instruction`, each ending CR LF, and no `@` after it. Built: the shell prints it on
+  terminal 1 for ERROR 24 PRIVILEGED INSTRUCTION (`sx_session_error_report`, run.c); test
+  `run/shell_privileged_bpun_console` (failed first). The reports of other faults: PLAN B9.
+- The dump line after an ND-500 fault and after an ND-100 or ND-500 monitor-call stop is gone too (owner
+  2026-12-11: users see no dump, as on SINTRAN III; the files go to a dump folder, ndmonlib B7): the name
+  goes to the host log. Test `run/nd500_fault` (failed first). PLAN B8.
 - A :BPUN or :PROG that cannot be loaded no longer shows the host path: nd100x 3d30037 says
   `Could not load the :BPUN file - not running.` (and the same for open, :PROG, Bank 2, page tables, no
   start address; nd100_run.c and nd100x_shell.c). Test `run_end` in nd100x (failed first). nd500x still

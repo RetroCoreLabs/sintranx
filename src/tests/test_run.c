@@ -34,6 +34,7 @@
 #include "kernel.h"
 #include "mon_file_table.h"
 #include "mon_session.h"
+#include "ndmon/mon_clock.h"
 #include "mon_rt.h"
 #include "mon_xmsg.h"
 #include "ndmon/mon_command_line.h"
@@ -709,9 +710,10 @@ static void test_nd100_endless(void)
     many_down(&m);
 }
 
-/* A fault ends its own program, with its text and its dump; the other goes on. dump: the dump's
- * line in the text (ND-500), or NULL: no dump line in the text (ND-100, BUGS S75); file: the dump
- * file in SYSTEM's folder. */
+/* A fault ends its own program, with its text and its dump; the other goes on. dump: a text the
+ * message must hold, or NULL: no dump line in the text (ND-100 and ND-500: the user sees no dump,
+ * as on SINTRAN III; its name goes to the host log; BUGS S75, PLAN B8); file: the dump file in
+ * SYSTEM's folder. */
 static void fault(Many *m, const char *path, const char *text, const char *dump, const char *file)
 {
     const int bad = many_start_asking(m, path);
@@ -733,7 +735,7 @@ static void test_nd500_fault(void)
 {
     static Many m;
     many_up(&m, false);
-    fault(&m, m.key, "[STOP] ", "\n-- dump KEY-001:DUMP --\n", "KEY-001.DUMP");
+    fault(&m, m.key, "[STOP] ", NULL, "KEY-001.DUMP");
     many_down(&m);
 }
 
@@ -1383,8 +1385,15 @@ static void test_shell_file_commands(void)
  * (lane 2) prints, after the command's line, one empty line, the ERROR 24 line, two empty lines
  * and the @, and no dump line (nd-lang docs/measurements/bpun-standalone-b3-2026-12-10.md section 4,
  * CACHE-2063D: CR LF, the line, CR LF, CR LF, CR LF, @). The dump file is still written (ndmonlib
- * docs/dump-files.md). */
-static void test_shell_privileged_bpun(void)
+ * docs/dump-files.md).
+ * console: the program runs on terminal 1, the console; lane 2 then prints, after the @, the
+ * error device's report, the console being the error device (nd-lang
+ * docs/measurements/error-device-report-terminal1-lane2-2026-12-11.md, CACHE-2063D:
+ * "\r\nERROR   * 15B:44B * 1988-12-16 09:34:43 * BAK01.15221B\r\n          SINTRAN III Runtime
+ * System\r\n          Privileged instruction\r\n", no @ after it). On another terminal nothing is
+ * printed (BUGS S75: measured on terminal 39). The clock is pinned to SINTRAN III's
+ * 1988-12-16 09:34:43 for the date. */
+static void privileged_bpun(bool console)
 {
     char dir[] = "/tmp/sxprvXXXXXX";
     CHECK(mkdtemp(dir) != NULL);
@@ -1402,7 +1411,14 @@ static void test_shell_privileged_bpun(void)
     Procs procs;
     procs_up(&procs, r);
     SxConsole *c = sx_console_create();
-    SxSession *s = sx_session_create(r, c, "SYSTEM", 0);
+    if (console)
+    {
+        sx_runner_set_console(r, c);
+    }
+    SxSession *s = console ? sx_session_create_console(r, "SYSTEM", 0)
+                           : sx_session_create(r, c, "SYSTEM", 0);
+    CHECK(s != NULL);
+    mon_clock_set_deterministic((time_t)598268083); /* 1988-12-16 09:34:43 */
     ShellArgs a = {c, r, s};
     SDL_Thread *t = SDL_CreateThread(shell_thread, "shell", &a);
     CHECK(t != NULL);
@@ -1421,18 +1437,41 @@ static void test_shell_privileged_bpun(void)
     }
     CHECK(same);
     CHECK(strstr(text, "dump") == NULL);
+    char report[4 * (SX_CONSOLE_COLS + 1) + 1];
+    (void)snprintf(report, sizeof report, "%-*s\n%-*s\n%-*s\n%-*s\n", SX_CONSOLE_COLS, "@",
+                   SX_CONSOLE_COLS, "ERROR   * 15B:44B * 1988-12-16 09:34:43 * BAK01.1001B",
+                   SX_CONSOLE_COLS, "          SINTRAN III Runtime System", SX_CONSOLE_COLS,
+                   "          Privileged instruction");
+    const bool has_report = strstr(text, report) != NULL;
+    if (has_report != console)
+    {
+        printf("%s\n", text);
+    }
+    CHECK(has_report == console);
+    CHECK(console || strstr(text, "Runtime System") == NULL);
+    mon_clock_clear_deterministic();
     struct stat st;
     (void)snprintf(path, sizeof path, "%s/SYSTEM/PRIV-001.DUMP", dir);
     CHECK(stat(path, &st) == 0);
     sx_console_close(c);
     SDL_WaitThread(t, NULL);
     sx_session_destroy(r, s);
+    sx_runner_destroy(r); /* before the console: terminal 1's console is the runner's */
     sx_console_destroy(c);
-    sx_runner_destroy(r);
     procs_check_and_free(&procs, 1);
     CHECK(sx_core_stop(k) == 0);
     sx_kernel_stop(k);
     remove_tree(dir);
+}
+
+static void test_shell_privileged_bpun(void)
+{
+    privileged_bpun(false);
+}
+
+static void test_shell_privileged_bpun_console(void)
+{
+    privileged_bpun(true);
 }
 
 /* A :BPUN made as nd-lang docs/measurements/load-place-goto-2026-12-10.md section 1 makes its probe
@@ -3571,6 +3610,7 @@ const TestCase run_tests[] = {
     {"run_texts", test_run_texts},
     {"shell_file_commands", test_shell_file_commands},
     {"shell_privileged_bpun", test_shell_privileged_bpun},
+    {"shell_privileged_bpun_console", test_shell_privileged_bpun_console},
     {"shell_user_commands", test_shell_user_commands},
     {"run_nd500_program", test_run_nd500_program},
     {"run_nd100_program", test_run_nd100_program},

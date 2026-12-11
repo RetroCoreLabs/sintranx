@@ -368,6 +368,22 @@ int sx_session_set_terminal_type(SxRunner *r, SxSession *s, int32_t type);
  */
 int sx_session_terminal_type(SxRunner *r, SxSession *s, int32_t *type);
 
+/**
+ * @brief The error device's report for a program that ended with a fault, when the session is on
+ *        terminal 1, the console, which is the error device on the lane-2 pack (nd-lang
+ *        docs/measurements/error-device-report-terminal1-lane2-2026-12-11.md). Measured for
+ *        "ERROR 24 AT <address>; PRIVILEGED INSTRUCTION" only:
+ *        "\r\nERROR   * 15B:44B * YYYY-MM-DD HH:MM:SS * BAK01.<address>B\r\n" "          SINTRAN III
+ *        Runtime System\r\n" "          Privileged instruction\r\n", SINTRAN III's date. A fault on
+ *        another terminal prints nothing anywhere (BUGS S75: terminal 39); the reports of other
+ *        faults are not measured and give none (PLAN B9).
+ * @param s    The session.
+ * @param msg  The fault's text as the run gave it (the ERROR line).
+ * @param out  Gets the report.
+ * @return 0 and out; -1 when there is no report to print.
+ */
+int sx_session_error_report(const SxSession *s, const char *msg, char *out, size_t outn);
+
 /** The terminal type of a terminal window: 103, "TDV 2200/9S 25 ND-NOTIS" (25 lines) in the
  *  system's VTM list (owner, 2026-12-03). */
 #define SX_WINDOW_TERMINAL_TYPE 103

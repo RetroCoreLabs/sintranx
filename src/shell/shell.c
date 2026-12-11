@@ -256,6 +256,10 @@ static void command_word(const char *line, char *word, size_t size)
 }
 
 #define PROGRAM_MSG_MAX 8192 /* a program's stop or dump text */
+
+/* The error device's report of the last program's fault, printed after the next @ (lane 2 prints
+ * it there on terminal 1, the console; sx_session_error_report); "" none. One per shell thread. */
+static _Thread_local char error_report[256];
 static void program_said(SxConsole *con, SxRunner *runner, SxSession *session, int ran, bool end_crlf,
                          const char *msg);
 
@@ -325,6 +329,10 @@ static void program_said(SxConsole *con, SxRunner *runner, SxSession *session, i
         }
         say(con, runner, session, lines);
         say(con, runner, session, "\r\n");
+        if (sx_session_error_report(session, msg, error_report, sizeof error_report) != 0)
+        {
+            error_report[0] = '\0';
+        }
     }
 }
 
@@ -933,6 +941,14 @@ int sx_shell_run(SxConsole *con, SxRunner *runner, SxSession *session)
         }
         size_t drawn = 0;
         redraw(con, &ed, &drawn);
+        if (error_report[0] != '\0')
+        {
+            /* Lane 2: the report comes after the @ and no @ follows it; the next line is typed on
+             * the empty row below (nd-lang
+             * docs/measurements/error-device-report-terminal1-lane2-2026-12-11.md). */
+            put_text(con, error_report);
+            error_report[0] = '\0';
+        }
         if (line_open)
         {
             sx_session_line_done(session); /* NULL session: nothing */

@@ -130,11 +130,22 @@ Needs: A1.
   from: BUGS S75, nd-lang `docs/measurements/bpun-standalone-b3-2026-12-10.md` section 4.
   Done: sintranx (test run/shell_privileged_bpun), nd100x 3d30037 (test run_end); the report part
   went to B6, the dump's place to B7, nd500x's paths to P10 (BUGS S75).
-- [ ] **B6** The error-device report (`ERROR * 15B:44B * <date time> * BAK01.<address>B`,
+- [X] **B6** The error-device report (`ERROR * 15B:44B * <date time> * BAK01.<address>B`,
   `SINTRAN III Runtime System`, `Privileged instruction`) for a program that faults on terminal 1:
   measure its exact bytes on lane 2 (B3 did not keep them), then print it on sintranx's terminal-1 console
   window. Measured 2026-12-11: nothing is printed, anywhere, for a program on terminal 39 (BUGS S75).
   Repo: sintranx, nd-lang (docs). Needs: -. Lane: MEAS. from: BUGS S75.
+  Done: measured (nd-lang docs/measurements/error-device-report-terminal1-lane2-2026-12-11.md: after the next
+  @, no @ after it); printed by the shell on terminal 1 for ERROR 24 PRIVILEGED INSTRUCTION
+  (sx_session_error_report; test run/shell_privileged_bpun_console). Other faults' reports went to B9.
+- [X] **B8** No `-- dump NAME:DUMP --` (or `-- no dump: ...`) line on the user's screen after an ND-500
+  fault or an ND-100 or ND-500 monitor-call stop: the dump's name goes to the host log only (owner
+  2026-12-11: dump files go to a dump folder, users see nothing, as on SINTRAN III; ndmonlib moves the files
+  in B7). Repo: sintranx. Needs: -. Lane: SX. from: owner 2026-12-11.
+  Done: nd100.c and nd500.c tell_end log the dump with SDL_Log; test run/nd500_fault checks no dump line.
+- [ ] **B9** The error-device report of the other faults on terminal 1 (ILLEGAL INSTRUCTION, protection
+  violation, ND-500 faults): measure each on lane 2 as B6 did, then print it. Today none is printed for them.
+  Repo: sintranx, nd-lang (docs). Needs: -. Lane: MEAS. from: B6.
 - [ ] **B7** Where an ND-100 fault's dump file goes: today `NAME-nnn:DUMP` in the user's own folder (ndmonlib
   `docs/dump-files.md`); lane 2 writes no file. Confirm with the owner (keep, another place, or a setting)
   before changing anything. Repo: ndmonlib, sintranx. Needs: owner's answer. Lane: SX. from: BUGS S75.
@@ -278,6 +289,14 @@ Needs: C1 for D4-D6; the rest needs A1.
   an initial command sintranx does not carry out (ENTER-DIRECTORY, a program, a question) and of the first
   line failing, a failing line that asks a question, a failing APPEND-BATCH: not measured. Repo: sintranx,
   nd-lang (MEAS). Needs: -. Lane: SX. from: owner decision 2026-12-10, the D14 measurement.
+  Measured 2026-12-11 (nd-lang docs/measurements/error-device-report-terminal1-lane2-2026-12-11.md section 3):
+  (1) the header is printed during the boot, after BATCH NUMBER and the XROUT line and before the
+  configuration lines and SINTRAN III RUNNING, not after the texts; after the last boot report nothing more
+  comes; (2) with nobody logged in terminal 1 prints nothing until ESCAPE, which gives CR LF, the date line,
+  the version line, the system name line, CR LF and `ENTER `. Not built: (a) the boot header and
+  configuration lines need a function in ndmonlib (it holds the log-in header, mon_login.h; sintranx keeps
+  no second copy); (b) terminal 1 waiting for ESCAPE and a log-in goes against the 2026-12-10 decision
+  (the desktop's user is logged in when the window opens): the owner's answer is needed.
 
 ## Phase E - Command parsing at 100% and every SINTRAN command
 
@@ -509,6 +528,9 @@ Needs: A1. Rows that need terminals, XMSG or RT name it.
   Done: 22B (TERCNT) in ndmonlib b72d92b; functions 0, 3 (above the maximum), 6 (subindex 0) and 7, other
   users, and subindexes with the descriptor entries in ndmonlib 7893e63 (probes MONMA, MONMB, MONMD; NDInsight
   315458d; nd-lang 9cd7f28, docs/measurements/moncall-151b-122b-343b-nd100-2026-12-11.md).
+  Run again 2026-12-11 in a test sintranx from master (pin 7893e63): S3-CONFIG, S3-CONFIGURATION,
+  S3-CONFIG-C00, S3-CONFIG-D00 now stop at 343B function 6B, index 42B, subindex 1B (H18); S3CFG-COPY is not
+  in the B1 root (NO SUCH FILE NAME).
 - [X] **H5** MON 151B: the work part `mon_work_151B` (7 programs, X25 and BACKUP-SERV). Repo: ndmonlib.
   Needs: A1. Lane: MON. from: not-implemented-stops.md row 11.
   Done: built as measured with probe MONMC in ndmonlib 7893e63 (M117; NDInsight 315458d; nd-lang 9cd7f28);
@@ -519,6 +541,22 @@ Needs: A1. Rows that need terminals, XMSG or RT name it.
   Left: wait flag 0 on other devices; why the ND-100 program got 177777B where the ND-500 sweep reserved.
   Done: 377B and 310B input part, wait flag 0, give 177777B as measured (probe MONMC; ndmonlib 7893e63);
   SERVER-ADM now ends with ERROR 24 PRIVILEGED INSTRUCTION, SINTRAN's own answer.
+  Run again 2026-12-11 in a test sintranx from master (pin 7893e63): BACKUP-SERV-I02 and -I05 end by
+  themselves (`(050011) Illegal execution mode`, then `Stopping`), PICDISP-07 ends with no output; SERVER-ADM
+  and P-BACKUP-SERV-I print `WARNING; NO SUCH PAGE IN DATA BANK, PROGRAM STARTS AS 1-BANK` and then make no
+  monitor call for 90 s (H19), with the B1 binary of 2026-12-10 too. No ERROR 24 was seen from SERVER-ADM
+  in the app. H5's programs: X25-PTEST-C00, X25-LTEST-C00 and X25-COMMAND-C00 end with their own texts (no
+  test processes, X25SUPV not present, `Program aborted`), X25-CLEAR-C00 with no output, XMSG-FIDO-L03
+  with `Get_Dummy_RTD, position: 0, error # -1` and `XMFIDO:  ABORTS, cannot initialize.`, BACKUP-SERV-H01
+  and -H04 with `DMA-SERVER RT names not found`; none stops. Whether lane 2 prints the same was not
+  compared.
+- [ ] **H18** 343B function 6B, index 42B, subindex 1B from an ND-100 program (S3-CONFIG, S3-CONFIGURATION,
+  S3-CONFIG-C00, S3-CONFIG-D00; at P=043426, 027371, 040343): stops with "the special function was not
+  measured". Measure on lane 2, build in ndmonlib, run the four again. Repo: ndmonlib. Needs: A1. Lane: MON.
+  from: H4 rerun 2026-12-11.
+- [ ] **H19** SERVER-ADM and P-BACKUP-SERV-I: after the 1-BANK warning no monitor call comes (90 s, MON-LOG
+  empty, the ND-100 program's task still running). Find where the program runs (P, the loop) and what
+  lane 2 does with the same file. Repo: sintranx, nd100x. Needs: -. Lane: SX. from: H6 rerun 2026-12-11.
 - [X] **H7** 323B SegmentOverlay, what still stops (a subsystem's first 323B with another segment; the same
   segment over other areas with a page in both); ndmonlib M45 (only SegmentNo 0 from an ND-100 program).
   The four programs that part from lane 2 after it are B4. Repo: ndmonlib. Needs: N1. Lane: MON.
@@ -977,11 +1015,14 @@ flowchart TD
         tB3["[X] B3 The 83 stand-alone BPUN programs not"]:::done
         tB4["[_] B4 The four products, installed as on the"]:::started
         tB5["[X] B5 S75 the lines around an ND-100"]:::done
-        tB6["[ ] B6 The error-device report for a program"]:::open
+        tB6["[X] B6 The error-device report for a program"]:::done
         tB7["[ ] B7 Where an ND-100 faults dump file goes"]:::open
+        tB8["[X] B8 No dump line on the users screen"]:::done
+        tB9["[ ] B9 The error-device report of the other"]:::open
     end
     tA1 --> tB1
     tF3 --> tB4
+    tB6 --> tB9
     classDef done fill:#d4edda,stroke:#1e7e34,color:#0b3d17
     classDef started fill:#fff3cd,stroke:#b8860b,color:#5c4400
     classDef open fill:#f8f9fa,stroke:#6c757d,color:#212529
@@ -1191,6 +1232,8 @@ flowchart TD
         tH5["[X] H5 MON 151B the work part monwork151B 7"]:::done
         tH6["[_] H6 122B ReserveResource from an ND-100"]:::started
         tH7["[X] H7 323B SegmentOverlay, what still stops a"]:::done
+        tH18["[ ] H18 343B function 6B index 42B subindex 1B"]:::open
+        tH19["[ ] H19 SERVER-ADM and P-BACKUP-SERV-I make no"]:::open
         tH8["[ ] H8 215B GetObjectEntry of a LINK file"]:::open
         tH9["[ ] H9 50B OpenFile with the name read from"]:::open
         tH10["[ ] H10 104B SuspendProgram unit type 0 from an"]:::open
@@ -1219,6 +1262,8 @@ flowchart TD
     tH4 --> tH12
     tH5 --> tH12
     tH6 --> tH12
+    tH4 --> tH18
+    tH6 --> tH19
     tH7 --> tH12
     tH8 --> tH12
     tH9 --> tH12

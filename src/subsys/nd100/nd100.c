@@ -270,11 +270,23 @@ static void nd100_take_down(void *state)
     nd100_run_machine_stop();
 }
 
+/* The dump of an ended program (ndmonlib docs/dump-files.md) is named in the host log only:
+ * SINTRAN III shows the user no dump (BUGS S75; owner 2026-12-11, PLAN B8). */
+static void log_dump(const Nd100RunResult *res)
+{
+    if (res->dump.name[0] != '\0')
+    {
+        SDL_Log("sintranx: the ended ND-100 program's dump is %s", res->dump.name);
+    }
+    else if (res->dump.why[0] != '\0')
+    {
+        SDL_Log("sintranx: no dump of the ended ND-100 program: %s", res->dump.why);
+    }
+}
+
 /* How a run ended, and its text for the user. */
 static SxProgramEnd tell_end(const Nd100RunResult *res, char *msg, size_t msgn)
 {
-    const char *dump = (res->dump.name[0] != '\0') ? res->dump.name : res->dump.why;
-    const char *before = (res->dump.name[0] != '\0') ? "\n-- dump " : "\n-- no dump: ";
     switch (res->end)
     {
     case ND100_RUN_ENDED:
@@ -302,19 +314,12 @@ static SxProgramEnd tell_end(const Nd100RunResult *res, char *msg, size_t msgn)
          * CR LF, CR LF, @). The shell gives one of those line ends after the text; the text
          * carries the other. The dump the run library wrote (ndmonlib docs/dump-files.md, a
          * debugging aid kept as it is) is named in the host log only, not on the terminal. */
-        if (res->dump.name[0] != '\0')
-        {
-            SDL_Log("sintranx: the ended ND-100 program's dump is %s", res->dump.name);
-        }
-        else if (res->dump.why[0] != '\0')
-        {
-            SDL_Log("sintranx: no dump of the ended ND-100 program: %s", res->dump.why);
-        }
+        log_dump(res);
         (void)snprintf(msg, msgn, "%s\n", res->text);
         return SX_END_FAULT;
     case ND100_RUN_MON_STOP:
-        (void)snprintf(msg, msgn, "%s%s%s%s", res->text, (dump[0] != '\0') ? before : "", dump,
-                       (dump[0] != '\0') ? " --\n" : "");
+        log_dump(res);
+        (void)snprintf(msg, msgn, "%s", res->text);
         return SX_END_MON_STOP;
     default:
         (void)snprintf(msg, msgn, "the run ended in an unknown way (%d)", (int)res->end);
