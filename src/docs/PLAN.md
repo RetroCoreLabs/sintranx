@@ -519,10 +519,13 @@ Needs: A1. Rows that need terminals, XMSG or RT name it.
   Left: wait flag 0 on other devices; why the ND-100 program got 177777B where the ND-500 sweep reserved.
   Done: 377B and 310B input part, wait flag 0, give 177777B as measured (probe MONMC; ndmonlib 7893e63);
   SERVER-ADM now ends with ERROR 24 PRIVILEGED INSTRUCTION, SINTRAN's own answer.
-- [ ] **H7** 323B SegmentOverlay, what still stops (a subsystem's first 323B with another segment; the same
+- [X] **H7** 323B SegmentOverlay, what still stops (a subsystem's first 323B with another segment; the same
   segment over other areas with a page in both); ndmonlib M45 (only SegmentNo 0 from an ND-100 program).
   The four programs that part from lane 2 after it are B4. Repo: ndmonlib. Needs: N1. Lane: MON.
   from: not-implemented-stops.md row 13; ndmonlib M45.
+  Done: both cases measured on lane 2 (nd-lang probes MONSZ, MONSQ, as subsystems and as files; nd-lang
+  docs/measurements/reentrant-subsystem-other-segment-2026-12-11.md) and built in ndmonlib a08a073 (NDInsight
+  516c1dbf, nd500x be34de6, nd100x 0f68f8c). The sintranx pin was not moved.
 - [ ] **H8** 215B GetObjectEntry of a :LINK file (FILE-MANAGER) and ndmonlib M108 (other callers and open
   files). Repo: ndmonlib. Needs: A1. Lane: MON. from: not-implemented-stops.md row 15; ndmonlib M108.
 - [ ] **H9** 50B OpenFile with the name read from the terminal: input ended, a control byte other than RETURN
@@ -1187,7 +1190,7 @@ flowchart TD
         tH4["[_] H4 343B function 2B index 22B a live count"]:::started
         tH5["[X] H5 MON 151B the work part monwork151B 7"]:::done
         tH6["[_] H6 122B ReserveResource from an ND-100"]:::started
-        tH7["[ ] H7 323B SegmentOverlay, what still stops a"]:::open
+        tH7["[X] H7 323B SegmentOverlay, what still stops a"]:::done
         tH8["[ ] H8 215B GetObjectEntry of a LINK file"]:::open
         tH9["[ ] H9 50B OpenFile with the name read from"]:::open
         tH10["[ ] H10 104B SuspendProgram unit type 0 from an"]:::open
