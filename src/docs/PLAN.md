@@ -201,6 +201,14 @@ Needs: A1. Others build on it: D, E, H (device-0 reads), O (terminal emulation).
   ERFAR-S, STOP-OSEBERG, BACKUP-H02, BACKUP-H06 and CONNECT-TO are to be run again once the ndmonlib pin
   is past 13a33bb. Repo: ndmonlib. Needs: none (each session already carries its own terminal number,
   MonSession.terminal_no). Lane: TERM. from: ndmonlib M87; owner's list 2026-12-10.
+  Run again 2026-12-11 (sintranx headless on a copy of the B1 root, pins nd100x aa6fca7 / ndmonlib 30d355f,
+  terminal 36, MON log): none calls 227B any more. UTBILDNING, ERFAR-S and STOP-OSEBERG now stop at the next
+  call, `332B TerminalLineInfo` with T 1 (the own terminal) and A 1 on terminal 36: ndmonlib stops every
+  terminal other than 1 by name (`mon_332B_TerminalLineInfo.c`). Needed in ndmonlib: 332B functions 0-3 on a
+  terminal other than 1, measured on lane 2 (probe TLINA run on a telnet terminal). BACKUP-H02 and BACKUP-H06
+  print `NO SUCH FILE NAME` and then call 62B GetBytesInFile on file 44B (error 132B, NO FILE OPEN WITH THIS
+  NUMBER) and 143B in a loop that does not end (141840 calls in 30 s); what they do on lane 2 is not measured.
+  CONNECT-TO not run again here.
 - [ ] **C8** ndmonlib M66: 336B on the ND-100 carries out only functions 301B and 303B; also function 100B
   (array length 20) and 2B (array length 2) stop OWS-MAIN-A01 and TCPIP-MONITOR. Repo: ndmonlib.
   Needs: C1. Lane: TERM. from: ndmonlib M66; not-implemented-stops.md row 18.
@@ -263,6 +271,13 @@ Needs: C1 for D4-D6; the rest needs A1.
   does not wake the console wait. Setting the stop flag must wake the wait. Repo: sintranx (the console
   wait), ndmonlib if the wait hook needs it. Needs: -. Lane: SX. from: report of the agent that made
   sintranx baa6e35 (S74), relayed 2026-12-10; the 20 ms look was not read in the code for this plan.
+  Read 2026-12-11 (ndmonlib 30d355f, sintranx ee80675): the sintranx half is there already: sx_program_stop
+  (program.c) sets the flag and calls `where.wake` = program_wake (run.c), which calls sx_console_wake, and
+  sx_console_wait_keys_until returns 0 at once on a wake. The 20 ms look is ndmonlib's: mon_wait_time_or_typed
+  (mon_clock.c) gives the console wait at most 20 ms at a time, its comment saying the host sets the flag
+  without waking the console, and mon_wait_time (no console) sleeps 20 ms at a time. Needed in ndmonlib: wait
+  the whole time left in one console wait (the host wakes it on a stop), and a host wake hook for
+  mon_wait_time. Nothing left to do in sintranx until then.
 - [ ] **D9** ndmonlib M94: DISABLE- and ENABLE-ESCAPE-FUNCTION, the rest that stops by name; and 321B
   function 8 (lane 2 gave 174B; the worker passes only when the word at 144075B is 2, no store of 2 found
   in S3CP). Repo: ndmonlib. Needs: A1. Lane: CMD. from: ndmonlib M94; not-implemented-stops.md row 8.
@@ -270,8 +285,11 @@ Needs: C1 for D4-D6; the rest needs A1.
   reservations given back at a program's end (parts open); 44B and the enter count (five cases);
   GIVE-/TAKE-USER-SPACE and DELETE-USER cases not measured. Repo: ndmonlib. Needs: A1. Lane: CMD.
   from: ndmonlib M55, M53, M81, M60.
-- [ ] **D11** S23: a monitor call that never returns holds up Shutdown, quit and SIGTERM; the kernel thread
+- [X] **D11** S23: a monitor call that never returns holds up Shutdown, quit and SIGTERM; the kernel thread
   must not be held. Repo: sintranx. Needs: A1. Lane: SX. from: BUGS S23.
+  Done 2026-12-11: quit and SIGTERM get the shutdown's 10 s limit for the teardown, then the process ends as
+  it is with exit code 1 (`teardown_watch`, main.c); test `mcp_app` (SIGTERM with the kernel thread held)
+  failed first (the process never ended), passes now. The held call itself stays held (BUGS S23).
 - [ ] **D12** Terminal output of a sintranx service: do exactly what real SINTRAN does (measured on lane 2)
   and copy each such line to the service's log, marked as a sintranx addition. Repo: sintranx.
   Needs: A1. Lane: SX. from: memory "Owner answers 2026-12-05 evening".
@@ -1151,7 +1169,7 @@ flowchart TD
         tD8["[_] D8 The ESCAPE wake of a 104B wait is done"]:::started
         tD9["[ ] D9 ndmonlib M94 DISABLE- and"]:::open
         tD10["[ ] D10 ndmonlib M55, M53, M81, M60 sessions"]:::open
-        tD11["[ ] D11 S23 a monitor call that never returns"]:::open
+        tD11["[X] D11 S23 a monitor call that never returns"]:::done
         tD12["[ ] D12 Terminal output of a sintranx service"]:::open
         tD14["[X] D14 Initial commands that fail, as lane 2"]:::done
         tD15["[_] D15 Terminal 1 the console where it is not"]:::started

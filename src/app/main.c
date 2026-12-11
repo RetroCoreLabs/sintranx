@@ -295,6 +295,26 @@ static void on_signal(int number)
     s_signal = 1;
 }
 
+/* Quit and SIGTERM end without a question, but the teardown after the loop waits for every
+ * program's thread and for the kernel thread; a monitor call that never returns would hold it
+ * for good (BUGS S23). This watch gives the teardown the shutdown's own time limit
+ * (SHUTDOWN_LIMIT_MS, defined further down; 10 s) and then ends the process as it is, as a forced
+ * shutdown does (SHUTDOWN_FORCED: threads run on that never end, nothing may be freed under them). */
+static SDL_Semaphore *s_teardown_done;
+
+static int SDLCALL teardown_watch(void *arg)
+{
+    const Sint32 limit_ms = (Sint32)(intptr_t)arg;
+    if (!SDL_WaitSemaphoreTimeout(s_teardown_done, limit_ms))
+    {
+        SDL_Log("quit: the teardown did not end in %d ms (a call that does not return, BUGS S23); "
+                "the process ends as it is",
+                (int)limit_ms);
+        _Exit(1);
+    }
+    return 0;
+}
+
 /* The MCP server (mcp.h): scripts and tests drive the terminals from outside. NULL when port
  * 5800 was taken; the program then runs without it. */
 static SxMcp *s_mcp;
@@ -5295,6 +5315,13 @@ int main(int argc, char *argv[])
         }
     }
 
+    SDL_Thread *watch = NULL;
+    s_teardown_done = SDL_CreateSemaphore(0);
+    if (s_teardown_done != NULL)
+    {
+        watch = SDL_CreateThread(teardown_watch, "teardown watch",
+                                 (void *)(intptr_t)SHUTDOWN_LIMIT_MS);
+    }
     {
         char stop_why[256];
         if (sx_services_stop_begin(s_services, SX_SSH_SERVICE, SX_SERVICES_ADMIN, stop_why,
@@ -5353,6 +5380,13 @@ int main(int argc, char *argv[])
     (void)sx_tasks_remove(s_tasks, ui_task);
     sx_tasks_destroy(s_tasks);
     sx_logins_destroy(s_logins);
+    if (watch != NULL)
+    {
+        SDL_SignalSemaphore(s_teardown_done); /* every thread has ended: the watch ends too */
+        SDL_WaitThread(watch, NULL);
+    }
+    SDL_DestroySemaphore(s_teardown_done);
+    s_teardown_done = NULL;
     SDL_DestroyRenderer(ren);
     SDL_DestroyWindow(win);
     SDL_Quit();

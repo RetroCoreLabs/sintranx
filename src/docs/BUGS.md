@@ -252,7 +252,17 @@ each other, twice: 2 of 80 failed, both at a log-out. The server now waits for t
 the plain build (60 copies, load average 27 to 64) and 160 of 160 in the sanitizer build (40 copies). Not known:
 whether the first failure, whose log is lost, was this one.
 
-## S23 - A monitor call that never returns holds up Shutdown, quit and SIGTERM
+## S23 - A monitor call that never returns holds up Shutdown, quit and SIGTERM - FIXED 2026-12-11
+
+Fixed 2026-12-11: after the main loop has ended (quit, SIGTERM/SIGINT, `--exit-after`), a watch thread
+(`teardown_watch`, main.c) gives the teardown the shutdown's own limit, SHUTDOWN_LIMIT_MS (10 s); what has
+not ended by then is left running and the process ends with exit code 1 and the log line
+`quit: the teardown did not end in 10000 ms ...`, as a forced shutdown does. Test `mcp_app` (shutdown_tests):
+a stuck program with the kernel thread held, then SIGTERM: exit code 1 and the log line. With the binary
+before the change that process never ended and the test ran into its time limit (400 s, by hand); with it
+the test passes (ctest `mcp_app` 78.6 s, limit 120 s).
+
+Before:
 
 The kernel thread makes every call, and the question who is in ADMIN too. Measured 2026-12-02 (with a
 :BPUN that was a pipe nobody wrote, whose open never returned): MCP `shutdown` did not answer. The

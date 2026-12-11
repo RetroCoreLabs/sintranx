@@ -399,6 +399,22 @@ def shutdown_tests():
         with open(log, encoding="utf-8", errors="replace") as f:
             check("not ended: SYSTEM, log-in session 1: STUCK.BPUN" in f.read(), "not named")
 
+        # The same stuck program and a signal of the host: the teardown after the loop would wait for
+        # the held kernel thread without end; it gets the shutdown's time limit, then the process ends
+        # as it is (BUGS S23). Before, SIGTERM never ended it.
+        log = os.path.join(root, "LOG2")
+        proc, sx = begin(root, "--user", "SYSTEM", log=log)
+        sx.waitfor(1, "@", 10000)
+        sx.send(1, "STUCK:BPUN\r")
+        sx.waitfor(1, "?", 20000)
+        kernel = HeldThread(proc.pid, "kernel")
+        sx.send(1, "q")  # its monitor calls go on, to the held thread
+        proc.terminate()
+        kernel.gone()
+        check(ends(proc) == 1, f"stuck, SIGTERM: exit code {proc.returncode}")
+        with open(log, encoding="utf-8", errors="replace") as f:
+            check("the teardown did not end" in f.read(), "SIGTERM teardown not named")
+
         # A pipe named as a program is refused at once.
         root = make_root()
         os.mkfifo(os.path.join(root, "SYSTEM", "PIPE.BPUN"))
