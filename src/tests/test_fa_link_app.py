@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 # test_fa_link_app.py - two sintranx linked over TCP on 127.0.0.1: SXA runs the COSMOS file server
 # (service FASERV), SXB types LIST-FILES with a name on SXA at its console and reads the screen,
-# then COPY-FILE from SXA and to SXA, and the bytes are compared
+# then COPY-FILE from SXA and to SXA, and the bytes are compared; last, with SXA frozen, a second
+# terminal on SXB is answered while a remote LIST-FILES waits (ndmonlib BUGS.md M119)
 # (ndmonlib mon_fa_client.h, BUGS.md M91; the link as test_link_app.py makes it).
 #
 # SPDX-License-Identifier: GPL-2.0-only
@@ -14,6 +15,7 @@ import atexit
 import json
 import os
 import shutil
+import signal
 import socket
 import subprocess
 import sys
@@ -132,6 +134,42 @@ def copy_and_check(side, params, path, bad, want=SXFILE):
                f"bytes wanted:\n{screen}")
 
 
+def quiet_server(a, b, bad):
+    """ndmonlib BUGS.md M119: SXA is frozen (SIGSTOP), so it answers nothing. SXB's terminal 1 types a
+    remote LIST-FILES; while that waits, a second terminal's local LIST-FILES must be answered at once.
+    Before the fix the remote command held SXB's kernel thread, and every other terminal waited."""
+    t2 = b.sx.open_terminal()
+    b.sx.settle(t2, 1000, 30000)
+    os.kill(a.proc.pid, signal.SIGSTOP)
+    try:
+        b.sx.send(b.t, "li-fi sxa(system).,terminal" + CR, None)
+        time.sleep(0.5)  # the remote command has begun its job (no screen change marks that moment)
+        started = time.monotonic()
+        b.sx.send(t2, "li-fi ,terminal" + CR, None)
+        try:
+            screen2 = text_of(b.sx.waitfor(t2, "GOT:TXT", 3000))
+            took = time.monotonic() - started
+            print(f"quiet server: terminal {t2} answered in {took:.2f} s while terminal {b.t} waits:\n{screen2}")
+        except Exception as e:  # noqa: BLE001 - reported by name
+            bad.append(f"quiet server: a second terminal's LIST-FILES was not answered in 3 s while a remote "
+                       f"LIST-FILES waited: {e}")
+        screen1 = text_of(b.sx.screen(b.t))
+        if "not done" in screen1.split("li-fi sxa(system).,terminal")[-1]:
+            print("quiet server: terminal 1 had already ended:\n" + screen1)
+    finally:
+        os.kill(a.proc.pid, signal.SIGCONT)
+    # terminal 1 ends: the listing (SXA woke) or a stop by name, never a hang
+    end = time.monotonic() + 120
+    tail = ""
+    while time.monotonic() < end:
+        tail = text_of(b.sx.settle(b.t, 1500, 60000)).split("li-fi sxa(system).,terminal")[-1]
+        if "SXFILE:TXT" in tail or "not done" in tail:
+            break
+    print("quiet server: terminal 1 after SXA woke:\n" + tail)
+    if "SXFILE:TXT" not in tail and "not done" not in tail:
+        bad.append("quiet server: the remote LIST-FILES never ended")
+
+
 def main():
     port = free_port()
     exe = sys.argv[1]
@@ -167,6 +205,7 @@ def main():
         if len(bad) == copied:
             copy_and_check(b, 'sxa(system)."backbig:txt",gotbig:txt', os.path.join(a.root, "SYSTEM", "BACKBIG.TXT"),
                            bad, BIGFILE)
+        quiet_server(a, b, bad)
     finally:
         for s in sides:
             s.end()

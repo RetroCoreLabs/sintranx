@@ -252,6 +252,19 @@ each other, twice: 2 of 80 failed, both at a log-out. The server now waits for t
 the plain build (60 copies, load average 27 to 64) and 160 of 160 in the sanitizer build (40 copies). Not known:
 whether the first failure, whose log is lost, was this one.
 
+## S77 - A remote LIST-FILES or COPY-FILE held the kernel thread - FIXED 2026-12-11
+
+`LIST-FILES SXA(SYSTEM).` and `COPY-FILE` with a name on another system ran ndmonlib's COSMOS client in a
+loop on the kernel thread (net/xlink.c fa_pump, `poll_call` and `SDL_Delay(1)`) until the other system had
+answered, up to 10 minutes. Every other terminal's and program's monitor calls waited that long (nd-lang
+docs/analysis-cosmos-xmsg-placement.md; ndmonlib BUGS M119).
+Fixed: the command is a job in ndmonlib; the kernel steps it after every call (xlink.c fa_after), the
+terminal waits on its own thread (run.c `sx_session_line_remote_wait`, woken by `sx_kernel_news`), and a
+link that stops ends the job at once. Test: `fa_link_app` freezes SXA (SIGSTOP) and a second terminal's
+LIST-FILES is answered while the remote one waits (0.00 s in the run of 2026-12-11; the remote listing came
+when SXA was let go). That test was not run against the old binary.
+ESCAPE during the wait is not read (not measured on SINTRAN III); a TAD's line refuses a remote name by name.
+
 ## S76 - Host paths in sintranx's own refusals on the user's screen (partly fixed, 2026-12-11)
 
 Seen in the B2 sweep of 2026-12-11: `SIBAS-SERV-MH-D:BPUN` printed

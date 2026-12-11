@@ -45,6 +45,7 @@ struct SxKernel
     void *clock_ctx;
     Uint32 clock_ms;
     Uint64 clock_next_ns; /* SDL_GetTicksNS when the clock is next due */
+    Uint64 news;          /* sx_kernel_news: counted, waited for on `done` (sx_kernel_wait_news) */
 };
 
 /* With the lock held: the clock's ticks that are due, each run without the lock. A tick missed
@@ -295,4 +296,50 @@ void sx_kernel_remove_after(SxKernel *k, SxKernelAfterFn fn, void *ctx)
         }
     }
     SDL_UnlockMutex(k->lock);
+}
+
+void sx_kernel_news(SxKernel *k)
+{
+    if (k == NULL)
+    {
+        return;
+    }
+    SDL_LockMutex(k->lock);
+    k->news++;
+    SDL_BroadcastCondition(k->done);
+    SDL_UnlockMutex(k->lock);
+}
+
+uint64_t sx_kernel_news_count(SxKernel *k)
+{
+    if (k == NULL)
+    {
+        return 0;
+    }
+    SDL_LockMutex(k->lock);
+    const uint64_t n = k->news;
+    SDL_UnlockMutex(k->lock);
+    return n;
+}
+
+uint64_t sx_kernel_wait_news(SxKernel *k, uint64_t seen, uint32_t timeout_ms)
+{
+    if (k == NULL)
+    {
+        return seen;
+    }
+    const Uint64 end = SDL_GetTicks() + timeout_ms;
+    SDL_LockMutex(k->lock);
+    while (k->news == seen && !k->stopping)
+    {
+        const Uint64 now = SDL_GetTicks();
+        if (now >= end)
+        {
+            break;
+        }
+        (void)SDL_WaitConditionTimeout(k->done, k->lock, (Sint32)(end - now));
+    }
+    const uint64_t n = k->news;
+    SDL_UnlockMutex(k->lock);
+    return n;
 }

@@ -463,6 +463,25 @@ static int hold_wait(SxConsole *con, SxRunner *runner, SxSession *session, MonCo
     }
 }
 
+/* MON_COMMAND_REMOTE: a LIST-FILES or COPY-FILE with a name on another system runs as a job in
+ * ndmonlib. This terminal's thread waits for its end (run.h sx_session_line_remote_wait); the kernel
+ * thread serves every other terminal and program meanwhile (ndmonlib BUGS.md M119). Keys typed
+ * during the wait stay for the next line: what SINTRAN III does with ESCAPE here is not measured.
+ * The window closing gives the job up and nothing more is printed (ANSWER_GONE). */
+static bool console_gone(void *ctx)
+{
+    SxConsole *con = ctx;
+    char grid[SX_CONSOLE_ROWS][SX_CONSOLE_COLS]; /* only the change count is used */
+    const uint64_t seen = sx_console_read_grid(con, grid, NULL, NULL);
+    return sx_console_wait_change(con, seen, 0u) < 0;
+}
+
+static int remote_wait(SxConsole *con, SxRunner *runner, SxSession *session, MonCommandStep *step)
+{
+    const int rc = sx_session_line_remote_wait(runner, session, step, console_gone, con);
+    return (rc == SX_REMOTE_GONE) ? ANSWER_GONE : rc;
+}
+
 /* The line without a session (the unit tests of the editor): the command list alone. */
 static void run_line_alone(SxConsole *con, const char *word)
 {
@@ -644,6 +663,10 @@ static bool run_line(SxConsole *con, SxRunner *runner, SxSession *session, const
     if (rc == MON_COMMAND_WAIT)
     {
         rc = hold_wait(con, runner, session, &step);
+    }
+    if (rc == MON_COMMAND_REMOTE)
+    {
+        rc = remote_wait(con, runner, session, &step);
     }
     const char *name = (step.command != NULL) ? step.command : word;
     switch (rc)

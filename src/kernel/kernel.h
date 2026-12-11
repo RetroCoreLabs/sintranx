@@ -24,6 +24,7 @@
 #define SX_KERNEL_H
 
 #include <stdbool.h>
+#include <stdint.h>
 
 /** A call run on the kernel thread; its return value is handed back to the caller. */
 typedef int (*SxKernelFn)(void *arg);
@@ -117,5 +118,31 @@ int sx_kernel_add_after(SxKernel *k, SxKernelAfterFn fn, void *ctx);
  * @param ctx Its ctx.
  */
 void sx_kernel_remove_after(SxKernel *k, SxKernelAfterFn fn, void *ctx);
+
+/**
+ * @brief Tell every thread waiting in sx_kernel_wait_news that something it may wait for has
+ *        happened (a job of the COSMOS file client ended: ndmonlib MonFaClientHost.wake). Any
+ *        thread, the kernel thread too (an after function).
+ * @param k The kernel; NULL does nothing.
+ */
+void sx_kernel_news(SxKernel *k);
+
+/**
+ * @brief The count of sx_kernel_news so far, to pass to sx_kernel_wait_news.
+ * @param k The kernel.
+ * @return The count; 0 when k is NULL.
+ */
+uint64_t sx_kernel_news_count(SxKernel *k);
+
+/**
+ * @brief Wait, off the kernel thread, until sx_kernel_news has been called since the count `seen`,
+ *        timeout_ms has passed, or the kernel stops. The waiter then asks the kernel (sx_kernel_call)
+ *        whether its job is done; a wake for another terminal's job only costs that question.
+ * @param k          The kernel.
+ * @param seen       sx_kernel_news_count before the wait.
+ * @param timeout_ms The longest wait.
+ * @return The count now.
+ */
+uint64_t sx_kernel_wait_news(SxKernel *k, uint64_t seen, uint32_t timeout_ms);
 
 #endif

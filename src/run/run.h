@@ -456,6 +456,19 @@ int sx_session_line_answer(SxRunner *r, SxSession *s, const char *answer,
                            struct MonCommandStep *step);
 
 /**
+ * @brief The wait of MON_COMMAND_REMOTE (a LIST-FILES or COPY-FILE with a name on another system),
+ *        on the calling thread, never on the kernel thread: asks ndmonlib (mon_command_remote_poll)
+ *        whether the job has ended, waits for the kernel's news (at most 20 ms) between questions.
+ *        The kernel thread runs every other terminal's and program's calls meanwhile.
+ * @param gone     NULL, or asked between questions: true gives the job up (the window closed).
+ * @return ndmonlib's result (MON_COMMAND_DONE, or MON_COMMAND_NOT_SUPPORTED with step->why), or
+ *         SX_REMOTE_GONE when gone said so.
+ */
+#define SX_REMOTE_GONE (-101) /* no MON_COMMAND_ result has this value (mon_command.h) */
+int sx_session_line_remote_wait(SxRunner *r, SxSession *s, struct MonCommandStep *step,
+                                bool (*gone)(void *ctx), void *gone_ctx);
+
+/**
  * @brief The end of the wait HOLD asked for (MON_COMMAND_WAIT; mon_command_wait_end), on the
  *        kernel thread: what SINTRAN III prints after the wait goes to the session's console.
  * @param r The runner.

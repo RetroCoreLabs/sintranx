@@ -193,44 +193,57 @@ static void stop_with(SxXlink *x, const char *text)
 }
 
 #ifdef SX_HAVE_FA_CLIENT
-static int poll_call(void *arg);
-
 /* The COSMOS file-access client (ndmonlib mon_fa_client.h): LIST-FILES and COPY-FILE with a name on
- * the other system. The command runs on the kernel thread and waits there, so the client's pump
- * runs this link's poll itself (poll_call is a kernel-thread call already). */
-static XmsgNode *fa_node_for(void *ctx, const char *system, uint16_t *peer_node, uint16_t *peer_system)
+ * the other system. The command is a job: it starts on the kernel thread and returns at once, the
+ * kernel steps it after every call (fa_after), the link's own thread ticks the node that carries the
+ * conversation (poll_call), and the terminal that typed the command waits on its own thread
+ * (sx_kernel_wait_news, woken by fa_wake). Nothing here waits: before, the command ran this link's
+ * poll in a loop on the kernel thread until the other system answered, and every other terminal's
+ * and program's calls waited (ndmonlib BUGS.md M119). */
+static int fa_reach(void *ctx, const char *system, XmsgNode **node, uint16_t *peer_node,
+                    uint16_t *peer_system)
 {
     SxXlink *x = ctx;
-    if (x->net == NULL || SDL_strcasecmp(system, x->set.remote_name) != 0)
+    if (x->net == NULL || SDL_GetAtomicInt(&x->quit) != 0 ||
+        SDL_strcasecmp(system, x->set.remote_name) != 0)
     {
-        return NULL;
+        return -1;
     }
     /* mon_xmsg_net numbers a link's peer node with the system number (link_to). */
     *peer_node = x->set.remote_number;
     *peer_system = x->set.remote_number;
     /* The node only after the reachability exchange (ndmonlib mon_xmsg_net_node_reach): a client
      * that sent before it had its first request after the server's first answer dropped as a repeat
-     * (fa_link_app, 2026-12-09: Flags1 0000 twice). The link runs here while the exchange is made;
-     * mon_xmsg_net's tick stops the link by name when no reply comes in 5 s. */
-    XmsgNode *node = NULL;
-    int rc = mon_xmsg_net_node_reach(x->net, x->set.remote_number, &node);
-    while (rc == 0 && SDL_GetAtomicInt(&x->quit) == 0)
-    {
-        if (poll_call(x) < 0 || x->net == NULL)
-        {
-            return NULL;
-        }
-        SDL_Delay(1);
-        rc = mon_xmsg_net_node_reach(x->net, x->set.remote_number, &node);
-    }
-    return rc == 1 ? node : NULL;
+     * (fa_link_app, 2026-12-09: Flags1 0000 twice). 0 while the exchange is under way: ndmonlib asks
+     * again at its next step; mon_xmsg_net's tick stops the link by name when no reply comes in 5 s. */
+    const int rc = mon_xmsg_net_node_reach(x->net, x->set.remote_number, node);
+    return (rc == 1) ? 1 : (rc == 0) ? 0 : -1;
 }
 
-static uint32_t fa_pump(void *ctx)
+static int fa_alive(void *ctx, const char *system)
 {
-    (void)poll_call(ctx);
-    SDL_Delay(1);
+    SxXlink *x = ctx;
+    (void)system;
+    return x->net != NULL && SDL_GetAtomicInt(&x->quit) == 0;
+}
+
+static uint32_t fa_now(void *ctx)
+{
+    (void)ctx;
     return (uint32_t)SDL_GetTicks();
+}
+
+static void fa_wake(void *ctx)
+{
+    SxXlink *x = ctx;
+    sx_kernel_news(x->k);
+}
+
+/* After every kernel call (sx_kernel_add_after), on the kernel thread. */
+static void fa_after(void *ctx)
+{
+    (void)ctx;
+    mon_fa_client_step();
 }
 #endif
 
@@ -258,8 +271,13 @@ static int start_call(void *arg)
         return -1;
     }
 #ifdef SX_HAVE_FA_CLIENT
-    const MonFaClientHost host = {x, fa_node_for, fa_pump};
+    const MonFaClientHost host = {x, fa_reach, fa_now, fa_wake, fa_alive};
     mon_fa_client_set_host(&host);
+    if (sx_kernel_add_after(x->k, fa_after, x) != 0)
+    {
+        (void)snprintf(x->stop, sizeof x->stop, "the kernel has no place left for the file client's step");
+        return -1;
+    }
 #endif
     if (x->set.mode == SX_XLINK_LISTEN &&
         xmsg_tcp_listen(&x->tcp, x->set.address, x->set.port) != XMSG_OK)
@@ -364,7 +382,9 @@ static int end_call(void *arg)
 {
     SxXlink *x = arg;
 #ifdef SX_HAVE_FA_CLIENT
+    sx_kernel_remove_after(x->k, fa_after, x);
     mon_fa_client_set_host(NULL);
+    sx_kernel_news(x->k); /* a terminal still waiting asks again and gets the stop */
 #endif
     xmsg_tcp_close(&x->tcp);
     mon_xmsg_net_destroy(x->net);

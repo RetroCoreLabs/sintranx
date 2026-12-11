@@ -352,6 +352,12 @@ static bool run_tad_line(SxTad *t, TadUser *u, const char *line)
         }
         break;
     }
+    case MON_COMMAND_REMOTE:
+        /* The TAD's line runs on the kernel thread, which must not wait for another system. */
+        mon_command_cancel();
+        (void)snprintf(msg, sizeof msg,
+                       "%s: not done: files on other systems from a TAD are not built\r\n", name);
+        break;
     case MON_COMMAND_ASK:
         mon_command_cancel();
         (void)snprintf(msg, sizeof msg, "%s: not done: questions on a TAD are not built\r\n",

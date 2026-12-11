@@ -902,6 +902,18 @@ int sx_session_command(SxRunner *r, SxSession *s, const char *command, const cha
         (void)snprintf(why, whyn, "the kernel thread did not take the call");
         return -1;
     }
+    if (rc == MON_COMMAND_REMOTE)
+    {
+        /* A name on another system: ndmonlib began a job and returned. This thread waits for its
+         * end, the kernel thread runs everybody else's calls meanwhile (ndmonlib BUGS.md M119). */
+        MonCommandStep step;
+        memset(&step, 0, sizeof step);
+        rc = sx_session_line_remote_wait(r, s, &step, NULL, NULL);
+        if (rc != MON_COMMAND_DONE)
+        {
+            (void)snprintf(why, whyn, "%s", step.why);
+        }
+    }
     if (rc == MON_COMMAND_ASK)
     {
         return 2;
@@ -1688,6 +1700,70 @@ int sx_session_line_answer(SxRunner *r, SxSession *s, const char *answer, MonCom
 {
     LineJob j = {s, NULL, answer, false, step};
     return line_step(r, &j);
+}
+
+/* A job on another system's files (MON_COMMAND_REMOTE): one question to ndmonlib on the kernel
+ * thread whether it has ended; the end's lines are printed there. */
+typedef struct
+{
+    SxSession *s;
+    MonCommandStep *step;
+} RemoteJob;
+
+static int remote_poll_call(void *arg)
+{
+    RemoteJob *j = arg;
+    MonSession *before = mon_session_serve(&j->s->mon);
+    const int rc = mon_command_remote_poll(j->step);
+    (void)mon_session_serve(before);
+    return rc;
+}
+
+static int remote_cancel_call(void *arg)
+{
+    RemoteJob *j = arg;
+    MonSession *before = mon_session_serve(&j->s->mon);
+    mon_command_cancel();
+    (void)mon_session_serve(before);
+    return 0;
+}
+
+int sx_session_line_remote_wait(SxRunner *r, SxSession *s, MonCommandStep *step,
+                                bool (*gone)(void *ctx), void *gone_ctx)
+{
+    if (step == NULL)
+    {
+        return MON_COMMAND_NOT_SUPPORTED;
+    }
+    if (r == NULL || s == NULL)
+    {
+        (void)snprintf(step->why, sizeof step->why, "no SINTRAN session for this terminal");
+        return MON_COMMAND_NOT_SUPPORTED;
+    }
+    RemoteJob j = {s, step};
+    for (;;)
+    {
+        /* the count before the question: a wake between the question and the wait is not lost */
+        const uint64_t seen = sx_kernel_news_count(r->kernel);
+        int rc = MON_COMMAND_NOT_SUPPORTED;
+        if (sx_kernel_call(r->kernel, remote_poll_call, &j, &rc) != 0)
+        {
+            (void)snprintf(step->why, sizeof step->why, "the kernel thread did not take the call");
+            return MON_COMMAND_NOT_SUPPORTED;
+        }
+        if (rc != MON_COMMAND_REMOTE)
+        {
+            return rc;
+        }
+        if (gone != NULL && gone(gone_ctx))
+        {
+            (void)sx_kernel_call(r->kernel, remote_cancel_call, &j, NULL);
+            return SX_REMOTE_GONE;
+        }
+        /* At most 20 ms, one SINTRAN III basic time unit, so a closed window is seen soon; the
+         * job's end wakes it at once (ndmonlib MonFaClientHost.wake, net/xlink.c fa_wake). */
+        (void)sx_kernel_wait_news(r->kernel, seen, 20u);
+    }
 }
 
 /* HOLD's wait is over (MON_COMMAND_WAIT): ndmonlib prints what SINTRAN III prints after it. */
