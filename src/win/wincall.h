@@ -64,6 +64,8 @@
 #define SX_WIN_BLOCK_MAX     256  /* bytes in one request block */
 #define SX_WIN_MIN_SIZE      32   /* smallest window content, pixels */
 #define SX_WIN_MAX_SIZE      2000
+#define SX_WIN_PICTURE_MAX   256  /* a picture element's largest width and height, pixels */
+#define SX_WIN_PICTURE_RGBA  1    /* SET-PICTURE format: 4 bytes a pixel, R G B A */
 
 /** The function codes (design section 5). */
 typedef enum
@@ -91,7 +93,8 @@ typedef enum
     SX_WIN_SET_TIMER = 0302,
     SX_WIN_CANCEL_TIMER = 0303,
     SX_WIN_FLUSH_EVENTS = 0304,
-    SX_WIN_SUBMIT_BATCH = 0401
+    SX_WIN_SUBMIT_BATCH = 0401,
+    SX_WIN_SET_PICTURE = 0600
 } SxWinFunction;
 
 /** Status: 0, or one of these (design section 11). */
@@ -238,6 +241,13 @@ enum
     SX_WB_BATCH_ADDRESS = 20, /* 32 bits */
     SX_WB_BATCH_LENGTH = 24,  /* 32 bits, bytes */
     SX_WB_BATCH_SIZE = 28,
+
+    SX_WB_PICTURE_ELEMENT = 16, /* 32 bits */
+    SX_WB_PICTURE_FORMAT = 20,  /* SX_WIN_PICTURE_RGBA */
+    SX_WB_PICTURE_RESERVED = 22,
+    SX_WB_PICTURE_ADDRESS = 24, /* 32 bits */
+    SX_WB_PICTURE_LENGTH = 28,  /* 32 bits, bytes: width * height * 4 */
+    SX_WB_PICTURE_SIZE = 32,
 
     SX_WB_CREATE_KIND = 16, /* SxWinElementKind */
     SX_WB_CREATE_RESERVED = 18,
@@ -405,7 +415,8 @@ typedef enum
     SX_WIN_TEXT_AREA = 7,
     SX_WIN_TEXT_FIELD = 8,
     SX_WIN_LIST = 9,
-    SX_WIN_DRAWING = 10
+    SX_WIN_DRAWING = 10,
+    SX_WIN_PICTURE = 11 /* design section 20 */
 } SxWinElementKind;
 
 /** Handle kinds: the high byte of a handle (design section 7). */
@@ -433,6 +444,7 @@ typedef enum
 #define SX_WIN_FEATURE_TEXT     0x0080u
 #define SX_WIN_FEATURE_LISTS    0x0100u
 #define SX_WIN_FEATURE_EDITS    0x0200u /* clipboard and undo */
+#define SX_WIN_FEATURE_PICTURES 0x0400u /* picture elements and 600 SET-PICTURE */
 
 #define SX_WIN_TIMER_REPEAT 0x0001u /* SET-TIMER flag */
 

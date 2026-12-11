@@ -377,6 +377,43 @@ static void test_unsaved(void)
     desk_down(&d);
 }
 
+/* BUGS S78: File, Open of the file the editor has reads it again from the disc; the unsaved text
+ * is asked about first (Do not save throws it away). */
+static void test_open_again(void)
+{
+    Desk d;
+    desk_up(&d);
+    const uint32_t e = start(&d, "A");
+    const SxWinNew win = next_window(&d, "Text editor");
+    title_is(&d, &win, "Text editor - (GUEST)A:SYMB");
+    SDL_Delay(300); /* the text is in */
+    type(&d, win.handle, "X");
+    put_host(&d, "GUEST/A.SYMB", "NEW\r\n"); /* changed on the disc meanwhile */
+    sx_win_key(d.w, win.handle, 0, CTRL_O, SX_WIN_MOD_CTRL);
+    SxWinNew ask = next_window(&d, "Text editor: Unsaved text");
+    button(&d, &ask, UNSAVED, 3, 1); /* Do not save */
+    SxWinNew dlg = next_window(&d, "Text editor: Open");
+    WAIT_FOR(sx_win_count(d.w) >= 23);
+    SDL_Delay(100); /* the keyboard is put in the name field after the elements are made */
+    type(&d, dlg.handle, "A");
+    button(&d, &dlg, OPEN, 2, 0);
+    SDL_Delay(300);
+    SxWinNew box;
+    const bool refused = sx_win_next_new(d.w, &box); /* "Not opened" before the fix */
+    CHECK(!refused);
+    if (refused)
+    {
+        printf("open again: a box '%s'\n", box.title);
+    }
+    sx_win_focus(d.w, win.handle);
+    type(&d, win.handle, "Y");
+    sx_win_key(d.w, win.handle, 0, CTRL_S, SX_WIN_MOD_CTRL);
+    WAIT_FOR(host_is(&d, "GUEST/A.SYMB", "YNEW\r\n"));
+    CHECK(host_is(&d, "GUEST/A.SYMB", "YNEW\r\n"));
+    stop(&d, e);
+    desk_down(&d);
+}
+
 /* A new text saved under a name; opened again from the Open dialog's list. */
 static void test_dialogs(void)
 {
@@ -511,6 +548,7 @@ const TestCase editor_tests[] = {
     {"editor_clipboard", test_clipboard},
     {"editor_unsaved", test_unsaved},
     {"editor_dialogs", test_dialogs},
+    {"editor_open_again", test_open_again},
     {"editor_two", test_two_editors},
     {"editor_notice", test_notice},
     {NULL, NULL},

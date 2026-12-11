@@ -15,6 +15,7 @@
 
 #include <SDL3/SDL.h>
 
+#include "control_icons.h"
 #include "wincalls.h"
 
 /* The areas of PLAN J1. Users, Services and Keyboard are today's tools, opened through their
@@ -62,7 +63,8 @@ int sx_control_panel_press(const SxControlPanelHost *host, size_t area, char *ou
 enum
 {
     COLUMNS = 3,
-    BUTTON_H = 56,
+    ICON_TOP = 24, /* the icon under the button's label row */
+    BUTTON_H = ICON_TOP + SX_ICON_SIZE + 6,
     NOTE_Y = SX_CALLS_MARGIN + (4 * BUTTON_H) + (4 * SX_CALLS_GAP),
 };
 // clang-format on
@@ -73,6 +75,7 @@ typedef struct
     const SxControlPanelHost *host;
     uint32_t window;
     uint32_t button[SX_CONTROL_PANEL_AREAS];
+    uint32_t icon[SX_CONTROL_PANEL_AREAS]; /* a picture element on its button; 0 none */
     uint32_t note;
 } Panel;
 
@@ -116,6 +119,21 @@ static bool make_window(Panel *panel)
                           SX_CALLS_MARGIN + (row * (BUTTON_H + SX_CALLS_GAP)), button_w, BUTTON_H};
         panel->button[i] = sx_calls_create(&panel->c, SX_WIN_BUTTON, panel->window, r,
                                            AREAS[i].label);
+        /* The area's icon: a picture element (window call kind 11) over the button, under its
+         * label, in the middle. A click there is the button's: clicks go to the button under
+         * the point (wincall.c sx_win_click, element_at with buttons only). */
+        uint8_t pixels[SX_ICON_BYTES];
+        if (sx_control_icon(i, pixels) == 0)
+        {
+            const SxRect at = {r.x + ((r.w - SX_ICON_SIZE) / 2), r.y + ICON_TOP, SX_ICON_SIZE,
+                               SX_ICON_SIZE};
+            panel->icon[i] = sx_calls_create(&panel->c, SX_WIN_PICTURE, panel->window, at, "");
+            if (panel->icon[i] != 0 &&
+                sx_calls_picture(&panel->c, panel->icon[i], pixels, sizeof pixels) != SX_WIN_OK)
+            {
+                SDL_Log("Control Panel: the icon of %s was refused", AREAS[i].label);
+            }
+        }
     }
     panel->note = sx_calls_create(&panel->c, SX_WIN_LABEL, panel->window,
                                   (SxRect){SX_CALLS_MARGIN, NOTE_Y, win_w - (2 * SX_CALLS_MARGIN),

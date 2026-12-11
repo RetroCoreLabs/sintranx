@@ -83,6 +83,13 @@ int sx_calls_edit(SxCalls *c, uint32_t handle, SxWinEdit edit);
 /** @brief Replace the whole text of a text area. 0, or -1 when a piece was refused. */
 int sx_calls_put_area(SxCalls *c, uint32_t area, const uint8_t *text, size_t length);
 
+/**
+ * @brief 600 SET-PICTURE: a picture element's pixels, 4 bytes a pixel R G B A, row by row;
+ *        length must be the element's width * height * 4 and at most SX_WIN_TEXT_MAX here.
+ * @return The call's status; SX_WIN_BAD_SIZE when length is over SX_WIN_TEXT_MAX.
+ */
+int sx_calls_picture(SxCalls *c, uint32_t picture, const uint8_t *pixels, size_t length);
+
 /** @brief Read the whole text of a text area (SDL_free it; never NULL on success). 0 or -1. */
 int sx_calls_read_area(SxCalls *c, uint32_t area, uint8_t **text, size_t *length);
 

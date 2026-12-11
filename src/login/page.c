@@ -9,13 +9,14 @@
  * See the LICENSE file in the repository root.
  */
 #include "page.h"
+#include "wm.h"
 
 #include <stdio.h>
 #include <string.h>
 
 #define PANEL_W   820
 #define PANEL_PAD 30
-#define HEAD_H    70
+#define HEAD_H    SX_WM_TITLE_H /* a title bar as the system question boxes have (J6) */
 #define ROW_H     56 /* a field and the space below it */
 #define FIELD_X   180
 #define FIELD_H   40
@@ -361,11 +362,14 @@ void sx_page_draw(SDL_Renderer *r, const SxPage *p, int w, int h, bool blink)
     sx_ui_fill(r, (SxRect){0, 0, w, h}, THEME.background);
     const SxRect b = panel_rect(p, w, h);
     draw_box(r, b, THEME.panel, false);
-    sx_ui_fill(r, (SxRect){b.x, b.y, b.w, HEAD_H}, THEME.heading);
-    SxTheme large = THEME;
-    large.scale = 3;
-    sx_ui_text(r, &large, b.x + PANEL_PAD, b.y + ((HEAD_H - 24) / 2), THEME.heading_text,
-               p->heading, (size_t)((b.w - (2 * PANEL_PAD)) / 24));
+    /* The title bar of a system question box (main.c draw_window): its height, the system
+     * band's colour, white text in the 8 x 8 font 6 pixels in. */
+    sx_ui_fill(r, (SxRect){b.x, b.y, b.w, HEAD_H},
+               (SxColour){SX_WM_BAND_R, SX_WM_BAND_G, SX_WM_BAND_B});
+    SxTheme small = THEME;
+    small.scale = 1;
+    sx_ui_text(r, &small, b.x + 6, b.y + ((HEAD_H - 8) / 2), WHITE, p->heading,
+               (size_t)((b.w - 12) / 8));
     for (int i = 0; i < p->field_count; i++)
     {
         draw_field(r, p, w, h, i, blink);

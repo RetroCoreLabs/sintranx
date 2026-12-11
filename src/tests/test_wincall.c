@@ -207,7 +207,7 @@ static void test_query_hello(void)
     start(&p, SX_WIN_QUERY, SX_WB_QUERY_SIZE);
     CHECK(run(&p) == SX_WIN_OK);
     CHECK(sx_win_get16(at(&p, 16)) == 1 && sx_win_get16(at(&p, 18)) == 1);
-    CHECK(sx_win_get32(at(&p, 20)) == 0x3CF); /* all that is built */
+    CHECK(sx_win_get32(at(&p, 20)) == 0x7CF); /* all that is built: bit 10 pictures (section 20) */
     CHECK(sx_win_get16(at(&p, 24)) == 16 && sx_win_get16(at(&p, 26)) == 256);
     CHECK(sx_win_get16(at(&p, 28)) == 64 && sx_win_get16(at(&p, 30)) == 4096);
     CHECK(sx_win_get32(at(&p, 32)) == 65532);
@@ -418,7 +418,7 @@ static void test_arguments(void)
     sx_win_put32(at(&p, SX_WB_REFUSE_HANDLE), win);
     CHECK(run(&p) == SX_WIN_OK);
     CHECK(sx_win_take_refused(w, 1) && !sx_win_take_refused(w, 1));
-    CHECK(element(&p, 11, win, 0, 0, "x") == SX_WIN_BAD_ARGUMENT);
+    CHECK(element(&p, 12, win, 0, 0, "x") == SX_WIN_BAD_ARGUMENT);
     CHECK(detail(&p) == SX_WB_CREATE_KIND);
     CHECK(element(&p, SX_WIN_LABEL, win, 400, 0, "x") == SX_WIN_BAD_ARGUMENT);
     CHECK(detail(&p) == SX_WB_CREATE_X);
@@ -1566,6 +1566,62 @@ static void test_draw(void)
     sx_win_destroy(w);
 }
 
+/* 600 SET-PICTURE on a picture element of w x h: pixels at TEXT, length bytes. */
+static int set_picture(Prog *p, uint32_t h, uint16_t format, uint32_t length)
+{
+    start(p, SX_WIN_SET_PICTURE, SX_WB_PICTURE_SIZE);
+    sx_win_put32(at(p, SX_WB_PICTURE_ELEMENT), h);
+    sx_win_put16(at(p, SX_WB_PICTURE_FORMAT), format);
+    sx_win_put32(at(p, SX_WB_PICTURE_ADDRESS), TEXT);
+    sx_win_put32(at(p, SX_WB_PICTURE_LENGTH), length);
+    return run(p);
+}
+
+/* Design section 20: a picture element shows the pixels it was given; A 0 lets what is below
+ * show; the size and format are checked. */
+static void test_picture(void)
+{
+    SxWinService *w = sx_win_create();
+    Prog p;
+    prog_init(&p, w, 1);
+    const SxTheme *t = sx_ui_default_theme();
+    const uint32_t win = open_win(&p, "P");
+    start(&p, SX_WIN_QUERY, SX_WB_QUERY_SIZE);
+    CHECK(run(&p) == SX_WIN_OK &&
+          (sx_win_get32(at(&p, SX_WB_QUERY_FEATURES)) & SX_WIN_FEATURE_PICTURES) != 0);
+    const uint32_t pic = make(&p, SX_WIN_PICTURE, win, 10, 20, 4, 2, "");
+    CHECK(pic != 0);
+    CHECK(make(&p, SX_WIN_PICTURE, win, 0, 0, SX_WIN_PICTURE_MAX + 1, 2, "") == 0 &&
+          detail(&p) == SX_WB_CREATE_W);
+    CHECK(make(&p, SX_WIN_PICTURE, win, 0, 0, 2, 2, "x") == 0);   /* no text */
+    CHECK(set_prop(&p, pic, SX_WIN_PROP_W, 8) == SX_WIN_BAD_ARGUMENT); /* keeps its size */
+    /* Row 0: red, red, A 0, green; row 1: blue x 4. */
+    static const uint8_t PIX[32] = {255, 0, 0, 255, 255, 0, 0, 255, 9, 9, 9, 0, 0, 255, 0, 255,
+                                    0, 0, 255, 1, 0, 0, 255, 1, 0, 0, 255, 1, 0, 0, 255, 1};
+    memcpy(&p.bytes[TEXT], PIX, sizeof PIX);
+    CHECK(set_picture(&p, pic, SX_WIN_PICTURE_RGBA, 28) == SX_WIN_BAD_SIZE &&
+          detail(&p) == SX_WB_PICTURE_LENGTH);
+    CHECK(set_picture(&p, pic, 2, 32) == SX_WIN_BAD_ARGUMENT && detail(&p) == SX_WB_PICTURE_FORMAT);
+    CHECK(set_picture(&p, win, SX_WIN_PICTURE_RGBA, 32) == SX_WIN_WRONG_KIND);
+    CHECK(set_picture(&p, pic, SX_WIN_PICTURE_RGBA, 32) == SX_WIN_OK);
+    SDL_Surface *on = SDL_CreateSurface(400, 200, SDL_PIXELFORMAT_RGBA32);
+    SDL_Renderer *r = SDL_CreateSoftwareRenderer(on);
+    CHECK(on != NULL && r != NULL);
+    sx_win_draw(r, w, win, (SxRect){0, 0, 400, 200});
+    (void)SDL_FlushRenderer(r);
+    CHECK(pixel(on, 10, 20, (SxColour){255, 0, 0}));
+    CHECK(pixel(on, 11, 20, (SxColour){255, 0, 0}));
+    CHECK(pixel(on, 12, 20, t->background)); /* A 0: not drawn */
+    CHECK(pixel(on, 13, 20, (SxColour){0, 255, 0}));
+    CHECK(pixel(on, 12, 21, (SxColour){0, 0, 255}));
+    CHECK(pixel(on, 14, 20, t->background)); /* outside it */
+    char text[1024];
+    CHECK(sx_win_read(w, win, text, sizeof text) > 0 && strstr(text, "picture 10,20,4,2") != NULL);
+    SDL_DestroyRenderer(r);
+    SDL_DestroySurface(on);
+    sx_win_destroy(w);
+}
+
 /* ---- clipboard and undo (design section 18) ---- */
 
 /* A clipboard the test controls. */
@@ -1981,6 +2037,7 @@ const TestCase wincall_tests[] = {
     {"win_clip_sdl", test_clip_sdl},
     {"win_drawing_demo", test_drawing_demo},
     {"win_draw", test_draw},
+    {"win_picture", test_picture},
     {"win_menu", test_menu},
     {"win_menu_rules", test_menu_rules},
     {"win_text_area", test_text_area},

@@ -413,8 +413,10 @@ static void act(Tool *t, SxSvcAction a)
             (void)snprintf(why, sizeof why, "service %s: not stopped", name);
         }
     }
-    sx_calls_set_text(&t->c, t->note, why);
+    /* The list first, then the note: the note's change says the action is done (as the Users
+     * tool, users_tool.c act). */
     refresh(t);
+    sx_calls_set_text(&t->c, t->note, why);
 }
 
 /* The menu bar: File (Close) and Service (an item for each button, in the buttons' order). */

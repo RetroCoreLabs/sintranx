@@ -59,7 +59,8 @@ typedef enum
     OBJ_TEXT_AREA,
     OBJ_TEXT_FIELD,
     OBJ_LIST,
-    OBJ_DRAWING
+    OBJ_DRAWING,
+    OBJ_PICTURE
 } ObjKind;
 
 /* A window's state on the desktop. */
@@ -95,6 +96,8 @@ typedef struct
     SxText *edit;    /* a text area or field; owned here */
     SxRows *rows;    /* a list; owned here */
     SxDrawing *drawing; /* a drawing area; owned here */
+    uint8_t *pixels;    /* a picture: w * h pixels of 4 bytes R G B A (SET-PICTURE); owned here;
+                         * NULL until set */
     uint32_t keyboard; /* a window: the element with its keyboard, 0 none */
     uint32_t menu;     /* a window: the open menu, 0 none */
     int wm_id;       /* a window: WM_NEW, WM_PENDING or the desktop's id */
@@ -246,6 +249,7 @@ void sx_win_destroy(SxWinService *w)
         sx_text_destroy(w->obj[i].edit);
         sx_rows_destroy(w->obj[i].rows);
         sx_drawing_destroy(w->obj[i].drawing);
+        SDL_free(w->obj[i].pixels);
     }
     sx_pictures_destroy(w->pictures);
     if (w->changed != NULL)
@@ -457,6 +461,8 @@ static void free_slot(SxWinService *w, size_t slot)
     o->rows = NULL;
     sx_drawing_destroy(o->drawing);
     o->drawing = NULL;
+    SDL_free(o->pixels);
+    o->pixels = NULL;
     o->kind = OBJ_FREE;
 }
 
@@ -668,7 +674,7 @@ static int query(const SxWinService *w, Call *c)
     sx_win_put32(&c->b[SX_WB_QUERY_FEATURES],
                  SX_WIN_FEATURE_WINDOWS | SX_WIN_FEATURE_ELEMENTS | SX_WIN_FEATURE_TIMERS |
                      SX_WIN_FEATURE_MENUS | SX_WIN_FEATURE_TEXT | SX_WIN_FEATURE_LISTS |
-                     SX_WIN_FEATURE_EDITS | SX_WIN_FEATURE_DRAWING);
+                     SX_WIN_FEATURE_EDITS | SX_WIN_FEATURE_DRAWING | SX_WIN_FEATURE_PICTURES);
     sx_win_put16(&c->b[SX_WB_QUERY_WINDOWS], SX_WIN_WINDOWS_EACH);
     sx_win_put16(&c->b[SX_WB_QUERY_ELEMENTS], SX_WIN_ELEMENTS_EACH);
     sx_win_put16(&c->b[SX_WB_QUERY_EVENTS], SX_WIN_QUEUE);
@@ -804,7 +810,7 @@ static bool natural_high(ObjKind kind)
 static bool without_text(ObjKind kind)
 {
     return kind == OBJ_CONTAINER || kind == OBJ_MENU_BAR || kind == OBJ_TEXT_AREA ||
-           kind == OBJ_LIST || kind == OBJ_DRAWING;
+           kind == OBJ_LIST || kind == OBJ_DRAWING || kind == OBJ_PICTURE;
 }
 
 /* A part of a menu has no place or size of its own. */
@@ -851,6 +857,15 @@ static int check_element(Call *c, ObjKind kind, const Obj *parent)
         return refuse(c, SX_WB_CREATE_W, SX_WIN_BAD_ARGUMENT);
     }
     if (height < (natural_high(kind) ? 0 : 1) || height > SX_WIN_MAX_SIZE)
+    {
+        return refuse(c, SX_WB_CREATE_H, SX_WIN_BAD_ARGUMENT);
+    }
+    /* A picture's size is the size of its pixels: SX_WIN_PICTURE_MAX at most each way. */
+    if (kind == OBJ_PICTURE && width > SX_WIN_PICTURE_MAX)
+    {
+        return refuse(c, SX_WB_CREATE_W, SX_WIN_BAD_ARGUMENT);
+    }
+    if (kind == OBJ_PICTURE && height > SX_WIN_PICTURE_MAX)
     {
         return refuse(c, SX_WB_CREATE_H, SX_WIN_BAD_ARGUMENT);
     }
@@ -952,7 +967,7 @@ static int create_element(SxWinService *w, uint32_t owner, Call *c)
     static const ObjKind KINDS[] = {OBJ_FREE,     OBJ_LABEL,     OBJ_BUTTON,
                                     OBJ_CONTAINER, OBJ_MENU_BAR,  OBJ_MENU,
                                     OBJ_MENU_ITEM, OBJ_TEXT_AREA, OBJ_TEXT_FIELD,
-                                    OBJ_LIST,      OBJ_DRAWING};
+                                    OBJ_LIST,      OBJ_DRAWING,   OBJ_PICTURE};
     const uint16_t kind = sx_win_get16(&c->b[SX_WB_CREATE_KIND]);
     const uint32_t parent_handle = sx_win_get32(&c->b[SX_WB_CREATE_PARENT]);
     if (sx_win_get16(&c->b[SX_WB_CREATE_RESERVED]) != 0)
@@ -963,7 +978,7 @@ static int create_element(SxWinService *w, uint32_t owner, Call *c)
     {
         return refuse(c, SX_WB_CREATE_RESERVED2, SX_WIN_RESERVED_NOT_ZERO);
     }
-    if (kind < SX_WIN_LABEL || kind > SX_WIN_DRAWING)
+    if (kind < SX_WIN_LABEL || kind > SX_WIN_PICTURE)
     {
         return refuse(c, SX_WB_CREATE_KIND, SX_WIN_BAD_ARGUMENT);
     }
@@ -1283,7 +1298,8 @@ static bool put_property(const SxWinService *w, Obj *o, uint16_t number, uint32_
         o->y = (v < (uint32_t)parent->h) ? (int)v : o->y;
         return v < (uint32_t)parent->h;
     case SX_WIN_PROP_W:
-        if (v > SX_WIN_MAX_SIZE || (v == 0 && !natural_wide(o->kind)))
+        /* A picture keeps the size it was made with: its pixels are that size. */
+        if (v > SX_WIN_MAX_SIZE || (v == 0 && !natural_wide(o->kind)) || o->kind == OBJ_PICTURE)
         {
             return false;
         }
@@ -1291,7 +1307,7 @@ static bool put_property(const SxWinService *w, Obj *o, uint16_t number, uint32_
         o->w = (v == 0) ? natural_width(o) : (int)v;
         return true;
     case SX_WIN_PROP_H:
-        if (v > SX_WIN_MAX_SIZE || (v == 0 && !natural_high(o->kind)))
+        if (v > SX_WIN_MAX_SIZE || (v == 0 && !natural_high(o->kind)) || o->kind == OBJ_PICTURE)
         {
             return false;
         }
@@ -1577,6 +1593,29 @@ static int submit_batch(SxWinService *w, uint32_t owner, Call *c)
     return sx_drawing_add(o->drawing, c->text, c->text_len);
 }
 
+/* 600 SET-PICTURE: the pixels were copied in by copy_picture; the picture takes them. */
+static int set_picture(SxWinService *w, uint32_t owner, Call *c)
+{
+    Obj *o = find(w, owner, sx_win_get32(&c->b[SX_WB_PICTURE_ELEMENT]));
+    if (o == NULL)
+    {
+        return refuse(c, SX_WB_PICTURE_ELEMENT, SX_WIN_NO_SUCH_HANDLE);
+    }
+    if (o->kind != OBJ_PICTURE)
+    {
+        return refuse(c, SX_WB_PICTURE_ELEMENT, SX_WIN_WRONG_KIND);
+    }
+    if (c->text_len != (size_t)o->w * (size_t)o->h * 4u)
+    {
+        return refuse(c, SX_WB_PICTURE_LENGTH, SX_WIN_BAD_SIZE);
+    }
+    SDL_free(o->pixels);
+    o->pixels = c->text;
+    c->text = NULL; /* the picture's now */
+    c->text_len = 0;
+    return SX_WIN_OK;
+}
+
 static int set_timer(Owner *o, Call *c)
 {
     const uint32_t ms = sx_win_get32(&c->b[SX_WB_TIMER_MS]);
@@ -1741,6 +1780,8 @@ static int run_call(SxWinService *w, uint32_t owner, Call *c)
         return edit_text(w, o, owner, c);
     case SX_WIN_SUBMIT_BATCH:
         return submit_batch(w, owner, c);
+    case SX_WIN_SET_PICTURE:
+        return set_picture(w, owner, c);
     case SX_WIN_SET_TIMER:
         return set_timer(o, c);
     case SX_WIN_CANCEL_TIMER:
@@ -1787,6 +1828,7 @@ static const Layout LAYOUTS[] = {
     {SX_WIN_REMOVE_ROWS, SX_WB_REMOVE_SIZE, 0},
     {SX_WIN_EDIT_TEXT, SX_WB_EDIT_SIZE, 0},
     {SX_WIN_SUBMIT_BATCH, SX_WB_BATCH_SIZE, 0},
+    {SX_WIN_SET_PICTURE, SX_WB_PICTURE_SIZE, 0},
     {SX_WIN_SET_TIMER, SX_WB_TIMER_SIZE, 0},
     {SX_WIN_CANCEL_TIMER, SX_WB_CANCEL_SIZE, 0},
     {SX_WIN_FLUSH_EVENTS, SX_WB_FLUSH_SIZE, 0},
@@ -1906,6 +1948,36 @@ static int copy_batch(Call *c, const SxWinMemory *mem)
     return sx_drawing_check(c->text, length, &c->detail);
 }
 
+/* Copy SET-PICTURE's pixels in; their length is checked against the element under the lock
+ * (set_picture). */
+static int copy_picture(Call *c, const SxWinMemory *mem)
+{
+    const uint32_t length = sx_win_get32(&c->b[SX_WB_PICTURE_LENGTH]);
+    if (sx_win_get16(&c->b[SX_WB_PICTURE_FORMAT]) != SX_WIN_PICTURE_RGBA)
+    {
+        return refuse(c, SX_WB_PICTURE_FORMAT, SX_WIN_BAD_ARGUMENT);
+    }
+    if (sx_win_get16(&c->b[SX_WB_PICTURE_RESERVED]) != 0)
+    {
+        return refuse(c, SX_WB_PICTURE_RESERVED, SX_WIN_RESERVED_NOT_ZERO);
+    }
+    if (length == 0 || length > (uint32_t)SX_WIN_PICTURE_MAX * SX_WIN_PICTURE_MAX * 4u)
+    {
+        return refuse(c, SX_WB_PICTURE_LENGTH, SX_WIN_BAD_SIZE);
+    }
+    c->text = SDL_malloc(length);
+    if (c->text == NULL)
+    {
+        return SX_WIN_TOO_MANY;
+    }
+    c->text_len = length;
+    if (!mem->read(mem->context, sx_win_get32(&c->b[SX_WB_PICTURE_ADDRESS]), length, c->text))
+    {
+        return refuse(c, SX_WB_PICTURE_ADDRESS, SX_WIN_BAD_ADDRESS);
+    }
+    return SX_WIN_OK;
+}
+
 /* Whether a function can change what the desktop shows. The others only read, or touch the
  * program's own timers and events. */
 static bool changes_shown(uint16_t function)
@@ -1978,6 +2050,10 @@ int sx_win_call(SxWinService *w, uint32_t owner, const SxWinMemory *mem, uint32_
     if (st == SX_WIN_OK && l->function == SX_WIN_SUBMIT_BATCH)
     {
         st = copy_batch(&c, mem);
+    }
+    if (st == SX_WIN_OK && l->function == SX_WIN_SET_PICTURE)
+    {
+        st = copy_picture(&c, mem);
     }
     if (st == SX_WIN_OK)
     {
@@ -3279,6 +3355,37 @@ static void draw_frame(SDL_Renderer *r, SxRect place, SxRect shown, SxColour c)
     }
 }
 
+/* A picture's pixels (SET-PICTURE), cut by the part that shows: each row as runs of one colour.
+ * A pixel with A 0 is not drawn, so what lies below shows; any other A draws the pixel's colour
+ * whole (no blending). Nothing before SET-PICTURE. */
+static void draw_pixels(SDL_Renderer *r, const Obj *o, SxRect place, SxRect shown)
+{
+    if (o->pixels == NULL)
+    {
+        return;
+    }
+    for (int y = 0; y < o->h; y++)
+    {
+        const uint8_t *row = &o->pixels[(size_t)y * (size_t)o->w * 4u];
+        int x = 0;
+        while (x < o->w)
+        {
+            const uint8_t *p = &row[(size_t)x * 4u];
+            int end = x + 1;
+            while (end < o->w && memcmp(&row[(size_t)end * 4u], p, 4) == 0)
+            {
+                end++;
+            }
+            if (p[3] != 0)
+            {
+                const SxRect run = {place.x + x, place.y + y, end - x, 1};
+                fill_cut(r, shown, run, (SxColour){p[0], p[1], p[2]});
+            }
+            x = end;
+        }
+    }
+}
+
 /* One element. Text shows as many whole characters as fit the part that shows. */
 static void draw_element(SDL_Renderer *r, SxWinService *w, const Obj *o, SxRect content)
 {
@@ -3299,6 +3406,11 @@ static void draw_element(SDL_Renderer *r, SxWinService *w, const Obj *o, SxRect 
         const SDL_Point at = {place.x, place.y};
         const SDL_Rect part = {shown.x, shown.y, shown.w, shown.h};
         sx_picture_draw(w->pictures, handle_of(w, (size_t)(o - w->obj)), r, at, part);
+        return;
+    }
+    if (o->kind == OBJ_PICTURE)
+    {
+        draw_pixels(r, o, place, shown);
         return;
     }
     const SxColour colour = is_disabled(w, o) ? t->dim_text : colour_of(o->text_colour);
@@ -3656,6 +3768,8 @@ static const char *read_kind_name(ObjKind k)
         return "list";
     case OBJ_DRAWING:
         return "drawing";
+    case OBJ_PICTURE:
+        return "picture";
     default:
         return "?";
     }

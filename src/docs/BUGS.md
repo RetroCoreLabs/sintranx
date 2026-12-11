@@ -1451,7 +1451,7 @@ program's monitor calls is not read (the routine ESCAPE is not in the NPL source
 that moment is not known; a host 323B takes no time, so copying only the bit would still break the loop as
 today. Needs: ndmonlib (323B and the escape state) and that reading. Left open.
 
-## S78 - The text editor cannot open the file it has open: FILE ALREADY OPEN (open, 2026-12-11)
+## S78 - The text editor cannot open the file it has open: FILE ALREADY OPEN - FIXED 2026-12-11
 
 Seen 2026-12-11 with the MCP tool `editor_open` (PLAN O2): a text file opened in the editor by a double
 click in the file browser, then File, Open of the same file in that editor, says "Not opened:
@@ -1460,3 +1460,7 @@ click in the file browser, then File, Open of the same file in that editor, says
 second open of the same file is refused by the file layer. Not decided: whether File, Open of the open file
 should read it again from the disc (as most editors do) or say that it is open already. Settled by: that
 choice, then a test that opens the same file twice.
+
+Fixed 2026-12-11 (owner's choice: read it again from the disc; unsaved text is asked about first):
+open_file lets go of the editor's file before it opens the one asked for, and opens the old one again
+when that open fails. Test unit_editor editor_open_again (failed first: a "Not opened" box).

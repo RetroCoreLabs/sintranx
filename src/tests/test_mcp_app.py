@@ -800,7 +800,7 @@ def desktop_tools():
         check(any((210, 210, 210) in r for r in pic), "covered task manager drawn without its text")
         # The task manager's text rows have space between them: every row that has text is a
         # band of its own in the picture (8-pixel rows ran into each other).
-        listed = [r for r in sx.read_window("Task manager").split("\n") if r.strip()]
+        listed = [r for r in tasks_rows(sx) if r.strip()]
         bands = text_runs(pic, (210, 210, 210), 30)
         check(bands >= len(listed), f"task manager: {len(listed)} text rows drawn as {bands} bands")
         # The file browser: the wheel scrolls; a double click on a text file opens the editor.
@@ -1176,8 +1176,84 @@ def tool_menus():
 
 
 def tasks_rows(sx):
-    """The task manager's rows as window_read gives them (blanks at the ends kept off)."""
-    return [r.rstrip() for r in sx.read_window("Task manager").rstrip("\n").split("\n")]
+    """The task manager's rows as window_read gives them (blanks at the ends kept off), without
+    the menu bar's lines that follow them."""
+    text = sx.read_window("Task manager")
+    text = text.split("\nmenubar ")[0]
+    return [r.rstrip() for r in text.rstrip("\n").split("\n")]
+
+
+def tasks_bar_h(sx):
+    """The height of the task manager's menu bar: its rows' places start below it."""
+    bar = element(sx.read_window("Task manager"), "menubar", "")
+    return bar[3] if bar is not None else 0
+
+
+def desk_menus():
+    """PLAN I3: the task manager and the file browser have a menu bar, worked as a person does
+    through window_click at the places window_read gives. The task manager's text scales with
+    its window; its bar keeps its height and its titles their places at every size."""
+    bad = []
+
+    def check(ok, what):
+        if not ok:
+            bad.append(what)
+
+    proc, sx = start(make_root(), "--user", "SYSTEM")
+    try:
+        sx.menu_open("Task manager")
+        check(wait_window(sx, "Task manager"), "no task manager")
+        text = sx.read_window("Task manager")
+        for kind, label in (("menubar", ""), ("menu", "File"), ("menu", "Program"),
+                            ("item", "Close"), ("item", "End")):
+            check(element(text, kind, label) is not None, f"Task manager: no {kind} {label!r}:\n{text}")
+        bar = element(text, "menubar", "")
+        program = element(text, "menu", "Program")
+        # A bigger window: the text scales, the bar does not.
+        sx.place("Task manager", 0, 0, 1400, 900)
+        text2 = sx.read_window("Task manager")
+        bar2 = element(text2, "menubar", "")
+        program2 = element(text2, "menu", "Program")
+        check(bar is not None and bar2 is not None and bar2[1] == 0 and bar2[3] == bar[3],
+              f"bar changed with the size: {bar} -> {bar2}")
+        check(program is not None and program2 is not None and program2[:4] == program[:4],
+              f"Program title moved: {program} -> {program2}")
+        check(bar2 is not None and bar2[2] > bar[2], f"bar not as wide as the window: {bar2}")
+        # Program, End with nothing chosen says so, as Delete does.
+        check(click_element(sx, "Task manager", "menu", "Program"), "Program not clicked")
+        check(wait_read(sx, "Task manager", ' open "Program"') is not None, "Program not open")
+        check(click_element(sx, "Task manager", "item", "End"), "End not clicked")
+        check("Choose a program first" in tasks_rows(sx)[-1], f"End: {tasks_rows(sx)[-1]}")
+        check(" open " not in sx.read_window("Task manager"), "the menu stayed open")
+        # File, Close closes it.
+        check(click_element(sx, "Task manager", "menu", "File"), "File not clicked")
+        check(click_element(sx, "Task manager", "item", "Close"), "Close not clicked")
+        check(wait_window(sx, "Task manager", there=False), "File, Close left the task manager")
+        # The file browser: File, Open opens the chosen text file in the editor; File, Close.
+        sx.menu_open("File browser")
+        files = next((t for _, k, _, t in sx.window_rows() if k == "files"), None)
+        check(files is not None, "no file browser")
+        if files is not None:
+            text = sx.read_window(files)
+            for kind, label in (("menubar", ""), ("menu", "File"), ("item", "Open"),
+                                ("item", "Close")):
+                check(element(text, kind, label) is not None, f"Files: no {kind} {label!r}:\n{text}")
+            bar = element(text, "menubar", "")
+            for line in text.split("\n"):
+                m = re.match(r"^\s+(?:> |  )(\d+),(\d+) ", line)
+                check(m is None or bar is None or int(m.group(2)) >= bar[3],
+                      f"Files: a row under the bar: {line}")
+            check(click_element(sx, files, "menu", "File"), "Files: File not clicked")
+            check(click_element(sx, files, "item", "Close"), "Files: Close not clicked")
+            check(wait_window(sx, files, there=False), "File, Close left the file browser")
+        sx.quit()
+        check(ends(proc) == 0, f"exit code {proc.returncode}")
+    finally:
+        proc.kill()
+        proc.wait()
+    for what in bad:
+        print("desk_menus: " + what)
+    return len(bad)
 
 
 def task_manager():
@@ -1228,7 +1304,7 @@ def task_manager():
         check(target is not None, "LOOP not in the task manager:\n" + "\n".join(tasks_rows(sx)))
         if target is not None:
             # Shown row `target`: its middle at margin 4 + target * 10 + 4, times the scale 2.
-            sx.click("Task manager", 40, (4 + target * 10 + 4) * 2)
+            sx.click("Task manager", 40, tasks_bar_h(sx) + (4 + target * 10 + 4) * 2)
             rows = tasks_rows(sx)
             check(rows[target].startswith(">"), f"row not chosen: {rows[target]!r}")
             sx.type_into("Task manager", "", ["Delete"])
@@ -1241,7 +1317,7 @@ def task_manager():
             out = sx.call("run", terminal=1, line="who-is-on", timeout_ms=10000)
             check(out.startswith("command\n"), "TERM 1 takes no command after the end:\n" + out)
         # Delete with nothing chosen (row 0 is a heading): said, nothing ended.
-        sx.click("Task manager", 40, (4 + 4) * 2)
+        sx.click("Task manager", 40, tasks_bar_h(sx) + (4 + 4) * 2)
         sx.type_into("Task manager", "", ["Delete"])
         check("Choose a program first" in tasks_rows(sx)[-1], f"no choice: {tasks_rows(sx)[-1]}")
         sx.quit()
@@ -1360,6 +1436,17 @@ def control_panel():
             check(wait_window(sx, "Control Panel"), f"{user}: no Control Panel window")
             # PLAN O4: a new part is in the task list by itself.
             check("Control Panel" in sx.tasks(), f"{user}: not in the task list:\n{sx.tasks()}")
+            # PLAN J1: an icon (a picture element, 32 x 32) on every button.
+            text = sx.read_window("Control Panel")
+            pictures = [l for l in text.split("\n") if re.match(r"^picture \d+,\d+,32,32 ", l)]
+            check(len(pictures) == len(CONTROL_PANEL_AREAS),
+                  f"{user}: {len(pictures)} icons for {len(CONTROL_PANEL_AREAS)} areas:\n{text}")
+            if user == "SYSTEM":
+                shot = os.path.join(tempfile.gettempdir(), f"cp-{os.getpid()}.png")
+                sx.screenshot(shot, window="Control Panel")
+                pic = png_rows(shot)
+                os.remove(shot)
+                check(any((230, 180, 40) in r for r in pic), "the folder icon not drawn")
             for label, tool in CONTROL_PANEL_AREAS:
                 check(click_element(sx, "Control Panel", "button", label),
                       f"{user}: no button {label!r}:\n{sx.read_window('Control Panel')}")
@@ -1641,6 +1728,7 @@ def ui_tests():
     failures += drag_and_menu()
     failures += tool_menus()
     failures += task_manager()
+    failures += desk_menus()
     print("ui_app: " + ("passed" if failures == 0 else f"{failures} failed"))
     return failures
 
@@ -1787,6 +1875,9 @@ if __name__ == "__main__":
         print(make_root(), flush=True)
         time.sleep(60)
         sys.exit(0)
+    # "desk_menus": only desk_menus.
+    if len(sys.argv) > 3 and sys.argv[3] == "desk_menus":
+        sys.exit(desk_menus())
     # "drag": only drag_and_menu.
     if len(sys.argv) > 3 and sys.argv[3] == "drag":
         sys.exit(drag_and_menu())

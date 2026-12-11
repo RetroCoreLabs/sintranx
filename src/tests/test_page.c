@@ -183,6 +183,13 @@ static void test_page_password_form(void)
     const SxRect last = sx_page_field_rect(&g_page, W, H, 2);
     const SxRect button = sx_page_button_rect(&g_page, W, H, 0);
     CHECK(button.y >= last.y + last.h && button.y + button.h <= H);
+    /* J6: the title is the system question box's title bar: 20 pixels of the system band
+     * above the panel (the panel's top is 30 pixels of padding above the first field). */
+    const SxRect first = sx_page_field_rect(&g_page, W, H, 0);
+    const int top = first.y - 30 - 20;
+    CHECK(point_is(s, first.x - 179, top + 1, 160, 90, 20));
+    CHECK(point_is(s, first.x - 179, top + 18, 160, 90, 20));
+    CHECK(point_is(s, first.x - 179, top + 21, 238, 228, 212)); /* the panel below it */
     SDL_DestroyRenderer(r);
     SDL_DestroySurface(s);
 }

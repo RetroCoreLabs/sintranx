@@ -29,6 +29,13 @@ static int scaled(int size, float scale)
 }
 
 /* The size that scaled() makes into pixels, rounded to the nearest. */
+/* The title bar and, below it, the window's menu bar (sx_wm_set_bar): the part of the frame
+ * above the contents that does not scale. */
+static int head_h(const SxWindow *win)
+{
+    return SX_WM_TITLE_H + win->bar_h;
+}
+
 static int unscaled(int pixels, float scale)
 {
     return (int)(((float)pixels / scale) + 0.5f);
@@ -75,7 +82,7 @@ static void copy_title(SxWindow *win, const char *title)
 static void frame_size_for(SxWindow *win, float scale)
 {
     win->frame.w = scaled(win->base_w, scale) + (2 * SX_WM_BORDER);
-    win->frame.h = scaled(win->base_h, scale) + SX_WM_TITLE_H + (2 * SX_WM_BORDER);
+    win->frame.h = scaled(win->base_h, scale) + head_h(win) + (2 * SX_WM_BORDER);
 }
 
 /* The desktop above the taskbar. */
@@ -123,7 +130,7 @@ static void fit_maximized(const SxWm *wm, SxWindow *win)
     if (win->resizable)
     {
         const int inner_w = area.w - (2 * SX_WM_BORDER);
-        const int inner_h = area.h - SX_WM_TITLE_H - (2 * SX_WM_BORDER);
+        const int inner_h = area.h - head_h(win) - (2 * SX_WM_BORDER);
         win->scale = win->restore_scale;
         /* Rounded down so the contents fit; at least 1 on a desktop with no room. */
         win->base_w = limited((int)((float)inner_w / win->scale), 1, win->max_w);
@@ -131,7 +138,7 @@ static void fit_maximized(const SxWm *wm, SxWindow *win)
         return;
     }
     const float avail_w = (float)(area.w - (2 * SX_WM_BORDER));
-    const float avail_h = (float)(area.h - SX_WM_TITLE_H - (2 * SX_WM_BORDER));
+    const float avail_h = (float)(area.h - head_h(win) - (2 * SX_WM_BORDER));
     float sw = avail_w / (float)win->base_w;
     float sh = avail_h / (float)win->base_h;
     float s = (sw < sh) ? sw : sh;
@@ -467,6 +474,38 @@ int sx_wm_set_system_band(SxWm *wm, int id, bool band)
     return 0;
 }
 
+int sx_wm_set_bar(SxWm *wm, int id, int bar_h)
+{
+    SxWindow *win = sx_wm_find(wm, id);
+    if (win == NULL || bar_h < 0)
+    {
+        return -1;
+    }
+    win->bar_h = bar_h;
+    if (win->maximized)
+    {
+        fit_maximized(wm, win);
+    }
+    else
+    {
+        frame_size_for(win, win->scale);
+    }
+    return 0;
+}
+
+SxRect sx_wm_bar_rect(const SxWindow *win)
+{
+    SxRect r = {0, 0, 0, 0};
+    if (win != NULL && win->bar_h > 0)
+    {
+        r.x = win->frame.x + SX_WM_BORDER;
+        r.y = win->frame.y + SX_WM_BORDER + SX_WM_TITLE_H;
+        r.w = win->frame.w - (2 * SX_WM_BORDER);
+        r.h = win->bar_h;
+    }
+    return r;
+}
+
 bool sx_wm_has_system_band(const SxWindow *win)
 {
     return win != NULL && (win->system_box || win->system_band);
@@ -520,7 +559,7 @@ int sx_wm_place(SxWm *wm, int id, int x, int y, int w, int h)
 {
     SxWindow *win = sx_wm_find(wm, id);
     const int inner_w = w - (2 * SX_WM_BORDER);
-    const int inner_h = h - SX_WM_TITLE_H - (2 * SX_WM_BORDER);
+    const int inner_h = h - ((win != NULL) ? head_h(win) : SX_WM_TITLE_H) - (2 * SX_WM_BORDER);
     if (win == NULL || win->maximized || inner_w <= 0 || inner_h <= 0)
     {
         return -1;
@@ -725,9 +764,9 @@ SxRect sx_wm_content_rect(const SxWindow *win)
         return r;
     }
     const int inner_x = win->frame.x + SX_WM_BORDER;
-    const int inner_y = win->frame.y + SX_WM_BORDER + SX_WM_TITLE_H;
+    const int inner_y = win->frame.y + SX_WM_BORDER + head_h(win);
     const int inner_w = win->frame.w - (2 * SX_WM_BORDER);
-    const int inner_h = win->frame.h - SX_WM_TITLE_H - (2 * SX_WM_BORDER);
+    const int inner_h = win->frame.h - head_h(win) - (2 * SX_WM_BORDER);
     r.w = scaled(win->base_w, win->scale);
     r.h = scaled(win->base_h, win->scale);
     r.x = inner_x + ((inner_w - r.w) / 2);
@@ -1112,7 +1151,7 @@ bool sx_wm_mouse_move(SxWm *wm, int x, int y)
         /* A scalable window (sx_wm_set_scalable): the dragged size gives the scale. */
         const float w = (float)(x + wm->drag_dx - win->frame.x - (2 * SX_WM_BORDER));
         const float h =
-            (float)(y + wm->drag_dy - win->frame.y - SX_WM_TITLE_H - (2 * SX_WM_BORDER));
+            (float)(y + wm->drag_dy - win->frame.y - head_h(win) - (2 * SX_WM_BORDER));
         const float sw = w / (float)win->base_w;
         const float sh = h / (float)win->base_h;
         float s = (wm->resize_w && wm->resize_h) ? ((sw < sh) ? sw : sh) : wm->resize_w ? sw : sh;
@@ -1128,7 +1167,7 @@ bool sx_wm_mouse_move(SxWm *wm, int x, int y)
     }
     if (wm->resize_h)
     {
-        const int h = y + wm->drag_dy - win->frame.y - SX_WM_TITLE_H - (2 * SX_WM_BORDER);
+        const int h = y + wm->drag_dy - win->frame.y - head_h(win) - (2 * SX_WM_BORDER);
         win->base_h = limited(unscaled(h, win->scale), win->min_h, win->max_h);
     }
     frame_size_for(win, win->scale);

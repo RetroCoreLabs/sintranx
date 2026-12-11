@@ -323,10 +323,33 @@ static void open_file(SxEditor *e, const char *spec)
     uint8_t *text = NULL;
     size_t n = 0;
     char why[SX_NATIVE_WHY_MAX];
+    /* The file the editor has is let go first, so File, Open of that same file reads it again
+     * from the disc (owner, 2026-12-11, BUGS S78): the file layer refuses a second open of an
+     * open file (FILE ALREADY OPEN). Unsaved text was asked about before (may_lose). When the
+     * open fails, the file let go is opened again, so the editor keeps it. */
+    char had[SX_NATIVE_SPEC_MAX] = "";
+    if (e->file.number != 0)
+    {
+        (void)snprintf(had, sizeof had, "%s", e->file.spec);
+        sx_native_text_close(e->door, &e->file);
+    }
     if (sx_native_text_open(e->door, spec, SX_WIN_AREA_MAX, &f, &text, &n, why) != 0)
     {
-        char said[SX_NATIVE_WHY_MAX + SX_NATIVE_SPEC_MAX + 4];
+        char said[(2 * SX_NATIVE_WHY_MAX) + (2 * SX_NATIVE_SPEC_MAX) + 48];
         (void)snprintf(said, sizeof said, "%s: %s", spec, why);
+        uint8_t *again = NULL;
+        size_t again_n = 0;
+        char why2[SX_NATIVE_WHY_MAX];
+        if (had[0] != '\0' &&
+            sx_native_text_open(e->door, had, SX_WIN_AREA_MAX, &e->file, &again, &again_n,
+                                why2) != 0)
+        {
+            /* The text stays in the window, now with no file: Save asks for a name. */
+            show_title(e);
+            (void)snprintf(said, sizeof said, "%s: %s; %s could not be opened again: %s", spec,
+                           why, had, why2);
+        }
+        SDL_free(again);
         say(e, "Not opened", said);
         return;
     }

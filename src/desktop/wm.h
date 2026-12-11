@@ -45,6 +45,11 @@
 #define SX_WM_MAX_WINDOWS 32
 #define SX_WM_TITLE_MAX   32
 #define SX_WM_TITLE_H     20  /* title bar height, pixels */
+/* The system band: the title bar colour of the system's question boxes (front window), also
+ * the title bar of the log-in, lock and password pages (owner, 2026-12-11). */
+#define SX_WM_BAND_R 160
+#define SX_WM_BAND_G 90
+#define SX_WM_BAND_B 20
 #define SX_WM_BORDER      2   /* border around the contents, pixels */
 #define SX_WM_TASKBAR_H   32  /* taskbar height, pixels */
 #define SX_WM_NEW_BTN_W   80  /* width of the Start button */
@@ -111,6 +116,7 @@ typedef struct
     bool system_box;  /* a system question: a title band of its own, the screen's middle */
     bool system_band; /* the system's title band on a plain window (sx_wm_set_system_band) */
     bool unlocked;    /* reacts while the desktop is locked (sx_wm_set_locked) */
+    int bar_h;        /* a menu bar under the title bar, desktop pixels; 0 none (sx_wm_set_bar) */
     SxContentKind kind;
     uint32_t session; /* the session it belongs to; shown only while the desktop shows that one */
     void *content; /* owned by the caller, not by the window manager */
@@ -432,6 +438,20 @@ int sx_wm_set_box(SxWm *wm, int id, int box_of, bool system);
  * @return 0, or -1 when there is no such window.
  */
 int sx_wm_set_system_band(SxWm *wm, int id, bool band);
+
+/**
+ * @brief Give a window a menu bar of fixed height between its title bar and its contents. The
+ *        bar does not scale with the contents: a window whose contents scale with its size keeps
+ *        the same bar at every size.
+ * @param wm    The window manager.
+ * @param id    The window.
+ * @param bar_h The bar's height in desktop pixels; 0 no bar.
+ * @return 0, or -1 when there is no such window or bar_h is below 0.
+ */
+int sx_wm_set_bar(SxWm *wm, int id, int bar_h);
+
+/** @brief The menu bar's place on the desktop (sx_wm_set_bar); w 0 when it has none. */
+SxRect sx_wm_bar_rect(const SxWindow *win);
 
 /**
  * @brief Whether a window's title is drawn with the system band: a system question box

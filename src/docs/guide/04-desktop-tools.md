@@ -17,12 +17,16 @@ this log-in is stopped as logging out stops it. Up and Down choose the program a
 Services and system parts are not ended here (the Services tool starts and stops services); the
 last row says so.
 
+The menu bar: File, Close closes the window; Program, End ends the chosen program, as Delete
+does. The list grows and shrinks with the window; the menu bar keeps its size.
+
 ![The task manager listing the running consoles, programs and system parts.](images/task-manager.png)
 
 ## Control Panel
 
-One window with a button for each area of the system: Directories & images, Network, Users,
-Services, Terminals, Printers, Desktop, Time & date, Keyboard, Sound. Users, Services and
+One window with a button for each area of the system, its name above an icon: Directories &
+images, Network, Users, Services, Terminals, Printers, Desktop, Time & date, Keyboard, Sound.
+A click on the icon is a click on its button. Users, Services and
 Keyboard open the tools of those names (Keyboard opens Keyboard keys). Users and Services are
 for SYSTEM only: for another user the line at the bottom of the window says the area is refused
 and who may open it. The other areas have no window yet, and the line says so, for example
@@ -31,6 +35,8 @@ and who may open it. The other areas have no window yet, and the line says so, f
 ## File browser
 
 Users on the left, the chosen user's files in the middle, the chosen file's details on the right.
+The menu bar: File, Open opens the chosen file as a double click does (a program starts in a new
+terminal, a text file opens in the text editor); File, Close closes the window.
 
 ![The file browser just opened: the users SYSTEM, GUEST and DEMO on the left, "choose a user" in the middle.](images/file-browser.png)
 

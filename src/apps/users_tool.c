@@ -412,8 +412,10 @@ static void act(Tool *t, SxUsersAction a)
             (void)snprintf(why, sizeof why, "User %s: not deleted.", name);
         }
     }
-    sx_calls_set_text(&t->c, t->note, why);
+    /* The list first, then the note: the note's change says the action is done, so whoever
+     * waits on it (the MCP step tools, mcp_steps.c wait_note) finds the list already new. */
     refresh(t);
+    sx_calls_set_text(&t->c, t->note, why);
 }
 
 /* Make the window; false when a part of it was refused. */

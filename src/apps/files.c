@@ -344,8 +344,26 @@ void sx_files_click(SxFiles *f, SxRect content, int x, int y, int clicks, SxFile
     }
     f->file_sel = i;
     load_info(f);
-    const char *nt = f->files[i].name_type;
-    if (clicks >= 2 && (is_program(f, nt) || is_text(nt)))
+    if (clicks >= 2)
+    {
+        sx_files_open_chosen(f, out);
+    }
+}
+
+void sx_files_open_chosen(const SxFiles *f, SxFilesAction *out)
+{
+    if (out == NULL)
+    {
+        return;
+    }
+    out->kind = SX_FILES_NOTHING;
+    out->program[0] = '\0';
+    if (f == NULL || f->user_sel < 0 || f->file_sel < 0 || (size_t)f->file_sel >= f->file_count)
+    {
+        return;
+    }
+    const char *nt = f->files[f->file_sel].name_type;
+    if (is_program(f, nt) || is_text(nt))
     {
         out->kind = is_program(f, nt) ? SX_FILES_START_PROGRAM : SX_FILES_EDIT;
         (void)snprintf(out->program, sizeof out->program, "(%s)%s", f->users[f->user_sel], nt);
@@ -418,7 +436,7 @@ static size_t read_list(char *out, size_t n, size_t at, SxRect content, SxRect a
     return at;
 }
 
-size_t sx_files_read(const SxFiles *f, SxRect content, char *out, size_t n)
+size_t sx_files_read(const SxFiles *f, SxRect content, SxRect origin, char *out, size_t n)
 {
     if (out == NULL || n == 0)
     {
@@ -433,9 +451,9 @@ size_t sx_files_read(const SxFiles *f, SxRect content, char *out, size_t n)
     SxRect fr;
     SxRect ir;
     sx_files_layout(content, &ur, &fr, &ir);
-    size_t at = read_list(out, n, 0, content, ur, "Users", f->user_rows, f->user_count,
+    size_t at = read_list(out, n, 0, origin, ur, "Users", f->user_rows, f->user_count,
                           f->user_sel, f->user_scroll);
-    at = read_list(out, n, at, content, fr, (f->user_sel >= 0) ? f->users[f->user_sel] : "Files",
+    at = read_list(out, n, at, origin, fr, (f->user_sel >= 0) ? f->users[f->user_sel] : "Files",
                    f->file_rows, f->file_count, f->file_sel, f->file_scroll);
     if (f->file_count == 0 && at + 1u < n)
     {

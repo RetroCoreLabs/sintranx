@@ -206,7 +206,7 @@ target_include_directories(sxdraw PUBLIC draw)
 target_link_libraries(sxdraw PRIVATE house_warnings)
 
 # MON 175B, the window call (win/wincall.h).
-add_library(sxwin STATIC win/wincall.c win/textedit.c win/rowlist.c win/cliptext.c win/drawing.c win/picture.c)
+add_library(sxwin STATIC win/wincall.c win/textedit.c win/rowlist.c win/cliptext.c win/drawing.c win/picture.c win/menubar.c)
 target_include_directories(sxwin PUBLIC win)
 target_link_libraries(sxwin PUBLIC sxui sxdraw PRIVATE house_warnings)
 # The graphics library, native build (gfx/gfx.h); its ND builds are in gfx/nd.
@@ -217,7 +217,7 @@ target_link_libraries(sxgfx PUBLIC sxwin PRIVATE house_warnings)
 add_library(sxproc STATIC proc/proc.c)
 target_include_directories(sxproc PUBLIC proc)
 target_link_libraries(sxproc PUBLIC sxwin sxsystem SDL3::SDL3-static PRIVATE house_warnings)
-add_library(sxapps STATIC apps/files.c apps/windemo.c apps/drawdemo.c apps/wincalls.c apps/editdialogs.c apps/editor.c apps/notice.c apps/services_tool.c apps/users_tool.c apps/keys_tool.c apps/vm_tool.c apps/help_tool.c apps/control_panel.c)
+add_library(sxapps STATIC apps/files.c apps/windemo.c apps/drawdemo.c apps/wincalls.c apps/editdialogs.c apps/editor.c apps/notice.c apps/services_tool.c apps/users_tool.c apps/keys_tool.c apps/vm_tool.c apps/help_tool.c apps/control_panel.c apps/control_icons.c)
 target_include_directories(sxapps PUBLIC apps)
 target_link_libraries(sxapps PUBLIC sxnativesub sxproc sxwin sxgfx sxui sxnative sxrun sxconsole sxservices sxvm sxhelp PRIVATE mon house_warnings)
 

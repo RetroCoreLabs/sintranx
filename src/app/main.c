@@ -52,6 +52,7 @@
 #include "control_panel.h"
 #include "help_tool.h"
 #include "logout.h"
+#include "menubar.h"
 #include "mcp.h"
 #include "native_programs.h"
 #include "notice.h"
@@ -182,7 +183,14 @@ typedef struct
 {
     SxFiles *files;
     uint32_t number;
+    SxMenuBar bar; /* its menu bar (FILES_MENUS) */
 } FilesWin;
+
+/* The file browser's menu bar: File Open (the chosen file, as a double click), Close. */
+static const char *const FILES_FILE_ITEMS[] = {"Open", "Close"};
+static const SxMenuDef FILES_MENUS[] = {
+    {"File", FILES_FILE_ITEMS, 2},
+};
 
 /* Everything that runs, for the task manager (system/tasks.h). Made before any terminal and
  * freed after the last one. */
@@ -762,7 +770,21 @@ typedef struct
     int top;    /* the first row shown */
     int chosen; /* the chosen entry's id; 0 none */
     char said[SX_CONSOLE_COLS + 1]; /* the last row after Delete; "" the usual text */
+    SxMenuBar bar; /* its menu bar (TASKS_MENUS) */
 } TasksView;
+
+/* The task manager's menu bar: File Close; Program End (as the Delete key). */
+static const char *const TASKS_FILE_ITEMS[] = {"Close"};
+static const char *const TASKS_PROGRAM_ITEMS[] = {"End"};
+static const SxMenuDef TASKS_MENUS[] = {
+    {"File", TASKS_FILE_ITEMS, 1},
+    {"Program", TASKS_PROGRAM_ITEMS, 1},
+};
+enum
+{
+    TASKS_MENU_FILE = 0,
+    TASKS_MENU_PROGRAM = 1
+};
 
 static TasksView s_tasks_views[SX_WM_MAX_WINDOWS];
 static char s_tasks_grid[TASKS_LINES][SX_CONSOLE_COLS];
@@ -791,8 +813,42 @@ static TasksView *tasks_view(const SxWm *wm, int window)
     {
         SDL_zerop(free_slot);
         free_slot->window = window;
+        sx_menubar_init(&free_slot->bar, TASKS_MENUS, SDL_arraysize(TASKS_MENUS));
     }
     return free_slot;
+}
+
+/* The menu bar of a window the desktop draws itself (task manager, file browser); NULL for
+ * any other window. */
+static SxMenuBar *window_bar(const SxWm *wm, const SxWindow *win)
+{
+    if (win == NULL || win->bar_h <= 0)
+    {
+        return NULL;
+    }
+    if (win->kind == SX_CONTENT_TASKS)
+    {
+        TasksView *v = tasks_view(wm, win->id);
+        return (v != NULL) ? &v->bar : NULL;
+    }
+    if (win->kind == SX_CONTENT_FILES)
+    {
+        return &((FilesWin *)win->content)->bar;
+    }
+    return NULL;
+}
+
+/* Where the MCP window tools count a window's places from: the top left of its content, or of
+ * its menu bar when it has one (the bar is above the content, so its places are not below 0). */
+static SxRect window_origin(const SxWindow *win)
+{
+    const SxRect bar = sx_wm_bar_rect(win);
+    const SxRect rc = sx_wm_content_rect(win);
+    if (bar.w <= 0)
+    {
+        return rc;
+    }
+    return (SxRect){bar.x, bar.y, bar.w, (rc.y + rc.h) - bar.y};
 }
 
 /* Format the list into s_tasks_grid / s_tasks_ids; the view's top kept inside it. Rows used. */
@@ -1100,7 +1156,7 @@ static void draw_window(SDL_Renderer *r, const SxWindow *win, bool front)
     {
         /* the system band: the system's own questions, and the windows of a program that
          * changes the whole system (sx_wm_set_system_band); no other program window has it */
-        fill(r, title, front ? 160 : 110, front ? 90 : 70, front ? 20 : 40);
+        fill(r, title, front ? SX_WM_BAND_R : 110, front ? SX_WM_BAND_G : 70, front ? SX_WM_BAND_B : 40);
     }
     else if (front)
     {
@@ -1164,6 +1220,12 @@ static void draw_window(SDL_Renderer *r, const SxWindow *win, bool front)
                         win->frame.h - SX_WM_TITLE_H - (2 * SX_WM_BORDER)};
         fill(r, inner, 0, 0, 0); /* a maximised terminal is centred on black */
         draw_terminal(r, sx_wm_content_rect(win), (Terminal *)win->content, front);
+    }
+    /* The menu bar last: an open menu lies over the contents. */
+    const SxMenuBar *bar = window_bar(NULL, win);
+    if (bar != NULL)
+    {
+        sx_menubar_draw(r, bar, sx_wm_bar_rect(win));
     }
 }
 
@@ -3148,7 +3210,8 @@ static int window_read(SxWm *wm, const UiRequest *r, const SxWindow *win)
         break;
     }
     case SX_CONTENT_FILES:
-        (void)sx_files_read(((const FilesWin *)win->content)->files, rc, r->out, r->outn);
+        (void)sx_files_read(((const FilesWin *)win->content)->files, rc, window_origin(win),
+                            r->out, r->outn);
         break;
     case SX_CONTENT_PROGRAM:
         if (sx_win_read(s_win, (uint32_t)(uintptr_t)win->content, r->out, r->outn) == 0)
@@ -3162,7 +3225,15 @@ static int window_read(SxWm *wm, const UiRequest *r, const SxWindow *win)
                        window_kind_name(win->kind));
         return -1;
     }
-    (void)wm;
+    /* The menu bar after the contents, its places counted from the same point as the click
+     * tools' (window_origin). */
+    const SxMenuBar *bar = window_bar(wm, win);
+    const size_t used = SDL_strlen(r->out);
+    if (bar != NULL && used + 1u < r->outn)
+    {
+        (void)sx_menubar_read(bar, sx_wm_bar_rect(win), window_origin(win), r->out + used,
+                              r->outn - used);
+    }
     return 0;
 }
 
@@ -3468,7 +3539,7 @@ static int window_act_from_mcp(SxWm *wm, int *next_number, const UiRequest *r)
             const int id = win->id;
             (void)sx_wm_raise(wm, id);
             win = sx_wm_find(wm, id);
-            const SxRect rc = sx_wm_content_rect(win);
+            const SxRect rc = window_origin(win);
             if (x < 0 || y < 0 || x >= rc.w || y >= rc.h)
             {
                 (void)snprintf(r->out, r->outn, "window_%s: %d,%d is outside the %dx%d "
@@ -4246,6 +4317,8 @@ static void tasks_open(SxWm *wm)
     if (id > 0)
     {
         (void)tasks_view(wm, id); /* its view, in a slot of its own */
+        /* The menu bar keeps its size while the list scales with the window (sx_wm_set_bar). */
+        (void)sx_wm_set_bar(wm, id, sx_menubar_h());
     }
 }
 
@@ -4326,12 +4399,16 @@ static void menu_file_browser(SxWm *wm, int *next_number)
     }
     char title[SX_WM_TITLE_MAX + 1];
     (void)snprintf(title, sizeof title, "Files - %s", sx_files_user(fw->files));
-    if (sx_wm_open(wm, title, SX_CONTENT_FILES, fw, FILES_BASE_W, FILES_BASE_H, 1.0f,
-                   s_login) < 0)
+    sx_menubar_init(&fw->bar, FILES_MENUS, SDL_arraysize(FILES_MENUS));
+    const int id = sx_wm_open(wm, title, SX_CONTENT_FILES, fw, FILES_BASE_W, FILES_BASE_H, 1.0f,
+                              s_login);
+    if (id < 0)
     {
         (void)sx_program_closed(s_subsystems, fw->number); /* just started: it is there */
         SDL_free(fw);
+        return;
     }
+    (void)sx_wm_set_bar(wm, id, sx_menubar_h());
 }
 
 /* Close the file browsers that were asked to end (sx_program_stop). */
@@ -4704,6 +4781,47 @@ static uint16_t win_button(Uint8 button)
     }
 }
 
+/* An item chosen in the menu bar of a task manager or file browser window. */
+static void bar_chosen(SxWm *wm, int *next_number, int id, int menu, int item)
+{
+    const SxWindow *win = sx_wm_find(wm, id);
+    if (win == NULL)
+    {
+        return;
+    }
+    if (win->kind == SX_CONTENT_TASKS)
+    {
+        if (menu == TASKS_MENU_FILE && item == 0)
+        {
+            close_window(wm, id);
+        }
+        else if (menu == TASKS_MENU_PROGRAM && item == 0)
+        {
+            tasks_end(wm, win);
+        }
+        return;
+    }
+    if (win->kind != SX_CONTENT_FILES || menu != 0)
+    {
+        return;
+    }
+    if (item == 1)
+    {
+        close_window(wm, id);
+        return;
+    }
+    SxFilesAction act;
+    sx_files_open_chosen(((const FilesWin *)win->content)->files, &act);
+    if (act.kind == SX_FILES_START_PROGRAM)
+    {
+        start_in_terminal(wm, next_number, act.program);
+    }
+    else if (act.kind == SX_FILES_EDIT)
+    {
+        editor_open(act.program);
+    }
+}
+
 /* Hand the mouse to a program window; x, y on the desktop. */
 static void program_mouse(const SxWindow *win, SxWinEventKind kind, int x, int y, uint16_t bits)
 {
@@ -4991,7 +5109,17 @@ static void mouse_down(SxWm *wm, int x, int y, int clicks, int *next_number)
     else if (hit.kind == SX_HIT_CONTENT)
     {
         SxWindow *win = sx_wm_find(wm, hit.window_id);
-        if (win != NULL && win->kind == SX_CONTENT_KEYBOARD)
+        SxMenuBar *bar = window_bar(wm, win);
+        int menu = -1;
+        int item = -1;
+        if (bar != NULL && sx_menubar_press(bar, sx_wm_bar_rect(win), x, y, &menu, &item))
+        {
+            if (item >= 0)
+            {
+                bar_chosen(wm, next_number, win->id, menu, item);
+            }
+        }
+        else if (win != NULL && win->kind == SX_CONTENT_KEYBOARD)
         {
             keyboard_click(win, x, y);
         }

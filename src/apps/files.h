@@ -87,6 +87,14 @@ void sx_files_layout(SxRect content, SxRect *users, SxRect *files, SxRect *info)
 void sx_files_click(SxFiles *f, SxRect content, int x, int y, int clicks, SxFilesAction *out);
 
 /**
+ * @brief Open the chosen file as a double click on its row does (the File menu's Open).
+ * @param f The browser.
+ * @param out Gets what the desktop must do; SX_FILES_NOTHING when no file is chosen or the
+ *            chosen one is neither a program nor a text file.
+ */
+void sx_files_open_chosen(const SxFiles *f, SxFilesAction *out);
+
+/**
  * @brief The mouse wheel at x, y (desktop pixels) over the browser: the list under the point
  *        scrolls 3 rows a step, steps above 0 towards its top (the wheel turned away from the
  *        user), and stops at its first and last rows.
@@ -110,10 +118,12 @@ const char *const *sx_files_file_rows(const SxFiles *f, size_t *count);
  *        chosen row marked "> ".
  * @param f The browser.
  * @param content The browser window's content rectangle (desktop pixels).
+ * @param origin The point the places are counted from (desktop pixels): the content's top left,
+ *        or the menu bar's when the window has one above its content.
  * @param out Receives the text.
  * @param n Room in out.
  * @return Bytes written.
  */
-size_t sx_files_read(const SxFiles *f, SxRect content, char *out, size_t n);
+size_t sx_files_read(const SxFiles *f, SxRect content, SxRect origin, char *out, size_t n);
 
 #endif /* FILES_H */

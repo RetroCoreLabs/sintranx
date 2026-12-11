@@ -88,7 +88,7 @@ shorter one (missing fields are taken as 0).
 | 300-377 | events and timers | 300 WAIT-EVENT, 301 GET-EVENT-DATA, 302 SET-TIMER, 303 CANCEL-TIMER, 304 FLUSH-EVENTS |
 | 400-477 | drawing core | 400 OPEN-DRAWING (an element kind: not a function, section 19), 401 SUBMIT-BATCH, 402 CLEAR, 403 QUERY-DRAWING |
 | 500-577 | pixel areas | 500 OPEN-PIXELS, 501 SHOW-PIXELS, 502 CLOSE-PIXELS |
-| 600-677 | images | reserved |
+| 600-677 | images | 600 SET-PICTURE (section 20) |
 | 700-777 | fonts, colours, theme | reserved |
 | 1000-1077 | clipboard, drag and drop | reserved |
 | 1100-1177 | menus and dialogs | reserved |
@@ -160,7 +160,7 @@ be checked), and that setting decides how 7-bit text from ND programs shows.
 or height 0 = the element's natural size), text (address, length). Out: element handle.
 
 Element kinds, stage 1: 1 label, 2 button, 3 container (holds others, no look of its own);
-stage 2: 4 menu bar, 5 menu, 6 menu item, 7 text area, 8 text field, 9 list (section 18); 10 drawing area (section 19); then in
+stage 2: 4 menu bar, 5 menu, 6 menu item, 7 text area, 8 text field, 9 list (section 18); 10 drawing area (section 19); 11 picture (section 20); then in
 later stages tree, check box, scroll area.
 
 **Properties** (202 SET-PROPERTY, 203 GET-PROPERTY): a property number (16) and a 32-bit value.
@@ -560,3 +560,21 @@ it was drawn, as in RetroTerm.
 **Threads.** The call checks and stores. The UI thread copies the new records out with the lock held,
 plays them into pixels without it (`src/win/picture.c`), and gives the pixels to SDL as a texture. A
 frame plays at most about 8 million pixels and edges an area; the rest follows in the next frames.
+
+## 20. Picture elements
+
+Built 2026-12-11 for the Control Panel icons (PLAN J1).
+
+| Function | Fields | Size |
+|---|---|---|
+| 600 SET-PICTURE | 16 picture element (32), 20 format (16), 22 zero (16), 24 pixels address (32), 28 length in bytes (32) | 32 |
+
+**The element.** Kind 11: no text, a width and a height of 1 to 256 pixels each, given at
+CREATE-ELEMENT and fixed (setting property 5 or 6 is refused, BAD-ARGUMENT). Before SET-PICTURE it
+draws nothing. A click on it goes to the button under it, if there is one, as clicks on labels do.
+
+**The pixels.** Format 1, the only one: 4 bytes a pixel, R G B A, row by row from the top left. The
+length must be exactly width x height x 4 (BAD-SIZE, detail 28); another format is BAD-ARGUMENT
+(detail 20). A pixel with A 0 is not drawn, so what lies below shows; any other A draws the colour
+whole, with no blending. The pixels are copied in; the program may change its memory afterwards.
+QUERY feature bit 10 says the call has pictures. window_read gives `picture x,y,w,h ""`.

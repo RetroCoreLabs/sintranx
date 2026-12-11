@@ -927,6 +927,11 @@ Needs: E2 (commands go through the ported parser). In this order (owner 2026-12-
   Done: sintranx 1e37615 (Services and Users tools: File and Service/User menus; the editor had its own;
   window_read gives menu places; test ui_app tool_menus). Left: the file browser and the task manager are not
   window-call windows and have no menu bar; the Keys and VM tools have none yet.
+  Done: the task manager (File Close; Program End, as Delete) and the file browser (File Open, Close) have a
+  menu bar drawn by the desktop (`src/win/menubar.c`), a fixed-height bar between the title bar and the
+  contents (`sx_wm_set_bar`), so the task manager's list scales and the bar does not; window_read gives
+  its places like a window-call bar's; test ui_app desk_menus (failed first on the old binary).
+  Left: the Keys and VM tools.
 - [ ] **I4** File browser: a selector for DIRECTORY (entered directories and images) and COSMOS HOST (systems
   XMSG knows); open, view and copy through the same file layer and COSMOS transfer. Also S67 (which file
   types open in the editor: owner's choice) and S68 (no refresh, unsorted new files, cut details).
@@ -951,15 +956,17 @@ Goal: one Control Panel window, an icon per area; every window changes what the 
 and tables change; a setting SINTRAN has no place for is named as sintranx's own.
 Needs: O1 (form controls), I1 (directories).
 
-- [_] **J1** The Control Panel window with icons: Directories & images, Network, Users, Services, Terminals,
+- [X] **J1** The Control Panel window with icons: Directories & images, Network, Users, Services, Terminals,
   Printers, Desktop, Time & date, Keyboard, Sound; today's users, services and keys tools become three of
   them. Repo: sintranx. Needs: O1. Lane: SX. from: PLAN 2026-12-09 phase 4.
   Done: sintranx 4dffd09: start menu row "Control Panel" (`src/apps/control_panel.c`, a MON 175B native
   program), a button for each of the ten areas; Users, Services, Keyboard open the existing tools through
   the start menu's rows and rules (Users and Services refused for GUEST, the refusal on the note line); the
   other seven say "<area>: not built yet."; test ui_app control_panel clicks every button as SYSTEM and as
-  GUEST. Left: the buttons carry text only - the window call has no picture element, so real icons need
-  one first.
+  GUEST. Icons: window call element kind 11 (picture) and function 600 SET-PICTURE (RGBA pixels; design
+  section 20, NDInsight 175B_UserDef5.yaml), a 32 x 32 icon under each button's label
+  (`src/apps/control_icons.c`); tests unit_wincall win_picture and ui_app control_panel (both failed
+  first: kind 11 refused, no picture lines).
 - [ ] **J2** Network window: the XMSG system number and name (default 900), the links (HDLC over TCP:
   listen/connect, host, port, partner), later Ethernet, the COSMOS file server on/off, remote log-in.
   Repo: sintranx. Needs: J1, F6. Lane: SX. from: PLAN 2026-12-09 phase 4; memory "XMSG system number 900".
@@ -977,8 +984,12 @@ Needs: O1 (form controls), I1 (directories).
   terminal type, never hard-coded; the SINTRAN-or-PC key setting, line_editor_shared_keys in the shell); Sound window. Repo: sintranx.
   Needs: J1. Lane: SX. from: PLAN 2026-12-09 phase 4; memory "Use VTM, never hard-coded keys",
   "Console is 80x25", "Owner answers 2026-12-02".
-- [ ] **J6** Question boxes: the lock and password change on the log-in page have no title band; programs have
+- [_] **J6** Question boxes: the lock and password change on the log-in page have no title band; programs have
   no icons of their own. Repo: sintranx. Needs: -. Lane: SX. from: PLAN 2026-12-09 "Question boxes".
+  Done: the log-in, lock, password and shutdown pages (src/login/page.c) wear the system question box's
+  title bar: 20 pixels, the system band's colour (wm.h SX_WM_BAND_*, shared with main.c), small white
+  text (owner 2026-12-11); test unit_page page_password_form (failed first on the old 70-pixel brown
+  heading). Left: programs have no icons of their own.
 
 ## Phase K - Printing over XMSG/COSMOS
 
@@ -1689,12 +1700,12 @@ flowchart TD
         tF6["[ ] F6"]:::open
     end
     subgraph phaseJ["Phase J"]
-        tJ1["[_] J1 The Control Panel window with icons"]:::started
+        tJ1["[X] J1 The Control Panel window with icons"]:::done
         tJ2["[ ] J2 Network window the XMSG system number"]:::open
         tJ3["[ ] J3 Users window create/delete, password"]:::open
         tJ4["[ ] J4 Services window every service on/off"]:::open
         tJ5["[ ] J5 Terminals window number, type for VTM"]:::open
-        tJ6["[ ] J6 Question boxes the lock and password"]:::open
+        tJ6["[_] J6 Question boxes the lock and password"]:::started
     end
     tO1 --> tJ1
     tJ1 --> tJ2
@@ -1702,6 +1713,7 @@ flowchart TD
     tJ1 --> tJ3
     tJ1 --> tJ4
     tJ1 --> tJ5
+    classDef done fill:#d4edda,stroke:#1e7e34,color:#0b3d17
     classDef started fill:#fff3cd,stroke:#b8860b,color:#5c4400
     classDef open fill:#f8f9fa,stroke:#6c757d,color:#212529
 ```
@@ -1712,7 +1724,7 @@ flowchart TD
 flowchart TD
     subgraph otherK["needed from other phases"]
         tE2["[_] E2"]:::started
-        tJ1["[_] J1"]:::started
+        tJ1["[X] J1"]:::done
     end
     subgraph phaseK["Phase K"]
         tK1["[ ] K1 Measure the spooling commands on lane"]:::open
@@ -1725,6 +1737,7 @@ flowchart TD
     tJ1 --> tK2
     tK2 --> tK3
     tK3 --> tK4
+    classDef done fill:#d4edda,stroke:#1e7e34,color:#0b3d17
     classDef started fill:#fff3cd,stroke:#b8860b,color:#5c4400
     classDef open fill:#f8f9fa,stroke:#6c757d,color:#212529
 ```

@@ -179,6 +179,21 @@ int sx_calls_put_area(SxCalls *c, uint32_t area, const uint8_t *text, size_t len
     return 0;
 }
 
+int sx_calls_picture(SxCalls *c, uint32_t picture, const uint8_t *pixels, size_t length)
+{
+    if (length > SX_WIN_TEXT_MAX)
+    {
+        return SX_WIN_BAD_SIZE;
+    }
+    start(c, SX_WIN_SET_PICTURE, SX_WB_PICTURE_SIZE);
+    put32(c, SX_WB_PICTURE_ELEMENT, picture);
+    sx_win_put16(&c->memory[SX_WB_PICTURE_FORMAT], SX_WIN_PICTURE_RGBA);
+    put32(c, SX_WB_PICTURE_ADDRESS, SX_CALLS_TEXT_AT);
+    put32(c, SX_WB_PICTURE_LENGTH, (uint32_t)length);
+    memcpy(&c->memory[SX_CALLS_TEXT_AT], pixels, length);
+    return call(c);
+}
+
 int sx_calls_read_area(SxCalls *c, uint32_t area, uint8_t **text, size_t *length)
 {
     const size_t want = sx_calls_get(c, area, SX_WIN_PROP_TEXT_LENGTH);
