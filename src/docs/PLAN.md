@@ -629,7 +629,9 @@ Needs: A1. Rows that need terminals, XMSG or RT name it.
   136639d, nd100x 374397f); 244B directory 1-55B zeros, 56B-77777B 174B, negative 021B, and 260B any device
   240B, ndmonlib c2a667c (NDInsight a9432919, nd500x c3074d9, nd100x 86c75f2). Left: 64B/65B codes not
   measured still stop (SINTRAN itself stopped the sweep at 1101B with OUTSIDE SEGMENT BOUNDS; ndmonlib M47);
-  221B with a start page answers by the pack's free pages (072B/100B/made), still stops (ndmonlib M118).
+  221B with a start page answers by the pack's free pages (072B/100B/made): on a PC folder root it is now
+  refused by name on both CPUs, the text naming the reason (an ND disc image is needed), as the owner
+  decided; ndmonlib 0a0dbc2 (NDInsight 116eca14, nd500x c6b401a, nd100x 9c958fd). The image part is I8.
   The sintranx pin was not moved.
 - [ ] **H12** 321B function 7 after a program that ended by a stop (21 programs): goes away as the rows above
   are built; check after each round. Repo: ndmonlib. Needs: H1-H11. Lane: MON.
@@ -689,6 +691,11 @@ Needs: E2 (commands go through the ported parser). In this order (owner 2026-12-
   from: PLAN 2026-12-09 phase 3 item 5.
 - [ ] **I7** UNLOCK-DIRECTORY, SET-DIRECTORY-UNAVAILABLE/-AVAILABLE: not in the manuals; measure on lane 2
   first. Repo: nd-lang (measurement), ndmonlib. Needs: I1. Lane: MEAS. from: PLAN 2026-12-09 phase 3 item 6.
+- [ ] **I8** 221B CreateFile with a start page and a page count on a mounted .IMG directory: place the file
+  through the image's own page map (norskdata-ndfs), with SINTRAN's answers 072B SPACE ALREADY ALLOCATED,
+  100B OUTSIDE DEVICE LIMITS or the file made (nd-lang probe MONRJ on lane 2). ndmonlib reads no NDFS images
+  today; on a PC folder root the call is refused by name. Repo: ndmonlib, norskdata-ndfs. Needs: I1.
+  Lane: MON. from: ndmonlib M118; owner's decision 2026-12-11.
 
 ## Phase J - The Control Panel
 
@@ -1355,6 +1362,7 @@ flowchart TD
         tI5["[ ] I5 ND Commander a two-pane file manager"]:::open
         tI6["[ ] I6 For .IMG directories CREATE-, RENAME"]:::open
         tI7["[ ] I7 UNLOCK-DIRECTORY"]:::open
+        tI8["[ ] I8 221B CreateFile with a start page on"]:::open
     end
     tE2 --> tI1
     tI1 --> tI2
@@ -1363,6 +1371,7 @@ flowchart TD
     tG5 --> tI4
     tI4 --> tI5
     tI1 --> tI6
+    tI1 --> tI8
     tI1 --> tI7
     classDef open fill:#f8f9fa,stroke:#6c757d,color:#212529
 ```
