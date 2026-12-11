@@ -587,9 +587,13 @@ Needs: A1. Rows that need terminals, XMSG or RT name it.
 - [ ] **H13** Find a :LINK file and what reads it (manuals, the carve: the old-format ND-500 domain
   loader, CONVERT-DOMAIN), and put one on a private pack copy, so H8 can be measured.
   Repo: nd-lang (docs). Needs: -. Lane: MEAS. from: H8.
-- [ ] **H9** 50B OpenFile with the name read from the terminal: input ended, a control byte other than RETURN
+- [X] **H9** 50B OpenFile with the name read from the terminal: input ended, a control byte other than RETURN
   and ctrl-A (DITAP, ADVENTURE-RAW). Repo: ndmonlib. Needs: C1. Lane: TERM.
   from: not-implemented-stops.md row 16.
+  Done: measured on lane 2 (nd-lang probe MONQZ, docs/measurements/file-name-from-terminal-control-bytes-2026-12-11.md):
+  a control byte in the name gives 021B at P+1 after RETURN, ctrl-A on the empty line does nothing; ndmonlib
+  1e22447, nd500x 1e6ceb1, nd100x 8de6795. "Input ended" stays a stop: a SINTRAN terminal has no end. Not checked:
+  DITAP and ADVENTURE-RAW in sintranx (its pins not moved; another agent works there).
 - [ ] **H10** 104B SuspendProgram: unit type 0 from an ND-100 program, a negative count, a unit type above 4
   (PICDISP-02, FTPRT-D02). Repo: ndmonlib. Needs: A1. Lane: MON. from: not-implemented-stops.md row 19.
 - [ ] **H11** 244B GetDirEntry for directory index 1 (OEA-AREAS-A00, OEV-VERIF-A00), 221B CreateFile with a
@@ -1258,7 +1262,7 @@ flowchart TD
         tH19["[ ] H19 SERVER-ADM and P-BACKUP-SERV-I make no"]:::open
         tH8["[_] H8 215B GetObjectEntry of a LINK file"]:::started
         tH13["[ ] H13 Find a :LINK file and what reads it"]:::open
-        tH9["[ ] H9 50B OpenFile with the name read from"]:::open
+        tH9["[X] H9 50B OpenFile with the name read from"]:::done
         tH10["[ ] H10 104B SuspendProgram unit type 0 from an"]:::open
         tH11["[ ] H11 244B GetDirEntry for directory index 1"]:::open
         tH12["[ ] H12 321B function 7 after a program that"]:::open
