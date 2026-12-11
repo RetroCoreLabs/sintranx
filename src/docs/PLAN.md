@@ -880,6 +880,12 @@ Needs: A1. Rows that need terminals, XMSG or RT name it.
   200B and 1000B give 5 DEVICE NOT RESERVED on lane 2 where ndmonlib gives 123B/240B - recorded in M10, not
   fixed (no device model for those numbers); ndmonlib 7477650 (nd500x dd7c932, nd100x ca68217). The other
   entries of the list were not reached this round.
+  Part done 2026-12-11 (round 6): D after 2B, 22B and 64B from an ND-100 program (nd-lang probes MONUA, MONUB,
+  docs/measurements/moncall-64b-2b-22b-d-register-2026-12-11.md): D holds what A holds on the error and the
+  skip return, on lane 2 and in ndmonlib alike; nothing to fix, noted in M10, ndmonlib 7b36d03 (nd500x
+  fa93693, nd100x f2d439a). Left: M104 (60B, 347B), M105 (241B with accounting, 142B report, 315B), M95 (220B
+  cases, ENABLE-TERMINATION-HANDLING), M111 (RT program), M3, M10 (devices 200B, 1000B), M24, M30, M31, M47.
+  The sintranx pin was not moved.
 - [ ] **H15** File layer leftovers: ndmonlib M48 and M51 (file dates and the clock), M44 (the terminal scratch
   file), M54 (a SINTRAN name reaching outside the root, part open), M56. Repo: ndmonlib. Needs: A1.
   Lane: MON. from: ndmonlib M48, M51, M44, M54.
