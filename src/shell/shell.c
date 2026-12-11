@@ -26,6 +26,8 @@
  */
 #include "shell.h"
 
+#include <ctype.h>
+#include <dirent.h>
 #include <errno.h>
 #include <limits.h>
 #include <stdio.h>
@@ -201,15 +203,107 @@ static void show_candidates(SxConsole *con, const SxEditor *ed)
     }
 }
 
-/* Completion source: the command names the word abbreviates. Programs in the directory join
- * them once the file system is in the core (src/docs/PLAN.md). */
+#define PROG_NAMES_MAX 256 /* program names kept for one TAB (SX_CANDS_MAX) */
+#define PROG_NAME_LEN  64
+
+/* Add the NAME of every NAME.PROG in dir that starts with word and is not yet in names. */
+static size_t add_programs(const char *dir, const char *word, char (*names)[PROG_NAME_LEN],
+                           size_t n, size_t *total)
+{
+    DIR *d = opendir(dir);
+    if (d == NULL)
+    {
+        return n;
+    }
+    const size_t wlen = strlen(word);
+    struct dirent *e;
+    while ((e = readdir(d)) != NULL)
+    {
+        const char *dot = strrchr(e->d_name, '.');
+        if (dot == NULL || strcasecmp(dot, ".PROG") != 0)
+        {
+            continue;
+        }
+        const size_t len = (size_t)(dot - e->d_name);
+        if (len == 0 || len >= PROG_NAME_LEN || len < wlen ||
+            strncasecmp(e->d_name, word, wlen) != 0)
+        {
+            continue;
+        }
+        char name[PROG_NAME_LEN];
+        for (size_t i = 0; i < len; i++)
+        {
+            name[i] = (char)toupper((unsigned char)e->d_name[i]);
+        }
+        name[len] = '\0';
+        bool seen = false;
+        for (size_t i = 0; i < n && !seen; i++)
+        {
+            seen = (strcmp(names[i], name) == 0);
+        }
+        if (seen)
+        {
+            continue;
+        }
+        (*total)++;
+        if (n < PROG_NAMES_MAX)
+        {
+            memcpy(names[n], name, len + 1);
+            n++;
+        }
+    }
+    (void)closedir(d);
+    return n;
+}
+
+size_t sx_shell_program_names(const char *root, const char *user, const char *word,
+                              const char **out, size_t max)
+{
+    static _Thread_local char names[PROG_NAMES_MAX][PROG_NAME_LEN];
+    if (root == NULL || word == NULL || out == NULL)
+    {
+        return 0;
+    }
+    size_t n = 0;
+    size_t total = 0;
+    char dir[PATH_MAX];
+    if (user != NULL && user[0] != '\0' && strcasecmp(user, "SYSTEM") != 0)
+    {
+        /* The user's folder is the user name in upper case (ndmonlib mon_translate_path). */
+        char up[PROG_NAME_LEN];
+        size_t i = 0;
+        for (; user[i] != '\0' && i < sizeof up - 1; i++)
+        {
+            up[i] = (char)toupper((unsigned char)user[i]);
+        }
+        up[i] = '\0';
+        (void)snprintf(dir, sizeof dir, "%s/%s", root, up);
+        n = add_programs(dir, word, names, n, &total);
+    }
+    (void)snprintf(dir, sizeof dir, "%s/SYSTEM", root);
+    n = add_programs(dir, word, names, n, &total);
+    for (size_t i = 0; i < n && i < max; i++)
+    {
+        out[i] = names[i];
+    }
+    return total;
+}
+
+/* Where TAB looks for programs: the runner's root and the session's user. */
+typedef struct
+{
+    SxRunner *runner;
+    SxSession *session;
+} CompleteCtx;
+
+/* Completion source: the command names the word abbreviates, then the programs a bare name
+ * would start (sx_shell_program_names). */
 static size_t complete_commands(void *ctx, const char *word, bool first, const char **out,
                                 size_t max)
 {
-    (void)ctx;
     if (!first)
     {
-        return 0; /* file names: not until the file system exists */
+        return 0; /* parameters (file names): not offered */
     }
     size_t n = 0;
     if (strncasecmp(word, EXIT_WORD, strlen(word)) == 0 && n < max)
@@ -226,6 +320,14 @@ static size_t complete_commands(void *ctx, const char *word, bool first, const c
             }
             n++;
         }
+    }
+    const CompleteCtx *c = ctx;
+    if (c != NULL && c->runner != NULL)
+    {
+        const char *user = (c->session != NULL) ? sx_session_user(c->session) : NULL;
+        const size_t room = (n < max) ? max - n : 0;
+        n += sx_shell_program_names(sx_runner_root(c->runner), user, word, &out[(n < max) ? n : max],
+                                    room);
     }
     return n;
 }
@@ -304,9 +406,9 @@ static void program_said(SxConsole *con, SxRunner *runner, SxSession *session, i
     if (ran == 0 && end_crlf)
     {
         /* After the program's MON 0B, SINTRAN III's command loop prints CR LF (S3IMED CRLF
-         * 026750: 2B of 215B and 012B at P=027011B) and then the @: lane-2 MON trace after EXIT at
-         * COS-CONN-TO-E02's C-T: (nd-lang docs/measurements/moned-keys-lane2-2026-12-09.md section
-         * 1): 0B, 122B, 122B, 123B, 43B, 200B, then those two 2B, then 2B of the @. */
+         * 026750: 2B of 215B and 012B at P=027011B) and then the @. Lane-2 MON trace after EXIT at
+         * COS-CONN-TO-E02's C-T: (nd-lang docs/cosmos-coverage.md item 1): 0B, 122B, 122B, 123B,
+         * 43B, 200B, then those two 2B, then 2B of the @. */
         say(con, runner, session, "\r\n");
     }
     if (ran == -2)
@@ -930,14 +1032,17 @@ int sx_shell_run(SxConsole *con, SxRunner *runner, SxSession *session)
         return -1;
     }
     static _Thread_local SxEditor ed; /* large (the history): not on the thread's stack */
-    sx_editor_init(&ed, complete_commands, NULL);
+    static _Thread_local CompleteCtx complete_ctx;
+    complete_ctx.runner = runner;
+    complete_ctx.session = session;
+    sx_editor_init(&ed, complete_commands, &complete_ctx);
     if (runner != NULL)
     {
         ed.shared = shared_keys_setting(sx_runner_root(runner));
     }
     /* The session's one SINTRAN line editor (ndmonlib MonSession.line_edit): MONED edits a
      * program's device-0 line against the same old line, as SINTRAN III does (nd-lang
-     * docs/measurements/moned-keys-lane2-2026-12-09.md section 2). */
+     * docs/measurements/moned-keys-lane2-2026-12-09.md). */
     if (session != NULL)
     {
         sx_editor_attach(&ed, sx_session_line_edit(session));

@@ -169,6 +169,10 @@ Needs: A1.
   (sx_session_error_report; test run/shell_illegal_bpun_console). Outside segment bounds measured (15B:16B and a
   Page number line), not printed: no run library prints ERROR 14 yet. Left: protect violation and page fault
   of an ND-100 program (no probe made one), ND-500 faults (not measured).
+  Tried 2026-12-11 on lane 2 (lane2-nd100.sh, private pack copy, two probes assembled by FMAC-1408D): a
+  store into the program's own first code word (`SAA 0`, `STA START`) and a load from 170000B through a
+  pointer (`LDA I PTR`) both ran on and printed their second letter (`CD`, `DE`): no fault, no report. A
+  protect violation or page fault of an ND-100 :PROG still has no probe; ND-500 faults still not measured.
 - [X] **B7** Where a fault's dump file goes: owner 2026-12-11, a dump folder beside the SINTRAN root,
   outside every user's area. Repo: ndmonlib. Needs: -. Lane: MON. from: BUGS S75.
   Done: ndmonlib 590a44b and 10835c3 (`<root>-DUMPS/<USER>/NAME-nnn.DUMP`, no side file, folders 0700, files
@@ -241,6 +245,13 @@ Needs: A1. Others build on it: D, E, H (device-0 reads), O (terminal emulation).
   terminal 39, nd-lang measurements/terminal-line-info-telnet-2026-12-11.md): the same answers as on
   terminal 1; built in ndmonlib 9d4d7f9 (pins nd100x/nd500x at 62bed0d). Left in C7: 227B with another
   escape character; UTBILDNING, ERFAR-S, STOP-OSEBERG to be run again.
+  227B with escape 34B measured 2026-12-11 on lane 2, terminal 1 (lane2-nd100.sh, private pack copy; probe
+  ELOCC: T 1, A 34B, MON 227; MON 230; three MON 1 reads; A 33B, MON 227; MON 230; keys typed ESC, 34B, X,
+  each after 3 quiet seconds). Console bytes: after 227B A 34B T 1 (which return it took was not told apart); 230B A 34B T 1; ESC echoed and
+  read by MON 1 as 33B (skip return); 34B echoed and read as 234B (the even-parity bit set); X read as 330B;
+  after 227B with 33B, 230B gives 33B. So with escape 34B neither 33B nor 34B broke the program off: both
+  were ordinary input. To build in ndmonlib (M87) from these bytes; UTBILDNING, ERFAR-S, STOP-OSEBERG still
+  to be run again.
 - [ ] **C8** ndmonlib M66: 336B on the ND-100 carries out only functions 301B and 303B; also function 100B
   (array length 20) and 2B (array length 2) stop OWS-MAIN-A01 and TCPIP-MONITOR. Repo: ndmonlib.
   Needs: C1. Lane: TERM. from: ndmonlib M66; not-implemented-stops.md row 18.
@@ -420,9 +431,12 @@ Needs: C1 (the line editor), A1.
   decision; guide chapter 3), but no test typed a bare name: test run/shell_bare_name_dom types `trap2` (only
   TRAP2:DOM there: runs on nd500x, its three lines) and `okprog` (OKPROG:BPUN and OKPROG:DOM: the :BPUN
   runs). :PROG before :BPUN is ndmonlib's order (mon_command_program), not typed in this test.
-- [ ] **E5** TAB completion of programs in the directory (commands complete already), and a running program's
+- [_] **E5** TAB completion of programs in the directory (commands complete already), and a running program's
   terminal reads and writes behave as SINTRAN's terminal driver, not the shell's. Repo: sintranx.
   Needs: C1. Lane: SX. from: PLAN 2026-12-09 "Shell".
+  Done 2026-12-11: TAB (PC key setting) on the first word offers, after the commands, every NAME.PROG of the
+  logged-in user's folder and then SYSTEM's, a name in both once, no other type - where a bare name is looked
+  for (shell.c sx_shell_program_names; test shell/program_names). Left: the running program's terminal part.
 - [ ] **E6** SET-LOCAL-MODE: measure on lane 2 and build; it stops the most real programs that give it with
   70B (ADA-INST-DD-A00, INSTALL-ADA-A00). Then the other 70B commands of not-implemented-stops.md row 6:
   TERMINAL-MODE 2, COPY-FILE, PRLS, HOLD, ENABLE-TERMINATION-HANDLING, LOGOUT, DATCL, TERMINAL-STATUS,
@@ -658,6 +672,8 @@ Needs: A1. Rows that need terminals, XMSG or RT name it.
   with `Get_Dummy_RTD, position: 0, error # -1` and `XMFIDO:  ABORTS, cannot initialize.`, BACKUP-SERV-H01
   and -H04 with `DMA-SERVER RT names not found`; none stops. Whether lane 2 prints the same was not
   compared.
+  Run again 2026-12-11 after H19 mended the B1 root's damaged files: SERVER-ADM stops at 122B from P=000423
+  with A=000327 D=000045 T=000200 (`this device, part or wait flag was not measured`) - the part left here.
 - [_] **H18** 343B function 6B, index 42B, subindex 1B from an ND-100 program (S3-CONFIG, S3-CONFIGURATION,
   S3-CONFIG-C00, S3-CONFIG-D00; at P=043426, 027371, 040343): stops with "the special function was not
   measured". Measure on lane 2, build in ndmonlib, run the four again. Repo: ndmonlib. Needs: A1. Lane: MON.
@@ -667,9 +683,22 @@ Needs: A1. Rows that need terminals, XMSG or RT name it.
   device number (1360B for subindex 1; 1360B-1372B for 1-6, 700B-712B for 7-14B), A D T X as loaded, 15B
   3201B; user RT 25B for 1-15B. Built in ndmonlib 3a4d584 (NDInsight 6de4f7cf, nd500x b6391e1, nd100x
   ad0a1ad). Left: run the four programs again; the sintranx pin was not moved.
-- [ ] **H19** SERVER-ADM and P-BACKUP-SERV-I: after the 1-BANK warning no monitor call comes (90 s, MON-LOG
+- [X] **H19** SERVER-ADM and P-BACKUP-SERV-I: after the 1-BANK warning no monitor call comes (90 s, MON-LOG
   empty, the ND-100 program's task still running). Find where the program runs (P, the loop) and what
   lane 2 does with the same file. Repo: sintranx, nd100x. Needs: -. Lane: SX. from: H6 rerun 2026-12-11.
+  Done 2026-12-11: the B1 root's files were damaged, not sintranx. 36 of the 39 programs in
+  ~/sintranx-test/damaged-originals-2026-12-09/SYSTEM were byte-equal (sha1) to the B1 root's copies; the good
+  copies from ~/sintranx-test/root/SYSTEM were put in their place and checked by sha1 (36 of 36). Not touched:
+  ISAM-SERVICE-K02 (already the good copy), ISAM-INTER-K01 and PERFORM-G00 (the B1 copy is neither the damaged
+  nor the good one). In sintranx master (633de99) headless on a copy of the mended root: SERVER-ADM stops at
+  once at `122B ReserveResource ... not measured`, P=000423 A=000327 (H6); P-BACKUP-SERV-I ends by itself with
+  DMA-SERVER `(050011) Illegal execution mode` and `(050103) Stopping`. The other 34, each in a fresh app,
+  10 s: most print their banner and wait for input; FILE-MAN-NO, JEC, NOTIS-CALC-B00, NOTIS-TF-NO-MM06,
+  P-BACKUP-25I end with their own texts (a missing file); S3-CONFIG-E01 ends after the 1-BANK warning with no
+  more output; SIMPLE-MAIN prints `NO SUCH SEGMENT NAME` over other text (`NO SUCH SEGMENT NAMEgram`);
+  FM-SIN-EN-C01 and TRUE-TRMH-OE-A00 print the 1-BANK warning and nothing more, FILE-EXTRACT and WP-CMD-N05
+  nothing at all, within 10 s (waiting or stuck not told apart); QED was not run (the test driver failed).
+  None of these was compared with lane 2.
 - [X] **H7** 323B SegmentOverlay, what still stops (a subsystem's first 323B with another segment; the same
   segment over other areas with a page in both); ndmonlib M45 (only SegmentNo 0 from an ND-100 program).
   The four programs that part from lane 2 after it are B4. Repo: ndmonlib. Needs: N1. Lane: MON.
@@ -1292,7 +1321,7 @@ flowchart TD
         tE2["[ ] E2 The command table as data, lookup and"]:::open
         tE3["[ ] E3 ndmonlib M99 and M100 the open parts of"]:::open
         tE4["[X] E4 Bare name runs DOM too, after the real"]:::done
-        tE5["[ ] E5 TAB completion of programs in the"]:::open
+        tE5["[_] E5 TAB completion of programs in the"]:::started
         tE6["[ ] E6 SET-LOCAL-MODE measure on lane 2 and"]:::open
         tE7["[_] E7 The partly-done commands, each to Done"]:::started
         tE8["[_] E8 File and user commands, partly done"]:::started
@@ -1413,7 +1442,7 @@ flowchart TD
         tH6["[_] H6 122B ReserveResource from an ND-100"]:::started
         tH7["[X] H7 323B SegmentOverlay, what still stops a"]:::done
         tH18["[_] H18 343B function 6B index 42B subindex 1B"]:::started
-        tH19["[ ] H19 SERVER-ADM and P-BACKUP-SERV-I make no"]:::open
+        tH19["[X] H19 SERVER-ADM and P-BACKUP-SERV-I make no"]:::done
         tH8["[_] H8 215B GetObjectEntry of a LINK file"]:::started
         tH13["[ ] H13 Find a :LINK file and what reads it"]:::open
         tH9["[X] H9 50B OpenFile with the name read from"]:::done

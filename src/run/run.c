@@ -2048,3 +2048,8 @@ struct MonLineEdit *sx_session_line_edit(SxSession *s)
 {
     return (s != NULL) ? &s->mon.line_edit : NULL;
 }
+
+const char *sx_session_user(const SxSession *s)
+{
+    return (s != NULL) ? s->user : NULL;
+}

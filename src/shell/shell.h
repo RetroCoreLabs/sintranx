@@ -50,4 +50,20 @@ int sx_shell_run(SxConsole *con, SxRunner *runner, SxSession *session);
 int sx_shell_job_lines(SxConsole *con, SxRunner *runner, SxSession *session, char *why,
                        size_t why_max);
 
+/**
+ * @brief The program names TAB offers for the first word of a line: every NAME.PROG in the
+ *        user's folder of the root, then in SYSTEM's - the two places and the one type a bare
+ *        program name is looked for in (ndmonlib mon_command_program: no type means :PROG only).
+ *        A name in both folders is given once. Upper case, without the type.
+ * @param root The SINTRAN root folder.
+ * @param user The logged-in user; NULL or empty: SYSTEM's folder only.
+ * @param word The start typed (upper case); empty: every program.
+ * @param out  Receives pointers to the names; they stay valid until the next call on the same
+ *             thread.
+ * @param max  Room in out.
+ * @return How many names match (may be more than max; out holds the first max).
+ */
+size_t sx_shell_program_names(const char *root, const char *user, const char *word,
+                              const char **out, size_t max);
+
 #endif

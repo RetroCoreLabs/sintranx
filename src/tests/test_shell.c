@@ -9,6 +9,9 @@
  * See the LICENSE file in the repository root.
  */
 #include <stdio.h>
+#include <stdlib.h>
+#include <sys/stat.h>
+#include <unistd.h>
 #include <string.h>
 
 #include "command_lookup.h"
@@ -51,6 +54,68 @@ static void test_lookup_full_name_wins(void)
      * AMBIGUOUS (the rule of BUGS.md S3, not yet measured). */
     static const char *const names[] = {"CC-LONGER", "CC"};
     CHECK(sx_command_lookup("CC", names, 2) == 1);
+}
+
+/* TAB's program names: NAME.PROG in the user's folder, then SYSTEM's; no other type; a name in
+ * both folders once (PLAN E5). */
+static void touch_file(const char *root, const char *rel)
+{
+    char p[512];
+    (void)snprintf(p, sizeof p, "%s/%s", root, rel);
+    FILE *f = fopen(p, "wb");
+    CHECK(f != NULL);
+    if (f != NULL)
+    {
+        (void)fclose(f);
+    }
+}
+
+static void test_program_names(void)
+{
+    char root[] = "/tmp/sx-prognames-XXXXXX";
+    CHECK(mkdtemp(root) != NULL);
+    char p[512];
+    (void)snprintf(p, sizeof p, "%s/SYSTEM", root);
+    CHECK(mkdir(p, 0700) == 0);
+    (void)snprintf(p, sizeof p, "%s/GUEST", root);
+    CHECK(mkdir(p, 0700) == 0);
+    touch_file(root, "SYSTEM/QED.PROG");
+    touch_file(root, "SYSTEM/QUIZ.PROG");
+    touch_file(root, "SYSTEM/QUAD.BPUN");
+    touch_file(root, "SYSTEM/MAC.PROG");
+    touch_file(root, "GUEST/QUIZ.PROG");
+    touch_file(root, "GUEST/QMINE.PROG");
+    const char *out[8];
+    size_t n = sx_shell_program_names(root, "guest", "Q", out, 8);
+    CHECK(n == 3);
+    int qed = 0;
+    int quiz = 0;
+    int qmine = 0;
+    for (size_t i = 0; i < n && i < 8; i++)
+    {
+        qed += (strcmp(out[i], "QED") == 0);
+        quiz += (strcmp(out[i], "QUIZ") == 0);
+        qmine += (strcmp(out[i], "QMINE") == 0);
+    }
+    CHECK(qed == 1 && quiz == 1 && qmine == 1);
+    n = sx_shell_program_names(root, "SYSTEM", "Q", out, 8);
+    CHECK(n == 2); /* QED, QUIZ: not GUEST's QMINE, not QUAD.BPUN */
+    n = sx_shell_program_names(root, NULL, "MA", out, 8);
+    CHECK(n == 1 && strcmp(out[0], "MAC") == 0);
+    n = sx_shell_program_names(root, "GUEST", "Q", out, 1);
+    CHECK(n == 3); /* the count, with room for one */
+    const char *files[] = {"SYSTEM/QED.PROG", "SYSTEM/QUIZ.PROG", "SYSTEM/QUAD.BPUN",
+                           "SYSTEM/MAC.PROG", "GUEST/QUIZ.PROG",  "GUEST/QMINE.PROG"};
+    for (size_t i = 0; i < sizeof files / sizeof files[0]; i++)
+    {
+        (void)snprintf(p, sizeof p, "%s/%s", root, files[i]);
+        (void)remove(p);
+    }
+    (void)snprintf(p, sizeof p, "%s/SYSTEM", root);
+    (void)rmdir(p);
+    (void)snprintf(p, sizeof p, "%s/GUEST", root);
+    (void)rmdir(p);
+    CHECK(rmdir(root) == 0);
 }
 
 static void test_lookup_real_table(void)
@@ -519,6 +584,7 @@ const TestCase shell_tests[] = {
     {"lookup_case_and_misses", test_lookup_case_and_misses},
     {"lookup_full_name_wins", test_lookup_full_name_wins},
     {"lookup_real_table", test_lookup_real_table},
+    {"program_names", test_program_names},
     {"editor_cursor_keys", test_editor_cursor_keys},
     {"editor_history", test_editor_history},
     {"editor_history_drops_oldest", test_editor_history_drops_oldest},

@@ -195,6 +195,10 @@ void sx_session_abort(SxSession *s);
  * runs; the kernel thread uses it only while one does. NULL for NULL. */
 struct MonLineEdit *sx_session_line_edit(SxSession *s);
 
+/* The user the session is logged in as (empty before a log-in); NULL for NULL. Read it on the
+ * session's own terminal thread: a log-in (ENTER) on that thread changes it. */
+const char *sx_session_user(const SxSession *s);
+
 /**
  * @brief Find the program a line names, as SINTRAN III did at the @ prompt (ndmonlib
  *        mon_command_program: the logged-in user's files, then SYSTEM's; no type: :PROG only;
