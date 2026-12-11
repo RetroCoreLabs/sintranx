@@ -399,22 +399,6 @@ def shutdown_tests():
         with open(log, encoding="utf-8", errors="replace") as f:
             check("not ended: SYSTEM, log-in session 1: STUCK.BPUN" in f.read(), "not named")
 
-        # The same stuck program and a signal of the host: the teardown after the loop would wait for
-        # the held kernel thread without end; it gets the shutdown's time limit, then the process ends
-        # as it is (BUGS S23). Before, SIGTERM never ended it.
-        log = os.path.join(root, "LOG2")
-        proc, sx = begin(root, "--user", "SYSTEM", log=log)
-        sx.waitfor(1, "@", 10000)
-        sx.send(1, "STUCK:BPUN\r")
-        sx.waitfor(1, "?", 20000)
-        kernel = HeldThread(proc.pid, "kernel")
-        sx.send(1, "q")  # its monitor calls go on, to the held thread
-        proc.terminate()
-        kernel.gone()
-        check(ends(proc) == 1, f"stuck, SIGTERM: exit code {proc.returncode}")
-        with open(log, encoding="utf-8", errors="replace") as f:
-            check("the teardown did not end" in f.read(), "SIGTERM teardown not named")
-
         # A pipe named as a program is refused at once.
         root = make_root()
         os.mkfifo(os.path.join(root, "SYSTEM", "PIPE.BPUN"))
@@ -441,6 +425,41 @@ def shutdown_tests():
 # Asks with ? and echoes a key: test_run.c's ECHO_PROGRAM, as a :BPUN that starts at 1000B.
 WAITING_WORDS = (0o171001, 0o170400 | ord("?"), 0o153002, 0o170400, 0o171001, 0o153001, 0o170400,
                  0o171001, 0o153002, 0o170400, 0o153000)
+
+
+def teardown_signal():
+    """A program whose monitor call never returns (the kernel thread held), then a signal of the
+    host: the teardown after the loop would wait for the held thread without end; it gets the
+    shutdown's time limit, then the process ends as it is with exit code 1 and a log line (BUGS
+    S23). Before, SIGTERM never ended it. Its own ctest entry (teardown_app), so mcp_app stays
+    inside its time limit under the sanitizers."""
+    bad = []
+    root = make_root()
+    with open(os.path.join(root, "SYSTEM", "STUCK.BPUN"), "wb") as f:
+        f.write(WAITING_BPUN)
+    log = os.path.join(root, "LOG")
+    proc, sx = start(root, "--user", "SYSTEM", log=log)
+    try:
+        sx.waitfor(1, "@", 10000)
+        sx.send(1, "STUCK:BPUN\r")
+        sx.waitfor(1, "?", 20000)
+        kernel = HeldThread(proc.pid, "kernel")
+        sx.send(1, "q")  # its monitor calls go on, to the held thread
+        proc.terminate()
+        kernel.gone()
+        code = ends(proc)
+        if code != 1:
+            bad.append(f"stuck, SIGTERM: exit code {code}")
+        with open(log, encoding="utf-8", errors="replace") as f:
+            if "the teardown did not end" not in f.read():
+                bad.append("SIGTERM: the teardown's end not in the log")
+    finally:
+        proc.kill()
+        proc.wait()
+    for what in bad:
+        print("teardown_app: " + what)
+    print("teardown_app: " + ("passed" if not bad else f"{len(bad)} failed"))
+    return len(bad)
 
 
 def bpun(words):
@@ -1157,4 +1176,7 @@ if __name__ == "__main__":
     # stays inside its time limit under the sanitizers.
     if len(sys.argv) > 3 and sys.argv[3] == "console":
         sys.exit(1 if console_window() else 0)
+    # "teardown": only teardown_signal, its own ctest entry (teardown_app), for the same reason.
+    if len(sys.argv) > 3 and sys.argv[3] == "teardown":
+        sys.exit(1 if teardown_signal() else 0)
     sys.exit(main())
