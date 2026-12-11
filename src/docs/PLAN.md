@@ -176,6 +176,13 @@ Needs: A1.
   store into the program's own first code word (`SAA 0`, `STA START`) and a load from 170000B through a
   pointer (`LDA I PTR`) both ran on and printed their second letter (`CD`, `DE`): no fault, no report. A
   protect violation or page fault of an ND-100 :PROG still has no probe; ND-500 faults still not measured.
+  Round 4, 2026-12-11 (lane2-nd100.sh, private pack copy): a store of 1 into 170000B through a pointer (probe
+  PFA, a page above the loaded program, not read before) printed `CD` and ended; storing MON 0 at 160000B and
+  jumping there (probe PFB, an instruction fetch above the program) printed `C` and ended at the MON 0. No fault
+  and no report on terminal 1 either way: every page of a one-bank :PROG is there for read, write and fetch.
+  Not tried: a write to a page without write permission in a segment that is not reentrant (no way to make
+  one from a :PROG found). The terminal-1 report of a protect violation or page fault is not built (nothing
+  measured to copy).
 - [X] **B7** Where a fault's dump file goes: owner 2026-12-11, a dump folder beside the SINTRAN root,
   outside every user's area. Repo: ndmonlib. Needs: -. Lane: MON. from: BUGS S75.
   Done: ndmonlib 590a44b and 10835c3 (`<root>-DUMPS/<USER>/NAME-nnn.DUMP`, no side file, folders 0700, files
@@ -482,6 +489,12 @@ Needs: C1 (the line editor), A1.
   Done 2026-12-11: TAB (PC key setting) on the first word offers, after the commands, every NAME.PROG of the
   logged-in user's folder and then SYSTEM's, a name in both once, no other type - where a bare name is looked
   for (shell.c sx_shell_program_names; test shell/program_names). Left: the running program's terminal part.
+  Scope of the rest, 2026-12-11 round 4: the terminal driver of a running program is ndmonlib's
+  (`mon_terminal_input.c` mon_tin_arrive, after MP-P2-TERM-DRIV 054633B..055157B): type-ahead kept in order,
+  the 72-byte limit, echo when read, NUL dropped on output (H20). Measured differences left: an ESCAPE during
+  a loop of 323B calls (BUGS S79: SINTRAN disables ESCAPE inside 323B; needs ndmonlib), and ESCAPE to a running
+  ND-500 program (` *** N500 USER BREAK AT: ...`, H20 (2); needs nd500x to give the kind of end and P). Both
+  outside sintranx; nothing left to build here until they come.
 - [ ] **E6** SET-LOCAL-MODE: measure on lane 2 and build; it stops the most real programs that give it with
   70B (ADA-INST-DD-A00, INSTALL-ADA-A00). Then the other 70B commands of not-implemented-stops.md row 6:
   TERMINAL-MODE 2, COPY-FILE, PRLS, HOLD, ENABLE-TERMINATION-HANDLING, LOGOUT, DATCL, TERMINAL-STATUS,
