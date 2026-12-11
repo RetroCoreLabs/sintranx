@@ -604,6 +604,8 @@ Needs: A1. Rows that need terminals, XMSG or RT name it.
   start address and a page count (IN-COS-BAS-F03), 65B for error 127252B (SIBINTER-F00), 260B UserControl
   of another device than 1 from a background program (UE-RUN-C02). Repo: ndmonlib. Needs: A1. Lane: MON.
   from: not-implemented-stops.md rows 8, 21, 22, 23; ndmonlib M105.
+  Progress: 65B 127252B measured on lane 2 (nd-lang docs/measurements/moncall-65b-127252b-nd100-2026-12-11.md):
+  empty text, the program ends; not built until the QERMS worker shows the rule for all numbers above 377B.
 - [ ] **H12** 321B function 7 after a program that ended by a stop (21 programs): goes away as the rows above
   are built; check after each round. Repo: ndmonlib. Needs: H1-H11. Lane: MON.
   from: not-implemented-stops.md row 1; ndmonlib M42.
