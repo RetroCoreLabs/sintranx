@@ -297,8 +297,21 @@ Needs: C1 for D4-D6; the rest needs A1.
   comes; (2) with nobody logged in terminal 1 prints nothing until ESCAPE, which gives CR LF, the date line,
   the version line, the system name line, CR LF and `ENTER `. Not built: (a) the boot header and
   configuration lines need a function in ndmonlib (it holds the log-in header, mon_login.h; sintranx keeps
-  no second copy); (b) terminal 1 waiting for ESCAPE and a log-in goes against the 2026-12-10 decision
-  (the desktop's user is logged in when the window opens): the owner's answer is needed.
+  no second copy; needed from ndmonlib, not yet asked for: a function that prints the date line and
+  the version line on a console, used by mon_login_begin and by sintranx at boot); (b) is built in D16
+  (owner decision 2026-12-11 replaces the 2026-12-10 one). Left: (a), and item (3) above.
+- [X] **D16** The console window as the owner decided on 2026-12-11 (replaces "opening terminal 1 logs the
+  desktop user in"): start menu, System tools, Console, for any desktop user; by default a scrolling log of
+  terminal 1 (the boot texts, the error-device reports such as B6's, what programs with no terminal of their
+  own write), typing does nothing; "Log in on console" (its Terminal menu, MCP tool console_login) makes it
+  terminal 1 with SINTRAN's sequence: silent until ESCAPE, then ndmonlib's mon_login_begin (CR LF, date
+  line, version line, system name line, CR LF, `ENTER `), any SINTRAN user; after LOGOUT it waits for
+  ESCAPE again. A lock or desktop user switch logs the console session out and closes the window (the
+  simpler of the two choices; the screen is kept). Terminal windows never take terminal 1. The start menu
+  has no sub-menus: "System tools" is a heading row with no action, Console under it. Repo: sintranx.
+  Needs: -. Lane: SX. from: owner decision 2026-12-11, D15 item (b).
+  Done: run.c sx_session_console_login, main.c console window and console_logout, MCP console_login; tests
+  run/console_login, console_app (test_mcp_app.py console_window).
 
 ## Phase E - Command parsing at 100% and every SINTRAN command
 
@@ -566,8 +579,14 @@ Needs: A1. Rows that need terminals, XMSG or RT name it.
   Done: both cases measured on lane 2 (nd-lang probes MONSZ, MONSQ, as subsystems and as files; nd-lang
   docs/measurements/reentrant-subsystem-other-segment-2026-12-11.md) and built in ndmonlib a08a073 (NDInsight
   516c1dbf, nd500x be34de6, nd100x 0f68f8c). The sintranx pin was not moved.
-- [ ] **H8** 215B GetObjectEntry of a :LINK file (FILE-MANAGER) and ndmonlib M108 (other callers and open
-  files). Repo: ndmonlib. Needs: A1. Lane: MON. from: not-implemented-stops.md row 15; ndmonlib M108.
+- [_] **H8** 215B GetObjectEntry of a :LINK file (FILE-MANAGER) and ndmonlib M108 (other callers and open
+  files). Repo: ndmonlib. Needs: H13. Lane: MON. from: not-implemented-stops.md row 15; ndmonlib M108.
+  Looked at 2026-12-11, not measured: the lane-2 pack ND5000.IMG has no :LINK file (ndtool -t), no host
+  folder in WSL holds a SINTRAN NAME.LINK, and which program or command reads a :LINK file is not known.
+  ndmonlib's "loads of a :LINK file are not counted" stop stays (mon_file_table.c).
+- [ ] **H13** Find a :LINK file and what reads it (manuals, the carve: the old-format ND-500 domain
+  loader, CONVERT-DOMAIN), and put one on a private pack copy, so H8 can be measured.
+  Repo: nd-lang (docs). Needs: -. Lane: MEAS. from: H8.
 - [ ] **H9** 50B OpenFile with the name read from the terminal: input ended, a control byte other than RETURN
   and ctrl-A (DITAP, ADVENTURE-RAW). Repo: ndmonlib. Needs: C1. Lane: TERM.
   from: not-implemented-stops.md row 16.
@@ -908,7 +927,7 @@ files. One agent per lane at a time.
 | CMD | D2, D5, D6, D9, D10, D13, E1-E3, E6-E12, E14, I2, I6, K1, N1-N4 | ndmonlib `src/support/mon_command*.c`, `mon_mode.c`, `mon_batch.c`, `mon_binary.c`, `test/commands/` |
 | XMSG | F1-F7, F9, F10, G3-G5, G10, G13, L1, L4, L5, M1-M4 | ndmonlib `mon_xmsg*`, `mon_xrout*`, `src/net`, `src/tadadm`, `src/cosmos`, 200B/512B/513B handlers; sintranx `src/net`, `src/tad`, `src/cosmos` |
 | MON | B4, H1-H8, H10-H12, H14-H16 | ndmonlib `src/handlers` not named in TERM or XMSG, `src/core/mon_calling.c`, the call YAML (both copies), the MON catalogue |
-| SX | A3, A4, B2, D4, D8, D11, D12, D15, E4, E5, G9, H17, I1, I3-I5, J1-J6, K2, K3, L2, N5, N6, O1-O5, O7, O10, O11, O13 | sintranx everything except `src/net`, `src/tad`, `src/cosmos` |
+| SX | A3, A4, B2, D4, D8, D11, D12, D15, D16, E4, E5, G9, H17, I1, I3-I5, J1-J6, K2, K3, L2, N5, N6, O1-O5, O7, O10, O11, O13 | sintranx everything except `src/net`, `src/tad`, `src/cosmos` |
 | MEAS | E13, G11, I7, L6, M5 | nd-lang `docs/measurements/`, `tools/image/` command files, the lane-2 pack copies; edits no code |
 | EMU | H13, K4, P1-P5, P8, P9 | nd100x, nd500x (and RetroCore's ND-500 CPU for P3) |
 | TERMWEB | O6, O8, O9 | RetroTermWeb |
@@ -1085,6 +1104,7 @@ flowchart TD
         tD12["[ ] D12 Terminal output of a sintranx service"]:::open
         tD14["[X] D14 Initial commands that fail, as lane 2"]:::done
         tD15["[_] D15 Terminal 1 the console where it is not"]:::started
+        tD16["[X] D16 The console window as the owner decided"]:::done
     end
     tA1 --> tD1
     tA1 --> tD3
@@ -1236,7 +1256,8 @@ flowchart TD
         tH7["[X] H7 323B SegmentOverlay, what still stops a"]:::done
         tH18["[ ] H18 343B function 6B index 42B subindex 1B"]:::open
         tH19["[ ] H19 SERVER-ADM and P-BACKUP-SERV-I make no"]:::open
-        tH8["[ ] H8 215B GetObjectEntry of a LINK file"]:::open
+        tH8["[_] H8 215B GetObjectEntry of a LINK file"]:::started
+        tH13["[ ] H13 Find a :LINK file and what reads it"]:::open
         tH9["[ ] H9 50B OpenFile with the name read from"]:::open
         tH10["[ ] H10 104B SuspendProgram unit type 0 from an"]:::open
         tH11["[ ] H11 244B GetDirEntry for directory index 1"]:::open
@@ -1255,6 +1276,7 @@ flowchart TD
     tA1 --> tH6
     tN1 --> tH7
     tA1 --> tH8
+    tH13 --> tH8
     tC1 --> tH9
     tA1 --> tH10
     tA1 --> tH11
