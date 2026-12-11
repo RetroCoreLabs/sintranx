@@ -203,10 +203,16 @@ Needs: A1. Others build on it: D, E, H (device-0 reads), O (terminal emulation).
   from: nd-lang BUGS.md P44 (nd-lang 5ffe949a); `docs/measurements/moned-keys-lane2-2026-12-09.md`
   section 4.
   Done: ndmonlib 7542a84 (nd-lang BUGS P44): a line sent in one piece while MONED reads reaches it whole.
-- [ ] **C5** S26: a typed letter becomes a capital when it is read, not when it is typed (52B bit 0); keys
+- [_] **C5** S26: a typed letter becomes a capital when it is read, not when it is typed (52B bit 0); keys
   reach the console queue on the window thread, where no ndmonlib call may be made. Convert at typing
   time as SINTRAN does (ndmonlib ConsoleIO converts_when_typed). Repo: ndmonlib, sintranx.
   Needs: C1. Lane: TERM. from: BUGS S26.
+  ndmonlib half done 2026-12-11 (ndmonlib 03488e0; pins nd500x 662e5dd, nd100x 8832e51): ConsoleIO.capitals_changed
+  (ctx, on, escape) is called on the kernel thread each time the own terminal's 52B bit 0 or escape character
+  is set; mon_capital_when_typed(byte, on, escape, even_parity) turns a byte with no ndmonlib state, safe on
+  the window thread; mon_console_capitals_now gives the values once when the hook is put in. Left in
+  sintranx: keep an atomic copy from the hook, turn typed keys with it, set converts_when_typed = true
+  (run.c sets false today).
 - [ ] **C6** ndmonlib M35, M36, M96, M92, M88, M6, M4, M5: the two wake-ups of 1B, the two echo parts left,
   the stop-on-a-full-page cases, 511B DVIO's BRKMAX, 14B ClearOutBuffer beyond T 1 on a plain console,
   13B on other terminals, 21B at the end of the buffer, 503B's own break rule. Each measured on lane 2
@@ -1179,7 +1185,7 @@ flowchart TD
         tC2["[X] C2 ndmonlib M112, what is left after"]:::done
         tC3["[_] C3 S65 what is left of SINTRANs EDIT at"]:::started
         tC4["[X] C4 nd-lang BUGS P44 a line sent in one"]:::done
-        tC5["[ ] C5 S26 a typed letter becomes a capital"]:::open
+        tC5["[_] C5 S26 a typed letter becomes a capital"]:::open
         tC6["[ ] C6 ndmonlib M35, M36, M96, M92, M88, M6"]:::open
         tC7["[_] C7 ndmonlib M87, the part left 227B"]:::started
         tC8["[ ] C8 ndmonlib M66 336B on the ND-100 carries"]:::open
