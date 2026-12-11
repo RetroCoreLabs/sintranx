@@ -621,18 +621,30 @@ Needs: F2, F6.
 - [ ] **G2** Link faults from the RetroServer run: a dropped TCP connection ends the listener for good; both
   sides answer the idle link poll forever. Repo: libxmsg, sintranx (wiring). Needs: G1. Lane: WIRE.
   from: PLAN 2026-12-09 phase 2; nd-lang measurements/retroserver-sintranx-2026-12-08.md.
+  Round 5 (2026-12-11): needs ndmonlib/libxmsg first. In the ndmonlib pin 5fb0a89, mon_xmsg_net.h has
+  mon_xmsg_net_link_add and _link_ready and nothing for a line that is lost or comes back, and what SINTRAN does
+  when its line drops is not measured; so net/xlink.c poll_call still stops by name on a closed TCP line. To do:
+  measure the drop on lane 2, an ndmonlib entry for it, then the sintranx wiring (listen again).
 - [ ] **G3** COSMOS file server and client against real SINTRAN on nd100x, HDLC then Ethernet, both
   directions. Repo: sintranx, ndmonlib. Needs: G1. Lane: XMSG. from: PLAN 2026-12-09 phase 2; memory
   "Real SINTRAN partner before RetroServer".
-- [ ] **G4** The built-in file server (service FASERV): the cases it stops by name (S64: such a stop stops the
+- [_] **G4** The built-in file server (service FASERV): the cases it stops by name (S64: such a stop stops the
   whole server and the Services tool still says running; ndmonlib M90); then switch to the real
   FSART/COS-FA-SERV as the other choice. Repo: ndmonlib, sintranx. Needs: G3. Lane: XMSG.
   from: BUGS S64; ndmonlib M90; memory "TADADM + COSMOS server goals".
+  Done: the sintranx half of S64. services.h sx_services_ended (a running service that ended by itself:
+  stopped, the text kept, "ended: text" in the list, start again works); cosmos/fa.c calls it when
+  mon_fa_service_run stops the server by name. Tests unit services service_ended, unit fa
+  fa_stop_by_name_shows_stopped (failed without the fa.c call). Left: the cases themselves are ndmonlib's
+  (mon_fa_service.c: a message of another type on the named or a session port, a session message from
+  another port, XROUT's XSNAM status; cases inside one conversation already end that conversation only),
+  each to be measured on real SINTRAN first; and the switch to the real FSART/COS-FA-SERV.
 - [ ] **G5** The COSMOS client: COPY-FILE/LIST-FILES naming a remote system (ndmonlib M91: FILE-STATISTICS and
   the rest stop by name), remote names in the other file commands (cosmos-coverage item 2, RF6-RF15,
   RF17-RF19, not-implemented-stops C6), RF20 (a remote name in a MON call from a program), password,
   FLOPPY-USER and project password in names (item 6, RF2), `.NAME` default system (RF3). Repo: ndmonlib.
   Needs: G3. Lane: XMSG. from: ndmonlib M91; nd-lang cosmos-coverage.md items 2, 6; not-implemented C6.
+  Round 5 (2026-12-11): no sintranx part; all in ndmonlib (mon_fa_client).
 - [ ] **G6** The FILE-TRANSFER program (ND's own, or ours on libxmsg's file client) and COSMOS spooling
   (FT1-FT13, SP1-SP5): nothing on the C side yet; try the ND programs (TRANSFER-FILE, COS-SPOOL-SERVIC)
   under sintranx first. Repo: sintranx, ndmonlib. Needs: G3. Lane: XMSG. from: cosmos-coverage.md item 7;
@@ -653,9 +665,13 @@ Needs: F2, F6.
   `FILE-ACCESS REENTRANT SEGMENTS NOT LOADED` even after its COS-FAU mode file (what is checked: not known).
   Repo: ndmonlib (fa client texts), sintranx (tests). Needs: G5. Lane: XMSG. from: that measurement, nd-lang
   3c3cc670.
+  Round 5 (2026-12-11): the texts are ndmonlib's fa client; sintranx tests follow once they are built.
 - [ ] **G9** Not tested although the ND program does it under sintranx: CT8 timeouts and texts, CT14, CT15,
   CT16, CT18, CT2 by number and with no name. Repo: sintranx (tests). Needs: G3. Lane: SX.
   from: cosmos-coverage.md item 9.
+  Round 5 (2026-12-11): CT8 test written (tests/test_connect_to_app.py with "timeout": the six lines lane 2
+  printed after the idle minute), not added to ctest: COS-CONN-TO-E02 now stops at once on this build,
+  also in the existing connect_to_app (BUGS S80), so neither the old nor the new test can pass. Next: S80.
 - [ ] **G10** TADADM's FD poll: 57.00-57.07 s here, 57.10-57.20 s on lane 2 (S63); the poll FD to a partner on
   this system is not built (which TADs the walk takes, 110006B, not read; ndmonlib M79). Repo: ndmonlib,
   sintranx. Needs: F2. Lane: XMSG. from: BUGS S63; PLAN 2026-12-09 phase 2.
@@ -899,6 +915,13 @@ Needs: A1. Rows that need terminals, XMSG or RT name it.
   fa93693, nd100x f2d439a). Left: M104 (60B, 347B), M105 (241B with accounting, 142B report, 315B), M95 (220B
   cases, ENABLE-TERMINATION-HANDLING), M111 (RT program), M3, M10 (devices 200B, 1000B), M24, M30, M31, M47.
   The sintranx pin was not moved.
+  Part done 2026-12-11 (round 6, later): 220B with X = 0 reads the name from the terminal as 50B (M95; nd-lang
+  probe MONUC); 2B to every number 200B to 3777B (M10; probes MONUE to MONUL,
+  docs/measurements/moncall-220b-2b-devices-nd100-2026-12-11.md): 5 for the lane-2 system's devices, 123B up to
+  3400B; 1206B, 3401B and 3402B-3777B stop by name; ndmonlib 4ac2550 (NDInsight cd4cf62a, nd500x 9826204,
+  nd100x cab4079). Left: M104 (60B, 347B), M105 (241B with accounting, 142B report, 315B), M95 (words after
+  ENABLE-TERMINATION-HANDLING: the command asks RT OR BACKGROUND and TERMINAL NUMBER, probe MONUD), M111 (RT
+  program), M3, M10 (22B on the device list, 1206B, 3401B up), M24, M30, M31, M47. The sintranx pin was not moved.
 - [ ] **H15** File layer leftovers: ndmonlib M48 and M51 (file dates and the clock), M44 (the terminal scratch
   file), M54 (a SINTRAN name reaching outside the root, part open), M56. Repo: ndmonlib. Needs: A1.
   Lane: MON. from: ndmonlib M48, M51, M44, M54.
@@ -919,6 +942,10 @@ Needs: E2 (commands go through the ported parser). In this order (owner 2026-12-
   RELEASE-DIRECTORY from 70B (INSTALL-GAMES-NO) and ENTER-DIRECTORY as an initial command (S41).
   Repo: ndmonlib, sintranx, norskdata-ndfs. Needs: E2. Lane: SX. from: PLAN 2026-12-09 phase 3 item 1;
   not-implemented-stops.md row 20; owner's list 2026-12-10.
+  Round 5 (2026-12-11): nothing to build in sintranx yet. ndmonlib finds files itself (mon_path) and has no
+  call-out to a directory table in sintranx; plan-directories.md puts the table in ndmonlib, the owner's
+  direction (2026-12-11) puts the mounts in sintranx with ndmonlib going through the kernel: that interface
+  in ndmonlib comes first.
 - [ ] **I2** LIST-DIRECTORIES-ENTERED, DIRECTORY-STATISTICS; then RESERVE-/UNRESERVE-DIRECTORY,
   SET-DEFAULT-DIRECTORY, CLEAR-DEFAULT-DIRECTORY, SET-MAIN-DIRECTORY, CLEAR-MAIN-DIRECTORY.
   Repo: ndmonlib. Needs: I1. Lane: CMD. from: PLAN 2026-12-09 phase 3 item 2; plan-sintran-commands.md.
@@ -1030,6 +1057,9 @@ Needs: G3 (real SINTRAN partner first).
 - [ ] **L4** Two sintranx joined: two kernels by a byte pipe in a unit test, two sintranx on one machine
   (app test), sintranx to nd100x `--hdlc`, then two machines by hand; links shown in a window and over MCP.
   Repo: sintranx. Needs: G3. Lane: XMSG. from: PLAN 2026-12-09 "Two sintranx talking XMSG".
+  Round 5 (2026-12-11): two kernels in one process need ndmonlib first: mon_xmsg_system() is one XMSG system
+  per process (src/support/mon_xmsg.c). Two sintranx on one machine is already tested (link_app,
+  fa_link_app, chat_app); left there: links in a window and over MCP, nd100x --hdlc, two machines.
 - [ ] **L5** The proof: chat across a trunk, to nd100x with real SINTRAN and CHATSER, and to C# RetroServer
   with the chat; a step-by-step guide of both sides' configuration. Repo: sintranx, ndchat. Needs: L1, L4,
   M3. Lane: XMSG. from: PLAN 2026-12-09 "Two sintranx talking XMSG".
@@ -1570,7 +1600,7 @@ flowchart TD
         tG1["[X] G1 A message to a closed port ends the"]:::done
         tG2["[ ] G2 Link faults from the RetroServer run a"]:::open
         tG3["[ ] G3 COSMOS file server and client against"]:::open
-        tG4["[ ] G4 The built-in file server service FASERV"]:::open
+        tG4["[_] G4 The built-in file server service FASERV"]:::started
         tG5["[ ] G5 The COSMOS client COPY-FILE/LIST-FILES"]:::open
         tG6["[ ] G6 The FILE-TRANSFER program NDs own, or"]:::open
         tG7["[_] G7 The CR LF after a command typed at C-T"]:::started
