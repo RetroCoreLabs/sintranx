@@ -116,6 +116,11 @@ Needs: A1.
   sintranx yet, 10 not done, 58 answer or ask), everyday 17 of 17, desktop 16 of 16, MODE jobs 14 of 14
   with faults; 9 new stop rows. Repo: sintranx, nd-lang (docs). Needs: -. Lane: SX. from: memory
   "Test like the owner uses it"; nd-lang not-implemented-stops.md "How it was measured".
+  Round 2026-12-11 (sintranx ee80675, nd-lang 5cd4b15b `docs/measurements/sintranx-b2-sweep-2026-12-11.md`):
+  798 programs (326 stopped, 215 wait for input, 130 no output after 20 s, 121 ended, 6 commands); commands,
+  everyday, desktop and MODE as on 2026-12-10. New: a host path on the screen (BUGS S76, the :BPUN text fixed
+  in 9244174) and 332B on a terminal other than 1 (C7). not-implemented-stops.md not changed in this round
+  (another session has uncommitted work in that file).
 - [X] **B3** The 83 stand-alone :BPUN programs not yet checked: run each on lane 2 and in sintranx, compare,
   and put each difference into nd-lang `docs/not-implemented-stops.md` or a BUGS entry. Repo: sintranx,
   nd-lang (docs). Needs: -. Lane: MEAS. from: owner's list 2026-12-10.
@@ -127,6 +132,17 @@ Needs: A1.
   DRAW0-B04 now matches. Find each cause and make the screens equal. Repo: ndmonlib. Needs: F3 (for
   WP-PRINT-N09). Lane: MON. from: nd-lang `docs/measurements/reentrant-subsystem-start-2026-12-09.md`
   section 9 (on nd-lang origin).
+  Run again 2026-12-11 on a copy of the test root (owner's permission; sintranx 9244174, pins nd100x aa6fca7 /
+  ndmonlib 30d355f, headless, terminal 36, full MON logs): BG-UI0-EN-C04 prints both lane-2 lines, in that
+  order: 50B of `(NOTIS)BG-148-EN-C:NDPF` gives 047B and MON 162B (call 107) writes `No such user name in main
+  directory`; 50B of `BG-PRINTERS:SYMB` gives 056B and 162B (call 170) writes `Cannot find the BG-PRINTERS
+  file on your user or on user SYSTEM` on row 3; the program's own next output (call 171, ESC [1J) clears it,
+  so it is not on the final screen, which is why the earlier run, reading the screen, missed it. NOTIS-ID-B06N:
+  no `UE-ERMSG-SW-C` line any more; before the information page it writes `SW`, two ESC N bytes and `EN` with
+  22B (calls 58-60), which its ESC [2J clears; the final screen is the information page, as on lane 2. Lane
+  2's bytes before its clear were not kept, so those bytes are not compared. DRAW0-B04: `NO SUCH USER NAME IN
+  MAIN DIRECTORY`, as lane 2. Left: WP-PRINT-N09, still the stop at 200B XROUT XSCRS without parameter 2
+  and parameter 3 = 1 (F3, ndmonlib).
 - [X] **B5** S75: the lines around an ND-100 fault's ERROR line as lane 2's (one empty line before, two after,
   no dump line), and no host path in nd100x's load refusals. Repo: sintranx, nd100x. Needs: -. Lane: SX.
   from: BUGS S75, nd-lang `docs/measurements/bpun-standalone-b3-2026-12-10.md` section 4.
