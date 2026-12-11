@@ -1543,6 +1543,7 @@ flowchart TD
     tI1 --> tI6
     tI1 --> tI8
     tI1 --> tI7
+    classDef started fill:#fff3cd,stroke:#b8860b,color:#5c4400
     classDef open fill:#f8f9fa,stroke:#6c757d,color:#212529
 ```
 
@@ -1695,6 +1696,7 @@ flowchart TD
     tM3 --> tO1
     tO8 --> tO5
     tO2 --> tO11
+    classDef started fill:#fff3cd,stroke:#b8860b,color:#5c4400
     classDef open fill:#f8f9fa,stroke:#6c757d,color:#212529
 ```
 
