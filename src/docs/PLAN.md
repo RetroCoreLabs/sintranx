@@ -587,6 +587,10 @@ Needs: A1. Rows that need terminals, XMSG or RT name it.
 - [ ] **H13** Find a :LINK file and what reads it (manuals, the carve: the old-format ND-500 domain
   loader, CONVERT-DOMAIN), and put one on a private pack copy, so H8 can be measured.
   Repo: nd-lang (docs). Needs: -. Lane: MEAS. from: H8.
+  Found 2026-12-11 (ndtool -t over the disc images on this machine): :LINK files on D: images, e.g.
+  BIGDISK0-L-CONVDOM*.IMG (DOMAIN-USER)WP-DUMMY-ENCRYPT:LINK and ID-SETLNG-5-B03:LINK (the CONVERT-DOMAIN
+  images), cobolj02.img COBOL-500-J02:LINK, ND-disk-00093.img FORTRAN-500-K02:LINK, ND/110.2 HD00 many
+  (N500-USER-TEST)*:LINK. What reads them is still to be found.
 - [X] **H9** 50B OpenFile with the name read from the terminal: input ended, a control byte other than RETURN
   and ctrl-A (DITAP, ADVENTURE-RAW). Repo: ndmonlib. Needs: C1. Lane: TERM.
   from: not-implemented-stops.md row 16.
@@ -600,12 +604,20 @@ Needs: A1. Rows that need terminals, XMSG or RT name it.
   negative count comes back at once; unit 0, 5 or -1 ends the program with "ERROR 12 AT <n>; ILLEGAL TIME
   PARAMETER"; ndmonlib ca384c4, nd500x 35f75b0, nd100x 0bcb8df. The error-device report goes with B9. ND-500
   cases still stop by name. Not checked: PICDISP-02 and FTPRT-D02 in sintranx (its pins not moved).
-- [ ] **H11** 244B GetDirEntry for directory index 1 (OEA-AREAS-A00, OEV-VERIF-A00), 221B CreateFile with a
+- [_] **H11** 244B GetDirEntry for directory index 1 (OEA-AREAS-A00, OEV-VERIF-A00), 221B CreateFile with a
   start address and a page count (IN-COS-BAS-F03), 65B for error 127252B (SIBINTER-F00), 260B UserControl
   of another device than 1 from a background program (UE-RUN-C02). Repo: ndmonlib. Needs: A1. Lane: MON.
   from: not-implemented-stops.md rows 8, 21, 22, 23; ndmonlib M105.
   Progress: 65B 127252B measured on lane 2 (nd-lang docs/measurements/moncall-65b-127252b-nd100-2026-12-11.md):
   empty text, the program ends; not built until the QERMS worker shows the rule for all numbers above 377B.
+  Done in part 2026-12-11 (nd-lang docs/measurements/moncall-64b-65b-codes-above-377b-2026-12-11.md and
+  moncall-244b-260b-221b-nd100-2026-12-11.md; probes MONRF, MONRG, MONRH, MONRI, MONRJ, USCNB, USCNC): 64B/65B
+  print the 1463 codes above 377B measured (127252B among them), ndmonlib 8dc10bb (NDInsight 87be0971, nd500x
+  136639d, nd100x 374397f); 244B directory 1-55B zeros, 56B-77777B 174B, negative 021B, and 260B any device
+  240B, ndmonlib c2a667c (NDInsight a9432919, nd500x c3074d9, nd100x 86c75f2). Left: 64B/65B codes not
+  measured still stop (SINTRAN itself stopped the sweep at 1101B with OUTSIDE SEGMENT BOUNDS; ndmonlib M47);
+  221B with a start page answers by the pack's free pages (072B/100B/made), still stops (ndmonlib M118).
+  The sintranx pin was not moved.
 - [ ] **H12** 321B function 7 after a program that ended by a stop (21 programs): goes away as the rows above
   are built; check after each round. Repo: ndmonlib. Needs: H1-H11. Lane: MON.
   from: not-implemented-stops.md row 1; ndmonlib M42.
@@ -1270,7 +1282,7 @@ flowchart TD
         tH13["[ ] H13 Find a :LINK file and what reads it"]:::open
         tH9["[X] H9 50B OpenFile with the name read from"]:::done
         tH10["[X] H10 104B SuspendProgram unit type 0 from an"]:::done
-        tH11["[ ] H11 244B GetDirEntry for directory index 1"]:::open
+        tH11["[_] H11 244B GetDirEntry for directory index 1"]:::started
         tH12["[ ] H12 321B function 7 after a program that"]:::open
         tH13["[_] H13 The loader refusals L1-L5 33 BPUN with"]:::started
         tH14["[ ] H14 The ND-100 forms of the measured"]:::open
