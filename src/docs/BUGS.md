@@ -269,7 +269,7 @@ LIST-FILES is answered while the remote one waits (0.00 s in the run of 2026-12-
 when SXA was let go). That test was not run against the old binary.
 ESCAPE during the wait is not read (not measured on SINTRAN III); a TAD's line refuses a remote name by name.
 
-## S76 - Host paths in refusals on the user's screen (sintranx part fixed; nd500x texts open)
+## S76 - Host paths in refusals on the user's screen - FIXED 2026-12-11
 
 Seen in the B2 sweep of 2026-12-11: `SIBAS-SERV-MH-D:BPUN` printed
 `/tmp/.../root/SYSTEM/SIBAS-SERV-MH-D.BPUN: a :BPUN that does not start by itself (action 47040)`. A user
@@ -284,6 +284,9 @@ Still open, not sintranx's code: nd500x's own texts after the file name still ho
 (`nd500_run.c`: "DOM load failed: <path>", "DOM segment load failed: <path>", the two free-segment texts),
 so NONE.DOM shows `NONE.DOM: DOM load failed: /tmp/...`. Settled by: nd500x naming the file only (an nd500x
 change, then the pins).
+Fixed 2026-12-11: nd500x 4a68893 names the file in those texts; sintranx now pins nd100x e08512a
+(nd500x 4c06e15) and ndmonlib 81130da. Checked headless: a broken BAD.DOM in SYSTEM, typed at the @
+prompt, prints `BAD.DOM: DOM load failed: BAD.DOM`.
 
 ## S23 - A monitor call that never returns holds up Shutdown, quit and SIGTERM - FIXED 2026-12-11
 

@@ -1159,12 +1159,14 @@ Needs: -.
   from: coordinator 2026-12-11.
   Done: nd500x 7a17560; the three were the first of 33 files, all fixed at the cause (one real fault among
   them: the 256th CALL operand wrapped the 8-bit operand count and overwrote operand 0 in the list).
-- [_] **P10** nd500x's DOM load refusals hold the host path (`src/mon/nd500_run.c` check_linked_segments,
+- [X] **P10** nd500x's DOM load refusals hold the host path (`src/mon/nd500_run.c` check_linked_segments,
   nd500_run_stage_dom_to: "DOM load failed: <path>"); sintranx prints them on the user's terminal. Say it in
   plain words without the path, with a test that fails first, as nd100x did for S75. Repo: nd500x, then
   nd100x and sintranx pins. Needs: -. Lane: EMU. from: BUGS S75.
   Done: nd500x 4a68893 (the four texts name the file; test_run_stops failed first), nd100x pin in 7bf0124.
-  Left: the sintranx pin, then BUGS S76 closes.
+  Done 2026-12-11: sintranx pins nd100x e08512a (nd500x 4c06e15 inside, which holds f2891f5) and ndmonlib
+  81130da (the one that nd100x carries); make test 101 of 101; headless, a broken BAD.DOM prints
+  `BAD.DOM: DOM load failed: BAD.DOM` (no host folder). BUGS S76 closed.
 
 ## Phase Q - Later
 
@@ -1789,7 +1791,7 @@ flowchart TD
         tP7["[ ] P7 The .snx runtime for wasm32 with the"]:::open
         tP8["[X] P8 nd500x has no build-and-test CI job"]:::done
         tP9["[X] P9 nd500x -Werror build fails in its own"]:::done
-        tP10["[_] P10 nd500xs DOM load refusals hold the"]:::started
+        tP10["[X] P10 nd500xs DOM load refusals hold the"]:::done
     end
     tP8 --> tP9
     classDef done fill:#d4edda,stroke:#1e7e34,color:#0b3d17
