@@ -84,13 +84,13 @@ static int native_prepare(void *state, SxProgram *p, char *why, size_t whyn)
     Row *row = find_row(state, p->path);
     if (row == NULL)
     {
-        (void)snprintf(why, whyn, "%s: native files: not in sintranx yet", p->path);
+        (void)snprintf(why, whyn, "%s: native files: not in sintranx yet", p->name);
         return -1;
     }
     if (SDL_AddAtomicInt(&row->running, 1) >= (int)row->program->most)
     {
         (void)SDL_AddAtomicInt(&row->running, -1);
-        (void)snprintf(why, whyn, "%s: %u already running", p->path, row->program->most);
+        (void)snprintf(why, whyn, "%s: %u already running", p->name, row->program->most);
         return -1;
     }
     Instance *i = SDL_calloc(1, sizeof *i);
@@ -103,7 +103,7 @@ static int native_prepare(void *state, SxProgram *p, char *why, size_t whyn)
     {
         SDL_free(i);
         (void)SDL_AddAtomicInt(&row->running, -1);
-        (void)snprintf(why, whyn, "%s: not started (no SINTRAN core, or no memory)", p->path);
+        (void)snprintf(why, whyn, "%s: not started (no SINTRAN core, or no memory)", p->name);
         return -1;
     }
     (void)snprintf(p->what, sizeof p->what, "%s", row->program->what);

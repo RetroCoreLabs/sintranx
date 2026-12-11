@@ -203,7 +203,7 @@ Needs: A1. Others build on it: D, E, H (device-0 reads), O (terminal emulation).
   from: nd-lang BUGS.md P44 (nd-lang 5ffe949a); `docs/measurements/moned-keys-lane2-2026-12-09.md`
   section 4.
   Done: ndmonlib 7542a84 (nd-lang BUGS P44): a line sent in one piece while MONED reads reaches it whole.
-- [_] **C5** S26: a typed letter becomes a capital when it is read, not when it is typed (52B bit 0); keys
+- [X] **C5** S26: a typed letter becomes a capital when it is read, not when it is typed (52B bit 0); keys
   reach the console queue on the window thread, where no ndmonlib call may be made. Convert at typing
   time as SINTRAN does (ndmonlib ConsoleIO converts_when_typed). Repo: ndmonlib, sintranx.
   Needs: C1. Lane: TERM. from: BUGS S26.
@@ -213,6 +213,12 @@ Needs: A1. Others build on it: D, E, H (device-0 reads), O (terminal emulation).
   the window thread; mon_console_capitals_now gives the values once when the hook is put in. Left in
   sintranx: keep an atomic copy from the hook, turn typed keys with it, set converts_when_typed = true
   (run.c sets false today).
+  Done 2026-12-11 (pins ndmonlib 03488e0, nd100x 8832e51): run.c keeps the hook's values in an atomic copy
+  (io_capitals_changed, set once at session start with mon_console_capitals_now) and turns each typed byte with
+  mon_capital_when_typed as it enters the console's queue (new sx_console_set_key_turn: typed, pasted, the
+  terminal's answers); converts_when_typed = true. Test run/capital_when_typed: a key typed before the mode is
+  kept as typed, while it is on as a capital (141B-175B, not the escape character), after it as typed; failed
+  first (b kept as b). BUGS S26 fixed. No lane-2 measurement named beyond GTOX (already the source).
 - [ ] **C6** ndmonlib M35, M36, M96, M92, M88, M6, M4, M5: the two wake-ups of 1B, the two echo parts left,
   the stop-on-a-full-page cases, 511B DVIO's BRKMAX, 14B ClearOutBuffer beyond T 1 on a plain console,
   13B on other terminals, 21B at the end of the buffer, 503B's own break rule. Each measured on lane 2
@@ -292,7 +298,7 @@ Needs: C1 for D4-D6; the rest needs A1.
 - [ ] **D7** ESCAPE into a user escape handler (300B) of an ND-100 program: the open parts of ndmonlib M84;
   M83 (the delayed ESCAPE after 302B ELON); M82 (the end of a program: terminal strategies, user break).
   Repo: ndmonlib. Needs: C1. Lane: TERM. from: ndmonlib M84, M83, M82; owner's list 2026-12-10.
-- [_] **D8** The ESCAPE wake of a 104B wait is done (BUGS S74). Left: sintranx's stop flag (a program stopped
+- [X] **D8** The ESCAPE wake of a 104B wait is done (BUGS S74). Left: sintranx's stop flag (a program stopped
   from outside, not by ESCAPE) is still looked at every 20 ms during a 104B wait, because setting the flag
   does not wake the console wait. Setting the stop flag must wake the wait. Repo: sintranx (the console
   wait), ndmonlib if the wait hook needs it. Needs: -. Lane: SX. from: report of the agent that made
@@ -310,6 +316,16 @@ Needs: C1 for D4-D6; the rest needs A1.
   seen only at the end of the wait. Left in sintranx, when its ndmonlib pin passes 0c71a82: program_wake
   (run.c) also calls mon_wait_wake(), or sx_program_stop sets the flag with mon_wait_stop; the other direct
   stores of the stop flag (subsys/nd100/nd100.c, run/run.c) likewise.
+  Done 2026-12-11 (pins ndmonlib 03488e0, nd100x 8832e51): program_wake (run.c) calls mon_wait_wake() after
+  waking the console, and the stop of each subsystem whose programs make ndmonlib waits (ND-100, ND-100 RT,
+  ND-500, .snx: new stop_run) does too, so every sx_program_stop wakes a mon_wait_time. The two other direct
+  stores need no wake: nd100.c poll_break runs on the program's own thread between slices (not in a wait),
+  run.c program_known before the program runs. Tests run/nd100_stop_in_hold (104B, 60 s) and
+  run/nd100_stop_in_timeout (267B, 60 s): stopped from outside, each ends in under 2 s. Neither failed before
+  the change: in a terminal session 104B waits in the console (woken by sx_console_wake) and 267B of a
+  background program waits in 20 ms slices (restart flag, mon_267B_TimeOut.c). The case the wake is for, a
+  whole-time mon_wait_time (267B of an RT program, no restart flag), has no test: making one needs an RT
+  program (BRF) that calls 267B, which tests/data does not have.
 - [ ] **D9** ndmonlib M94: DISABLE- and ENABLE-ESCAPE-FUNCTION, the rest that stops by name; and 321B
   function 8 (lane 2 gave 174B; the worker passes only when the word at 144075B is 2, no store of 2 found
   in S3CP). Repo: ndmonlib. Needs: A1. Lane: CMD. from: ndmonlib M94; not-implemented-stops.md row 8.
@@ -1185,7 +1201,7 @@ flowchart TD
         tC2["[X] C2 ndmonlib M112, what is left after"]:::done
         tC3["[_] C3 S65 what is left of SINTRANs EDIT at"]:::started
         tC4["[X] C4 nd-lang BUGS P44 a line sent in one"]:::done
-        tC5["[_] C5 S26 a typed letter becomes a capital"]:::open
+        tC5["[X] C5 S26 a typed letter becomes a capital"]:::done
         tC6["[ ] C6 ndmonlib M35, M36, M96, M92, M88, M6"]:::open
         tC7["[_] C7 ndmonlib M87, the part left 227B"]:::started
         tC8["[ ] C8 ndmonlib M66 336B on the ND-100 carries"]:::open
@@ -1221,7 +1237,7 @@ flowchart TD
         tD5["[_] D5 Terminal memory, what is left after"]:::started
         tD6["[ ] D6 STOP-TERMINAL by SYSTEM of a terminal"]:::open
         tD7["[ ] D7 ESCAPE into a user escape handler 300B"]:::open
-        tD8["[_] D8 104B wait wake: ndmonlib done, sintranx wake call left"]:::started
+        tD8["[X] D8 104B wait wake"]:::done
         tD9["[ ] D9 ndmonlib M94 DISABLE- and"]:::open
         tD10["[ ] D10 ndmonlib M55, M53, M81, M60 sessions"]:::open
         tD11["[X] D11 S23 a monitor call that never returns"]:::done

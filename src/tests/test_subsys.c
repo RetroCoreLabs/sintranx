@@ -275,7 +275,7 @@ static void test_native(void)
     CHECK(sx_subsystems_know(ss, "/x/CHAT.SNX") && !sx_subsystems_know(ss, "/x/CHAT.PROG"));
     const SxProgramWhere where = {.user = "GUEST"};
     CHECK(sx_program_start(ss, &where, "/x/CHAT.snx", "", why, sizeof why) == 0);
-    CHECK(strcmp(why, "/x/CHAT.snx: native files: not in sintranx yet") == 0);
+    CHECK(strcmp(why, "CHAT.snx: native files: not in sintranx yet") == 0); /* no host path (BUGS S76) */
     CHECK(sx_program_start(ss, &where, "Runs", "no", why, sizeof why) == 0);
     const uint32_t a = sx_program_start(ss, &where, "Runs", "", why, sizeof why);
     CHECK(a != 0 && state_is(t, a, SX_PROC_RUNNING));

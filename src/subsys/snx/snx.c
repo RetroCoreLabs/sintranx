@@ -521,7 +521,8 @@ static int load(SnxRun *r, char *msg, size_t msgn)
     uint8_t *bytes = SDL_LoadFile(r->program->path, &size);
     if (bytes == NULL)
     {
-        (void)snprintf(msg, msgn, "%s: not read: %s", r->program->path, SDL_GetError());
+        /* the file name only, never SDL_GetError: it names the host path (SDL_iostream.c; BUGS S76) */
+        (void)snprintf(msg, msgn, "%s: the file could not be read", r->program->name);
         return -1;
     }
     WasmvmError err;
@@ -537,7 +538,7 @@ static int load(SnxRun *r, char *msg, size_t msgn)
     if (rc != WASMVM_OK)
     {
         (void)snprintf(msg, msgn, "%s: not a valid WebAssembly module: %s at byte %zu",
-                       r->program->path, wasmvm_result_text(rc), err.offset);
+                       r->program->name, wasmvm_result_text(rc), err.offset);
         return -1;
     }
     /* snx-format.md B.2: the version section is required; B.3, B.4: the door and the entry. */
@@ -545,7 +546,7 @@ static int load(SnxRun *r, char *msg, size_t msgn)
     rc = wasmvm_snx_info(&r->module, &info);
     if (rc != WASMVM_OK)
     {
-        (void)snprintf(msg, msgn, "%s: not a .snx program: %s", r->program->path,
+        (void)snprintf(msg, msgn, "%s: not a .snx program: %s", r->program->name,
                        wasmvm_snx_result_text(rc));
         return -1;
     }
@@ -556,7 +557,7 @@ static int load(SnxRun *r, char *msg, size_t msgn)
         (void)snprintf(msg, msgn,
                        "%s: not a .snx program: it must import only snx.mon_call "
                        "(i32, i32) -> i32 and export _start () -> () and \"memory\"",
-                       r->program->path);
+                       r->program->name);
         return -1;
     }
     r->door_fn = (WasmvmHostFunc){.module = "snx",
@@ -577,7 +578,7 @@ static int load(SnxRun *r, char *msg, size_t msgn)
     rc = wasmvm_instance_new(&r->module, &host, &cfg, &r->inst, &err);
     if (rc != WASMVM_OK)
     {
-        (void)snprintf(msg, msgn, "%s: not started: %s%s", r->program->path,
+        (void)snprintf(msg, msgn, "%s: not started: %s%s", r->program->name,
                        wasmvm_result_text(rc),
                        (rc == WASMVM_ERR_IMPORT) ? " (a .snx module imports only snx.mon_call)" : "");
         return -1;
@@ -585,7 +586,7 @@ static int load(SnxRun *r, char *msg, size_t msgn)
     uint32_t mem_index = 0;
     if (wasmvm_instance_find_export(r->inst, "memory", 6, WASMVM_KIND_MEMORY, &mem_index) != WASMVM_OK)
     {
-        (void)snprintf(msg, msgn, "%s: exports no memory named \"memory\"", r->program->path);
+        (void)snprintf(msg, msgn, "%s: exports no memory named \"memory\"", r->program->name);
         return -1;
     }
     return 0;
@@ -778,12 +779,12 @@ static SxProgramEnd run_snx(void *state, SxProgram *p, char *msg, size_t msgn)
             const int64_t start = wasmvm_instance_find_func(r->inst, "_start");
             if (start < 0)
             {
-                (void)snprintf(msg, msgn, "%s: exports no function _start", p->path);
+                (void)snprintf(msg, msgn, "%s: exports no function _start", p->name);
                 end = SX_END_NOT_LOADED;
             }
             else if (wasmvm_call(r->inst, (uint32_t)start, NULL, 0) != WASMVM_OK)
             {
-                (void)snprintf(msg, msgn, "%s: _start is not a function () -> ()", p->path);
+                (void)snprintf(msg, msgn, "%s: _start is not a function () -> ()", p->name);
                 end = SX_END_NOT_LOADED;
             }
             else
@@ -829,6 +830,14 @@ static void snx_take_down(void *state)
     (void)state;
 }
 
+/* SxSubsystem.stop: the window call's wait, and ndmonlib's waits for time (104B, 267B: mon_wait_time
+ * ends early only when woken; mon_wait.h, sintranx PLAN D8). sx_program_stop has set the stop flag. */
+static void stop_run(SxProgram *p)
+{
+    sx_program_wake_window(p);
+    mon_wait_wake();
+}
+
 static const SxSubsystem SUBSYSTEM = {.name = ".snx",
                                       .engine = "libwasmvm",
                                       .machine = SX_MACHINE_SNX,
@@ -837,7 +846,7 @@ static const SxSubsystem SUBSYSTEM = {.name = ".snx",
                                       .bring_up = snx_bring_up,
                                       .take_down = snx_take_down,
                                       .run = run_snx,
-                                      .stop = sx_program_wake_window,
+                                      .stop = stop_run,
                                       .window_memory = snx_window_memory};
 
 const SxSubsystem *sx_snx_subsystem(void)

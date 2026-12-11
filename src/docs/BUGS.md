@@ -225,7 +225,11 @@ Output a program sends to another terminal (2B, 22B, 24B, 162B, 504B after 122B,
 `mon_set_terminal_output`) goes to that terminal's window, never waiting for it; a terminal no session has
 drops it (`sx_runner_terminal_output`, test `terminal_numbers`).
 
-## S26 - A typed letter becomes a capital when it is read, not when it is typed
+## S26 - A typed letter becomes a capital when it is read, not when it is typed - FIXED 2026-12-11
+
+Fixed 2026-12-11 (ndmonlib 03488e0, PLAN C5): ndmonlib gives the mode to the host (ConsoleIO.capitals_changed)
+and run.c turns each key as it is typed with that copy (mon_capital_when_typed, sx_console_set_key_turn);
+`converts_when_typed = true`. Test run/capital_when_typed failed first.
 
 With 52B bit 0 (capital letters) on, SINTRAN III converts a key when it is typed: keys typed before 52B
 set the mode were read as typed, keys typed while it was set came as capitals after it was cleared
@@ -265,16 +269,21 @@ LIST-FILES is answered while the remote one waits (0.00 s in the run of 2026-12-
 when SXA was let go). That test was not run against the old binary.
 ESCAPE during the wait is not read (not measured on SINTRAN III); a TAD's line refuses a remote name by name.
 
-## S76 - Host paths in sintranx's own refusals on the user's screen (partly fixed, 2026-12-11)
+## S76 - Host paths in refusals on the user's screen (sintranx part fixed; nd500x texts open)
 
 Seen in the B2 sweep of 2026-12-11: `SIBAS-SERV-MH-D:BPUN` printed
 `/tmp/.../root/SYSTEM/SIBAS-SERV-MH-D.BPUN: a :BPUN that does not start by itself (action 47040)`. A user
 must not see the host's folders (house rule; nd100x's own texts lost theirs in BUGS S75).
 Fixed: that text (nd100.c load) now names the file only (`SIBAS-SERV-MH-D.BPUN: ...`); test `run/run_texts`
 (HELD.BPUN) failed first with the /tmp path, passes now.
-Still with the host path, read in the code, not changed: nd100.c "an RT program is started by RT only";
-nd500.c the place-failed text (`<path>: <why>`, test `run/run_texts` NONE.DOM expects the path);
-native_programs.c (three texts); snx.c (four texts). Settled by: the file name in each, tests changed first.
+Fixed 2026-12-11 too: every refusal of sintranx's own names the file (SxProgram.name), not its path: nd100.c
+"an RT program is started by RT only", nd500.c the place-failed text, native_programs.c (three texts), snx.c
+(seven texts; "not read" no longer adds SDL_GetError, which names the host path, SDL_iostream.c). Tests
+`run/run_texts` (NONE.DOM) and `subsys` (CHAT.snx) changed first and failed with the path.
+Still open, not sintranx's code: nd500x's own texts after the file name still hold the host path
+(`nd500_run.c`: "DOM load failed: <path>", "DOM segment load failed: <path>", the two free-segment texts),
+so NONE.DOM shows `NONE.DOM: DOM load failed: /tmp/...`. Settled by: nd500x naming the file only (an nd500x
+change, then the pins).
 
 ## S23 - A monitor call that never returns holds up Shutdown, quit and SIGTERM - FIXED 2026-12-11
 

@@ -83,6 +83,25 @@ static const uint16_t LOOP_PROGRAM[] = {
     0124000,       /* JMP *      to itself */
 };
 
+/* Asks with ?, then waits 60 seconds in 104B (A the address of a list of the addresses of the
+ * count and the unit type; unit 2 seconds; ndmonlib mon_104B_SuspendProgram.c), then leaves.
+ * Loaded at 1000B: the list is at 1011B. */
+static const uint16_t HOLD_PROGRAM[] = {
+    0171001,       /* 1000 SAT 1 */
+    0170400 | '?', /* 1001 SAA '?' */
+    0153002,       /* 1002 MON 2      OUTBT */
+    0170400,       /* 1003 SAA 0      (error path, skipped) */
+    0044004,       /* 1004 LDA *+4    A = 1011B, the list */
+    0153104,       /* 1005 MON 104    HOLD; back at P+1 */
+    0153000,       /* 1006 MON 0      leave */
+    0153000,       /* 1007 MON 0 */
+    0001011,       /* 1010 the list's address */
+    0001013,       /* 1011 the address of the count */
+    0001014,       /* 1012 the address of the unit type */
+    60,            /* 1013 count 60 */
+    2,             /* 1014 unit 2: seconds */
+};
+
 /* Asks with ?, reads a byte, then an illegal instruction. */
 static const uint16_t FAULT_PROGRAM[] = {
     0171001,       /* SAT 1 */
@@ -703,6 +722,40 @@ static void test_nd500_endless(void)
     many_down(&m);
 }
 
+/* A program stopped from outside while it waits in a long 104B ends at once, not when the time is
+ * up (PLAN D8: the stop must wake ndmonlib's wait, mon_wait_wake). */
+/* A program stopped from outside while it waits ends at once, not when the time is up (PLAN D8:
+ * the stop must wake ndmonlib's wait). mon: the program's MON word at 1005B. */
+static void stop_in_wait(uint16_t mon)
+{
+    static Many m;
+    uint16_t words[SDL_arraysize(HOLD_PROGRAM)];
+    memcpy(words, HOLD_PROGRAM, sizeof words);
+    words[5] = mon;
+    many_up(&m, true);
+    const int hold = many_start(&m, many_bpun(&m, "HOLD.BPUN", words, SDL_arraysize(words)));
+    CHECK(first_row_is(m.c[hold], "?"));
+    SDL_Delay(200); /* into the wait; the program cannot end by itself for 60 s */
+    CHECK(SDL_GetAtomicInt(&m.run[hold].done) == 0);
+    const Uint64 t0 = SDL_GetTicks();
+    CHECK(sx_program_stop(sx_runner_subsystems(m.r), (uint32_t)hold + 1) == 0);
+    CHECK(many_done(&m, hold) && strcmp(m.run[hold].msg, "aborted") == 0);
+    CHECK(SDL_GetTicks() - t0 < 2000);
+    many_down(&m);
+}
+
+/* 104B: a key typed ends its wait, so it waits in the console (ConsoleIO.wait_for_input_until). */
+static void test_nd100_stop_in_hold(void)
+{
+    stop_in_wait(0153104);
+}
+
+/* 267B: a wait for time only (ndmonlib mon_wait_time). */
+static void test_nd100_stop_in_timeout(void)
+{
+    stop_in_wait(0153267);
+}
+
 static void test_nd100_endless(void)
 {
     static Many m;
@@ -894,7 +947,8 @@ static void test_run_texts(void)
     /* ndmonlib mon_calling.c (pin 135021d): the stop names the call without internal words */
     text_of_run(r, s, path, "\n[STOP] MON 145B from an ND-100 program is not built", NULL);
     (void)snprintf(path, sizeof path, "%s/NONE.DOM", dir);
-    text_of_run(r, s, path, "", ": ");
+    /* the file's name in sintranx's part; nd500x's own text after it still names the path (BUGS S76) */
+    text_of_run(r, s, path, "NONE.DOM: ", NULL);
     static const uint16_t PRIVILEGED[] = {0150401, 0153000}; /* IOF */
     (void)snprintf(path, sizeof path, "%s/PRIV.BPUN", dir);
     CHECK(write_bpun(path, PRIVILEGED, 2) == 0);
@@ -2607,6 +2661,57 @@ static void test_nd100_user_break(void)
     remove_tree(dir);
 }
 
+static int capitals_on_call(void *arg)
+{
+    (void)arg;
+    mon_set_terminal_mode(1u, 1); /* 52B bit 0 on the own terminal */
+    return 0;
+}
+
+static int capitals_off_call(void *arg)
+{
+    (void)arg;
+    mon_set_terminal_mode(1u, 0);
+    return 0;
+}
+
+/* BUGS S26, PLAN C5: a letter typed while 52B bit 0 is on is a capital when it is typed, as SINTRAN
+ * III turns it (nd-lang probe GTOX, lane 2: keys typed while the mode was set came as capitals after
+ * it was cleared; keys typed before it was set came as typed). The key in the console's queue is
+ * the one a later read gets (converts_when_typed: ndmonlib does not turn it again). */
+static void test_capital_when_typed(void)
+{
+    char dir[] = "/tmp/sxcapXXXXXX";
+    CHECK(mkdtemp(dir) != NULL);
+    CHECK(write_users(dir) == 0);
+    SxKernel *k = sx_kernel_start();
+    CHECK(sx_core_start(k, dir) == 0);
+    char why[512] = "";
+    SxRunner *r = sx_runner_create(k, dir, why, sizeof why);
+    CHECK(r != NULL);
+    SxConsole *c = sx_console_create();
+    SxSession *s = sx_session_create(r, c, "SYSTEM", 0);
+    CHECK(s != NULL);
+    CHECK(sx_console_put_key(c, 'a') == 0); /* before the mode: as typed */
+    CHECK(sx_session_kernel_call(r, s, capitals_on_call, NULL, NULL) == 0);
+    CHECK(sx_console_put_key(c, 'b') == 0);  /* while it is on: a capital */
+    CHECK(sx_console_put_key(c, '{') == 0);  /* 173B: 133B, as ndmonlib turns 141B-175B */
+    CHECK(sx_console_put_key(c, '~') == 0);  /* 176B: as typed */
+    CHECK(sx_console_put_key(c, 033) == 0);  /* the escape character, as typed */
+    CHECK(sx_session_kernel_call(r, s, capitals_off_call, NULL, NULL) == 0);
+    CHECK(sx_console_put_key(c, 'c') == 0); /* after it: as typed */
+    uint16_t keys[8] = {0};
+    CHECK(sx_console_peek_keys(c, keys, 8) == 6);
+    CHECK(keys[0] == 'a' && keys[1] == 'B' && keys[2] == '[' && keys[3] == '~' && keys[4] == 033 &&
+          keys[5] == 'c');
+    sx_session_destroy(r, s);
+    sx_console_destroy(c);
+    sx_runner_destroy(r);
+    CHECK(sx_core_stop(k) == 0);
+    sx_kernel_stop(k);
+    remove_tree(dir);
+}
+
 /* BUGS S12: the byte a program reads has even parity in bit 7 ('C' 103B -> 303B, lane 2). */
 static void test_nd100_key_parity(void)
 {
@@ -3861,6 +3966,7 @@ const TestCase run_tests[] = {
     {"nd100_reads_keyboard", test_nd100_reads_keyboard},
     {"mon_log", test_mon_log},
     {"nd100_key_parity", test_nd100_key_parity},
+    {"capital_when_typed", test_capital_when_typed},
     {"nd100_abort_while_waiting", test_nd100_abort_while_waiting},
     {"nd100_user_break", test_nd100_user_break},
     {"nd100_window", test_nd100_window},
@@ -3869,6 +3975,8 @@ const TestCase run_tests[] = {
     {"nd100_and_nd500", test_nd100_and_nd500},
     {"nd100_same_file", test_nd100_same_file},
     {"nd100_endless", test_nd100_endless},
+    {"nd100_stop_in_hold", test_nd100_stop_in_hold},
+    {"nd100_stop_in_timeout", test_nd100_stop_in_timeout},
     {"nd100_fault", test_nd100_fault},
     {"nd100_two_windows", test_nd100_two_windows},
     {"nd100_limit", test_nd100_limit},

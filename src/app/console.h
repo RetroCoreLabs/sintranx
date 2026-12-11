@@ -276,6 +276,27 @@ int sx_console_poll_key(SxConsole *c);
 void sx_console_set_bytes_only(SxConsole *c, bool on);
 
 /**
+ * @brief Turn each byte key as it is typed (put or pasted), before it is kept.
+ *
+ * SINTRAN III turns a typed letter into a capital when it is typed, while 52B bit 0 is on (nd-lang
+ * probe GTOX, lane 2; sintranx BUGS S26). The session that owns the console gives the turn; it is
+ * called on the typing thread with the console's lock held, so it must touch nothing but its own
+ * copy of the mode. Keys above 0xFF (SX_KEY_ codes) are not given to it.
+ *
+ * @param c    The console; NULL does nothing.
+ * @param turn Gives the key to keep for a typed byte; NULL: keys are kept as typed.
+ * @param ctx  Passed to turn.
+ */
+void sx_console_set_key_turn(SxConsole *c, uint16_t (*turn)(void *ctx, uint16_t key), void *ctx);
+
+/**
+ * @brief Take the turn away if ctx still owns it (as sx_console_set_key_turn(c, NULL, NULL)).
+ * @param c   The console; NULL does nothing.
+ * @param ctx The owner given to sx_console_set_key_turn.
+ */
+void sx_console_drop_key_turn(SxConsole *c, void *ctx);
+
+/**
  * @brief Look at the keys waiting without taking them.
  * @param c   The console.
  * @param out Receives up to max keys, oldest first; may be NULL when max is 0.

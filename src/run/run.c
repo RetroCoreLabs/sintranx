@@ -40,6 +40,7 @@
 #include "mon_xmsg.h"
 #include "mon175.h"
 #include "ndmon/mon_clock.h"
+#include "ndmon/mon_wait.h"
 #include "nd100.h"
 #include "native_programs.h"
 #include "nd500.h"
@@ -62,6 +63,10 @@ struct SxSession
     size_t peek_seen;    /* keys waiting at the last peek_waiting (wait_for_new_input) */
     SDL_AtomicInt abort;   /* sx_session_abort during the line */
     SDL_AtomicInt reading; /* its program's thread waits for a key */
+    /* The own terminal's 52B bit 0 (bit 8) and escape character (bits 0-7) as ndmonlib last gave
+     * them (ConsoleIO.capitals_changed, on the kernel thread); typed keys are turned with this copy
+     * on the typing thread (key_typed). */
+    SDL_AtomicInt capitals;
     SDL_AtomicInt nd100_p; /* the P register of its ND-100 program + 1 (sx_session_note_p); 0: none */
     void (*room)(void *ctx, const volatile int *stop); /* sx_session_set_line; NULL: a window */
     void *room_ctx;
@@ -195,6 +200,23 @@ static int io_wait_for_input_until(void *ctx, size_t seen, int64_t timeout_ms)
     SxSession *s = ctx;
     const uint32_t ms = (timeout_ms <= 0) ? 0u : (timeout_ms > 0x7FFFFFFF) ? 0x7FFFFFFFu : (uint32_t)timeout_ms;
     return sx_console_wait_keys_until(s->con, seen, ms);
+}
+
+/* ConsoleIO.capitals_changed, on the kernel thread: keep the mode for the typing thread. */
+static void io_capitals_changed(void *ctx, bool on, uint8_t escape)
+{
+    SxSession *s = ctx;
+    SDL_SetAtomicInt(&s->capitals, (on ? 0x100 : 0) | escape);
+}
+
+/* sx_console_set_key_turn: a typed byte as SINTRAN III keeps it - a capital letter while 52B bit 0
+ * is on, turned when it is typed (nd-lang probe GTOX, lane 2; BUGS S26). Parity is added when it is
+ * read (key_as_read). */
+static uint16_t key_typed(void *ctx, uint16_t key)
+{
+    const SxSession *s = ctx;
+    const int caps = SDL_GetAtomicInt((SDL_AtomicInt *)&s->capitals);
+    return mon_capital_when_typed((uint8_t)key, (caps & 0x100) != 0, (uint8_t)(caps & 0xFF), false);
 }
 
 static bool io_is_typed(void *ctx)
@@ -473,6 +495,7 @@ static int session_init_call(void *arg)
     SxSession *s = arg;
     mon_session_init(&s->mon);
     s->mon.console = &s->io;
+    mon_console_capitals_now(&s->mon); /* the copy key_typed uses */
     /* No user yet: terminal 1 before its log-in (sx_session_console_login); mon_login_done sets it. */
     if (s->user[0] != 0 && mon_session_set_user(&s->mon, s->user) != MON_PASSWORD_OK)
     {
@@ -546,10 +569,12 @@ static SxSession *create(SxRunner *r, SxConsole *con, const char *user, uint32_t
     /* io_read_char gives typed bytes with the even-parity bit, as lane 2's terminal card does
      * (key_as_read). */
     s->io.even_parity = true;
-    /* Keys reach the console's queue on the window's thread, where no ndmonlib call may be made
-     * (the kernel thread owns the session's 52B mode), so the capital-letter conversion is made
-     * when ndmonlib takes the byte; SINTRAN III makes it when the key is typed (BUGS S26). */
-    s->io.converts_when_typed = false;
+    /* Keys reach the console's queue on the window's thread, where no ndmonlib call may be made;
+     * the capital-letter turn is made there with a copy of the mode (key_typed,
+     * io_capitals_changed), when the key is typed, as SINTRAN III makes it (BUGS S26). */
+    s->io.converts_when_typed = true;
+    s->io.capitals_changed = io_capitals_changed;
+    SDL_SetAtomicInt(&s->capitals, 033); /* off, ESCAPE: until ndmonlib gives the mode */
     int res = -1;
     if (sx_kernel_call(r->kernel, session_init_call, s, &res) != 0 || res != 0)
     {
@@ -558,6 +583,7 @@ static SxSession *create(SxRunner *r, SxConsole *con, const char *user, uint32_t
         SDL_free(s);
         return NULL;
     }
+    sx_console_set_key_turn(con, key_typed, s);
     return s;
 }
 
@@ -830,6 +856,7 @@ void sx_session_destroy(SxRunner *r, SxSession *s)
     }
     /* Its ND-100 memory goes with it: after LOGOUT and a new log-in lane 2 did not have what the
      * user left (nd-lang docs/measurements/load-place-goto-2026-12-10.md section 4). */
+    sx_console_drop_key_turn(s->con, s);
     sx_nd100_session_forget(&s->mon);
     SDL_DestroyMutex(s->result_lock);
     SDL_free(s);
@@ -1095,11 +1122,14 @@ static void program_say(void *host, const char *text)
 }
 
 /* A program waiting for a key waits on its own thread in the console (S6, nd100x 772fd42 /
- * nd500x 6db7648): wake it, so the run library sees the stop flag now. */
+ * nd500x 6db7648): wake it, so the run library sees the stop flag now. A wait for time only
+ * (mon_wait_time: 267B, a 104B with no console wait) ends early only when ndmonlib's waits are
+ * woken (mon_wait.h, ndmonlib 0c71a82; PLAN D8). */
 static void program_wake(void *host)
 {
     SxSession *s = host;
     sx_console_wake(s->con);
+    mon_wait_wake();
 }
 
 static bool program_reads(void *host)

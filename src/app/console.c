@@ -40,6 +40,8 @@ struct SxConsole
     size_t count;
     bool closed;
     bool bytes_only; /* sx_console_set_bytes_only */
+    uint16_t (*key_turn)(void *ctx, uint16_t key); /* sx_console_set_key_turn, or NULL */
+    void *key_turn_ctx;
     RtLanguage language; /* sx_console_set_language; 0 is RT_LANG_NORWEGIAN */
     RtKeymap keymap;     /* sx_console_set_keymap; every slot RT_KEYMAP_DEFAULT at the start */
     RtSelection marked;  /* sx_console_select_*: the text marked with the mouse */
@@ -80,12 +82,18 @@ static void term_line_off(void *ctx, const RtCell *cells, int cols)
 
 /* Move waiting pasted bytes into the key ring while it has room (sx_console_paste). Called with
  * the lock held, after a key was taken and after a paste. */
+/* A typed key as it is kept (sx_console_set_key_turn). Called with the lock held. */
+static uint16_t typed_key(const SxConsole *c, uint16_t key)
+{
+    return (c->key_turn != NULL && key <= 0xFFu) ? c->key_turn(c->key_turn_ctx, key) : key;
+}
+
 static void paste_refill(SxConsole *c)
 {
     bool moved = false;
     while (c->paste_pos < c->paste_len && c->count < SX_CONSOLE_KEYS && !c->closed)
     {
-        c->keys[(c->head + c->count) % SX_CONSOLE_KEYS] = c->paste[c->paste_pos];
+        c->keys[(c->head + c->count) % SX_CONSOLE_KEYS] = typed_key(c, c->paste[c->paste_pos]);
         c->count++;
         c->paste_pos++;
         moved = true;
@@ -112,7 +120,7 @@ static int ring_put_bytes(SxConsole *c, const uint8_t *bytes, size_t len)
     }
     for (size_t i = 0; i < len; i++)
     {
-        c->keys[(c->head + c->count) % SX_CONSOLE_KEYS] = bytes[i];
+        c->keys[(c->head + c->count) % SX_CONSOLE_KEYS] = typed_key(c, bytes[i]);
         c->count++;
     }
     if (len > 0)
@@ -428,7 +436,7 @@ int sx_console_host_key(SxConsole *c, int host, unsigned mods, int shell_key)
     {
         if (shell_key >= 0 && c->count < SX_CONSOLE_KEYS && !c->closed)
         {
-            c->keys[(c->head + c->count) % SX_CONSOLE_KEYS] = (uint16_t)shell_key;
+            c->keys[(c->head + c->count) % SX_CONSOLE_KEYS] = typed_key(c, (uint16_t)shell_key);
             c->count++;
             SDL_BroadcastCondition(c->key_ready);
         }
@@ -646,7 +654,7 @@ int sx_console_put_key(SxConsole *c, uint16_t key)
     }
     if (!c->closed && c->count < SX_CONSOLE_KEYS)
     {
-        c->keys[(c->head + c->count) % SX_CONSOLE_KEYS] = key;
+        c->keys[(c->head + c->count) % SX_CONSOLE_KEYS] = typed_key(c, key);
         c->count++;
         result = 0;
         SDL_BroadcastCondition(c->key_ready); /* a reader and a waiter may both wait */
@@ -699,6 +707,33 @@ int sx_console_poll_key(SxConsole *c)
     }
     SDL_UnlockMutex(c->lock);
     return key;
+}
+
+void sx_console_set_key_turn(SxConsole *c, uint16_t (*turn)(void *ctx, uint16_t key), void *ctx)
+{
+    if (c == NULL)
+    {
+        return;
+    }
+    SDL_LockMutex(c->lock);
+    c->key_turn = turn;
+    c->key_turn_ctx = ctx;
+    SDL_UnlockMutex(c->lock);
+}
+
+void sx_console_drop_key_turn(SxConsole *c, void *ctx)
+{
+    if (c == NULL)
+    {
+        return;
+    }
+    SDL_LockMutex(c->lock);
+    if (c->key_turn_ctx == ctx)
+    {
+        c->key_turn = NULL;
+        c->key_turn_ctx = NULL;
+    }
+    SDL_UnlockMutex(c->lock);
 }
 
 void sx_console_set_bytes_only(SxConsole *c, bool on)

@@ -36,6 +36,7 @@
 #include "mon_file_table.h"
 #include "mon_rt.h"
 #include "mon_session.h"
+#include "mon_wait.h"
 #include "nd100_run.h"
 #include "nd100_window.h"
 #include "cpu_types.h" /* gPC: the P register of the CPU bound to this thread */
@@ -546,6 +547,14 @@ void sx_nd100_session_forget(struct MonSession *mon)
     }
 }
 
+/* SxSubsystem.stop: the window call's wait, and ndmonlib's waits for time (104B, 267B: mon_wait_time
+ * ends early only when woken; mon_wait.h, sintranx PLAN D8). sx_program_stop has set the stop flag. */
+static void stop_run(SxProgram *p)
+{
+    sx_program_wake_window(p);
+    mon_wait_wake();
+}
+
 static const SxSubsystem SUBSYSTEM = {.name = "ND-100",
                                       .engine = "nd100x",
                                       .machine = SX_MACHINE_ND100,
@@ -554,7 +563,7 @@ static const SxSubsystem SUBSYSTEM = {.name = "ND-100",
                                       .bring_up = nd100_bring_up,
                                       .take_down = nd100_take_down,
                                       .run = run_nd100,
-                                      .stop = sx_program_wake_window,
+                                      .stop = stop_run,
                                       .window_memory = sx_nd100_window_memory};
 
 const SxSubsystem *sx_nd100_subsystem(void)
@@ -906,7 +915,7 @@ static int rt_prepare(void *state, SxProgram *p, char *why, size_t whyn)
     RtHost *h = state;
     if (h->pending == NULL)
     {
-        (void)snprintf(why, whyn, "%s: an RT program is started by RT only", p->path);
+        (void)snprintf(why, whyn, "%s: an RT program is started by RT only", p->name);
         return -1;
     }
     p->instance = h->pending;
@@ -1028,7 +1037,7 @@ static const SxSubsystem RT_SUBSYSTEM = {.name = "ND-100 RT",
                                          .take_down = rt_take_down,
                                          .prepare = rt_prepare,
                                          .run = rt_run,
-                                         .stop = sx_program_wake_window,
+                                         .stop = stop_run,
                                          .release = rt_release,
                                          .window_memory = NULL};
 

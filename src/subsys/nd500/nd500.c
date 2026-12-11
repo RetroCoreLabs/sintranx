@@ -20,6 +20,7 @@
 #include <SDL3/SDL.h>
 
 #include "mon_session.h"
+#include "mon_wait.h"
 #include "nd500_run.h"
 #include "nd500_window.h"
 #include "program.h"
@@ -214,7 +215,7 @@ static SxProgramEnd run_nd500(void *state, SxProgram *p, char *msg, size_t msgn)
     SxProgramEnd end = SX_END_NOT_LOADED;
     if (nd500_run_program(&req, p->path, &m->result, why, sizeof why) == ND500_RUN_PLACE_FAILED)
     {
-        (void)snprintf(msg, msgn, "%s: %s", p->path, why);
+        (void)snprintf(msg, msgn, "%s: %s", p->name, why); /* the file name only (BUGS S76) */
     }
     else
     {
@@ -225,6 +226,14 @@ static SxProgramEnd run_nd500(void *state, SxProgram *p, char *msg, size_t msgn)
     return end;
 }
 
+/* SxSubsystem.stop: the window call's wait, and ndmonlib's waits for time (104B, 267B: mon_wait_time
+ * ends early only when woken; mon_wait.h, sintranx PLAN D8). sx_program_stop has set the stop flag. */
+static void stop_run(SxProgram *p)
+{
+    sx_program_wake_window(p);
+    mon_wait_wake();
+}
+
 static const SxSubsystem SUBSYSTEM = {.name = "ND-500",
                                       .engine = "nd500x",
                                       .machine = SX_MACHINE_ND500,
@@ -233,7 +242,7 @@ static const SxSubsystem SUBSYSTEM = {.name = "ND-500",
                                       .bring_up = nd500_bring_up,
                                       .take_down = nd500_take_down,
                                       .run = run_nd500,
-                                      .stop = sx_program_wake_window,
+                                      .stop = stop_run,
                                       .window_memory = sx_nd500_window_memory};
 
 const SxSubsystem *sx_nd500_subsystem(void)
