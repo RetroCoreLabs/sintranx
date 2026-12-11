@@ -1155,6 +1155,13 @@ Needs: -.
   sessions side by side (60 sources each, input trace on), several ended at once with exit 2 and no text;
   not looked into, the run was stopped at the time limit. Also done: nd100x BUGS T3 (a second DAP client
   reset after a disconnect) fixed at its cause in libdap 449ee5d, nd500x d9ce300, nd100x 09aa576.
+  2026-12-11 round 3: the exit 2 found, D5 still not reproduced. planc100-oracle.sh takes the ND-100 lane
+  lock (/tmp/nd100-lane.lock), so ORACLE_SHELL=0 sessions started side by side run one after the other and
+  the rest wait without a word; stopped by a time limit they all end in the same second, exit 2, no text
+  (measured: 5 sessions, limit 45 s, the 3 still waiting ended together). nd-lang ec9832d7: the script
+  now says when it waits for the lock and why it exits 2. Then 8 sessions really side by side (each its own
+  ND100_LANE_LOCK), 40 sources of tests/oracle100 each, nd100x 6d1564b Release, input trace on: 320
+  compiles, loads and runs, the same results in all 8 sessions, no step waited in vain. Cause still unknown.
 - [X] **P2** nd100x P27: nd120_tpe_pipe sometimes stops with "TPE42 The clock does not work" (a clock pulse
   among 152,001 instructions is a matter of phase at full speed). Repo: nd100x. Needs: -. Lane: EMU.
   from: nd-lang BUGS P27.
@@ -1163,6 +1170,10 @@ Needs: -.
   starts again instead of going on; also RetroCore), P33 (the 1987 words: since 2026-12-10 NCPLC, WHOLE, RHOLE, FE9F and FE77 stop by name in nd500x a26699c and RetroCore 612e037b4; not built, as no manual gives the third operand, FE9F or FE77; open until the owner decides; PLCCN still two operands). Repo: nd500x, RetroCore.
   Needs: -. Lane: EMU. from: nd-lang BUGS P7, P18, P33 (P30 fixed:
   nd500x be8208e removed the dead code).
+  2026-12-11 round 3: no CPU change; both need the owner. P7: the fix is committed (nd500x e3828d9,
+  RetroCore 69864fd89 and c5946d920); open are only the four points ND-05.009.4 does not state (nd-lang
+  BUGS P7 list 1-4). P18: the manuals do not say which saved registers a string instruction keeps its
+  place in, so building it would mean inventing that layout (nd-lang BUGS P18); left open, not built.
 - [_] **P4** nd-lang H18, the one part left: PLANC-500 G compiling DCL31 under SINTRAN III on lane 2 waits in 120B
   WriteToFile (ESCAPE: N500 USER BREAK at 1 411545B, measured again 2026-12-10) where nd500x ends the compiler after
   the same 8 warnings; which one a real machine does is not known. Read the wait on the nd100x side first. (H19 closed
