@@ -1064,14 +1064,18 @@ Needs: A1.
   also the file browser, the editor's dialogs and the question boxes). The
   owner put these after chat works. Repo: sintranx, NDInsight. Needs: M3 (owner order). Lane: SX.
   from: PLAN 2026-12-09 "Standard form controls"; memory "Owner answers 2026-12-05 evening".
-- [_] **O2** S42: MCP tools still needed - window_click, window_key/window_text, password_change,
+- [X] **O2** S42: MCP tools still needed - window_click, window_key/window_text, password_change,
   files_select/files_open, editor_open/editor_save, user_add/remove/set, keys_set, clipboard_get/paste,
   window_drag, menu_show. Repo: sintranx. Needs: -. Lane: SX. from: BUGS S42.
   Done: window_click, window_type (keys and text), window_read existed; sintranx 4dffd09 adds window_drag
   (press, move in steps of 8 pixels, release, through the same SDL events as the mouse) and menu_show (a
-  click on the start button, the rows with their click points); test ui_app drag_and_menu. Left:
-  password_change (window "page" covers part), files_select/files_open, editor_open/editor_save,
-  user_add/remove/set, keys_set, clipboard_get/paste.
+  click on the start button, the rows with their click points); test ui_app drag_and_menu.
+  Done: sintranx 6cc4016: password_change, files_select, files_open, editor_open, editor_save, user_add,
+  user_remove, user_set (the Users tool's Give space), keys_set, clipboard_get, clipboard_paste, in
+  `src/mcp/mcp_steps.c`; each opens its tool from the start menu when not shown and clicks and types at
+  the places window_read gives (a list's line now also says `top T row_h H`). New test ui_app step_tools
+  (failed first: none of the eleven tools existed); found BUGS S78 (the editor cannot open the file it
+  has open).
 - [X] **O3** Terminal windows can be resized; the font scales so the 80x25 screen fills the window.
   Repo: sintranx. Needs: -. Lane: SX. from: PLAN 2026-12-09 "Desktop".
   Done: sintranx 1e37615 (border drag changes the scale, wm sx_wm_set_scalable; unit test wm_scale_drag);
@@ -1769,7 +1773,7 @@ flowchart TD
     end
     subgraph phaseO["Phase O"]
         tO1["[ ] O1 Standard form controls as new 175B"]:::open
-        tO2["[_] O2 S42 MCP tools still needed"]:::started
+        tO2["[X] O2 S42 MCP tools still needed"]:::done
         tO3["[X] O3 Terminal windows can be resized the"]:::done
         tO4["[X] O4 Task manager each new part adds itself"]:::done
         tO5["[ ] O5 The overview pictures missing window"]:::open
