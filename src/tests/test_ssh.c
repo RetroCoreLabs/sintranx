@@ -233,9 +233,13 @@ static int remove_entry(const char *path, const struct stat *st, int type, struc
     return remove(path);
 }
 
+/* The root and the dump folder ndmonlib makes beside it (<root>-DUMPS, ndmonlib 590a44b). */
 static void remove_tree(const char *dir)
 {
     (void)nftw(dir, remove_entry, 16, FTW_DEPTH | FTW_PHYS);
+    char dumps[600];
+    (void)snprintf(dumps, sizeof dumps, "%s-DUMPS", dir);
+    (void)nftw(dumps, remove_entry, 16, FTW_DEPTH | FTW_PHYS);
 }
 
 static void test_host_key(void)

@@ -157,7 +157,7 @@ Needs: A1.
   outside every user's area. Repo: ndmonlib. Needs: -. Lane: MON. from: BUGS S75.
   Done: ndmonlib 590a44b and 10835c3 (`<root>-DUMPS/<USER>/NAME-nnn.DUMP`, no side file, folders 0700, files
   0600; test test_dump; `docs/dump-files.md`), nd500x f30086d, nd100x 52bd67d. In sintranx with the pins at
-  nd100x ea2e597 / ndmonlib 1afe18a: tests run/nd100_fault, nd500_fault, shell_*_bpun* check the dump in
+  nd100x aa6fca7 / ndmonlib 30d355f: tests run/nd100_fault, nd500_fault, shell_*_bpun* check the dump in
   `<root>-DUMPS/SYSTEM/` and not in the user's area (failed first: 5 tests), and remove that folder; BUGS S75 closed.
 
 ## Phase C - Terminal input and the line editor, shared in ndmonlib

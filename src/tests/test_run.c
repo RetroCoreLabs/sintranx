@@ -181,11 +181,15 @@ static int remove_entry(const char *path, const struct stat *st, int flag, struc
 }
 
 /* Removes a test's root folder with everything ndmonlib put in it (the terminal's scratch
- * file SCRATCH/SCRATCHnn:DATA stays after a session, as in SINTRAN III). Deepest first, no
- * symbolic links followed. */
+ * file SCRATCH/SCRATCHnn:DATA stays after a session, as in SINTRAN III), and the dump folder
+ * ndmonlib makes beside the root for a program a fault ended (<root>-DUMPS, ndmonlib 590a44b,
+ * docs/dump-files.md). Deepest first, no symbolic links followed. */
 static void remove_tree(const char *dir)
 {
     (void)nftw(dir, remove_entry, 16, FTW_DEPTH | FTW_PHYS);
+    char dumps[600];
+    (void)snprintf(dumps, sizeof dumps, "%s-DUMPS", dir);
+    (void)nftw(dumps, remove_entry, 16, FTW_DEPTH | FTW_PHYS);
 }
 
 /* The root's user list (ndmonlib docs/users-json.md): commands and program lookup refuse for a
@@ -713,7 +717,7 @@ static void test_nd100_endless(void)
 /* A fault ends its own program, with its text and its dump; the other goes on. dump: a text the
  * message must hold, or NULL: no dump line in the text (ND-100 and ND-500: the user sees no dump,
  * as on SINTRAN III; its name goes to the host log; BUGS S75, PLAN B8); file: the dump file in
- * SYSTEM's folder. */
+ * SYSTEM's folder of the dump folder beside the root. */
 static void fault(Many *m, const char *path, const char *text, const char *dump, const char *file)
 {
     const int bad = many_start_asking(m, path);
@@ -727,7 +731,9 @@ static void fault(Many *m, const char *path, const char *text, const char *dump,
     char where[600];
     struct stat st;
     (void)snprintf(where, sizeof where, "%s/SYSTEM/%s", m->dir, file);
-    CHECK(stat(where, &st) == 0);
+    CHECK(stat(where, &st) != 0); /* not in the user's area (owner 2026-12-11, PLAN B7) */
+    (void)snprintf(where, sizeof where, "%s-DUMPS/SYSTEM/%s", m->dir, file);
+    CHECK(stat(where, &st) == 0); /* ndmonlib 590a44b: <root>-DUMPS/<USER>/NAME-nnn.DUMP */
     many_key_ends(m, good, 'X');
 }
 
@@ -1474,8 +1480,12 @@ static void fault_bpun(bool console, const FaultCase *f)
     CHECK(has_report == console);
     CHECK(console || strstr(text, "Runtime System") == NULL);
     mon_clock_clear_deterministic();
+    /* The dump goes to the dump folder beside the root, not into the user's area (owner
+     * 2026-12-11, PLAN B7; ndmonlib 590a44b: <root>-DUMPS/<USER>/NAME-nnn.DUMP). */
     struct stat st;
     (void)snprintf(path, sizeof path, "%s/SYSTEM/%s-001.DUMP", dir, f->name);
+    CHECK(stat(path, &st) != 0);
+    (void)snprintf(path, sizeof path, "%s-DUMPS/SYSTEM/%s-001.DUMP", dir, f->name);
     CHECK(stat(path, &st) == 0);
     sx_console_close(c);
     SDL_WaitThread(t, NULL);
@@ -1486,6 +1496,8 @@ static void fault_bpun(bool console, const FaultCase *f)
     CHECK(sx_core_stop(k) == 0);
     sx_kernel_stop(k);
     remove_tree(dir);
+    (void)snprintf(path, sizeof path, "%s-DUMPS", dir);
+    CHECK(stat(path, &st) != 0); /* the test leaves nothing behind */
 }
 
 static void test_shell_privileged_bpun(void)

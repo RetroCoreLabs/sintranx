@@ -69,6 +69,8 @@ def refused(call, *args):
 def make_root():
     root = tempfile.mkdtemp(prefix="sxmcp")
     atexit.register(shutil.rmtree, root, True)
+    # ndmonlib puts a faulted program's dump beside the root (<root>-DUMPS, ndmonlib 590a44b)
+    atexit.register(shutil.rmtree, root + "-DUMPS", True)
     with open(os.path.join(root, "USERS.JSON"), "w", encoding="ascii") as f:
         json.dump({"users": [{"name": "SYSTEM", "directory_index": 0, "user_index": 0},
                              {"name": "GUEST", "directory_index": 0, "user_index": 9}]}, f)

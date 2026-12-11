@@ -1304,7 +1304,7 @@ ndmonlib checks, three expected one wait of the whole time, which the fix keeps.
 path with no run library waited at least its whole time in 30 rounds (ndmonlib
 test_hold_until_whole_time). Its cause stays unknown.
 
-## S75 - A program ended with ERROR 24: the lines around it are not SINTRAN III's (partly fixed, 2026-12-11)
+## S75 - A program ended with ERROR 24: the lines around it are not SINTRAN III's - FIXED 2026-12-11 (rest: PLAN B9, P10)
 
 Measured on the 86 stand-alone :BPUN programs (PLAN B3; nd-lang
 `docs/measurements/bpun-standalone-b3-2026-12-10.md`). The ERROR 24 line itself is equal to lane 2's for
@@ -1361,3 +1361,10 @@ Fixed 2026-12-11 (sintranx, nd100x 3d30037):
   start address; nd100_run.c and nd100x_shell.c). Test `run_end` in nd100x (failed first). nd500x still
   has the path in its DOM load refusals (`src/mon/nd500_run.c` check_linked_segments and
   nd500_run_stage_dom_to): PLAN P10.
+- The dump file's place, closed 2026-12-11 with the pins at nd100x aa6fca7 and ndmonlib 30d355f (ndmonlib
+  590a44b, PLAN B7): a fault's dump is written to `<root>-DUMPS/<USER>/NAME-nnn.DUMP` beside the root, not into
+  the user's area. Seen headless (`LOAD-BINARY CACHE-2063D:BPUN` on a root copy: the screen as lane 2's, the
+  dump in `root-DUMPS/SYSTEM/CACHE-2063-001.DUMP`). Tests `run/nd100_fault`, `nd500_fault`,
+  `shell_privileged_bpun`, `shell_privileged_bpun_console`, `shell_illegal_bpun_console` failed first (they
+  looked in the user's folder) and now check the new place; the tests' `remove_tree` also removes the dump
+  folder, which they left in /tmp before.
