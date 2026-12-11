@@ -748,6 +748,18 @@ Needs: A1. Rows that need terminals, XMSG or RT name it.
   and the entries brought up to date, ndmonlib 5031138 (nd500x d3e3c57, nd100x f17a177). Left: M104 (60B,
   347B), M105 (241B with accounting, 142B report, 315B), M95 (220B cases, ENABLE-TERMINATION-HANDLING), M111
   (RT program), M3, M10, M19, M24, M30, M31, M33, M47. The sintranx pin was not moved.
+  Part done 2026-12-11 (evening): 35B from an ND-100 program (M19; nd-lang probe ON35N,
+  docs/measurements/moncall-35b-nd100-2026-12-11.md): T the format, A the number, P+1; format 8 six octal digits
+  and B, format 10 a blank, the sign, five digits; every other format prints nothing; ndmonlib 8147f2a
+  (NDInsight e8c19109). 334B from an ND-100 program above 377B (M47; probes MON3H, MON3I, 1467 numbers,
+  docs/measurements/moncall-334b-above-377b-nd100-2026-12-11.md): the bytes as written, in ndmonlib
+  metadata/sintran_334b_texts_high.txt, ndmonlib 2a7d3d2 (NDInsight 25f806b3); 7600B-7604B still stop. 321B from
+  the ND-500 outside 1 to 8 as a direct call (M33 closed; probes G321N, G321P,
+  docs/measurements/moncall-321b-nd500-outside-2026-12-11.md): above 8 W1 174B, function 0 with a descriptor
+  W1 201B, the normal return and nothing written; ndmonlib 2634e42 and 561c039 (NDInsight 423abbd7, c037c9df;
+  nd500x 26654d0, nd100x 298d254). Left: M104 (60B, 347B), M105 (241B with accounting, 142B report, 315B), M95
+  (220B cases, ENABLE-TERMINATION-HANDLING), M111 (RT program), M3, M10, M24, M30, M31, M47 (7600B-7604B, the
+  ND-500 form of 334B above 400B, 64B/65B codes not in the file). The sintranx pin was not moved.
 - [ ] **H15** File layer leftovers: ndmonlib M48 and M51 (file dates and the clock), M44 (the terminal scratch
   file), M54 (a SINTRAN name reaching outside the root, part open), M56. Repo: ndmonlib. Needs: A1.
   Lane: MON. from: ndmonlib M48, M51, M44, M54.
