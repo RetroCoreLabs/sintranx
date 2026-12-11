@@ -697,6 +697,16 @@ Needs: A1. Rows that need terminals, XMSG or RT name it.
   it kept, 250B no such user, 026B directory 1 or 7; ndmonlib 30d355f (NDInsight 927b20ff, nd500x 5e42bc4,
   nd100x aa6fca7); a remote user (bit 15 of X) still stops. Left: the rest of the list above. The sintranx
   pin was not moved.
+  Part done 2026-12-11 (later): 54B with an empty name from an ND-100 program (M111; nd-lang probe MONE6,
+  docs/measurements/moncall-54b-nd100-2026-12-09.md section 5): 057B when SYSTEM is logged in, 056B for any
+  other user (0 to 41 files, also with SYSTEM's copy of the program); ndmonlib b05af75 (NDInsight 3bae8023,
+  nd500x d6ea679, nd100x 741b48a); an RT program and the ND-500 form still stop. 56B/57B across a log-out
+  (M95; probes MONUP, MONUQ, docs/measurements/moncall-56b-57b-logout-2026-12-11.md): a log-out sets the
+  five words to zero; ndmonlib da61d0c and 3489f7e (NDInsight 70086479, b372f216; nd500x ee9fa9d, nd100x
+  d93e600). M15, M17, M18, M21: their ND-100 answers were already built; tests for every measured row added
+  and the entries brought up to date, ndmonlib 5031138 (nd500x d3e3c57, nd100x f17a177). Left: M104 (60B,
+  347B), M105 (241B with accounting, 142B report, 315B), M95 (220B cases, ENABLE-TERMINATION-HANDLING), M111
+  (RT program), M3, M10, M19, M24, M30, M31, M33, M47. The sintranx pin was not moved.
 - [ ] **H15** File layer leftovers: ndmonlib M48 and M51 (file dates and the clock), M44 (the terminal scratch
   file), M54 (a SINTRAN name reaching outside the root, part open), M56. Repo: ndmonlib. Needs: A1.
   Lane: MON. from: ndmonlib M48, M51, M44, M54.
