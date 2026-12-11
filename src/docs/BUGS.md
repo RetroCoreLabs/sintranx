@@ -1296,7 +1296,7 @@ ndmonlib checks, three expected one wait of the whole time, which the fix keeps.
 path with no run library waited at least its whole time in 30 rounds (ndmonlib
 test_hold_until_whole_time). Its cause stays unknown.
 
-## S75 - A program ended with ERROR 24: the lines around it are not SINTRAN III's (open, 2026-12-10)
+## S75 - A program ended with ERROR 24: the lines around it are not SINTRAN III's (partly fixed, 2026-12-11)
 
 Measured on the 86 stand-alone :BPUN programs (PLAN B3; nd-lang
 `docs/measurements/bpun-standalone-b3-2026-12-10.md`). The ERROR 24 line itself is equal to lane 2's for
@@ -1312,3 +1312,31 @@ all 86, to the address. Around it, after `LOAD-BINARY NAME:BPUN`:
 
 Settled by: the blank lines and the dump line made as lane 2's (the dump kept only where the owner wants
 it, by a setting), and the error-device report measured and built.
+
+Fixed 2026-12-11 (sintranx, nd100x 3d30037):
+
+- The lines: an ND-100 fault's text now ends with an empty line of its own (`tell_end`, nd100.c), and the
+  shell adds no line end before a text that starts with one (`program_said`, shell.c). The terminal now
+  shows the command, one empty line, the ERROR 24 line, two empty lines, `@` - the same as lane 2. Test
+  `run/shell_privileged_bpun` (failed first: two empty lines before, the dump line after). The `[STOP]`
+  texts of sintranx's own stops also start with a line end, so they now have one empty line before them
+  instead of two (not a SINTRAN text; no lane-2 counterpart).
+- The dump: written as before. It is a deliberate feature (nd100x c547167 "A program that a fault ended
+  leaves a dump", ndmonlib ba8f8b0 and `docs/dump-files.md`), so it was not removed. Only its line on the
+  terminal is gone for an ND-100 fault: the name goes to the host log (`SDL_Log`). The file is still
+  written into the user's own folder, which lane 2 does not do; where it should go is the owner's call
+  (PLAN B7). ND-500 faults and ND-100 monitor-call stops still print the dump line (no lane-2 comparison
+  of those yet).
+- The error-device report, measured 2026-12-11 on lane 2 (SINTRAN III VSX/500 L, nd-lang
+  `tools/image/lane2-commands.sh` with a telnet terminal, private pack copy; commands: SYSTEM
+  SET-AVAILABLE on terminal 1, LANE2 logged in on terminal 1 and on terminal 39,
+  `LOAD-BINARY CACHE-2063D:BPUN` typed on terminal 39, then WHO-IS-ON, waited 15 s): terminal 39 showed
+  `@LOAD-BINARY CACHE-2063D:BPUN`, empty line, `  ERROR 24 AT  15221; PRIVILEGED INSTRUCTION`, two empty
+  lines, `@`, and no report; terminal 1 (the console) showed nothing either. So the report is not printed
+  for a program on another terminal; the B3 run saw it only because the program ran on terminal 1. Left:
+  the report for a program on terminal 1 (its exact bytes were not kept by B3), PLAN B6.
+- A :BPUN or :PROG that cannot be loaded no longer shows the host path: nd100x 3d30037 says
+  `Could not load the :BPUN file - not running.` (and the same for open, :PROG, Bank 2, page tables, no
+  start address; nd100_run.c and nd100x_shell.c). Test `run_end` in nd100x (failed first). nd500x still
+  has the path in its DOM load refusals (`src/mon/nd500_run.c` check_linked_segments and
+  nd500_run_stage_dom_to): PLAN P10.

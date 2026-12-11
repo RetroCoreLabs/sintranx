@@ -125,6 +125,19 @@ Needs: A1.
   DRAW0-B04 now matches. Find each cause and make the screens equal. Repo: ndmonlib. Needs: F3 (for
   WP-PRINT-N09). Lane: MON. from: nd-lang `docs/measurements/reentrant-subsystem-start-2026-12-09.md`
   section 9 (on nd-lang origin).
+- [X] **B5** S75: the lines around an ND-100 fault's ERROR line as lane 2's (one empty line before, two after,
+  no dump line), and no host path in nd100x's load refusals. Repo: sintranx, nd100x. Needs: -. Lane: SX.
+  from: BUGS S75, nd-lang `docs/measurements/bpun-standalone-b3-2026-12-10.md` section 4.
+  Done: sintranx (test run/shell_privileged_bpun), nd100x 3d30037 (test run_end); the report part
+  went to B6, the dump's place to B7, nd500x's paths to P10 (BUGS S75).
+- [ ] **B6** The error-device report (`ERROR * 15B:44B * <date time> * BAK01.<address>B`,
+  `SINTRAN III Runtime System`, `Privileged instruction`) for a program that faults on terminal 1:
+  measure its exact bytes on lane 2 (B3 did not keep them), then print it on sintranx's terminal-1 console
+  window. Measured 2026-12-11: nothing is printed, anywhere, for a program on terminal 39 (BUGS S75).
+  Repo: sintranx, nd-lang (docs). Needs: -. Lane: MEAS. from: BUGS S75.
+- [ ] **B7** Where an ND-100 fault's dump file goes: today `NAME-nnn:DUMP` in the user's own folder (ndmonlib
+  `docs/dump-files.md`); lane 2 writes no file. Confirm with the owner (keep, another place, or a setting)
+  before changing anything. Repo: ndmonlib, sintranx. Needs: owner's answer. Lane: SX. from: BUGS S75.
 
 ## Phase C - Terminal input and the line editor, shared in ndmonlib
 
@@ -802,6 +815,10 @@ Needs: -.
 - [ ] **P9** nd500x -Werror build fails in its own code: `src/ndlib/ndlib_aout.c:355`, `ndlib_symbols.c:394`,
   `ndlib_dom.c:1011`; fix, then turn on ND500X_WERROR in the P8 CI job. Repo: nd500x. Needs: P8. Lane: EMU.
   from: coordinator 2026-12-11.
+- [ ] **P10** nd500x's DOM load refusals hold the host path (`src/mon/nd500_run.c` check_linked_segments,
+  nd500_run_stage_dom_to: "DOM load failed: <path>"); sintranx prints them on the user's terminal. Say it in
+  plain words without the path, with a test that fails first, as nd100x did for S75. Repo: nd500x, then
+  nd100x and sintranx pins. Needs: -. Lane: EMU. from: BUGS S75.
 
 ## Phase Q - Later
 
@@ -889,7 +906,7 @@ Needs changes.
 ```mermaid
 flowchart TD
     phA["[_] A - CI green and shared rules: 1 done, 0 started, 5 open"]:::started
-    phB["[_] B - A test sintranx for the owner: 2 done, 2 started, 0 open"]:::started
+    phB["[_] B - A test sintranx for the owner: 3 done, 2 started, 2 open"]:::started
     phC["[_] C - Terminal input and the line editor, shared in ndmonlib: 3 done, 2 started, 4 open"]:::started
     phD["[_] D - Sessions per terminal, batch and ESCAPE: 3 done, 3 started, 9 open"]:::started
     phE["[_] E - Command parsing at 100 and every SINTRAN command: 0 done, 7 started, 7 open"]:::started
@@ -903,7 +920,7 @@ flowchart TD
     phM["[ ] M - TADADM, chat and the other XMSG services: 0 done, 0 started, 5 open"]:::open
     phN["[_] N - RT programs and segments: 0 done, 1 started, 5 open"]:::started
     phO["[ ] O - Desktop, form controls, terminal emulation, Inspector: 0 done, 0 started, 14 open"]:::open
-    phP["[_] P - Emulator work sintranx depends on: 2 done, 4 started, 1 open"]:::started
+    phP["[_] P - Emulator work sintranx depends on: 2 done, 4 started, 4 open"]:::started
     phQ["[ ] Q - Later: 0 done, 0 started, 8 open"]:::open
     phA --> phB
     phA --> phC
@@ -956,6 +973,9 @@ flowchart TD
         tB2["[_] B2 A user-like sweep of the test sintranx"]:::started
         tB3["[X] B3 The 83 stand-alone BPUN programs not"]:::done
         tB4["[_] B4 The four products, installed as on the"]:::started
+        tB5["[X] B5 S75 the lines around an ND-100"]:::done
+        tB6["[ ] B6 The error-device report for a program"]:::open
+        tB7["[ ] B7 Where an ND-100 faults dump file goes"]:::open
     end
     tA1 --> tB1
     tF3 --> tB4
@@ -1402,6 +1422,7 @@ flowchart TD
         tP7["[ ] P7 The .snx runtime for wasm32 with the"]:::open
         tP8["[ ] P8 nd500x has no build-and-test CI job"]:::open
         tP9["[ ] P9 nd500x -Werror build fails in its own"]:::open
+        tP10["[ ] P10 nd500xs DOM load refusals hold the"]:::open
     end
     tP8 --> tP9
     classDef done fill:#d4edda,stroke:#1e7e34,color:#0b3d17

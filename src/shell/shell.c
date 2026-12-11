@@ -316,7 +316,13 @@ static void program_said(SxConsole *con, SxRunner *runner, SxSession *session, i
          * on the terminal each line ends CR LF (BUGS S46). */
         static _Thread_local char lines[2u * PROGRAM_MSG_MAX];
         (void)sx_text_lines(msg, lines, sizeof lines);
-        say(con, runner, session, "\r\n");
+        /* A text that starts with its own line end (the ERROR lines SINTRAN III prints: CR LF
+         * first) gets no second one: lane 2 shows one empty line after the command, not two
+         * (BUGS S75). */
+        if (msg[0] != '\n')
+        {
+            say(con, runner, session, "\r\n");
+        }
         say(con, runner, session, lines);
         say(con, runner, session, "\r\n");
     }

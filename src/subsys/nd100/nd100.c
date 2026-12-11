@@ -295,11 +295,27 @@ static SxProgramEnd tell_end(const Nd100RunResult *res, char *msg, size_t msgn)
     case ND100_RUN_WATCHPOINT:
         (void)snprintf(msg, msgn, "%s", res->text);
         return SX_END_UNKNOWN;
-    case ND100_RUN_MON_STOP:
     case ND100_RUN_FAULT:
+        /* SINTRAN III VSX/500 L prints the fault's ERROR line, then two empty lines and the @;
+         * no dump line and no dump file (BUGS S75; nd-lang
+         * docs/measurements/bpun-standalone-b3-2026-12-10.md section 4: CR LF, the line, CR LF,
+         * CR LF, CR LF, @). The shell gives one of those line ends after the text; the text
+         * carries the other. The dump the run library wrote (ndmonlib docs/dump-files.md, a
+         * debugging aid kept as it is) is named in the host log only, not on the terminal. */
+        if (res->dump.name[0] != '\0')
+        {
+            SDL_Log("sintranx: the ended ND-100 program's dump is %s", res->dump.name);
+        }
+        else if (res->dump.why[0] != '\0')
+        {
+            SDL_Log("sintranx: no dump of the ended ND-100 program: %s", res->dump.why);
+        }
+        (void)snprintf(msg, msgn, "%s\n", res->text);
+        return SX_END_FAULT;
+    case ND100_RUN_MON_STOP:
         (void)snprintf(msg, msgn, "%s%s%s%s", res->text, (dump[0] != '\0') ? before : "", dump,
                        (dump[0] != '\0') ? " --\n" : "");
-        return (res->end == ND100_RUN_FAULT) ? SX_END_FAULT : SX_END_MON_STOP;
+        return SX_END_MON_STOP;
     default:
         (void)snprintf(msg, msgn, "the run ended in an unknown way (%d)", (int)res->end);
         return SX_END_UNKNOWN;

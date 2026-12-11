@@ -709,8 +709,10 @@ static void test_nd100_endless(void)
     many_down(&m);
 }
 
-/* A fault ends its own program, with its text and its dump; the other goes on. */
-static void fault(Many *m, const char *path, const char *text, const char *dump)
+/* A fault ends its own program, with its text and its dump; the other goes on. dump: the dump's
+ * line in the text (ND-500), or NULL: no dump line in the text (ND-100, BUGS S75); file: the dump
+ * file in SYSTEM's folder. */
+static void fault(Many *m, const char *path, const char *text, const char *dump, const char *file)
 {
     const int bad = many_start_asking(m, path);
     const int good = many_start_key(m);
@@ -718,7 +720,12 @@ static void fault(Many *m, const char *path, const char *text, const char *dump)
     CHECK(many_done(m, bad) && m->run[bad].rc == -1);
     printf("fault text: %s\n", m->run[bad].msg);
     CHECK(strncmp(m->run[bad].msg, text, strlen(text)) == 0);
-    CHECK(strstr(m->run[bad].msg, dump) != NULL);
+    CHECK((dump != NULL) ? strstr(m->run[bad].msg, dump) != NULL
+                         : strstr(m->run[bad].msg, "dump") == NULL);
+    char where[600];
+    struct stat st;
+    (void)snprintf(where, sizeof where, "%s/SYSTEM/%s", m->dir, file);
+    CHECK(stat(where, &st) == 0);
     many_key_ends(m, good, 'X');
 }
 
@@ -726,7 +733,7 @@ static void test_nd500_fault(void)
 {
     static Many m;
     many_up(&m, false);
-    fault(&m, m.key, "[STOP] ", "\n-- dump KEY-001:DUMP --\n");
+    fault(&m, m.key, "[STOP] ", "\n-- dump KEY-001:DUMP --\n", "KEY-001.DUMP");
     many_down(&m);
 }
 
@@ -735,7 +742,7 @@ static void test_nd100_fault(void)
     static Many m;
     many_up(&m, true);
     fault(&m, many_bpun(&m, "FAULT.BPUN", FAULT_PROGRAM, SDL_arraysize(FAULT_PROGRAM)),
-          "\n  ERROR 24 AT   1010; ILLEGAL INSTRUCTION\n", "\n-- dump FAULT-001:DUMP --\n");
+          "\n  ERROR 24 AT   1010; ILLEGAL INSTRUCTION\n\n", NULL, "FAULT-001.DUMP");
     many_down(&m);
 }
 
@@ -865,7 +872,8 @@ static void test_run_texts(void)
     SxSession *s = sx_session_create(r, c, "SYSTEM", 0);
     char path[600];
     (void)snprintf(path, sizeof path, "%s/NONE.BPUN", dir);
-    text_of_run(r, s, path, "Cannot open '", "': ");
+    /* nd100x 3d30037: no host path in the refusal (BUGS S75) */
+    text_of_run(r, s, path, "Cannot open the program file: ", NULL);
     (void)snprintf(path, sizeof path, "%s/HELD.BPUN", dir);
     CHECK(write_bpun(path, PROGRAM, 8) == 0);
     FILE *f = fopen(path, "r+b");
@@ -881,12 +889,11 @@ static void test_run_texts(void)
     static const uint16_t PRIVILEGED[] = {0150401, 0153000}; /* IOF */
     (void)snprintf(path, sizeof path, "%s/PRIV.BPUN", dir);
     CHECK(write_bpun(path, PRIVILEGED, 2) == 0);
-    text_of_run(r, s, path, "\n  ERROR 24 AT   1001; PRIVILEGED INSTRUCTION\n\n-- dump PRIV",
-                NULL);
+    text_of_run(r, s, path, "\n  ERROR 24 AT   1001; PRIVILEGED INSTRUCTION\n\n", NULL);
     static const uint16_t ILLEGAL[] = {0140177, 0153000};
     (void)snprintf(path, sizeof path, "%s/ILLEG.BPUN", dir);
     CHECK(write_bpun(path, ILLEGAL, 2) == 0);
-    text_of_run(r, s, path, "\n  ERROR 24 AT   1001; ILLEGAL INSTRUCTION\n\n-- dump ILLEG", NULL);
+    text_of_run(r, s, path, "\n  ERROR 24 AT   1001; ILLEGAL INSTRUCTION\n\n", NULL);
     (void)snprintf(path, sizeof path, "%s/ECHO.BPUN", dir);
     CHECK(write_bpun(path, ECHO_PROGRAM, sizeof ECHO_PROGRAM / sizeof ECHO_PROGRAM[0]) == 0);
     sx_console_close(c); /* no key can come any more */
@@ -1367,6 +1374,62 @@ static void test_shell_file_commands(void)
     sx_session_destroy(r, s);
     sx_console_destroy(c);
     sx_runner_destroy(r);
+    CHECK(sx_core_stop(k) == 0);
+    sx_kernel_stop(k);
+    remove_tree(dir);
+}
+
+/* A :BPUN that runs a privileged instruction, typed at the shell (BUGS S75): SINTRAN III VSX/500 L
+ * (lane 2) prints, after the command's line, one empty line, the ERROR 24 line, two empty lines
+ * and the @, and no dump line (nd-lang docs/measurements/bpun-standalone-b3-2026-12-10.md section 4,
+ * CACHE-2063D: CR LF, the line, CR LF, CR LF, CR LF, @). The dump file is still written (ndmonlib
+ * docs/dump-files.md). */
+static void test_shell_privileged_bpun(void)
+{
+    char dir[] = "/tmp/sxprvXXXXXX";
+    CHECK(mkdtemp(dir) != NULL);
+    CHECK(write_users(dir) == 0);
+    char path[600];
+    (void)snprintf(path, sizeof path, "%s/SYSTEM", dir);
+    CHECK(mkdir(path, 0755) == 0);
+    static const uint16_t PRIVILEGED[] = {0150401, 0153000}; /* IOF */
+    (void)snprintf(path, sizeof path, "%s/SYSTEM/PRIV.BPUN", dir);
+    CHECK(write_bpun(path, PRIVILEGED, 2) == 0);
+    SxKernel *k = sx_kernel_start();
+    CHECK(sx_core_start(k, dir) == 0);
+    char why[512] = "";
+    SxRunner *r = sx_runner_create(k, dir, why, sizeof why);
+    Procs procs;
+    procs_up(&procs, r);
+    SxConsole *c = sx_console_create();
+    SxSession *s = sx_session_create(r, c, "SYSTEM", 0);
+    ShellArgs a = {c, r, s};
+    SDL_Thread *t = SDL_CreateThread(shell_thread, "shell", &a);
+    CHECK(t != NULL);
+    shell_line(c, s, "PRIV:BPUN");
+    char text[SX_CONSOLE_ROWS * (SX_CONSOLE_COLS + 1) + 1];
+    (void)screen_text(c, text, sizeof text);
+    char want[6 * (SX_CONSOLE_COLS + 1) + 1];
+    (void)snprintf(want, sizeof want, "%-*s\n%-*s\n%-*s\n%-*s\n%-*s\n@", SX_CONSOLE_COLS,
+                   "@PRIV:BPUN", SX_CONSOLE_COLS, "", SX_CONSOLE_COLS,
+                   "  ERROR 24 AT   1001; PRIVILEGED INSTRUCTION", SX_CONSOLE_COLS, "",
+                   SX_CONSOLE_COLS, "");
+    const bool same = strstr(text, want) != NULL;
+    if (!same)
+    {
+        printf("%s\n", text);
+    }
+    CHECK(same);
+    CHECK(strstr(text, "dump") == NULL);
+    struct stat st;
+    (void)snprintf(path, sizeof path, "%s/SYSTEM/PRIV-001.DUMP", dir);
+    CHECK(stat(path, &st) == 0);
+    sx_console_close(c);
+    SDL_WaitThread(t, NULL);
+    sx_session_destroy(r, s);
+    sx_console_destroy(c);
+    sx_runner_destroy(r);
+    procs_check_and_free(&procs, 1);
     CHECK(sx_core_stop(k) == 0);
     sx_kernel_stop(k);
     remove_tree(dir);
@@ -3507,6 +3570,7 @@ const TestCase run_tests[] = {
     {"nd500_limit", test_nd500_limit},
     {"run_texts", test_run_texts},
     {"shell_file_commands", test_shell_file_commands},
+    {"shell_privileged_bpun", test_shell_privileged_bpun},
     {"shell_user_commands", test_shell_user_commands},
     {"run_nd500_program", test_run_nd500_program},
     {"run_nd100_program", test_run_nd100_program},
