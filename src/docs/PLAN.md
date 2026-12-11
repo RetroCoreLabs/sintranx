@@ -252,9 +252,17 @@ Needs: A1. Others build on it: D, E, H (device-0 reads), O (terminal emulation).
   after 227B with 33B, 230B gives 33B. So with escape 34B neither 33B nor 34B broke the program off: both
   were ordinary input. To build in ndmonlib (M87) from these bytes; UTBILDNING, ERFAR-S, STOP-OSEBERG still
   to be run again.
-- [ ] **C8** ndmonlib M66: 336B on the ND-100 carries out only functions 301B and 303B; also function 100B
+- [_] **C8** ndmonlib M66: 336B on the ND-100 carries out only functions 301B and 303B; also function 100B
   (array length 20) and 2B (array length 2) stop OWS-MAIN-A01 and TCPIP-MONITOR. Repo: ndmonlib.
   Needs: C1. Lane: TERM. from: ndmonlib M66; not-implemented-stops.md row 18.
+  Part done 2026-12-11: 303B and 301B for devices 2200B-2207B, 2226B-2231B, 2236B, 2237B measured on lane 2
+  (nd-lang probe MONNA, docs/measurements/moncall-336b-nd100-2026-12-05.md): 2206B and 2207B are devices of
+  the pack (1 0 0), the rest 174B. Built in ndmonlib 81130da (NDInsight f3a4b919, nd500x 4c06e15, nd100x
+  e08512a). Run again with nd100x --shell on fresh copies of ~/sintranx-test/root: S3-CONFIG,
+  S3-CONFIGURATION, S3-CONFIG-C00 and S3-CONFIG-D00 pass 336B, draw their menus and answer keys (S, RETURN);
+  no new monitor call stopped them. Left: functions 100B and 2B (OWS-MAIN-A01, TCPIP-MONITOR). Seen once, not
+  followed: S3-CONFIG-C00 run on the same root just after S3-CONFIG and S3-CONFIGURATION ended at once with
+  MON 0 and printed nothing; on a fresh root it draws its screen. The sintranx pin was not moved.
 - [ ] **C9** Per terminal, the terminal words SINTRAN keeps (type, the display bits, lower-case bits) kept in
   ndmonlib's terminal record so C3 and O-phase terminal types can use them. Repo: ndmonlib.
   Needs: C3. Lane: TERM. from: BUGS S65 ("ndmonlib does not keep that word").
@@ -1271,7 +1279,7 @@ flowchart TD
         tC5["[X] C5 S26 a typed letter becomes a capital"]:::done
         tC6["[ ] C6 ndmonlib M35, M36, M96, M92, M88, M6"]:::open
         tC7["[_] C7 ndmonlib M87, the part left 227B"]:::started
-        tC8["[ ] C8 ndmonlib M66 336B on the ND-100 carries"]:::open
+        tC8["[_] C8 ndmonlib M66 336B on the ND-100 carries"]:::started
         tC9["[ ] C9 Per terminal, the terminal words"]:::open
     end
     tA1 --> tC1
