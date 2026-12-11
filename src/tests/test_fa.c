@@ -448,8 +448,70 @@ static void test_fa_on_read_and_write(void)
     world_down(&w);
 }
 
+/* BUGS S64: a case the server stops by name (ndmonlib mon_fa_service_run: a message on a session
+ * port from another port than the client's, not measured) stops the server, and the service
+ * manager hears it: FASERV shows stopped with the text, and SYSTEM can start it again. */
+static void test_fa_stop_by_name_shows_stopped(void)
+{
+    World w;
+    world_up(&w);
+    char why[512] = "";
+    CHECK(sx_services_set_param(w.services, SX_FA_SERVICE, "SYSTEM", "token", "90BB", why,
+                                sizeof why) == 0);
+    CHECK(sx_services_set_param(w.services, SX_FA_SERVICE, "SYSTEM", "conversation", "42",
+                                why, sizeof why) == 0);
+    CHECK(sx_services_start(w.services, SX_FA_SERVICE, "SYSTEM", why, sizeof why) == 0);
+    /* The read capture's connect letter; the server's answer gives the session port. Its bytes
+     * are not compared: the conversation number counts on from the tests before. */
+    s_head = 0;
+    s_tail = 0;
+    s_overflow = 0;
+    uint8_t b[MAX_BODY];
+    size_t len = hex(k_fa_read_events[0].hex, b);
+    In m;
+    memset(&m, 0, sizeof m);
+    m.in.dst_system = SERVER_SYS;
+    m.in.src_system = CLIENT_SYS;
+    m.in.src_port = CLIENT_PORT;
+    m.in.body = b;
+    m.in.length = (uint32_t)len;
+    m.in.xmcsm = (uint16_t)len;
+    m.letter = true;
+    m.in.frame_flags = 0x86u;
+    m.in.role = 0xE4u;
+    int st = 0;
+    CHECK(sx_kernel_call(w.k, in_call, &m, &st) == 0 && st == 1);
+    CHECK(s_head != s_tail);
+    const uint16_t session_word = s_sent[s_head % QUEUE].s.src_port;
+    CHECK(k_fa_read_events[2].who == 'C');
+    len = hex(k_fa_read_events[2].hex, b);
+    memset(&m, 0, sizeof m);
+    m.in.dst_system = SERVER_SYS;
+    m.in.src_system = CLIENT_SYS;
+    m.in.src_port = CLIENT_PORT + 1u; /* not the client's port */
+    m.in.dst_port = session_word;
+    m.in.body = b;
+    m.in.length = (uint32_t)len;
+    m.in.xmcsm = (uint16_t)len;
+    m.in.frame_flags = 0x82u;
+    m.in.role = 0x84u;
+    CHECK(sx_kernel_call(w.k, in_call, &m, &st) == 0);
+    CHECK(!sx_fa_serving(w.k));
+    SxServiceState state = SX_SERVICE_RUNNING;
+    CHECK(sx_services_state(w.services, SX_FA_SERVICE, &state) == 0 &&
+          state == SX_SERVICE_STOPPED);
+    char problem[512] = "";
+    CHECK(sx_services_problem(w.services, SX_FA_SERVICE, problem, sizeof problem) == 0 &&
+          strstr(problem, "another port than the client's") != NULL);
+    CHECK(sx_services_start(w.services, SX_FA_SERVICE, "SYSTEM", why, sizeof why) == 0);
+    CHECK(sx_fa_serving(w.k));
+    world_down(&w);
+}
+
 const TestCase fa_tests[] = {
     {"fa_off_names_nothing", test_fa_off_names_nothing},
     {"fa_on_read_and_write", test_fa_on_read_and_write},
+    /* Last: the conversation number it used is not given back (the next start counts on). */
+    {"fa_stop_by_name_shows_stopped", test_fa_stop_by_name_shows_stopped},
     {NULL, NULL},
 };

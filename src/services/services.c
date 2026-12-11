@@ -28,7 +28,8 @@ typedef struct
     SxServiceOps ops;
     SxServiceState state;
     char where[WHERE_MAX];
-    char problem[PROBLEM_MAX]; /* why its last start was refused; "" none */
+    char problem[PROBLEM_MAX]; /* why its last start was refused, or why it ended; "" none */
+    bool ended;                /* problem says why it ended by itself (sx_services_ended) */
     bool boot_once;            /* start at this boot as if BOOT (sx_services_boot_once) */
     int task_id;               /* its row in the task list; -1 none */
 } Service;
@@ -508,6 +509,7 @@ static int start_one(SxServices *s, const char *name, char *why, size_t whyn)
     v->state = (rc == 0) ? SX_SERVICE_RUNNING : SX_SERVICE_STOPPED;
     (void)snprintf(v->where, sizeof v->where, "%s", (rc == 0) ? where : "");
     (void)snprintf(v->problem, sizeof v->problem, "%s", (rc == 0) ? "" : refused);
+    v->ended = false;
     s->started += (rc == 0) ? 1u : 0u;
     show(s, v);
     SDL_UnlockMutex(s->lock);
@@ -526,6 +528,7 @@ static int refuse(SxServices *s, const char *name, const char *problem, char *wh
     if (v != NULL)
     {
         (void)snprintf(v->problem, sizeof v->problem, "%s", problem);
+        v->ended = false;
     }
     SDL_UnlockMutex(s->lock);
     (void)snprintf(why, whyn, "%s", problem);
@@ -912,6 +915,27 @@ void sx_services_stop_run(SxServices *s, const char *name, const char *text)
     }
 }
 
+int sx_services_ended(SxServices *s, const char *name, const char *text)
+{
+    if (s == NULL)
+    {
+        return -1;
+    }
+    SDL_LockMutex(s->lock);
+    Service *v = find(s, name);
+    const bool running = v != NULL && v->state == SX_SERVICE_RUNNING;
+    if (running)
+    {
+        v->state = SX_SERVICE_STOPPED;
+        v->where[0] = '\0';
+        v->ended = true;
+        (void)snprintf(v->problem, sizeof v->problem, "%s", (text != NULL) ? text : "");
+        show(s, v);
+    }
+    SDL_UnlockMutex(s->lock);
+    return running ? 0 : -1;
+}
+
 int sx_services_state(SxServices *s, const char *name, SxServiceState *out)
 {
     if (s == NULL || out == NULL)
@@ -964,7 +988,10 @@ size_t sx_services_list(SxServices *s, char *text, size_t n)
         const int w = snprintf(text + used, n - used, "%s %s %s%s%s%s%s%s\n", v->record.name,
                                STATE_NAMES[v->state], sx_service_start_word(v->record.start),
                                (v->where[0] != '\0') ? " " : "", v->where, after,
-                               (v->problem[0] != '\0') ? " refused: " : "", v->problem);
+                               (v->problem[0] == '\0') ? ""
+                               : v->ended              ? " ended: "
+                                                       : " refused: ",
+                               v->problem);
         if (w < 0 || (size_t)w >= n - used)
         {
             break;

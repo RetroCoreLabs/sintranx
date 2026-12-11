@@ -1156,6 +1156,25 @@ still shows FASERV running until SYSTEM stops it. Whether a real server keeps se
 such a case is not known. Settled by: the cases built in ndmonlib, and a service manager call for a service that
 ended by itself.
 
+2026-12-11: the service manager part is built. `sx_services_ended` (services.h) marks a running service stopped
+and keeps the text (list: `ended: <text>`); fa.c calls it when the server stops by name, so the Services tool
+shows FASERV stopped and SYSTEM can start it again. Tests unit fa `fa_stop_by_name_shows_stopped` (a session
+message from another port than the client's; failed without the fa.c call) and unit services `service_ended`.
+In the ndmonlib pin 5fb0a89 a case not built inside one conversation already ends that conversation only
+(mon_fa_service.c conversation_end); the whole server still stops on: a message of another type on the named
+port or a session port, a session message from another port, XROUT's XSNAM status. Still open: those cases,
+measured on real SINTRAN and built in ndmonlib.
+
+## S80 - COS-CONN-TO-E02 stops at its start with GetTerminalMode (306B) (open, 2026-12-11)
+
+`connect_to_app` run by hand (SX_COS_CONN_TO_PROG set; ctest says NOT RUN without it) on sintranx 96da83d +
+this round: after `COS-CONN-TO-E02 LANE2` and the version line the program stops with
+`[STOP] GetTerminalMode (306B) from an RT program or on a terminal other than 1 ...` at P=131173. ndmonlib
+mon_306B_GetTerminalMode.c (pin 5fb0a89) stops for an RT program or a terminal other than 1. Which of the two
+holds for the test's terminal is not checked yet, nor which commit changed it (D14, 3f5fd35, gave terminal 1 to
+the console window). Every CONNECT-TO test (connect_to_app, connect_to_commands_app, link_app, PLAN G9) depends
+on it.
+
 ## S65 - The @ line editor: three parts of SINTRAN's EDIT not ported (open, 2026-12-09)
 
 The @ prompt runs a port of S3IMED EDIT 026060 (`shell/line_editor.c`, owner decision 2026-12-09).

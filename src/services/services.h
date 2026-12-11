@@ -280,6 +280,20 @@ int sx_services_stop_begin(SxServices *s, const char *name, const char *user, ch
 void sx_services_stop_run(SxServices *s, const char *name, const char *text);
 
 /**
+ * @brief A running service ended by itself (BUGS S64: the COSMOS file server stopping a case by
+ *        name): it is stopped, its row says "stopped", and text is kept as its problem
+ *        (sx_services_problem; the list writes " ended: text"). Its stop function is NOT called:
+ *        it has stopped already. Services that depend on it are not touched. Nothing for a
+ *        service that is not running (a stop asked for is under way, or it never started).
+ *        May be called from any thread, but not from inside the service's own start or stop.
+ * @param s The manager.
+ * @param name The service.
+ * @param text Why it ended; NULL is kept as "".
+ * @return 0 marked, -1 no such service or not running.
+ */
+int sx_services_ended(SxServices *s, const char *name, const char *text);
+
+/**
  * @brief A service's state.
  * @param s The manager.
  * @param name The service.

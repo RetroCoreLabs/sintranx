@@ -15,6 +15,13 @@
 # docs/measurements/tad-login-lane2-2026-12-07.md): CONNECTION ESTABLISHED, TAD 768, OK, 768 SYSTEM in
 # WHO-IS-ON, --EXIT--, "-- DISCONNECTED FROM: LANE2 --", "Returning to: LANE2 , as user: SYSTEM" and
 # the @ prompt after it. The program is this test's own child and is ended by its handle.
+#
+# With a third argument "timeout" (ctest entry connect_timeout_app, PLAN G9, CT8) no LOCAL character is
+# typed after LOGOUT: the TAD, no longer logged in, is held for its idle minute and then let go. Lane 2
+# printed (nd-lang docs/measurements/connect-to-remote-lane2-2026-12-08.md section 3, and the same into
+# sintranx in connect-to-sintranx-lane2-run2-2026-12-08.md section 2): "-- CONNECTION TIMEOUT --",
+# "To ensure that the TADs are available to active users,", "a TAD not logged in cannot be held for more
+# than 1 minute.", "-- DISCONNECTED FROM: <system> --", "Returning to: <system> , as user: SYSTEM", "@".
 
 import atexit
 import json
@@ -40,6 +47,16 @@ if not PROG or not os.path.isfile(PROG):
 # The date is this machine's own, so only its form is compared.
 LOGOUT_LINES = re.compile(r"R@LOGOUT\n \d\d\.\d\d\.\d\d +\d{1,2} [A-Z]+   \d{4}\n--EXIT--\n"
                           r"\(Allowed idle time: 1 minute\)")
+
+TIMEOUT = len(sys.argv) > 3 and sys.argv[3] == "timeout"
+# What lane 2 printed when the idle minute after LOGOUT ran out (see the head of this file), blank lines
+# left out as text_of keeps them; each line must follow the one before.
+TIMEOUT_LINES = ["-- CONNECTION TIMEOUT --",
+                 "To ensure that the TADs are available to active users,",
+                 "a TAD not logged in cannot be held for more than 1 minute.",
+                 "-- DISCONNECTED FROM: LANE2 --",
+                 "Returning to: LANE2 , as user: SYSTEM",
+                 "@"]
 
 ENV = dict(os.environ, SDL_VIDEO_DRIVER="dummy", SDL_RENDER_DRIVER="software")
 CR = chr(13)
@@ -94,6 +111,8 @@ def main():
                  ("WHO-IS-ON" + CR, None, "768  SYSTEM"),
                  ("LOGOUT" + CR, None, "--EXIT--"),
                  ("", ["NUL"], "Returning to: LANE2 , as user: SYSTEM")]
+        if TIMEOUT:
+            steps = steps[:-1]  # no LOCAL character: the idle minute runs out instead
         for text, keys, want in steps:
             sx.send(t, text, keys)
             end = time.monotonic() + 60
@@ -109,9 +128,22 @@ def main():
             if text == "LOGOUT" + CR and not LOGOUT_LINES.search(screen):
                 bad.append("the LOGOUT lines are not as on lane 2:\n" + screen)
                 break
+        if not bad and TIMEOUT:
+            # 90 s for the minute, counted from the LOGOUT, and the poll that notices it.
+            end = time.monotonic() + 90
+            screen = text_of(sx.settle(t, 1500, 60000))
+            while "Returning to:" not in screen and "[STOP]" not in screen and time.monotonic() < end:
+                screen = text_of(sx.settle(t, 1500, 60000))
+            lines = [line.rstrip() for line in screen.splitlines() if line.strip()]
+            at = lines.index(TIMEOUT_LINES[0]) if TIMEOUT_LINES[0] in lines else -1
+            if at < 0 or lines[at:at + len(TIMEOUT_LINES)] != TIMEOUT_LINES:
+                bad.append("the idle-minute lines are not as on lane 2:\n" + screen)
         if not bad:
             lines = [line.rstrip() for line in screen.splitlines() if line.strip()]
-            for need in ("=== CONNECTION ESTABLISHED ===", "-- DISCONNECTED FROM: LANE2 --"):
+            # In the timeout run the established lines may have gone off the top of the 25 lines.
+            needs = ("-- DISCONNECTED FROM: LANE2 --",) if TIMEOUT else (
+                "=== CONNECTION ESTABLISHED ===", "-- DISCONNECTED FROM: LANE2 --")
+            for need in needs:
                 if need not in screen:
                     bad.append(repr(need) + " not on the screen")
             if not lines or lines[-1] != "@":

@@ -200,6 +200,44 @@ static void test_service_stop_start(void)
     sx_tasks_destroy(t);
 }
 
+/* BUGS S64: a service that ends by itself shows stopped, keeps why, and can be started again; its
+ * stop function is not called (it has stopped already). */
+static void test_service_ended(void)
+{
+    SxTasks *t = sx_tasks_create(NULL);
+    SxServices *s = sx_services_create(t);
+    Fake a = {0};
+    char why[128];
+    char row[96];
+    const SxServiceOps oa = {fake_start, fake_stop, NULL, &a};
+    const SxServiceRecord ra = {.name = "FASERV", .what = "file server",
+                                .start = SX_SERVICE_MANUAL};
+    CHECK(sx_services_add(s, &ra, &oa, why, sizeof why) == 0);
+    CHECK(sx_services_ended(s, "FASERV", "x") == -1); /* not running */
+    CHECK(sx_services_ended(s, "NONE", "x") == -1);
+    CHECK(sx_services_start(s, "FASERV", "SYSTEM", why, sizeof why) == 0);
+    CHECK(sx_services_ended(s, "FASERV", "directory walk not built") == 0);
+    SxServiceState st = SX_SERVICE_RUNNING;
+    CHECK(sx_services_state(s, "FASERV", &st) == 0 && st == SX_SERVICE_STOPPED);
+    CHECK(a.stops == 0);
+    service_row(t, row, sizeof row);
+    CHECK(strstr(row, "stopped") != NULL);
+    char problem[128] = "";
+    CHECK(sx_services_problem(s, "FASERV", problem, sizeof problem) == 0 &&
+          strcmp(problem, "directory walk not built") == 0);
+    char list[256];
+    CHECK(sx_services_list(s, list, sizeof list) == 1);
+    CHECK(strstr(list, "FASERV stopped manual ended: directory walk not built") != NULL);
+    CHECK(sx_services_ended(s, "FASERV", "again") == -1); /* once */
+    CHECK(sx_services_start(s, "FASERV", "SYSTEM", why, sizeof why) == 0 && a.starts == 2);
+    CHECK(sx_services_problem(s, "FASERV", problem, sizeof problem) == 0 && problem[0] == '\0');
+    CHECK(sx_services_stop_begin(s, "FASERV", "SYSTEM", why, sizeof why) == 0);
+    sx_services_stop_run(s, "FASERV", "");
+    CHECK(a.stops == 1);
+    sx_services_destroy(s);
+    sx_tasks_destroy(t);
+}
+
 /* ---- AFTER: order, rings, missing, stop with dependants ---- */
 
 /* The order fakes start and stop in: each start and stop writes its name here. */
@@ -730,6 +768,7 @@ const TestCase services_tests[] = {
     {"service_record", test_service_record},
     {"service_boot", test_service_boot},
     {"service_stop_start", test_service_stop_start},
+    {"service_ended", test_service_ended},
     {"service_record_after", test_service_record_after},
     {"service_boot_order", test_service_boot_order},
     {"service_start_after", test_service_start_after},

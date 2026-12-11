@@ -85,11 +85,18 @@ static void stop_on_kernel(const char *text)
         (void)snprintf(s_fa.stop, sizeof s_fa.stop, "%s", text);
         SDL_Log("COSMOS file server stopped: %s", text);
     }
+    /* Stopped by itself (BUGS S64): the service manager is told, so the Services tool shows
+     * FASERV stopped with this text. Not for a stop asked for (text NULL): the manager runs it. */
+    const bool by_itself = text != NULL && s_fa.running;
     sx_kernel_remove_after(s_fa.k, after_call, NULL);
     if (s_fa.running)
     {
         mon_fa_service_stop(&s_fa.svc);
         s_fa.running = false;
+    }
+    if (by_itself && s_fa.services != NULL)
+    {
+        (void)sx_services_ended(s_fa.services, SX_FA_SERVICE, text);
     }
 }
 
