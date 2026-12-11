@@ -1437,6 +1437,20 @@ Why SINTRAN holds the break back for the 323B loop is not found (a guess, not va
 its time on monitor level in 323B, or the reentrant segment changes how ESCAPE is taken). Settled by: reading
 the ESCAPE path of SINTRAN for a program in or around 323B (L07 carve), or a probe that loops on 323B alone.
 
+Found 2026-12-11 (round 4). SINTRAN III's 323B (SPLRE, NDInsight `SINTRAN/NPL-SOURCE/NPL/RP-P2-SEGADM.NPL`
+071072B) sets bit 5IESC of the caller's terminal input datafield word DFLAG on entry ("DISABLE ESCAPE AND
+REMEMBER ESCAPE STATE") and clears it again at the end (ESPLRE 071043B) only when it was clear before. 5IESC is
+the bit 71B DisableEscape sets; the manual (71B): "When escape function is disabled, the escape character is
+treated as any other character". Probe ESB (prints S, then `SAA 3; LDT; LDX; MON 323; JMP` for ever; lane 2,
+lane2-commands.sh, ND100X_GUEST_MON_TRACE): S printed, ESCAPE typed after 5 s, no @ in 40 s; 193165 rounds of
+323B in the run, the loop never stopped, and the next line typed (`PESC`) was not run as a command. The control
+(probe UBRK, a JMP to itself) is broken by ESCAPE. Not built: sintranx would need ndmonlib's 323B to set and
+clear the escape-disabled state of the terminal around its work, and a rule for when an ESCAPE typed during a
+loop of 323B calls is looked at. When SINTRAN's terminal driver handles the typed ESCAPE relative to the
+program's monitor calls is not read (the routine ESCAPE is not in the NPL sources; its carve is not done), so
+that moment is not known; a host 323B takes no time, so copying only the bit would still break the loop as
+today. Needs: ndmonlib (323B and the escape state) and that reading. Left open.
+
 ## S78 - The text editor cannot open the file it has open: FILE ALREADY OPEN (open, 2026-12-11)
 
 Seen 2026-12-11 with the MCP tool `editor_open` (PLAN O2): a text file opened in the editor by a double
