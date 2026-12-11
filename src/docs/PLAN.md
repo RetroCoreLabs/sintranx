@@ -674,7 +674,7 @@ Needs: A1. Rows that need terminals, XMSG or RT name it.
   compared.
   Run again 2026-12-11 after H19 mended the B1 root's damaged files: SERVER-ADM stops at 122B from P=000423
   with A=000327 D=000045 T=000200 (`this device, part or wait flag was not measured`) - the part left here.
-- [_] **H18** 343B function 6B, index 42B, subindex 1B from an ND-100 program (S3-CONFIG, S3-CONFIGURATION,
+- [X] **H18** 343B function 6B, index 42B, subindex 1B from an ND-100 program (S3-CONFIG, S3-CONFIGURATION,
   S3-CONFIG-C00, S3-CONFIG-D00; at P=043426, 027371, 040343): stops with "the special function was not
   measured". Measure on lane 2, build in ndmonlib, run the four again. Repo: ndmonlib. Needs: A1. Lane: MON.
   from: H4 rerun 2026-12-11.
@@ -683,6 +683,11 @@ Needs: A1. Rows that need terminals, XMSG or RT name it.
   device number (1360B for subindex 1; 1360B-1372B for 1-6, 700B-712B for 7-14B), A D T X as loaded, 15B
   3201B; user RT 25B for 1-15B. Built in ndmonlib 3a4d584 (NDInsight 6de4f7cf, nd500x b6391e1, nd100x
   ad0a1ad). Left: run the four programs again; the sintranx pin was not moved.
+  Done 2026-12-11: run again with nd100x --shell on a copy of the B1 root, the four stopped next at 343B function
+  2 of 42B subindex 14B, then at function 6 of 47B subindex 1; both measured on lane 2 (nd-lang probes MONMV,
+  MONMW, same measurement file) and built in ndmonlib 8ce02eb and eaf736b (NDInsight 8ceb119b, 30f7ce50; nd500x
+  3fa856e, nd100x aa62fb0). Now all four draw their first screen and stop at 336B function 303B with device
+  2206B (C8, ndmonlib M66). The sintranx pin was not moved.
 - [X] **H19** SERVER-ADM and P-BACKUP-SERV-I: after the 1-BANK warning no monitor call comes (90 s, MON-LOG
   empty, the ND-100 program's task still running). Find where the program runs (P, the loop) and what
   lane 2 does with the same file. Repo: sintranx, nd100x. Needs: -. Lane: SX. from: H6 rerun 2026-12-11.
@@ -1457,7 +1462,7 @@ flowchart TD
         tH5["[X] H5 MON 151B the work part monwork151B 7"]:::done
         tH6["[_] H6 122B ReserveResource from an ND-100"]:::started
         tH7["[X] H7 323B SegmentOverlay, what still stops a"]:::done
-        tH18["[_] H18 343B function 6B index 42B subindex 1B"]:::started
+        tH18["[X] H18 343B function 6B index 42B subindex 1B"]:::done
         tH19["[X] H19 SERVER-ADM and P-BACKUP-SERV-I make no"]:::done
         tH8["[_] H8 215B GetObjectEntry of a LINK file"]:::started
         tH13["[ ] H13 Find a :LINK file and what reads it"]:::open
