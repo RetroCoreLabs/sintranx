@@ -263,9 +263,17 @@ Needs: A1. Others build on it: D, E, H (device-0 reads), O (terminal emulation).
   the pack (1 0 0), the rest 174B. Built in ndmonlib 81130da (NDInsight f3a4b919, nd500x 4c06e15, nd100x
   e08512a). Run again with nd100x --shell on fresh copies of ~/sintranx-test/root: S3-CONFIG,
   S3-CONFIGURATION, S3-CONFIG-C00 and S3-CONFIG-D00 pass 336B, draw their menus and answer keys (S, RETURN);
-  no new monitor call stopped them. Left: functions 100B and 2B (OWS-MAIN-A01, TCPIP-MONITOR). Seen once, not
-  followed: S3-CONFIG-C00 run on the same root just after S3-CONFIG and S3-CONFIGURATION ended at once with
-  MON 0 and printed nothing; on a fresh root it draws its screen. The sintranx pin was not moved.
+  no new monitor call stopped them. The sintranx pin was not moved.
+  Part done 2026-12-11 (second step): functions 100B and 2B measured on lane 2 (nd-lang probe MONNB, same
+  measurement page): the skip return keeps A; 100B of 106B gives 2, 1 1 1 1 1 1; 2B device 0 mode 0 keeps
+  the array. Built in ndmonlib 86bec90 (NDInsight 62b2eaad, nd500x bbd5b65, nd100x 765bd02). In nd100x
+  --shell on a fresh copy of ~/sintranx-test/root both now pass 336B: TCPIP-MONITOR prints its banner and
+  stops at 200B by name (XMSG not started in the host); OWS-MAIN-A01 prints NO SUCH SEGMENT NAME and ends
+  with MON 0 (which call answered that is not found yet: the shell keeps no monitor-call log). Left: 100B of
+  101B, 102B, 107B (wait for C9), 2B mode 1 and devices other than 0. Still open, not followed: S3-CONFIG-C00
+  run on the same root just after S3-CONFIG and S3-CONFIGURATION ended at once with MON 0 and printed
+  nothing; on a fresh root it draws its screen. A piped shell session cannot reach it (ESCAPE does not get
+  through a pipe); it needs a telnet-driven run. Not yet checked on lane 2.
 - [ ] **C9** Per terminal, the terminal words SINTRAN keeps (type, the display bits, lower-case bits) kept in
   ndmonlib's terminal record so C3 and O-phase terminal types can use them. Repo: ndmonlib.
   Needs: C3. Lane: TERM. from: BUGS S65 ("ndmonlib does not keep that word").
