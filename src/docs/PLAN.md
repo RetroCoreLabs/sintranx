@@ -809,6 +809,10 @@ Needs: A1. Rows that need terminals, XMSG or RT name it.
   `  1`. Not built: nd500x's run result says ABORTED for ESCAPE while running, ESCAPE in an input wait and a
   stop alike, and gives no P - sintranx cannot tell which text to print (needs nd500x: the kind of end and
   P in Nd500RunResult). Left: (2), BUGS S79; FILE-EXTRACT not compared.
+  2026-12-11: nd500x 626ca17 (nd100x f3d8c47) gives both: Nd500RunResult.abort says which kind of
+  ABORTED it was (ND500_RUN_ABORT_ESCAPE while running, _ESCAPE_INPUT in a terminal read, _STOP_FLAG,
+  _DEBUGGER, _CALL_WAIT), and p, p_segment (P >> 27), p_address (P & 07777777777B) give P at the end
+  (test run_many_escape). Left in sintranx: print the user break text from them.
 - [X] **H7** 323B SegmentOverlay, what still stops (a subsystem's first 323B with another segment; the same
   segment over other areas with a page in both); ndmonlib M45 (only SegmentNo 0 from an ND-100 program).
   The four programs that part from lane 2 after it are B4. Repo: ndmonlib. Needs: N1. Lane: MON.
