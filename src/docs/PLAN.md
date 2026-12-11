@@ -146,9 +146,11 @@ Needs: A1.
 - [ ] **B9** The error-device report of the other faults on terminal 1 (ILLEGAL INSTRUCTION, protection
   violation, ND-500 faults): measure each on lane 2 as B6 did, then print it. Today none is printed for them.
   Repo: sintranx, nd-lang (docs). Needs: -. Lane: MEAS. from: B6.
-- [ ] **B7** Where an ND-100 fault's dump file goes: today `NAME-nnn:DUMP` in the user's own folder (ndmonlib
-  `docs/dump-files.md`); lane 2 writes no file. Confirm with the owner (keep, another place, or a setting)
-  before changing anything. Repo: ndmonlib, sintranx. Needs: owner's answer. Lane: SX. from: BUGS S75.
+- [X] **B7** Where a fault's dump file goes: owner 2026-12-11, a dump folder beside the SINTRAN root,
+  outside every user's area. Repo: ndmonlib. Needs: -. Lane: MON. from: BUGS S75.
+  Done: ndmonlib 590a44b and 10835c3 (`<root>-DUMPS/<USER>/NAME-nnn.DUMP`, no side file, folders 0700, files
+  0600; test test_dump; `docs/dump-files.md`), nd500x f30086d, nd100x 52bd67d. The sintranx pins are not moved
+  (another agent works in sintranx): sintranx gets it at its next pin move; BUGS S75's dump part can then close.
 
 ## Phase C - Terminal input and the line editor, shared in ndmonlib
 
@@ -1016,7 +1018,7 @@ flowchart TD
         tB4["[_] B4 The four products, installed as on the"]:::started
         tB5["[X] B5 S75 the lines around an ND-100"]:::done
         tB6["[X] B6 The error-device report for a program"]:::done
-        tB7["[ ] B7 Where an ND-100 faults dump file goes"]:::open
+        tB7["[X] B7 Where a faults dump file goes"]:::done
         tB8["[X] B8 No dump line on the users screen"]:::done
         tB9["[ ] B9 The error-device report of the other"]:::open
     end
