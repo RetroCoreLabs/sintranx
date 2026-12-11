@@ -31,6 +31,7 @@
 
 #include "cJSON.h"
 #include "command_lookup.h"
+#include "mcp_steps.h"
 #include "retroterm/rt_keys.h"
 #include "sx_help.h"
 
@@ -489,6 +490,67 @@ static const ToolInfo TOOLS[] = {
      "name is an error that says so.",
      "{\"type\":\"object\",\"properties\":{\"name\":{\"type\":\"string\"}},"
      "\"required\":[\"name\"]}"},
+    /* The step tools (mcp_steps.c): each does a person's clicks and typing on a window. */
+    {"password_change",
+     "Change the desktop user's password on the change-password page as a person does (the page "
+     "is opened by the start menu row when it is not shown): old, new and again (again: new "
+     "when not given) typed into its fields, then Change. Says \"changed\", or \"refused: \" "
+     "and the page's error line. cancel true presses Cancel instead.",
+     "{\"type\":\"object\",\"properties\":{\"old\":{\"type\":\"string\"},\"new\":{\"type\":"
+     "\"string\"},\"again\":{\"type\":\"string\"},\"cancel\":{\"type\":\"boolean\"}}}"},
+    {"files_select",
+     "In the file browser (opened from the start menu when not shown): click the user's row "
+     "(user, optional) and then the file's row (file as NAME:TYPE), scrolling the lists as "
+     "needed. Says the Details panel.",
+     "{\"type\":\"object\",\"properties\":{\"user\":{\"type\":\"string\"},\"file\":{\"type\":"
+     "\"string\"}},\"required\":[\"file\"]}"},
+    {"files_open",
+     "As files_select, with a double click on the file: a program starts in a new terminal, a "
+     "text opens in the editor. Says the title of the window that came.",
+     "{\"type\":\"object\",\"properties\":{\"user\":{\"type\":\"string\"},\"file\":{\"type\":"
+     "\"string\"}},\"required\":[\"file\"]}"},
+    {"editor_open",
+     "In the text editor (opened from the start menu when not shown): File, Open, the file "
+     "(as (USER)NAME:TYPE or NAME:TYPE) typed into the dialog's name field, Open. With unsaved "
+     "text the editor asks first: answer \"save\" or \"do not save\" (none: nothing is opened). "
+     "Says the editor's status line, or why it was not opened.",
+     "{\"type\":\"object\",\"properties\":{\"file\":{\"type\":\"string\"},\"answer\":{\"type\":"
+     "\"string\"}},\"required\":[\"file\"]}"},
+    {"editor_save",
+     "In the text editor: File, Save. A text with no file yet gets the Save as dialog, and file "
+     "is typed there. Says \"saved\" and the status line, or why not.",
+     "{\"type\":\"object\",\"properties\":{\"file\":{\"type\":\"string\"}}}"},
+    {"user_add",
+     "In the Users tool (opened from the start menu; SYSTEM only): name and pages typed into "
+     "its fields, then Create. Says the tool's note line (SINTRAN's answer).",
+     "{\"type\":\"object\",\"properties\":{\"name\":{\"type\":\"string\"},\"pages\":{\"type\":"
+     "\"string\"}},\"required\":[\"name\"]}"},
+    {"user_remove",
+     "In the Users tool: name typed, then Delete; the tool asks in a question box. answer "
+     "\"delete\" or \"cancel\" presses that button; without answer it says \"asking: \" and the "
+     "question, and the box stays for a later call with answer.",
+     "{\"type\":\"object\",\"properties\":{\"name\":{\"type\":\"string\"},\"answer\":{\"type\":"
+     "\"string\",\"enum\":[\"delete\",\"cancel\"]}}}"},
+    {"user_set",
+     "In the Users tool: name and pages typed, then Give space (SINTRAN's GIVE-USER-SPACE). Says "
+     "the note line.",
+     "{\"type\":\"object\",\"properties\":{\"name\":{\"type\":\"string\"},\"pages\":{\"type\":"
+     "\"string\"}},\"required\":[\"name\",\"pages\"]}"},
+    {"keys_set",
+     "In the Keyboard keys tool (opened from the start menu when not shown): the key's row "
+     "(key, as the list names it: Alt+B, F9, Shift+F1 ...) and what it sends (sends: Default, "
+     "None, or a TDV key's code such as G53) chosen in the two lists, then Set key. Says the "
+     "key's row afterwards and the note line.",
+     "{\"type\":\"object\",\"properties\":{\"key\":{\"type\":\"string\"},\"sends\":{\"type\":"
+     "\"string\"}},\"required\":[\"key\",\"sends\"]}"},
+    {"clipboard_get", "The text on the desktop's clipboard (what a paste would give).",
+     "{\"type\":\"object\",\"properties\":{}}"},
+    {"clipboard_paste",
+     "Paste into a window (id or title) as the keyboard does: Ctrl+Shift+V in a terminal, "
+     "Ctrl+V in a program's window. text, when given, is put on the clipboard first, as a copy "
+     "in another program does.",
+     "{\"type\":\"object\",\"properties\":{\"window\":{\"type\":\"string\"},\"text\":{\"type\":"
+     "\"string\"}},\"required\":[\"window\"]}"},
     {"quit", "End sintranx at once.", "{\"type\":\"object\",\"properties\":{}}"},
 };
 
@@ -1301,6 +1363,25 @@ static cJSON *call_tool(SxMcp *m, const cJSON *params)
              strcmp(n, "menu_show") == 0)
     {
         res = tool_window(m, n, args);
+    }
+    else if (sx_mcp_is_step_tool(n))
+    {
+        SDL_LockMutex(m->lock);
+        const SxMcpHost host = m->host;
+        SDL_UnlockMutex(m->lock);
+        static char text[65536]; /* tool calls run one at a time (call_lock) */
+        const int rc = sx_mcp_steps(&host, n, args, text, sizeof text);
+        /* Passwords are not kept in the request after use (as tool_session does). */
+        static const char *const SECRET[3] = {"old", "new", "again"};
+        for (size_t i = 0; strcmp(n, "password_change") == 0 && i < 3u; i++)
+        {
+            const cJSON *s = cJSON_GetObjectItemCaseSensitive(args, SECRET[i]);
+            if (cJSON_IsString(s))
+            {
+                wipe_text(s->valuestring, strlen(s->valuestring));
+            }
+        }
+        res = text_result(text, rc != 0);
     }
     else if (strcmp(n, "mon_log") == 0)
     {

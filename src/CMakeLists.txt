@@ -231,7 +231,7 @@ add_library(sxvm STATIC vm/vm_file.c vm/vm_manager.c)
 target_include_directories(sxvm PUBLIC vm)
 target_link_libraries(sxvm PRIVATE cjson_objects house_warnings)
 
-add_library(sxmcp STATIC mcp/mcp.c)
+add_library(sxmcp STATIC mcp/mcp.c mcp/mcp_steps.c)
 target_include_directories(sxmcp PUBLIC mcp)
 target_link_libraries(sxmcp PUBLIC sxconsole sxsystem sxrun PRIVATE sxhelp cjson_objects house_warnings)
 

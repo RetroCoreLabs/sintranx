@@ -37,22 +37,22 @@ nothing).
 | 7 | Several consoles | `multiple-consoles.png` | `terminal_open` twice; `run`; `screenshot` | done |
 | 8 | Task manager | `task-manager.png` | `menu_open "Task manager"`; `screenshot window=` | done |
 | 9 | File browser: look | `file-browser.png` | `menu_open "File browser"`; `screenshot` | done |
-| 9b | File browser: change user, open a text file, start a program | - | MCP tool needed: `files_select`, `files_open` | needs a tool |
+| 9b | File browser: change user, open a text file, start a program | - | `files_select`, `files_open` | tool exists; tour step to add |
 | 10 | Text editor: open | `text-editor.png` | `menu_open "Text editor"`; `screenshot` | done |
-| 10b | Text editor: open a file, type, save | - | MCP tool needed: `editor_open`, `window_key`/`window_text`, `editor_save` | needs a tool |
+| 10b | Text editor: open a file, type, save | - | `editor_open`, `window_type`, `editor_save` | tools exist; tour step to add |
 | 11 | Demos with buttons, fields and drawing | `window-demo.png`, `drawing-demo.png` | `menu_open`; `screenshot window=` | done |
-| 11b | Pressing a demo's button | - | MCP tool needed: `window_click` | needs a tool |
+| 11b | Pressing a demo's button | - | `window_click` | tool exists; tour step to add |
 | 12 | Keyboard: ALT keys, key list | `keyboard-keys.png`, `key-list.png` | `menu_open`; `screenshot` | done |
-| 13 | Copy and paste | - | MCP tool needed: `window_drag` (mark text), `clipboard_get`, `clipboard_paste` | needs a tool |
+| 13 | Copy and paste | - | `window_drag` (mark text), `clipboard_get`, `clipboard_paste` | tools exist; tour step to add |
 | 14 | Lock and log in again | `lock-page.png` | `lock`; `screenshot`; `login` | done |
 | 15 | Log out | - | `logout` works; a picture of the question needs a program left running: tour step to add | needs a step |
-| 16 | Change password | `change-password.png` | `menu_open "Change password"`; `screenshot` | picture done; MCP tool needed: `password_change` (fill and send the form, or cancel it) |
-| 17 | User management (SYSTEM) | `users-tool.png` | `menu_open Users`; `screenshot` | picture done; MCP tool needed: `user_add`, `user_remove`, `user_set` |
+| 16 | Change password | `change-password.png` | `menu_open "Change password"`; `screenshot` | picture done; `password_change` exists; tour step to add |
+| 17 | User management (SYSTEM) | `users-tool.png` | `menu_open Users`; `screenshot` | picture done; `user_add`, `user_remove`, `user_set` exist; tour step to add |
 | 18 | Services (SYSTEM) | `services-tool.png` | `menu_open Services`; `screenshot` | done (`service_*` tools exist) |
 | 19 | ssh log-in | - | `service_start SSH`; a picture of an ssh client is not a sintranx window | text only, links `src/docs/ssh-server.md` |
 | 20 | Shutdown | - | MCP `shutdown` exists; a picture of its question needs a program left running | needs a step |
 | 21 | Scripting sintranx over MCP | - | text: the tool list, `src/tools/sintranx_mcp.py` | done (text) |
-| 22 | Start menu open | - | MCP tool needed: `menu_show` (open the start menu so it is drawn) | needs a tool |
+| 22 | Start menu open | - | `menu_show` (open the start menu so it is drawn) | tool exists; tour step to add |
 | 23 | Tektronix graphics, the TDV 2200 drawn keyboard | - | - | planned (`plan-tektronix.md`) |
 | 24 | Virtual machines | - | - | planned (`plan-virtual-machines.md`) |
 
@@ -65,18 +65,10 @@ nothing).
 
 ## 3. MCP tools needed (owner rule: MCP controls everything)
 
-Each also has a BUGS entry (S-number in `src/docs/BUGS.md`, "MCP tool needed").
-
-- `window_click` - press a button or a field of any window (by window title and element name,
-  not by pixel), so demos, the Users tool and the Services tool can be driven as a person does.
-- `window_key` / `window_text` - type into the window in front (editor, dialogs, password page).
-- `password_change` - send or cancel the change-password page.
-- `files_select`, `files_open` - the file browser: choose a user, a file; open or start it.
-- `editor_open`, `editor_save` - the text editor on a named file.
-- `user_add`, `user_remove`, `user_set` - what the Users tool does.
-- `keys_set` - what the Keyboard keys tool does (ALT key to TDV key).
-- `clipboard_get`, `clipboard_paste`, `window_drag` - copy and paste.
-- `menu_show` - the start menu open, so it can be pictured.
+Every tool this list named exists now (BUGS S42): `window_click`, `window_type`, `window_drag`,
+`menu_show`, and the tools made of a person's steps (`src/mcp/mcp_steps.c`): `password_change`,
+`files_select`, `files_open`, `editor_open`, `editor_save`, `user_add`, `user_remove`, `user_set`,
+`keys_set`, `clipboard_get`, `clipboard_paste`. What is left is the tour's own steps (section 1).
 
 ## 4. Pictures of the architecture
 

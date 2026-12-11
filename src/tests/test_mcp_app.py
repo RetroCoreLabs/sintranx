@@ -1537,9 +1537,104 @@ def parts_in_task_list():
     return len(bad)
 
 
+STEP_TOOLS = ("password_change", "files_select", "files_open", "editor_open", "editor_save",
+              "user_add", "user_remove", "user_set", "keys_set", "clipboard_get", "clipboard_paste")
+
+
+def step_tools():
+    """PLAN O2, BUGS S42: the tools made of a person's steps (src/mcp/mcp_steps.c). Each one
+    clicks and types on the live window; what it did is checked on the window, the root's files
+    or a log-in afterwards."""
+    bad = []
+
+    def check(ok, what):
+        if not ok:
+            bad.append(what)
+
+    def call(tool, **a):
+        try:
+            return sx.call(tool, **a)
+        except SintranxError as e:
+            return "ERROR " + str(e)
+
+    root = make_root()
+    hello = os.path.join(root, "SYSTEM", "HELLO.SYMB")
+    with open(hello, "w", encoding="ascii") as f:
+        f.write("hello\n")
+    with open(os.path.join(root, "SYSTEM", "OTHER.SYMB"), "w", encoding="ascii") as f:
+        f.write("other\n")
+    proc, sx = start(root, "--user", "SYSTEM")
+    try:
+        missing = [t for t in STEP_TOOLS if t not in sx.tools()]
+        check(not missing, f"tools missing: {missing}")
+        # Users: Create, Delete (asked; Cancel keeps, Delete deletes), Give space.
+        out = call("user_add", name="PETER")
+        check(out == "User PETER created.", "user_add: " + out)
+        check(any(l.startswith("    PETER ") for l in sx.read_window("Users").split("\n")),
+              "user_add: no PETER row:\n" + sx.read_window("Users"))
+        out = call("user_remove", name="PETER")
+        check(out.startswith("asking: Delete user PETER?"), "user_remove asks: " + out)
+        out = call("user_remove", name="PETER", answer="cancel")
+        check(out == "User PETER: not deleted.", "user_remove cancel: " + out)
+        out = call("user_remove", name="PETER", answer="delete")
+        check(out == "User PETER deleted.", "user_remove delete: " + out)
+        check(not any(l.startswith("    PETER ") for l in sx.read_window("Users").split("\n")),
+              "user_remove: PETER still listed")
+        # This root's user list has no page counts, so SINTRAN's command says so by name.
+        out = call("user_set", name="GUEST", pages="10")
+        check("GIVE-USER-SPACE GUEST,10" in out, "user_set: " + out)
+        # The file browser: a click chooses, a double click opens the text in the editor.
+        out = call("files_select", user="SYSTEM", file="HELLO:SYMB")
+        check("(SYSTEM)HELLO:SYMB" in out and "Bytes: 6" in out, "files_select: " + out)
+        out = call("files_open", user="SYSTEM", file="HELLO:SYMB")
+        check(out == "opened: Text editor - (SYSTEM)HELLO:SYMB", "files_open: " + out)
+        # The clipboard and the editor: paste, save, the file on disk.
+        out = call("clipboard_paste", window="Text editor - (SYSTEM)HELLO:SYMB", text="XYZ")
+        check(out == "pasted with CTRL+V", "clipboard_paste: " + out)
+        check(call("clipboard_get") == "XYZ", "clipboard_get: " + call("clipboard_get"))
+        out = call("editor_save")
+        check(out.startswith("saved: (SYSTEM)HELLO:SYMB"), "editor_save: " + out)
+        with open(hello, encoding="ascii") as f:
+            on_disk = f.read()
+        check(on_disk == "XYZhello\n", f"editor_save wrote {on_disk!r}")
+        out = call("editor_open", file="(SYSTEM)NONE:SYMB")
+        check(out == "ERROR not opened: (SYSTEM)NONE:SYMB: NO SUCH FILE NAME", "editor_open: " + out)
+        out = call("editor_open", file="(SYSTEM)OTHER:SYMB")
+        check(out.startswith("opened: (SYSTEM)OTHER:SYMB"), "editor_open: " + out)
+        # A paste into a terminal types the text.
+        out = call("clipboard_paste", window="TERM 1", text="who-is-on\r")
+        check(out == "pasted with CTRL+SHIFT+V", "clipboard_paste terminal: " + out)
+        try:
+            sx.waitfor(1, "===>", 10000)
+        except SintranxError:
+            bad.append("clipboard_paste terminal: no WHO-IS-ON answer:\n" + sx.screen(1))
+        # Keyboard keys: Shift+F11 sends HJELP (G53).
+        out = call("keys_set", key="Shift+F11", sends="G53")
+        check(out.startswith("Shift+F11") and "G53" in out.split("\n")[0], "keys_set: " + out)
+        # The password: a wrong old one is refused on the page; then changed, and the log-in
+        # takes only the new one.
+        out = call("password_change", old="WRONG", new="NEW1")
+        check(out == "ERROR refused: Not changed: the old password is wrong.", "wrong old: " + out)
+        check(call("password_change", cancel=True) == "cancelled", "password_change cancel")
+        out = call("password_change", old="", new="NEW1")
+        check(out == "changed", "password_change: " + out)
+        sx.lock()
+        check(refused(sx.login, "SYSTEM", "") == "Wrong user or password.", "old password taken")
+        check(refused(sx.login, "SYSTEM", "NEW1") is None, "new password refused")
+        sx.quit()
+        check(ends(proc) == 0, f"exit code {proc.returncode}")
+    finally:
+        proc.kill()
+        proc.wait()
+    for what in bad:
+        print("step_tools: " + what)
+    return len(bad)
+
+
 def ui_tests():
     """The desktop's own tests (ctest entry ui_app), apart from mcp_app's time limit."""
     failures = roots_removed_when_killed()
+    failures += step_tools()
     failures += parts_in_task_list()
     failures += question_boxes()
     failures += control_panel()
@@ -1701,6 +1796,9 @@ if __name__ == "__main__":
     # "parts": only parts_in_task_list.
     if len(sys.argv) > 3 and sys.argv[3] == "parts":
         sys.exit(parts_in_task_list())
+    # "steps": only step_tools.
+    if len(sys.argv) > 3 and sys.argv[3] == "steps":
+        sys.exit(step_tools())
     # "panel": only control_panel.
     if len(sys.argv) > 3 and sys.argv[3] == "panel":
         sys.exit(control_panel())

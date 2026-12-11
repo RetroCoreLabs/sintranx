@@ -631,7 +631,7 @@ pass. What still differs, each a separate cause:
    file gets its number at its create, the lowest free one of the user; a delete renumbers nothing
    (ndmonlib test_command_files: the whole lane-2 numbering run, and seventh's files).
 
-## S42 - MCP cannot reach every screen of the desktop (open, 2026-12-04)
+## S42 - MCP cannot reach every screen of the desktop - FIXED 2026-12-11
 
 Owner rule 2026-12-04: MCP controls everything in sintranx; every thing the desktop does is also
 an MCP tool on the same live state. The user guide's tour (`src/tools/docs_tour.py`,
@@ -651,6 +651,11 @@ an MCP tool on the same live state. The user guide's tour (`src/tools/docs_tour.
 The tools that exist since this entry: `screenshot`, `menu_open`, `window_list`, `windows`,
 `window_click`, `window_type`, `window_read`, `window_scroll`, `window_drag` and `menu_show`
 (sintranx 4dffd09).
+
+**Fixed** 2026-12-11: the rest - `password_change`, `files_select`, `files_open`, `editor_open`,
+`editor_save`, `user_add`, `user_remove`, `user_set`, `keys_set`, `clipboard_get`,
+`clipboard_paste` - in `src/mcp/mcp_steps.c`: each clicks and types on the live window at the places
+window_read gives (test ui_app step_tools).
 
 ## S43 - The terminal scratch file is not open as file 100B in a program - FIXED 2026-12-04
 
@@ -1419,3 +1424,13 @@ Fixed 2026-12-11 (sintranx, nd100x 3d30037):
   `shell_privileged_bpun`, `shell_privileged_bpun_console`, `shell_illegal_bpun_console` failed first (they
   looked in the user's folder) and now check the new place; the tests' `remove_tree` also removes the dump
   folder, which they left in /tmp before.
+
+## S78 - The text editor cannot open the file it has open: FILE ALREADY OPEN (open, 2026-12-11)
+
+Seen 2026-12-11 with the MCP tool `editor_open` (PLAN O2): a text file opened in the editor by a double
+click in the file browser, then File, Open of the same file in that editor, says "Not opened:
+(SYSTEM)HELLO:SYMB: FILE ALREADY OPEN". The editor opens the new file before it closes the one it has
+(`src/apps/editor.c` open_file: `sx_native_text_open`, then `change_file` closes the old one), so the
+second open of the same file is refused by the file layer. Not decided: whether File, Open of the open file
+should read it again from the disc (as most editors do) or say that it is open already. Settled by: that
+choice, then a test that opens the same file twice.

@@ -3361,6 +3361,27 @@ static int window_act_from_mcp(SxWm *wm, int *next_number, const UiRequest *r)
     {
         return windows_from_mcp(wm, r);
     }
+    if (SDL_strcmp(act, "clipboard") == 0)
+    {
+        /* clipboard_get (place[0] 0): the text on the clipboard, what a paste would give;
+         * clipboard_paste with a text (place[0] 1): that text put on the clipboard first, as a
+         * copy in another program does. */
+        if (r->place[0] == 1)
+        {
+            if (!SDL_SetClipboardText((r->answer != NULL) ? r->answer : ""))
+            {
+                (void)snprintf(r->out, r->outn, "the clipboard took no text: %s", SDL_GetError());
+                return -1;
+            }
+            sx_win_clipboard_has(s_win, SDL_HasClipboardText());
+            (void)snprintf(r->out, r->outn, "on the clipboard");
+            return 0;
+        }
+        char *text = SDL_HasClipboardText() ? SDL_GetClipboardText() : NULL;
+        (void)snprintf(r->out, r->outn, "%s", (text != NULL) ? text : "");
+        SDL_free(text);
+        return 0;
+    }
     const bool page = page_is_shown();
     if (SDL_strcmp(act, "drag") == 0 || SDL_strcmp(act, "menu") == 0)
     {

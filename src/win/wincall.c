@@ -3723,9 +3723,17 @@ size_t sx_win_read(SxWinService *w, uint32_t window, char *out, size_t n)
             SxRect place;
             SxRect shown;
             place_of(w, o, &place, &shown);
-            read_put(out, n, &at, "%s %d,%d,%d,%d%s%s \"", read_kind_name(o->kind), place.x,
+            read_put(out, n, &at, "%s %d,%d,%d,%d%s%s", read_kind_name(o->kind), place.x,
                      place.y, place.w, place.h, is_disabled(w, o) ? " disabled" : "",
                      ((win->keyboard & SLOT_MASK) == i) ? " keyboard" : "");
+            if (o->kind == OBJ_LIST && o->rows != NULL)
+            {
+                /* Which rows a click reaches: the first row shown and a row's height (rows
+                 * start at the list's top). */
+                read_put(out, n, &at, " top %zu row_h %d", o->rows->top,
+                         sx_ui_row_h(sx_ui_default_theme()));
+            }
+            read_put(out, n, &at, " \"");
         }
         read_latin1(out, n, &at, o->text, o->text_len);
         read_put(out, n, &at, "\"\n");
