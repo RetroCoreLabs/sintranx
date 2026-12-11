@@ -1425,7 +1425,7 @@ Fixed 2026-12-11 (sintranx, nd100x 3d30037):
   looked in the user's folder) and now check the new place; the tests' `remove_tree` also removes the dump
   folder, which they left in /tmp before.
 
-## S76 - ESCAPE stops FM-SIN-EN-C01 and WP-CMD-N05 in sintranx; on lane 2 it does not
+## S79 - ESCAPE stops FM-SIN-EN-C01 and WP-CMD-N05 in sintranx; on lane 2 it does not
 
 Measured 2026-12-11 (PLAN H20; lane 2 = `lane2-commands.sh`, each program put on user LANE2 of a private
 pack copy, ESCAPE typed after 20 s, nd100x `ND100X_GUEST_MON_TRACE` on). Both programs loop on 34B, 33B,

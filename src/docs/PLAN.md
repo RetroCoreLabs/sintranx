@@ -769,7 +769,7 @@ Needs: A1. Rows that need terminals, XMSG or RT name it.
   13B/15B/46B/304B (WP-CMD-N05 7964 rounds); the same calls and answers as sintranx's monitor-call log (which
   does not list 33B and 34B). The break address only says where the loop was caught: lane 2 broke
   TRUE-TRMH-OE-A00 at 721B this time, 406B before. One difference stays: ESCAPE does not stop FM-SIN-EN-C01 or
-  WP-CMD-N05 on lane 2, sintranx breaks them (BUGS S76). (3) NUL: lane 2, SIMPLE-MAIN gave MON 2B with A 0
+  WP-CMD-N05 on lane 2, sintranx breaks them (BUGS S79). (3) NUL: lane 2, SIMPLE-MAIN gave MON 2B with A 0
   before each of the 20 letters of `NO SUCH SEGMENT NAME` (skip return each) and the console card got the 20
   letters and no byte 0 (ND100X_INPUT_TRACE). sintranx now drops a NUL a program writes (run.c io_write_char;
   test run/nd100_nul_not_written failed first: 1 NUL). (2) ND-500 ESCAPE measured, not built: a PLANC-500
@@ -779,7 +779,7 @@ Needs: A1. Rows that need terminals, XMSG or RT name it.
   `  1      4106B`) the address is right-aligned in 10 characters; the segment field was only ever seen as
   `  1`. Not built: nd500x's run result says ABORTED for ESCAPE while running, ESCAPE in an input wait and a
   stop alike, and gives no P - sintranx cannot tell which text to print (needs nd500x: the kind of end and
-  P in Nd500RunResult). Left: (2), BUGS S76; FILE-EXTRACT not compared.
+  P in Nd500RunResult). Left: (2), BUGS S79; FILE-EXTRACT not compared.
 - [X] **H7** 323B SegmentOverlay, what still stops (a subsystem's first 323B with another segment; the same
   segment over other areas with a page in both); ndmonlib M45 (only SegmentNo 0 from an ND-100 program).
   The four programs that part from lane 2 after it are B4. Repo: ndmonlib. Needs: N1. Lane: MON.
