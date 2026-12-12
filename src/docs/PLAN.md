@@ -282,9 +282,13 @@ Needs: A1. Others build on it: D, E, H (device-0 reads), O (terminal emulation).
   run on the same root just after S3-CONFIG and S3-CONFIGURATION ended at once with MON 0 and printed
   nothing; on a fresh root it draws its screen. A piped shell session cannot reach it (ESCAPE does not get
   through a pipe); it needs a telnet-driven run. Not yet checked on lane 2.
-- [ ] **C9** Per terminal, the terminal words SINTRAN keeps (type, the display bits, lower-case bits) kept in
+- [_] **C9** Per terminal, the terminal words SINTRAN keeps (type, the display bits, lower-case bits) kept in
   ndmonlib's terminal record so C3 and O-phase terminal types can use them. Repo: ndmonlib.
   Needs: C3. Lane: TERM. from: BUGS S65 ("ndmonlib does not keep that word").
+  Done (ndmonlib 4c67588): the logical-device database, one record per terminal with the type (CTTYP) and
+  the 52B mode, start values from DEVICES.JSON in the SINTRAN root; a log-in clears only mode bit 4B (lane 2
+  TML). Left (ndmonlib BUGS M125): sintranx to ship DEVICES.JSON with terminal_type 93; DFLAG, BRECH and the
+  other driver words into the record; carve 52B/306B; GTPB; CHANGE-DATA.
 
 ## Phase D - Sessions per terminal, batch and ESCAPE
 
@@ -1587,7 +1591,7 @@ flowchart TD
         tC6["[ ] C6 ndmonlib M35, M36, M96, M92, M88, M6"]:::open
         tC7["[_] C7 ndmonlib M87, the part left 227B"]:::started
         tC8["[_] C8 ndmonlib M66 336B on the ND-100 carries"]:::started
-        tC9["[ ] C9 Per terminal, the terminal words"]:::open
+        tC9["[_] C9 Per terminal, the terminal words"]:::started
     end
     tA1 --> tC1
     tC1 --> tC2
