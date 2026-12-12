@@ -723,6 +723,9 @@ Needs: F2, F6.
   xmsg-link-drop-idle-lane2-2026-12-12.md says a message during a cut is not measured) - left open.
   Left: CT16 fails in the test: inside the connection sintranx prints `programs on a TAD are not built`
   instead of `TERMINAL ACCESS DENIED:` (BUGS S84; src/tad); CT16 from a batch job and CT18 not measured.
+  Round 9 (2026-12-12): CT16's text is in COS-CONN-TO-E02:PROG's own data, so it comes from the program
+  running on the TAD; programs on a TAD are not built (the four parts needed are in BUGS S84). The test
+  still fails on CT16.
 - [ ] **G10** TADADM's FD poll: 57.00-57.07 s here, 57.10-57.20 s on lane 2 (S63); the poll FD to a partner on
   this system is not built (which TADs the walk takes, 110006B, not read; ndmonlib M79). Repo: ndmonlib,
   sintranx. Needs: F2. Lane: XMSG. from: BUGS S63; PLAN 2026-12-09 phase 2.
@@ -741,6 +744,11 @@ Needs: F2, F6.
   set-temporary (RF8-RF10, RF12); FileEntryDisconnect and DeviceFunction refused; no TAD idle timeout;
   no FLOPPY-USER fallback; no XFTRA/XFTRAD/COSPO server. Repo: RetroIO (request). Needs: -. Lane: -.
   from: cosmos-coverage.md item 8.
+- [ ] **G14** Programs run on a TAD (inside a CONNECT-TO connection): the runner runs a program in the TAD's
+  own session with the link's console and the TAD's number, on a thread of its own per TAD; ndmonlib's TAD
+  console gets the input waits; ESCAPE from the other system reaches the program. Closes BUGS S84 (CT16:
+  COS-CONN-TO-E02's own `TERMINAL ACCESS DENIED:` text). Repo: sintranx (src/tad, src/run), ndmonlib
+  (src/tadadm). Needs: -. Lane: SX. from: BUGS S84 round 9; G9.
 
 ## Phase H - Monitor calls that stop real programs
 
@@ -898,6 +906,8 @@ Needs: A1. Rows that need terminals, XMSG or RT name it.
   <segment><return address right-aligned in 10>B ***`, CR LF (test run/nd500_user_break_input: KEY.DOM,
   ESCAPE at its `?`, the exact text with `  1        61B`; passes). Left: a segment other than 1 never seen;
   BUGS S79; FILE-EXTRACT not compared.
+  Round 9 (2026-12-12): S79 not built. The fact still missing (what SINTRAN does with an ESCAPE typed while
+  323B has escape disabled) and the two lane-2 runs that give it are written in BUGS S79.
 - [X] **H7** 323B SegmentOverlay, what still stops (a subsystem's first 323B with another segment; the same
   segment over other areas with a page in both); ndmonlib M45 (only SegmentNo 0 from an ND-100 program).
   The four programs that part from lane 2 after it are B4. Repo: ndmonlib. Needs: N1. Lane: MON.
@@ -1898,6 +1908,7 @@ flowchart TD
         tG10["[ ] G10 TADADMs FD poll 57.00-57.07 s here"]:::open
         tG11["[_] G11 XMSG to another system, measured"]:::started
         tG12["[ ] G12 For RetroIO sent to its session, not"]:::open
+        tG14["[ ] G14 Programs run on a TAD inside a"]:::open
     end
     tG1 --> tG2
     tG1 --> tG3
@@ -1907,6 +1918,7 @@ flowchart TD
     tC1 --> tG7
     tG5 --> tG13
     tG3 --> tG9
+    tG9 --> tG14
     tF2 --> tG10
     classDef done fill:#d4edda,stroke:#1e7e34,color:#0b3d17
     classDef started fill:#fff3cd,stroke:#b8860b,color:#5c4400

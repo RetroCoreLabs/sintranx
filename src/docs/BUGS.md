@@ -1488,6 +1488,18 @@ program's monitor calls is not read (the routine ESCAPE is not in the NPL source
 that moment is not known; a host 323B takes no time, so copying only the bit would still break the loop as
 today. Needs: ndmonlib (323B and the escape state) and that reading. Left open.
 
+Round 9 (2026-12-12): ndmonlib now sets and clears the bit around its 323B (M121, in the pin 63e52f7). What
+sintranx does with it for a loop of 323B calls was not run: no test of such a loop exists here. What is still
+missing is one fact: what SINTRAN does with an ESCAPE typed while 5IESC is set. Either (a) it is an ordinary
+byte 33B in the input buffer and never breaks (the 71B text), or (b) it is kept and taken when the bit is
+cleared. The ESB run cannot tell them apart: ESB never reads its terminal, and one ESCAPE was typed. The
+lane-2 runs that settle it: (1) a probe that loops on 323B as ESB for 10 s with ESCAPE typed at 5 s, then
+gives MON 1B once and prints the byte it got in octal - 33B printed is (a), USER BREAK at the end of the loop
+is (b); (2) ESB with 20 ESCAPEs 1 s apart, counting the breaks, which shows how much of the loop SINTRAN
+spends with the bit set. With (a) and no breaks in (2), sintranx is right only if an ESCAPE between two 323B
+calls of such a loop is also kept as a byte, and that is the rule to read in the ESCAPE carve. Not changed
+in round 9.
+
 ## S78 - The text editor cannot open the file it has open: FILE ALREADY OPEN - FIXED 2026-12-11
 
 Seen 2026-12-11 with the MCP tool `editor_open` (PLAN O2): a text file opened in the editor by a double
@@ -1559,3 +1571,18 @@ disconnect before new connection.`, then `R@`. sintranx prints `COS-CONN-TO-E02 
 a TAD are not built in sintranx` (src/tad/tad.c, MON_COMMAND_NO_SUCH). Test
 tests/test_connect_to_commands_app.py checks the lane-2 text and fails on it (runs where src/local.mk names
 SX_COS_CONN_TO_PROG). Needs: running a program on a TAD.
+
+Round 9 (2026-12-12): the text is the program's own, not SINTRAN's. `TERMINAL ACCESS DENIED:` and `You are
+already remotely connected. Please return to` are in the data of COS-CONN-TO-E02:PROG (the file the test
+uses, 7-bit text at byte 8079, next to `FATAL SYSTEM MALFUNCTION:`). So tad.c cannot print it: that would be
+a text chosen by the program's name. The fix is the real program running on the TAD and finding itself
+there; which monitor call it uses to see that is not known (not traced). What running a program on a TAD
+needs, read in the code: (1) the TAD's session is the MonSession tad.c makes at MON_TAD_EV_ENTER (host_fn),
+and its console is the link's own ConsoleIO (ndmonlib src/tadadm/mon_tad_driver.c, `session->console =
+&l->console`); the runner runs programs only in an SxSession, which holds a MonSession and a ConsoleIO of
+its own over an SxConsole (src/run/run.c struct SxSession) - the runner needs a way to run a program in the
+TAD's session with the link's console and the TAD's number; (2) a program runs on its own thread, while
+every TAD's line is done on tad.c's one host thread - one program thread per TAD; (3) the link's ConsoleIO
+gives write_char, read_char and char_available only, no wait_for_input, so a program that reads its
+terminal has nothing to wait on - ndmonlib's TAD console needs the waits (ndmonlib); (4) ESCAPE from the
+other system to a running program. Not built in round 9.
