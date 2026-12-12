@@ -1295,11 +1295,14 @@ Needs: -.
   by ndmonlib e9571ec, ccb4122; B10 part 2 checked closed; the rest of H18 fixed or the same on both lanes.)
   Repo: nd100x, ndmonlib. Needs: -. Lane: EMU. from: nd-lang BUGS H18.
 - [_] **P5** nd500x's instruction test file and RetroCore's generator have drifted (one source, regenerable); waits
-  for the owner's decision. The radix part is in nd500x 40bb85d; left of it: one NDIX init file (nd-lang TODO.md A7).
+  for the owner's decision (still so on 2026-12-12; not done). The radix part is in nd500x 40bb85d; left of it: one NDIX init file (nd-lang TODO.md A7).
   Repo: nd500x. Needs: -. Lane: EMU. from: nd-lang TODO.md A7, E5.
 - [X] **P6** nd500x inside nd100x is built without its MON libraries (ND500X_WITH_NDMON=OFF); one library call
   in nd100x and nd500x that sets up the machine exactly as `--shell` does. Check what is still open of
   both. Repo: nd100x, nd500x. Needs: -. Lane: EMU. from: PLAN 2026-12-09 "Waiting on the nd-lang session".
+  2026-12-12 round 4: the first report's trigger once more (nd100x 6e7846b Release, planc-run --on 100
+  --debug, DA3, ORACLE_SHELL=0, input trace on): the linker took every command, not reproduced. What was
+  tried is now in nd100x BUGS D5 (nd100x fa20d13). Left open, described.
   Done: both parts were already done (sintranx c4b700f).
 - [ ] **P7** The .snx runtime for wasm32 with the call door as one routine; the stand-in host of nd-lang's gate
   serves only 0B and 2B (W1); the open .snx format points C1-C16 go to the owner. S19 (a native .SNX file
@@ -1330,6 +1333,14 @@ Needs: the phases named per todo.
 
 - [ ] **Q1** (low priority) The real ND-500 monitor (ND-500:PROG / `ND name`): the ND-100 side of the link
   (MON 60B N500M) and the monitor's own calls, from the carve. sintranx runs as many virtual ND-5000 CPUs as
+  2026-12-12 (measured, lane 2, lane2-probes.sh with MON log): it is NOT a wait. After the 8 warnings the
+  compiler calls 120B WriteToFile again and again on file 42B, 512 bytes a block (2,070 calls in the first
+  3,000 monitor calls, blocks past 4000B), and the pack copy keeps being written. The listing taken off after
+  the run's 600 s is 5,648,384 bytes: line 10's object listing without end, two lines repeated with the
+  address going down each time: `(ADI,4) DATA (#DCLC)+2264B` and `(FMO,4 #DCLC-2264B)`. ESCAPE just lands
+  in 120B because that is where the loop spends its time. nd500x ends the compiler after the same 8
+  warnings. Next: find where the two lanes part (a trap the compiler's handler gets on one lane and SINTRAN
+  gets on the other is the first thing to check, as in P11 - GUESS, NOT VALIDATED).
   it needs, one per :DOM: no swapper, no microcode load, no CPU-attach hardware; only the user-visible
   commands and calls. Repo: ndmonlib, sintranx. Needs: H3. Lane: -. from: PLAN 2026-12-09 "The real ND-500
   monitor"; memory "ND-500 monitor LOW pri"; owner's list 2026-12-10.
@@ -1358,6 +1369,23 @@ Needs: the phases named per todo.
 
 ## Parallel lanes
 
+- [_] **P11** LED-NEW:DOM (the ND-500 screen editor) traps without end in sintranx and nd500x (44B at
+  1 377143B, then 43B at 1 400404B) in a root with only LED-NEW:DOM and DDBTABLES-G06:VTM. Repo: nd500x,
+  nd100x pin, sintranx pin. Needs: -. Lane: EMU. from: the sintranx desktop agent, 2026-12-12.
+  Done 2026-12-12 (part): the cause is a missing file plus an nd500x CPU fault. With terminal type 6 LED opens
+  DDBTABLES-E:VTM, then DDBTABLES-D:VTM (SINTRAN takes DDBTABLES-E11 by abbreviation; nd500x does too),
+  prints `'DDBTABLES-D/E :VTM' FILE DOES NOT EXIST` and writes through a pointer that is 0. With the
+  table there it reaches its screen on both lanes. The endless traps were nd500x: a protect violation inside
+  the program's stack-underflow handler went to its PV handler again, though OTE is cleared there
+  (ND-05.009.4 ch. 6, "forcing propagation to the mother domain"). Fixed in nd500x 56ef113 (test
+  local_trap_gate failed first; fault_loop JUMPS changed to the manual's rule), nd100x pin fa20d13.
+  RetroCore already refused this (CpuND500.Trap.cs, !pcb.InsideTrapHandler): no change there. Now LED
+  ends with one protection violation. Lane 2 (LED-CONV:DOM, the same file, tables taken off the pack):
+  same text, then SINTRAN ends it at the FIRST PV, 1 15052B, logical 0 24B, where nd500x still gives that
+  PV to LED's handler. Measured why (ND500X_THADBG on lane 2): THA there is 0806011CH, the DOM header's, with
+  an empty slot 36, while LED set THA itself with `THA:=` before (nd500x trace); so on lane 2 LED's own
+  THA is gone by the time of the trap. Open: which is right - is THA reloaded from the domain at a monitor
+  call or swap on a real machine? Not validated; ask before changing either lane. sintranx pin not moved.
 Each lane is a group of todos that can run at the same time as the other lanes, because it owns its own
 files. One agent per lane at a time.
 
@@ -1986,6 +2014,7 @@ flowchart TD
     tJ5 --> tQ5
     tM3 --> tQ6
     tM5 --> tQ7
+        tP11["[_] P11 LED-NEW traps without end in"]:::started
     classDef started fill:#fff3cd,stroke:#b8860b,color:#5c4400
     classDef open fill:#f8f9fa,stroke:#6c757d,color:#212529
 ```
