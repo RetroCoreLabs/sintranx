@@ -504,7 +504,7 @@ def part_mode():
 # (page_show_password), not a window; Lock, Logout and Shutdown end the test's session.
 MENU_ROWS = ("New terminal", "File browser", "Text editor", "Window demo", "Drawing demo",
              "Task manager", "Services", "Users", "Virtual machines", "Keyboard keys",
-             "Key list")
+             "Key list", "Desktop settings")
 
 
 def part_desktop():
