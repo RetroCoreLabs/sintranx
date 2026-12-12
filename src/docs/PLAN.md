@@ -1495,6 +1495,14 @@ Needs: -.
   listing and file writing (08000194H-08000267H, 080039BAH-080039DFH, 0801F40CH-0801F45FH, the routine at
   080224B4H called from 08021557H). Next: a trace line for each trap (P of the trapping instruction, the
   handler P), then the instructions of that loop against ND-05.009.4.
+  2026-12-12 (round 8, nd500x d8ec053, trap trace `--trap-trace <file>`): the loop is the compiler's own code;
+  no CPU fault found on the path that makes it (details in nd-lang BUGS H18). Every protect violation goes to the
+  compiler's handler 08021A4BH, which puts the pointer into segment 1 and returns to the same P. The walk follows
+  word +20H from 0801480AH, an 18H-byte entry of the compiler's built-in name table (`ASSERTFALS`) that its name
+  lookup returned for a variable DCL31 names after a reserved word; +20H is the next entry's flag word
+  (00015241H). PV on segment 0, PUTBI, DIV4 and CHAIN checked against ND-05.009.4: as nd500x does. Not closed:
+  the instructions of the compile before that path were not all checked. Next: read the callers between the
+  lookup and the walk (08006BCFH-08006D26H), then the owner decides whether H18 closes as a real-compiler fault.
 - [_] **P5** nd500x's instruction test file and RetroCore's generator have drifted (one source, regenerable); waits
   for the owner's decision (still so on 2026-12-12; not done). The radix part is in nd500x 40bb85d; left of it: one NDIX init file (nd-lang TODO.md A7).
   Done 2026-12-12 (owner: RetroCore's generator is the one source): both Python case scripts ported to C#
