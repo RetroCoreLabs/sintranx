@@ -630,6 +630,10 @@ Needs: F2, F6.
   xmsg-link-drop-idle-lane2-2026-12-12.md): an idle lane-2 link sends no frame at all, and a 258 s TCP cut
   and return gave no frame and no console line on either system. Next: a message sent during the cut, and
   one after the line is back (script tools/image/lane2-drop.sh), before the ndmonlib entry is built.
+  Round 7 (2026-12-12): not measured yet. Two runs of lane2-drop.sh MSG=1 sent no message: the script's
+  LIST-SYSTEMS left the console at X-C: (fixed in nd-lang d8547480: RETURN to both questions), and the
+  pack has no CONNECT-TO (`NO SUCH FILE NAME`): the script must put COS-CONN-TO-E02:PROG on both packs and
+  run TADADM, as lane2-two-tadadm.sh does. Then the measurement, then the ndmonlib entry.
 - [ ] **G3** COSMOS file server and client against real SINTRAN on nd100x, HDLC then Ethernet, both
   directions. Repo: sintranx, ndmonlib. Needs: G1. Lane: XMSG. from: PLAN 2026-12-09 phase 2; memory
   "Real SINTRAN partner before RetroServer".
@@ -958,7 +962,7 @@ Needs: A1. Rows that need terminals, XMSG or RT name it.
 Goal: host folders and .IMG disc images as SINTRAN directories, and the file apps on top.
 Needs: E2 (commands go through the ported parser). In this order (owner 2026-12-09):
 
-- [ ] **I1** ENTER-DIRECTORY / RELEASE-DIRECTORY: several host folders and .IMG disc images as SINTRAN
+- [_] **I1** ENTER-DIRECTORY / RELEASE-DIRECTORY: several host folders and .IMG disc images as SINTRAN
   directories (design plan-directories.md; the ndfs library needs partial writes W1-W14). Also
   RELEASE-DIRECTORY from 70B (INSTALL-GAMES-NO) and ENTER-DIRECTORY as an initial command (S41).
   Repo: ndmonlib, sintranx, norskdata-ndfs. Needs: E2. Lane: SX. from: PLAN 2026-12-09 phase 3 item 1;
@@ -967,6 +971,15 @@ Needs: E2 (commands go through the ported parser). In this order (owner 2026-12-
   call-out to a directory table in sintranx; plan-directories.md puts the table in ndmonlib, the owner's
   direction (2026-12-11) puts the mounts in sintranx with ndmonlib going through the kernel: that interface
   in ndmonlib comes first.
+  Round 7 (2026-12-12): the interface is in ndmonlib (e51520c..8283096). `include/ndmon/mon_host_services.h`:
+  one host table (entries session, rt, slicer, fa_client, directories; the old setters stay and work).
+  `include/ndmon/mon_host_files.h`: `MonDirectoryHost` (stat, list, make_dir, remove_dir, remove, rename for
+  a path under the SINTRAN root); the host decides whether a path is a folder, an .IMG or another system
+  (owner rule 2026-12-11). mon_path.c, the path work and folder listings of mon_file_table.c and the side-file
+  removal of mon_xat.c go through it; no entry = host folders as before (tests host_services, host_files with
+  a fake host). For sintranx: fill a MonDirectoryHost from the VFS, set it with mon_host_services_set. Left
+  (ndmonlib docs/plan-host-services.md section 4): the bytes of open files (FILE*), the list of directories
+  (count, entry, find, 026B, 027B), then pins and the sintranx wiring.
 - [ ] **I2** LIST-DIRECTORIES-ENTERED, DIRECTORY-STATISTICS; then RESERVE-/UNRESERVE-DIRECTORY,
   SET-DEFAULT-DIRECTORY, CLEAR-DEFAULT-DIRECTORY, SET-MAIN-DIRECTORY, CLEAR-MAIN-DIRECTORY.
   Repo: ndmonlib. Needs: I1. Lane: CMD. from: PLAN 2026-12-09 phase 3 item 2; plan-sintran-commands.md.
@@ -1470,7 +1483,7 @@ flowchart TD
     phF["[_] F - XMSG kernel pieces: 1 done, 0 started, 10 open"]:::started
     phG["[_] G - CONNECT-TO and the COSMOS file server against real SINTRAN: 1 done, 2 started, 10 open"]:::started
     phH["[_] H - Monitor calls that stop real programs: 1 done, 3 started, 13 open"]:::started
-    phI["[ ] I - Directories, disc images and the file apps: 0 done, 0 started, 7 open"]:::open
+    phI["[_] I - Directories, disc images and the file apps: 0 done, 1 started, 6 open"]:::started
     phJ["[ ] J - The Control Panel: 0 done, 0 started, 6 open"]:::open
     phK["[ ] K - Printing over XMSG/COSMOS: 0 done, 0 started, 4 open"]:::open
     phL["[ ] L - Links further out: 0 done, 0 started, 6 open"]:::open
@@ -1808,7 +1821,7 @@ flowchart TD
         tG5["[ ] G5"]:::open
     end
     subgraph phaseI["Phase I"]
-        tI1["[ ] I1 ENTER-DIRECTORY / RELEASE-DIRECTORY"]:::open
+        tI1["[_] I1 ENTER-DIRECTORY / RELEASE-DIRECTORY"]:::started
         tI2["[ ] I2 LIST-DIRECTORIES-ENTERED"]:::open
         tI3["[X] I3 A menu bar drop-down menus inside app"]:::done
         tI4["[ ] I4 File browser a selector for DIRECTORY"]:::open
