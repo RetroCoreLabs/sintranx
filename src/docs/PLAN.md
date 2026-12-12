@@ -871,6 +871,14 @@ Needs: A1. Rows that need terminals, XMSG or RT name it.
   Left: ESCAPE in a terminal read (`... WHEN EXECUTING MONITOR CALL AT:` measured; which address p is
   against it not checked, still `aborted`); a segment other than 1 never seen; BUGS S79; FILE-EXTRACT not
   compared.
+  2026-12-12 (round 7): nd500x 7f154c4 gives the in-call case its own kind: ESCAPE while a program waits in a
+  monitor call that ndmonlib ends as a user break (MonContext.user_break: 1B, 310B, 503B, 104B) ends the run
+  as ND500_RUN_ABORTED with abort ND500_RUN_ABORT_ESCAPE_CALL (no longer ND500_RUN_MON_STOP), and p is the
+  call's return address (test run_many_escape_call: MON 1B at 08000000H, p 08000010H; failed first with
+  MON_STOP, abort NONE). Until sintranx tell_end handles it, such a run prints `aborted`, not the MON halt
+  text. Left for SX: tell_end prints ` *** N500 USER BREAK WHEN EXECUTING MONITOR CALL AT:  <segment><address
+  right-aligned in 10>B ***` for it, and test run/nd500_user_break_input goes in; the nd100x pin with nd500x
+  fc272c3 (which holds 7f154c4) is moved by the MON-calls lane.
 - [X] **H7** 323B SegmentOverlay, what still stops (a subsystem's first 323B with another segment; the same
   segment over other areas with a page in both); ndmonlib M45 (only SegmentNo 0 from an ND-100 program).
   The four programs that part from lane 2 after it are B4. Repo: ndmonlib. Needs: N1. Lane: MON.
@@ -1426,6 +1434,14 @@ Needs: -.
   stderr has 15,253 `[MMU] TRAP: No data capability` lines for segment 0, address 6. "nd500x ends the compiler after
   the 8 warnings" above was a misreading of the console. Open: is it an ND-500 CPU fault both lanes share (lane 2
   runs the nd500x CPU too) or does the real compiler loop on DCL31? Only another CPU or the compiler's code can tell.
+  2026-12-12 (round 7, nd500x 7f154c4, planc500-oracle.sh with a 40 s limit and an instruction trace): NOT
+  DECIDED. Measured: the same listing (line 10's pair, address 2264B lower each round), 3,567 `No data
+  capability` traps for segment 0 in 40 s (first addresses 16H, 6H, then 15246H again and again). Not found
+  yet: the compiler's loop itself - the trace (1.7 GB) prints no trap and no effective address in segment 0,
+  so the trapping instruction and the handler's entry could not be picked out of it; the busiest code is the
+  listing and file writing (08000194H-08000267H, 080039BAH-080039DFH, 0801F40CH-0801F45FH, the routine at
+  080224B4H called from 08021557H). Next: a trace line for each trap (P of the trapping instruction, the
+  handler P), then the instructions of that loop against ND-05.009.4.
 - [_] **P5** nd500x's instruction test file and RetroCore's generator have drifted (one source, regenerable); waits
   for the owner's decision (still so on 2026-12-12; not done). The radix part is in nd500x 40bb85d; left of it: one NDIX init file (nd-lang TODO.md A7).
   Done 2026-12-12 (owner: RetroCore's generator is the one source): both Python case scripts ported to C#
@@ -1434,6 +1450,12 @@ Needs: -.
   fresh export, 100,437 -> 100,442 (nd500x 4b4cf49, nd100x pin 6f22bd4; differences by name in the commit);
   RetroCore test TestConformanceFileMatchesExport fails when they differ; nd500x's guide "Regenerating Tests"
   rewritten. Left: retire the two Python scripts only when the owner says so; the NDIX init file (A7).
+  2026-12-12 (round 7, nd500x eb4d06d): each Python script says in its first comment that RetroCore's
+  ScriptCaseGenerators.cs is the source and the script is kept for reference. Why the negative sample changed
+  (7,517 -> 7,522, from the 713th): the sampler draws once per positive case without a trap, from a static
+  Random(42); Mul_MulOverflow_BY_V0_1000 became an IOS trap case in RetroCore 070472781 (2026-11-23), one draw
+  fewer between the last equal negative and the next; nd500x 097f181 took that case over by hand and kept the
+  old sample (docs/SYNC-BACKLOG.md). Not done: an export at 070472781 and its parent to show it alone.
   Repo: nd500x. Needs: -. Lane: EMU. from: nd-lang TODO.md A7, E5.
 - [X] **P6** nd500x inside nd100x is built without its MON libraries (ND500X_WITH_NDMON=OFF); one library call
   in nd100x and nd500x that sets up the machine exactly as `--shell` does. Check what is still open of
