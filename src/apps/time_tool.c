@@ -212,7 +212,11 @@ static bool make_window(Tool *t)
     const int m = SX_CALLS_MARGIN;
     const int rh = sx_calls_row_h();
     const int list_w = sx_calls_list_w(LIST_CHARS);
-    const int win_w = list_w + (2 * m);
+    /* SYSTEM's row of the field and both buttons may be wider than the list */
+    const int set_row_w = sx_calls_label_w("New date and time:") + sx_calls_list_w(17) +
+                          sx_calls_button_w("Set clock") + sx_calls_button_w("Use host clock") +
+                          (3 * SX_CALLS_GAP);
+    const int win_w = ((t->system && set_row_w > list_w) ? set_row_w : list_w) + (2 * m);
     const int list_y = rh + m; /* the menu bar takes the first row */
     const int list_h = (LIST_ROWS * rh) + 2;
     const int set_y = list_y + list_h + SX_CALLS_GAP;
