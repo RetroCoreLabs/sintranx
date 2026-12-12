@@ -192,6 +192,26 @@ static void stop_with(SxXlink *x, const char *text)
     SDL_SetAtomicInt(&x->quit, 1);
 }
 
+bool sx_xlink_remote_known(const char *system)
+{
+    MonXmsg *k = mon_xmsg_system();
+    const MonXroutNet *n = (k != NULL) ? mon_xmsg_xrout_net(k) : NULL;
+    const size_t len = (system != NULL) ? strlen(system) : 0u;
+    if (n == NULL || len == 0u)
+    {
+        return false;
+    }
+    for (size_t i = 0; i < MON_XROUT_REMOTES; i++)
+    {
+        const MonXroutRemote *r = &n->remotes[i];
+        if (r->used && r->len == len && SDL_strncasecmp((const char *)r->name, system, len) == 0)
+        {
+            return true;
+        }
+    }
+    return false;
+}
+
 #ifdef SX_HAVE_FA_CLIENT
 /* The COSMOS file-access client (ndmonlib mon_fa_client.h): LIST-FILES and COPY-FILE with a name on
  * the other system. The command is a job: it starts on the kernel thread and returns at once, the
@@ -204,6 +224,10 @@ static int fa_reach(void *ctx, const char *system, XmsgNode **node, uint16_t *pe
                     uint16_t *peer_system)
 {
     SxXlink *x = ctx;
+    if (!sx_xlink_remote_known(system))
+    {
+        return -2; /* no such name in XROUT's table: LIST-FILES prints UNKNOWN REMOTE SYSTEM NAME */
+    }
     if (x->net == NULL || SDL_GetAtomicInt(&x->quit) != 0 ||
         SDL_strcasecmp(system, x->set.remote_name) != 0)
     {

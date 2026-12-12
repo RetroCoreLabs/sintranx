@@ -206,6 +206,17 @@ def main():
             copy_and_check(b, 'sxa(system)."backbig:txt",gotbig:txt', os.path.join(a.root, "SYSTEM", "BACKBIG.TXT"),
                            bad, BIGFILE)
         quiet_server(a, b, bad)
+        # A name XROUT does not know (no DEF-REMOTE for it): SINTRAN K printed UNKNOWN REMOTE SYSTEM
+        # NAME and the @ (nd-lang docs/measurements/cosmos-file-access-errors-d100-copy-2026-12-10.md);
+        # net/xlink.c fa_reach answers -2 for it (ndmonlib mon_fa_client.h).
+        screen = type_and_wait(b, "li-fi nosuch(sys)." + CR, "OUTPUT FILE:", 15)
+        shown = [line.rstrip() for line in screen.splitlines() if line.strip()]
+        if shown and shown[-1] == "OUTPUT FILE:":
+            screen = type_and_wait(b, CR, "UNKNOWN REMOTE SYSTEM NAME")
+        lines = [line.rstrip() for line in screen.splitlines() if line.strip()]
+        print("SXB unknown system:\n" + screen)
+        if "[STOP]" in screen or "UNKNOWN REMOTE SYSTEM NAME" not in lines[-2:-1] or lines[-1] != "@":
+            bad.append("an unknown system name: not UNKNOWN REMOTE SYSTEM NAME then @:\n" + screen)
     finally:
         for s in sides:
             s.end()

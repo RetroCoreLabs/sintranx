@@ -723,6 +723,38 @@ static void test_nd500_endless(void)
     many_down(&m);
 }
 
+/* ESCAPE on an ND-500 program that runs outside a monitor call (KEY.DOM's L: a GO to itself)
+ * prints SINTRAN's user break with segment and address (PLAN H20 (2), lane 2 probe LOOPY:
+ * CR LF, " *** N500 USER BREAK AT:  1        27B ***", CR LF), not "aborted". */
+static void test_nd500_user_break_running(void)
+{
+    static Many m;
+    many_up(&m, false);
+    const int loop = many_start_key(&m);
+    CHECK(sx_console_put_key(m.c[loop], 'L') == 0);
+    SDL_Delay(200); /* into the loop; it cannot end by itself */
+    CHECK(SDL_GetAtomicInt(&m.run[loop].done) == 0);
+    CHECK(sx_console_put_key(m.c[loop], 033) == 0);
+    CHECK(many_done(&m, loop));
+    const char *msg = m.run[loop].msg;
+    printf("user break text: %s\n", msg);
+    static const char head[] = "\r\n *** N500 USER BREAK AT:  1";
+    static const char tail[] = "B ***\r\n";
+    CHECK(strncmp(msg, head, sizeof head - 1) == 0);
+    const size_t n = strlen(msg);
+    CHECK(n == sizeof head - 1 + 10 + sizeof tail - 1);
+    CHECK(strcmp(msg + n - (sizeof tail - 1), tail) == 0);
+    bool digits = false;
+    for (size_t i = sizeof head - 1; i < sizeof head - 1 + 10; i++)
+    {
+        const char ch = msg[i];
+        CHECK(ch == ' ' ? !digits : (ch >= '0' && ch <= '7'));
+        digits = digits || ch != ' ';
+    }
+    CHECK(digits);
+    many_down(&m);
+}
+
 /* A program stopped from outside while it waits in a long 104B ends at once, not when the time is
  * up (PLAN D8: the stop must wake ndmonlib's wait, mon_wait_wake). */
 /* A program stopped from outside while it waits ends at once, not when the time is up (PLAN D8:
@@ -4259,6 +4291,7 @@ const TestCase run_tests[] = {
     {"nd500_two_at_once", test_nd500_two_at_once},
     {"nd500_same_dom", test_nd500_same_dom},
     {"nd500_endless", test_nd500_endless},
+    {"nd500_user_break_running", test_nd500_user_break_running},
     {"nd500_fault", test_nd500_fault},
     {"nd500_limit", test_nd500_limit},
     {"run_texts", test_run_texts},

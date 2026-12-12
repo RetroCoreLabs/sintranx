@@ -1165,7 +1165,7 @@ In the ndmonlib pin 5fb0a89 a case not built inside one conversation already end
 port or a session port, a session message from another port, XROUT's XSNAM status. Still open: those cases,
 measured on real SINTRAN and built in ndmonlib.
 
-## S80 - COS-CONN-TO-E02 stops at its start with GetTerminalMode (306B) (open, 2026-12-11)
+## S80 - COS-CONN-TO-E02 stops at its start with GetTerminalMode (306B) - FIXED 2026-12-12
 
 `connect_to_app` run by hand (SX_COS_CONN_TO_PROG set; ctest says NOT RUN without it) on sintranx 96da83d +
 this round: after `COS-CONN-TO-E02 LANE2` and the version line the program stops with
@@ -1174,6 +1174,20 @@ mon_306B_GetTerminalMode.c (pin 5fb0a89) stops for an RT program or a terminal o
 holds for the test's terminal is not checked yet, nor which commit changed it (D14, 3f5fd35, gave terminal 1 to
 the console window). Every CONNECT-TO test (connect_to_app, connect_to_commands_app, link_app, PLAN G9) depends
 on it.
+
+Cause (2026-12-12, read in the code and run again on nd100x 29d5f8d / ndmonlib d12a6c2): the terminal, not RT.
+The stop shows T=1 (its own terminal), and the test's window is a terminal session (run.c session_init_call),
+never an RT program. Since 3f5fd35 (PLAN D14) that function gives every terminal window, when the console
+window exists, the first free terminal other than 1 (what the first window got before it was not run again). The window must not get terminal 1 (owner decision on D14), so the fix is ndmonlib's: 306B on a
+terminal other than 1, measured on lane 2. Sent to the ndmonlib MON-calls lane 2026-12-12. Not hidden any
+more: the Makefile exports SX_COS_CONN_TO_PROG from src/local.mk, so `make test` runs connect_to_app (red)
+where the program file is; CI has no local.mk and skips it (exit 77).
+
+2026-12-12, pins nd100x 6e7846b / ndmonlib 3388208 (306B on other terminals built): the program now prints
+CONNECTION ESTABLISHED and TAD LOGICAL UNIT NO: 768, then stops at the next call with the same check:
+`[STOP] UserControl (260B) from an RT program or from a program on another terminal`, P=131256, A=156 D=1
+T=1 (ndmonlib mon_260B, terminal_no != 1). Sent to the ndmonlib MON-calls lane. connect_to_app,
+connect_to_commands_app and link_app stay red until 260B is built; G9's CT8 test waits on it too.
 
 ## S65 - The @ line editor: three parts of SINTRAN's EDIT not ported (open, 2026-12-09)
 
@@ -1495,3 +1509,20 @@ tool's event loop let through only the events of its own window (`if (ev.window 
 so the timer event was thrown away before the TIMER branch. Fixed in the seven loops in `src/apps`: a timer
 event is let through. Test ui_app tools_refresh (failed first on the old binary: the new terminal window never
 showed in Terminals, Time & date did not go on).
+
+## S82 - CONNECT-TO from one sintranx to another says the two systems are the same (open, 2026-12-12)
+
+link_app on pins nd100x fa20d13 / ndmonlib 8b5d706 (the first run since S80 that gets past the program start):
+SXB types COS-CONN-TO-E02 SXA; the program prints `=== CONNECTION ESTABLISHED ===`, then
+`(REMOTE AND LOCAL SYSTEMS ARE THE SAME)`, the log-in on SXA works (WHO-IS-ON shows 768 SYSTEM), and after
+LOGOUT and the LOCAL character it prints `Returning to: SXA , as user: SYSTEM` where SXB is its own name.
+So the program read its own system name as SXA. Not found yet which call gives it (XSGIN or XSGNI through
+XROUT); ndmonlib da69e4c changed where XROUT takes the own name (one name per kernel, PLAN L4), not checked
+as the cause. Sent to the XMSG lane. link_app stays red until it is found.
+
+## S83 - memcheck_unit_run: console_login fails under valgrind (open, 2026-12-12)
+
+Seen in the round-6 make test (pins nd100x fa20d13 / ndmonlib 8b5d706) and twice more run alone under
+valgrind: after the first log-in banner and NOBODY typed, test_run.c line 1800 waits 30 s for the second
+ENTER prompt and it does not come; without valgrind the test passes. Whether it is only slowness (the 30 s
+limit) or a wait that valgrind exposes, and whether it came with the pin move, is not checked.

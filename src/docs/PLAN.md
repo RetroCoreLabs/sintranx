@@ -675,13 +675,17 @@ Needs: F2, F6.
   Repo: ndmonlib (fa client texts), sintranx (tests). Needs: G5. Lane: XMSG. from: that measurement, nd-lang
   3c3cc670.
   Round 5 (2026-12-11): the texts are ndmonlib's fa client; sintranx tests follow once they are built.
+  Round 6 (2026-12-12): unknown system done for LIST-FILES (ndmonlib fdf018d): net/xlink.c fa_reach answers
+  -2 for a name not in XROUT's remote table (sx_xlink_remote_known); test fa_link_app `li-fi nosuch(sys).`
+  ends with UNKNOWN REMOTE SYSTEM NAME and @. Left: wrong password, unknown remote user, no access
+  (ndmonlib), COPY-FILE to an unknown system (stops by name in ndmonlib, not measured).
   Round 6 (2026-12-12): ndmonlib fdf018d built the unknown system: MonFaClientHost.reach answers -2 for a
   name not in the routing table, and LIST-FILES prints CR LF CR LF UNKNOWN REMOTE SYSTEM NAME CR LF
   (test_fa_client unknown_system). Left: net/xlink.c's reach to answer -2 for such a name (today -1, a
   stop by name); WRONG PASSWORD, NO SUCH USER NAME IN MAIN DIRECTORY and the quoted name + NOT READ
   ACCESS: which SINTRAN error number the remote server sends for each is not in the measurement, so
   they still stop by name until a capture of those replies is read.
-- [ ] **G9** Not tested although the ND program does it under sintranx: CT8 timeouts and texts, CT14, CT15,
+- [_] **G9** Not tested although the ND program does it under sintranx: CT8 timeouts and texts, CT14, CT15,
   CT16, CT18, CT2 by number and with no name. Repo: sintranx (tests). Needs: G3. Lane: SX.
   from: cosmos-coverage.md item 9.
   Round 5 (2026-12-11): CT8 test written (tests/test_connect_to_app.py with "timeout": the six lines lane 2
@@ -692,6 +696,9 @@ Needs: F2, F6.
   ef7dc63, nd100x 6e7846b). The sintranx pin was not moved.
   Then 260B and 313B on such a terminal, the same answers as terminal 1 on lane 2 (probes USCNA, IBSTA; ndmonlib
   72a59e7, BUGS M123). The OPERATOR command through 70B is the last terminal-1-only stop.
+  Done (round 6, pins nd100x fa20d13 / ndmonlib 8b5d706): CT8 in ctest as connect_timeout_app (passes: the
+  six lines after the idle minute); connect_to_app and connect_to_commands_app pass again (S80 fixed); all three
+  run in `make test` where src/local.mk names SX_COS_CONN_TO_PROG. Left: CT14, CT15, CT16, CT18, CT2.
 - [ ] **G10** TADADM's FD poll: 57.00-57.07 s here, 57.10-57.20 s on lane 2 (S63); the poll FD to a partner on
   this system is not built (which TADs the walk takes, 110006B, not read; ndmonlib M79). Repo: ndmonlib,
   sintranx. Needs: F2. Lane: XMSG. from: BUGS S63; PLAN 2026-12-09 phase 2.
@@ -832,7 +839,13 @@ Needs: A1. Rows that need terminals, XMSG or RT name it.
   2026-12-11: nd500x 626ca17 (nd100x f3d8c47) gives both: Nd500RunResult.abort says which kind of
   ABORTED it was (ND500_RUN_ABORT_ESCAPE while running, _ESCAPE_INPUT in a terminal read, _STOP_FLAG,
   _DEBUGGER, _CALL_WAIT), and p, p_segment (P >> 27), p_address (P & 07777777777B) give P at the end
-  (test run_many_escape). Left in sintranx: print the user break text from them.
+  (test run_many_escape).
+  Done 2026-12-12 (round 6): pins nd100x 6e7846b, ndmonlib 3388208. nd500.c tell_end prints, for
+  ND500_RUN_ABORT_ESCAPE, CR LF, ` *** N500 USER BREAK AT:  <segment><address right-aligned in 10>B ***`,
+  CR LF, then @ (test run nd500_user_break_running, KEY.DOM's endless loop; failed first with `aborted`).
+  Left: ESCAPE in a terminal read (`... WHEN EXECUTING MONITOR CALL AT:` measured; which address p is
+  against it not checked, still `aborted`); a segment other than 1 never seen; BUGS S79; FILE-EXTRACT not
+  compared.
 - [X] **H7** 323B SegmentOverlay, what still stops (a subsystem's first 323B with another segment; the same
   segment over other areas with a page in both); ndmonlib M45 (only SegmentNo 0 from an ND-100 program).
   The four programs that part from lane 2 after it are B4. Repo: ndmonlib. Needs: N1. Lane: MON.
@@ -1728,7 +1741,7 @@ flowchart TD
         tG7["[_] G7 The CR LF after a command typed at C-T"]:::started
         tG8["[X] G8 What SINTRAN prints with the"]:::done
         tG13["[ ] G13 The COSMOS clients error texts, as"]:::open
-        tG9["[ ] G9 Not tested although the ND program does"]:::open
+        tG9["[_] G9 Not tested although the ND program does"]:::started
         tG10["[ ] G10 TADADMs FD poll 57.00-57.07 s here"]:::open
         tG11["[_] G11 XMSG to another system, measured"]:::started
         tG12["[ ] G12 For RetroIO sent to its session, not"]:::open

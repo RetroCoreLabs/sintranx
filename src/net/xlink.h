@@ -30,6 +30,7 @@
 #ifndef SX_XLINK_H
 #define SX_XLINK_H
 
+#include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
 
@@ -80,5 +81,13 @@ void sx_xlink_stop(SxXlink *x);
 
 /** @brief Why the link stopped; "" while it runs. */
 void sx_xlink_stop_text(SxXlink *x, char *out, size_t n);
+
+/**
+ * @brief Is `system` a name in XROUT's table of remote systems (DEF-REMOTE, ndmonlib
+ *        mon_xmsg_xrout_net), case not counted? The file client's reach answers -2 for a name that
+ *        is not (ndmonlib mon_fa_client.h: LIST-FILES then prints UNKNOWN REMOTE SYSTEM NAME). On
+ *        the kernel thread.
+ */
+bool sx_xlink_remote_known(const char *system);
 
 #endif /* SX_XLINK_H */

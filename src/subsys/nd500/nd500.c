@@ -162,6 +162,19 @@ static SxProgramEnd tell_end(const Nd500RunResult *res, char *msg, size_t msgn)
     case ND500_RUN_ENDED:
         return SX_END_ENDED;
     case ND500_RUN_ABORTED:
+        if (res->abort == ND500_RUN_ABORT_ESCAPE)
+        {
+            /* ESCAPE while the program ran outside a monitor call. Lane 2 (PLAN H20 (2), PLANC-500
+             * probe LOOPY, `ND LOOPY`, ESCAPE): CR LF, " *** N500 USER BREAK AT:  1        27B ***",
+             * CR LF, @. The address is right-aligned in 10 characters (also so in nd-lang
+             * domain-load-object-entry-2026-12-09.md and log-in-out-2026-12-02.md); the segment
+             * was only ever seen as 1, after two spaces. P is where the loop was caught. */
+            (void)snprintf(msg, msgn, "\r\n *** N500 USER BREAK AT:  %o%10oB ***\r\n",
+                           (unsigned)res->p_segment, (unsigned)res->p_address);
+            return SX_END_USER_BREAK;
+        }
+        /* An ESCAPE in a terminal read (lane 2 prints "... WHEN EXECUTING MONITOR CALL AT:", with
+         * which address not checked against p) and the host's own stops: not built. */
         (void)snprintf(msg, msgn, "aborted");
         return SX_END_ABORTED;
     case ND500_RUN_INPUT_ENDED:
