@@ -53,6 +53,8 @@
 #include "kernel.h"
 #include "keyboard_setting.h"
 #include "keys_tool.h"
+#include "desktop_setting.h"
+#include "desktop_tool.h"
 #include "control_panel.h"
 #include "help_tool.h"
 #include "logout.h"
@@ -210,6 +212,12 @@ static RtLanguage s_language = SX_KEYBOARD_DEFAULT;
 static SxKeyboardUser s_user_keys;
 static SDL_AtomicInt s_keys_changed;
 static SxKeysHost s_keys_host;
+/* The desktop user's own desktop colours, (USER)DESKTOP:SXCF (session/desktop_setting.h): the
+ * backdrop and the task bar. Read at log-in and again when the Desktop settings window saved it
+ * (s_desk_changed, set on that window's thread). */
+static SxDesktopUser s_user_desk = {SX_DESKTOP_BACKDROP, false, SX_DESKTOP_TASKBAR, false};
+static SDL_AtomicInt s_desk_changed;
+static SxDesktopHost s_desk_host;
 static SxControlPanelHost s_panel_host; /* the Control Panel opens start menu rows */
 static SxNetworkHost s_network_host;    /* the Network window (network_tool.h) */
 
@@ -1289,7 +1297,9 @@ static void draw_popup(SDL_Renderer *r, const SxWm *wm)
 
 static void draw_taskbar(SDL_Renderer *r, SxWm *wm)
 {
-    fill(r, sx_wm_taskbar_rect(wm), 40, 40, 48);
+    const uint32_t bar = s_user_desk.taskbar; /* SX_DESKTOP_TASKBAR, or the user's DESKTOP:SXCF */
+    fill(r, sx_wm_taskbar_rect(wm), (Uint8)((bar >> 16) & 0xFFu), (Uint8)((bar >> 8) & 0xFFu),
+         (Uint8)(bar & 0xFFu));
     SxRect nb = sx_wm_new_button_rect(wm);
     fill(r, nb, 60, 110, 60);
     text(r, nb.x + 8, nb.y + ((nb.h - 8) / 2), "Start");
@@ -1361,7 +1371,10 @@ static void draw_frame(SDL_Renderer *r, SxWm *wm, bool blink, bool pointer)
         }
         return;
     }
-    SDL_SetRenderDrawColor(r, 20, 60, 90, 255); /* desktop */
+    /* desktop: SX_DESKTOP_BACKDROP, or the user's DESKTOP:SXCF */
+    const uint32_t back = s_user_desk.backdrop;
+    SDL_SetRenderDrawColor(r, (Uint8)((back >> 16) & 0xFFu), (Uint8)((back >> 8) & 0xFFu),
+                           (Uint8)(back & 0xFFu), 255);
     SDL_RenderClear(r);
     const SxWindow *front = sx_wm_focused(wm);
     for (size_t i = 0; i < wm->count; i++)
@@ -1684,6 +1697,30 @@ static void user_keys_changed(void *ctx, const char *user)
     SDL_SetAtomicInt(&s_keys_changed, 1);
 }
 
+/* The desktop user's DESKTOP:SXCF into s_user_desk (draw_frame, draw_taskbar take it). A
+ * refused file is named in the log; the built-in colours are used. */
+static void user_desk_read(void)
+{
+    char why[256] = "";
+    sx_desktop_user_defaults(&s_user_desk);
+    if (s_runner != NULL && s_login != 0 &&
+        sx_desktop_user_load(sx_runner_kernel(s_runner), login_user_name(), &s_user_desk, why,
+                             sizeof why) != 0)
+    {
+        SDL_Log("desktop colours of %s: the built-in ones: %s", login_user_name(), why);
+        sx_desktop_user_defaults(&s_user_desk);
+    }
+}
+
+/* SxDesktopHost.changed, on the Desktop settings window's thread: the UI thread reads the file
+ * again at its next frame (win_sync). */
+static void user_desk_changed(void *ctx, const char *user)
+{
+    (void)ctx;
+    (void)user;
+    SDL_SetAtomicInt(&s_desk_changed, 1);
+}
+
 static int desktop_enter(SxWm *wm, int *next_number, const char *user, char *why, size_t whyn)
 {
     if (s_shutdown.phase >= SHUTDOWN_ENDING)
@@ -1723,6 +1760,7 @@ static int desktop_enter(SxWm *wm, int *next_number, const char *user, char *why
     s_page_mode = PAGE_LOGIN;
     page_wipe();
     user_keys_read(wm);
+    user_desk_read();
     sx_wm_show_session(wm, s_login);
     menu_up(wm); /* SYSTEM has rows the others do not */
     if (locked == 0 && terminal_open(wm, *next_number) != NULL)
@@ -2996,7 +3034,9 @@ static int screenshot_from_mcp(SxWm *wm, const UiRequest *r)
     {
         /* That window alone on the desktop's colour: drawn whole even where other windows, the
          * taskbar or the page cover it on the screen. */
-        SDL_SetRenderDrawColor(s_ren, 20, 60, 90, 255);
+        const uint32_t back = s_user_desk.backdrop;
+        SDL_SetRenderDrawColor(s_ren, (Uint8)((back >> 16) & 0xFFu), (Uint8)((back >> 8) & 0xFFu),
+                               (Uint8)(back & 0xFFu), 255);
         SDL_RenderClear(s_ren);
         draw_window(s_ren, found, found == sx_wm_focused(wm));
     }
@@ -4594,6 +4634,7 @@ static bool subsystems_up(void)
                                .system_language = &s_language,
                                .changed = user_keys_changed,
                                .ctx = NULL};
+    s_desk_host = (SxDesktopHost){.runner = s_runner, .changed = user_desk_changed, .ctx = NULL};
     return sx_native_add(s_subsystems, sx_files_program(), s_runner) == 0 &&
            sx_native_add(s_subsystems, sx_editor_program(), s_runner) == 0 &&
            sx_native_add(s_subsystems, sx_windemo_program(), NULL) == 0 &&
@@ -4612,6 +4653,7 @@ static bool subsystems_up(void)
            sx_native_add(s_subsystems, sx_control_panel_program(), &s_panel_host) == 0 &&
            sx_native_add(s_subsystems, sx_vm_tool_program(), s_runner) == 0 &&
            sx_native_add(s_subsystems, sx_keyboard_tool_program(), &s_keys_host) == 0 &&
+           sx_native_add(s_subsystems, sx_desktop_tool_program(), &s_desk_host) == 0 &&
            sx_native_add(s_subsystems, sx_keys_tool_program(), &s_keys_host) == 0 &&
            sx_native_add(s_subsystems, sx_key_list_program(), &s_keys_host) == 0;
 }
@@ -4744,6 +4786,14 @@ static void menu_virtual_machines(SxWm *wm, int *next_number)
     (void)start_native(sx_vm_tool_program(), "");
 }
 
+/* Desktop settings, any user's window for the own desktop colours (desktop_tool.h, PLAN J5). */
+static void menu_desktop_settings(SxWm *wm, int *next_number)
+{
+    (void)wm;
+    (void)next_number;
+    (void)start_native(sx_desktop_tool_program(), "");
+}
+
 /* Keyboard, any user's window for the own keyboard layout (keys_tool.h, PLAN J5). */
 static void menu_keyboard(SxWm *wm, int *next_number)
 {
@@ -4847,6 +4897,7 @@ static const MenuEntry MENU[] = {
     {"Time & date", menu_time_date, false, false},
     {"Inspector", menu_inspector, false, true},
     {"Virtual machines", menu_virtual_machines, false, true},
+    {"Desktop settings", menu_desktop_settings, false, false},
     {"Keyboard", menu_keyboard, false, false},
     {"Keyboard keys", menu_keyboard_keys, false, false},
     {"Key list", menu_key_list, false, false},
@@ -5343,6 +5394,10 @@ static void win_sync(SxWm *wm)
     if (SDL_CompareAndSwapAtomicInt(&s_keys_changed, 1, 0))
     {
         user_keys_read(wm);
+    }
+    if (SDL_CompareAndSwapAtomicInt(&s_desk_changed, 1, 0))
+    {
+        user_desk_read();
     }
     SxWinNew n;
     while (sx_win_next_new(s_win, &n))

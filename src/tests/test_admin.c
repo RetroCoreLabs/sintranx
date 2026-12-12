@@ -18,6 +18,8 @@
 
 #include "admin.h"
 #include "core.h"
+#include "desktop_setting.h"
+#include "desktop_tool.h"
 #include "kernel.h"
 #include "keyboard_setting.h"
 #include "mon_file_table.h"
@@ -337,7 +339,110 @@ static void test_keyboard_user_file(void)
     world_down(&w);
 }
 
+/* (USER)DESKTOP:SXCF text: both lines, upper or lower case, blanks; a bad line refuses all;
+ * the text written back reads as the same setting. */
+static void test_desktop_user_text(void)
+{
+    char why[256] = "";
+    SxDesktopUser u;
+    sx_desktop_user_defaults(&u);
+    CHECK(u.backdrop == SX_DESKTOP_BACKDROP && u.taskbar == SX_DESKTOP_TASKBAR);
+    const char text[] = "backdrop = #102030\r\n\r\nTASKBAR=#a0b0C0\r\n";
+    CHECK(sx_desktop_user_text(text, sizeof text - 1, &u, why, sizeof why) == 0);
+    CHECK(u.has_backdrop && u.backdrop == 0x102030u && u.has_taskbar && u.taskbar == 0xA0B0C0u);
+    char out[128];
+    CHECK(sx_desktop_user_format(&u, out, sizeof out) > 0);
+    CHECK(strcmp(out, "backdrop = #102030\r\ntaskbar = #A0B0C0\r\n") == 0);
+    SxDesktopUser back;
+    sx_desktop_user_defaults(&back);
+    CHECK(sx_desktop_user_text(out, strlen(out), &back, why, sizeof why) == 0);
+    CHECK(back.backdrop == u.backdrop && back.taskbar == u.taskbar && back.has_backdrop &&
+          back.has_taskbar);
+    const char bad[] = "backdrop = #102030\r\nwallpaper = #000000\r\n";
+    sx_desktop_user_defaults(&back);
+    CHECK(sx_desktop_user_text(bad, sizeof bad - 1, &back, why, sizeof why) == -1);
+    CHECK(strstr(why, "wallpaper") != NULL && !back.has_backdrop);
+    const char short_hex[] = "taskbar = #12345\r\n";
+    CHECK(sx_desktop_user_text(short_hex, sizeof short_hex - 1, &back, why, sizeof why) == -1);
+    sx_desktop_user_defaults(&back);
+    CHECK(sx_desktop_user_format(&back, out, sizeof out) == 0);
+    CHECK(sx_desktop_user_format(&u, out, 10) == -1);
+}
+
+/* The Desktop settings window's fields into a setting: a colour sets the line, empty takes it
+ * out, anything else is refused and changes nothing. */
+static void test_desktop_tool_take(void)
+{
+    char why[160] = "";
+    SxDesktopUser u;
+    sx_desktop_user_defaults(&u);
+    CHECK(sx_desktop_tool_take(&u, "#FF0000", " ", why, sizeof why) == 0);
+    CHECK(u.has_backdrop && u.backdrop == 0xFF0000u && !u.has_taskbar &&
+          u.taskbar == SX_DESKTOP_TASKBAR);
+    CHECK(sx_desktop_tool_take(&u, "red", "", why, sizeof why) == -1);
+    CHECK(strstr(why, "Backdrop") != NULL && u.backdrop == 0xFF0000u);
+    CHECK(sx_desktop_tool_take(&u, "", "#00ff00", why, sizeof why) == 0);
+    CHECK(!u.has_backdrop && u.backdrop == SX_DESKTOP_BACKDROP && u.taskbar == 0x00FF00u);
+    char field[16];
+    sx_desktop_tool_field(true, 0x00FF00u, field, sizeof field);
+    CHECK(strcmp(field, "#00FF00") == 0);
+    sx_desktop_tool_field(false, 0x00FF00u, field, sizeof field);
+    CHECK(field[0] == '\0');
+}
+
+/* (GUEST)DESKTOP:SXCF: saved private to GUEST, read back; saved again over the old one; a file
+ * another user may change is refused; nothing set deletes it. */
+static void test_desktop_user_file(void)
+{
+    World w;
+    world_up(&w);
+    char why[256] = "";
+    SxDesktopUser u;
+    sx_desktop_user_defaults(&u);
+    CHECK(sx_desktop_user_load(w.k, "GUEST", &u, why, sizeof why) == 0); /* none */
+    CHECK(!u.has_backdrop && !u.has_taskbar);
+    SxConsole *con = sx_console_create();
+    SxSession *s = sx_session_create_plain(w.r, con, "GUEST", 0);
+    CHECK(s != NULL);
+    u.backdrop = 0x112233u;
+    u.has_backdrop = true;
+    CHECK(sx_desktop_user_save(w.r, s, "GUEST", &u, why, sizeof why) == 0);
+    if (why[0] != '\0')
+    {
+        printf("save: %s\n", why);
+    }
+    SxDesktopUser back;
+    sx_desktop_user_defaults(&back);
+    CHECK(sx_desktop_user_load(w.k, "GUEST", &back, why, sizeof why) == 0);
+    CHECK(back.has_backdrop && back.backdrop == 0x112233u && !back.has_taskbar);
+    u.has_backdrop = false;
+    u.backdrop = SX_DESKTOP_BACKDROP;
+    u.taskbar = 0x445566u;
+    u.has_taskbar = true;
+    CHECK(sx_desktop_user_save(w.r, s, "GUEST", &u, why, sizeof why) == 0);
+    sx_desktop_user_defaults(&back);
+    CHECK(sx_desktop_user_load(w.k, "GUEST", &back, why, sizeof why) == 0);
+    CHECK(!back.has_backdrop && back.has_taskbar && back.taskbar == 0x445566u);
+    put(&w, "GUEST/DESKTOP.SXCF.xat", "{\"rights\": 3103}\n"); /* public write: refused */
+    sx_desktop_user_defaults(&back);
+    CHECK(sx_desktop_user_load(w.k, "GUEST", &back, why, sizeof why) == -1);
+    CHECK(strstr(why, "may change it") != NULL && !back.has_taskbar);
+    sx_desktop_user_defaults(&u);
+    CHECK(sx_desktop_user_save(w.r, s, "GUEST", &u, why, sizeof why) == 0); /* nothing: deleted */
+    char path[128];
+    struct stat st;
+    (void)snprintf(path, sizeof path, "%s/GUEST/DESKTOP.SXCF", w.dir);
+    CHECK(stat(path, &st) != 0);
+    CHECK(sx_desktop_user_load(w.k, NULL, &back, why, sizeof why) == -1);
+    sx_session_destroy(w.r, s);
+    sx_console_destroy(con);
+    world_down(&w);
+}
+
 const TestCase admin_tests[] = {
+    {"desktop_user_text", test_desktop_user_text},
+    {"desktop_tool_take", test_desktop_tool_take},
+    {"desktop_user_file", test_desktop_user_file},
     {"keyboard_user_text", test_keyboard_user_text},
     {"keyboard_user_colours", test_keyboard_user_colours},
     {"keyboard_user_file", test_keyboard_user_file},

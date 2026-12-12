@@ -1464,7 +1464,8 @@ def drag_and_menu():
 
 CONTROL_PANEL_AREAS = (("Directories & images", None), ("Network", "Network"), ("Users", "Users"),
                        ("Services", "Services"), ("Terminals", "Terminals"), ("Printers", None),
-                       ("Desktop", None), ("Time & date", "Time & date"), ("Keyboard", "Keyboard"),
+                       ("Desktop", "Desktop settings"), ("Time & date", "Time & date"),
+                       ("Keyboard", "Keyboard"),
                        ("Sound", None))
 
 
@@ -1799,6 +1800,95 @@ def network_startup():
                 print("network_startup: the job's output:", f.read()[-2000:])
     for what in bad:
         print("network_startup: " + what)
+    return len(bad)
+
+
+def desktop_settings():
+    """PLAN J5: GUEST's Desktop settings window sets the backdrop and the task bar colour, kept in
+    (GUEST)DESKTOP:SXCF; the desktop's picture has them at once, and again after sintranx is
+    started anew on the same root; a text that is no colour is refused in words; Built-in
+    colours takes the file away."""
+    bad = []
+
+    def check(ok, what):
+        if not ok:
+            bad.append(what)
+
+    def fill(sx, n, text):
+        fields = [l for l in sx.read_window("Desktop settings").split("\n")
+                  if l.startswith("field ")]
+        if len(fields) <= n:
+            return False
+        fx, fy, fw, fh = (int(v) for v in fields[n].split(" ")[1].split(","))
+        sx.click("Desktop settings", fx + fw - 4, fy + fh // 2)
+        sx.type_into("Desktop settings", "", keys=["End"] + ["Backspace"] * 12)
+        sx.type_into("Desktop settings", text)
+        return True
+
+    def colours(sx, root, name):
+        """(backdrop, task bar) pixels: the top right corner, the bottom right corner."""
+        path = os.path.join(root, name)
+        sx.screenshot(path)
+        rows = png_rows(path)
+        return rows[2][len(rows[2]) - 3], rows[len(rows) - 3][len(rows[0]) - 3]
+
+    root = make_root()
+    path = os.path.join(root, "GUEST", "DESKTOP.SXCF")
+    proc, sx = start(root, "--user", "GUEST")
+    try:
+        check(colours(sx, root, "before.png") == ((20, 60, 90), (40, 40, 48)),
+              "the built-in colours are not the ones drawn: " + str(colours(sx, root, "b.png")))
+        sx.menu_open("Desktop settings")
+        check(wait_window(sx, "Desktop settings"), "no Desktop settings window")
+        check(wait_read(sx, "Desktop settings", "Backdrop:") is not None, "no Backdrop field")
+        check(fill(sx, 0, "green"), "no backdrop field")
+        check(click_element(sx, "Desktop settings", "button", "Save"), "no Save button")
+        check(wait_read(sx, "Desktop settings", "Backdrop: type a colour as #RRGGBB") is not None,
+              "a bad colour is not refused:\n" + sx.read_window("Desktop settings"))
+        check(fill(sx, 0, "#804020") and fill(sx, 1, "#203040"), "no fields")
+        check(click_element(sx, "Desktop settings", "button", "Save"), "no Save button")
+        check(wait_read(sx, "Desktop settings", "Saved.") is not None,
+              "not saved:\n" + sx.read_window("Desktop settings"))
+        saved = open(path, "rb").read() if os.path.exists(path) else b""
+        check(saved == b"backdrop = #804020\r\ntaskbar = #203040\r\n", f"DESKTOP.SXCF: {saved!r}")
+        end = time.monotonic() + 10
+        while colours(sx, root, "now.png") != ((128, 64, 32), (32, 48, 64)) and \
+                time.monotonic() < end:
+            time.sleep(0.05)
+        check(colours(sx, root, "now.png") == ((128, 64, 32), (32, 48, 64)),
+              "not drawn at once: " + str(colours(sx, root, "now.png")))
+        sx.quit()
+        check(ends(proc) == 0, f"exit code {proc.returncode}")
+    finally:
+        proc.kill()
+        proc.wait()
+    proc, sx = start(root, "--user", "GUEST")
+    try:
+        check(colours(sx, root, "again.png") == ((128, 64, 32), (32, 48, 64)),
+              "not kept over a restart: " + str(colours(sx, root, "again.png")))
+        sx.menu_open("Desktop settings")
+        check(wait_window(sx, "Desktop settings") and wait_read(sx, "Desktop settings", "Built-in colours") is not None, "no window after the restart: " + str(sx.window_rows()))
+        check(click_element(sx, "Desktop settings", "button", "Built-in colours"),
+              "no Built-in colours button")
+        check(wait_read(sx, "Desktop settings", "Saved.") is not None,
+              "built-in not saved:\n" + sx.read_window("Desktop settings"))
+        check(not os.path.exists(path), "DESKTOP.SXCF is still there")
+        sx.quit()
+        check(ends(proc) == 0, f"exit code {proc.returncode}")
+    finally:
+        proc.kill()
+        proc.wait()
+    proc, sx = start(root, "--user", "GUEST")
+    try:
+        check(colours(sx, root, "last.png") == ((20, 60, 90), (40, 40, 48)),
+              "built-in colours not back after a restart: " + str(colours(sx, root, "last.png")))
+        sx.quit()
+        check(ends(proc) == 0, f"exit code {proc.returncode}")
+    finally:
+        proc.kill()
+        proc.wait()
+    for what in bad:
+        print("desktop_settings: " + what)
     return len(bad)
 
 
@@ -2210,6 +2300,7 @@ def ui_tests():
     failures += keyboard_window()
     failures += network_window()
     failures += network_startup()
+    failures += desktop_settings()
     failures += time_set()
     failures += tools_refresh()
     failures += onscreen_keyboard()
@@ -2393,6 +2484,8 @@ if __name__ == "__main__":
         sys.exit(network_window())
     if len(sys.argv) > 3 and sys.argv[3] == "network_startup":
         sys.exit(network_startup())
+    if len(sys.argv) > 3 and sys.argv[3] == "desktop_settings":
+        sys.exit(desktop_settings())
     if len(sys.argv) > 3 and sys.argv[3] == "time_set":
         sys.exit(time_set())
     # "refresh": only tools_refresh.

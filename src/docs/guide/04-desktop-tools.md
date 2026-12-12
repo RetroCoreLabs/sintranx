@@ -26,8 +26,8 @@ does. The list grows and shrinks with the window; the menu bar keeps its size.
 
 One window with a button for each area of the system, its name above an icon: Directories &
 images, Network, Users, Services, Terminals, Printers, Desktop, Time & date, Keyboard, Sound.
-A click on the icon is a click on its button. Users, Services, Terminals, Network, Time & date
-and Keyboard open the tools of those names. Users and Services are
+A click on the icon is a click on its button. Users, Services, Terminals, Network, Desktop,
+Time & date and Keyboard open the tools of those names (Desktop opens Desktop settings). Users and Services are
 for SYSTEM only: for another user the line at the bottom of the window says the area is refused
 and who may open it. The other areas have no window yet, and the line says so, for example
 "Printers: not built yet."
@@ -102,6 +102,21 @@ next time sintranx starts, when the real XMSG-COMMAND runs it, as on a SINTRAN I
 
 The line under the buttons says what was written. A line the job has already is not written
 twice. XMSG-COMMAND (`SYSTEM/XMSG-COMMAND.PROG`) must be in the root for the job to work.
+
+## Desktop settings
+
+Start menu **Desktop settings**, or the Desktop button in the Control Panel. Any user sets two
+colours of his own desktop:
+
+- **Backdrop**: the desktop behind the windows.
+- **Task bar**: the strip along the bottom.
+
+Type a colour as `#RRGGBB` (for example `#804020`), or leave the field empty for the built-in
+colour, and press **Save**. **Built-in colours** puts both back. A text that is no colour is
+refused and the line at the bottom says so. The colours are kept in your file
+`(USER)DESKTOP:SXCF`, one line each (`backdrop = #804020`, `taskbar = #203040`); the desktop uses
+them at once and at every later log-in, also after sintranx is started again. A file that another
+user may change is not used: the built-in colours are drawn, and the log says why.
 
 ## Time & date
 
