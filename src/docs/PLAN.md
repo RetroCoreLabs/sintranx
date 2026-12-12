@@ -1497,7 +1497,7 @@ Needs: -.
   (ENTS_2 004207, ENTS_STO 004213): on overflow STO is set in the micro status, and only when it is
   enabled (MIC,TE) does it jump to TRAP before the frame writes; the compare is a carry test (A-B with
   carry in). Points 2 and 4 not looked at.
-- [_] **P4** nd-lang H18, the one part left: PLANC-500 G compiling DCL31 under SINTRAN III on lane 2 waits in 120B
+- [X] **P4** nd-lang H18, the one part left: PLANC-500 G compiling DCL31 under SINTRAN III on lane 2 waits in 120B
   WriteToFile (ESCAPE: N500 USER BREAK at 1 411545B, measured again 2026-12-10). Corrected 2026-12-12: the lanes do
   NOT differ - both loop on DCL31 (see the line below the measurements). (H19 closed
   by ndmonlib e9571ec, ccb4122; B10 part 2 checked closed; the rest of H18 fixed or the same on both lanes.)
@@ -1525,6 +1525,16 @@ Needs: -.
   (00015241H). PV on segment 0, PUTBI, DIV4 and CHAIN checked against ND-05.009.4: as nd500x does. Not closed:
   the instructions of the compile before that path were not all checked. Next: read the callers between the
   lookup and the walk (08006BCFH-08006D26H), then the owner decides whether H18 closes as a real-compiler fault.
+  2026-12-12 (round 9, nd500x 14328e3, trace through a pipe limited to the declaration reader, the lookup, the
+  walk 08013202H and the trap handler): ready to close as a real-compiler fault, owner to confirm (nd-lang
+  real-compiler-faults.md 4.3, BUGS H18). The declaration reader hands every redeclared predeclared word's
+  built-in entry to 08013202H (08006C02H), which walks word +20H as a chain of records. The loop is in the BYTES
+  call (line 10), not ASSERTFALS (that call ends); 00015241H is in the domain file already (RANGEERROR's "RA").
+  The compiler's own handler sets saved R := segment of saved B (08003B10H), so pointers 1 and 15241H both become
+  08000000H, the list code (08013384H) writes there, and the walk alternates between them for ever.
+  Closed 2026-12-12 (owner 2026-12-12), not as a real-compiler fault: a PLANC language rule, reserved words are not
+  valid variable names. DCL31 breaks that rule, and how PLANC-500 G behaves after that (the loop) is not a compiler
+  fault (nd-lang BUGS H18 closed, real-compiler-faults.md 4.3, nd-lang 3645bab2).
 - [_] **P5** nd500x's instruction test file and RetroCore's generator have drifted (one source, regenerable); waits
   for the owner's decision (still so on 2026-12-12; not done). The radix part is in nd500x 40bb85d; left of it: one NDIX init file (nd-lang TODO.md A7).
   Done 2026-12-12 (owner: RetroCore's generator is the one source): both Python case scripts ported to C#
