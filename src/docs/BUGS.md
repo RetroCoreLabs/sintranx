@@ -1514,7 +1514,7 @@ so the timer event was thrown away before the TIMER branch. Fixed in the seven l
 event is let through. Test ui_app tools_refresh (failed first on the old binary: the new terminal window never
 showed in Terminals, Time & date did not go on).
 
-## S82 - CONNECT-TO from one sintranx to another says the two systems are the same (open, 2026-12-12)
+## S82 - CONNECT-TO from one sintranx to another says the two systems are the same (fixed, 2026-12-12)
 
 link_app on pins nd100x fa20d13 / ndmonlib 8b5d706 (the first run since S80 that gets past the program start):
 SXB types COS-CONN-TO-E02 SXA; the program prints `=== CONNECTION ESTABLISHED ===`, then
@@ -1523,6 +1523,10 @@ LOGOUT and the LOCAL character it prints `Returning to: SXA , as user: SYSTEM` w
 So the program read its own system name as SXA. Not found yet which call gives it (XSGIN or XSGNI through
 XROUT); ndmonlib da69e4c changed where XROUT takes the own name (one name per kernel, PLAN L4), not checked
 as the cause. Sent to the XMSG lane. link_app stays red until it is found.
+
+Fixed in ndmonlib 8f0bc23 (XSGNI), carried by ndmonlib 4c67588 and nd100x 6f22bd4; sintranx moved its pins to
+them in 02c2e48. link_app passed on that build on 2026-12-12 (ctest -R link_app with SX_COS_CONN_TO_PROG set,
+32 s).
 
 ## S83 - memcheck_unit_run: console_login fails under valgrind - FIXED 2026-12-12
 

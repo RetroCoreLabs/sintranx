@@ -1086,6 +1086,16 @@ Needs: O1 (form controls), I1 (directories).
   XMSG-STARTEX:MODE and :BATC, appended to SINTRANX/initial-commands.txt), which take effect when
   sintranx starts again, and says so; it never calls ndmonlib's setters live. Test: the file's content,
   and a fresh start applies it. The link's transport (TCP, host, port) is the core lane's src/net.
+  Done (round 8): SYSTEM's Network window has the fields Name and "Number, or via" and the buttons Add
+  system (DEFINE-REMOTE-NAME,,NAME,NUMBER) and Add route (DEFINE-SYSTEM-ROUTE,,NAME,VIA); each line goes
+  into SYSTEM/XMSG-STARTEX.MODE before its EXIT (made with @XMSG-COMMAND and DEFINE-LOCAL-SYSTEM,<number>
+  when missing), the batch job XMSG-STARTEX.BATC and SYSTEM-OUTPUT-1.SYMB are made when missing, and
+  SET-ERROR-DEVICE 1, BATCH and the APPEND-BATCH line are added to initial-commands.txt only when not
+  there (network_tool.h sx_network_startup_add); nothing changes while sintranx runs; GUEST has no
+  buttons. Tests unit inspect network_startup (file contents, a line once, no EXIT refused) and mcp_app
+  network_startup (the window writes three lines, the running system unchanged, a fresh start on the
+  same root runs the real XMSG-COMMAND and XROUT has LANE2 100, LANEB 200 and the route). Left: Ethernet;
+  the COSMOS file server on/off; remote log-in; taking a line out of the start-up job (no button yet).
 - [_] **J3** Users window: create/delete, password, page quota per directory; password reset by SYSTEM (asks
   first; through ndmonlib; if ndmonlib has no reset command, measure SINTRAN's way on lane 2 first);
   TAKE-USER-SPACE in the window; S69 (the Pages field ignored by Create: owner's choice). Repo: sintranx,
@@ -1330,6 +1340,13 @@ Needs: A1.
   group Tasks or Kernel). Left: drawn as boxes and arrays (still a list); the window manager's own
   window records (they belong to the UI thread, not readable on the kernel thread); how many calls wait
   in the kernel's queue (kernel.h gives no such count; src/kernel is the core lane's).
+  Done (round 8): the Terminals group reads each terminal's record in ndmonlib's logical-device database
+  (C9, ndmonlib 4c67588, mon_device_records.h): Mode, Type (CTTYP) and "Set while free" (the type came
+  from 17B with no session there), in place of MonSystem.terminal_mode and terminal_type_free, which C9
+  took away; the Terminals window's Type and Mode come from the same record. No separate Devices group:
+  the database has one record per terminal of the list and no way to walk it other than by device
+  number, so it would repeat the Terminals group row for row. Tests unit inspect rows, mcp_app
+  inspector_window.
 - [X] **O11** The Services and Users tools' question boxes and windows are not clicked or drawn in a test.
   Repo: sintranx. Needs: O2. Lane: SX. from: PLAN 2026-12-09 "Services", "Users".
   Done: sintranx 4dffd09, test ui_app question_boxes: Users - Delete GUEST asks, Cancel keeps GUEST,
