@@ -477,6 +477,13 @@ if(Python3_Interpreter_FOUND)
                                           $<TARGET_FILE:sintranx> ${CMAKE_CURRENT_SOURCE_DIR}/tools)
         set_tests_properties(fa_link_app PROPERTIES LABELS run TIMEOUT 300 RUN_SERIAL TRUE
                                                     ENVIRONMENT PYTHONDONTWRITEBYTECODE=1)
+        # The line between two sintranx cut and given back by the test's own relay (tests/
+        # test_link_cut_app.py, PLAN.md G2; nd-lang xmsg-link-drop-lane2-2026-12-12.md). Same Norsk Data
+        # program as connect_to_app; without it NOT RUN.
+        add_test(NAME link_cut_app COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/test_link_cut_app.py
+                                           $<TARGET_FILE:sintranx> ${CMAKE_CURRENT_SOURCE_DIR}/tools)
+        set_tests_properties(link_cut_app PROPERTIES LABELS run TIMEOUT 400 RUN_SERIAL TRUE SKIP_RETURN_CODE 77
+                                                     ENVIRONMENT PYTHONDONTWRITEBYTECODE=1)
         # sintranx linked with a real SINTRAN III on nd100x (tests/test_link_real_app.py, PLAN.md Phase 2): the
         # real CONNECT-TO from each into the other. Needs Norsk Data files not in this repository
         # (SX_COS_CONN_TO_PROG, SX_ND100X, SX_ND100_PACK, ndtool on PATH); without them NOT RUN.

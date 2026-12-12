@@ -625,7 +625,7 @@ Needs: F2, F6.
   pin 6c47e5a that sintranx's ndmonlib pin 7893e63 carries; ndmonlib turns reject_closed_ports on
   (mon_xmsg_net.c on_port_open), test xmsg_net test_closed_port (the D100 FD poll to a dead TAD port: refused,
   the link goes on). Retested 2026-12-11 as unit tests only; not rerun against a D100 copy.
-- [ ] **G2** Link faults from the RetroServer run: a dropped TCP connection ends the listener for good; both
+- [_] **G2** Link faults from the RetroServer run: a dropped TCP connection ends the listener for good; both
   sides answer the idle link poll forever. Repo: libxmsg, sintranx (wiring). Needs: G1. Lane: WIRE.
   from: PLAN 2026-12-09 phase 2; nd-lang measurements/retroserver-sintranx-2026-12-08.md.
   Round 5 (2026-12-11): needs ndmonlib/libxmsg first. In the ndmonlib pin 5fb0a89, mon_xmsg_net.h has
@@ -649,6 +649,16 @@ Needs: F2, F6.
   nd500x 8adf001, nd100x 9c2edba (ndmonlib e446e5f). Left: the sintranx wiring in net/xlink.c (on a closed
   TCP line call link_lost instead of stopping, listen or connect again, call link_back when it is up),
   and the sintranx ndmonlib pin.
+  Round 9 (2026-12-12): wired. Pins ndmonlib e446e5f, nd100x 9c2edba. net/xlink.c: a TCP line that closes
+  after the link started calls mon_xmsg_net_link_lost (no stop); the listening side accepts again and the
+  dialling side dials again every 500 ms; the new connection calls mon_xmsg_net_link_back. New test
+  tests/test_link_cut_app.py (ctest link_cut_app, two sintranx through the test's own relay): during the
+  cut CONNECT-TO at C-T: prints CR LF CR LF `UNSUCCESSFUL CONNECT:`, `Remote system SXB not available`,
+  `C-T:`; after the return a CONNECT-TO from the other side goes through. It failed first (the link
+  stopped: `a lost line is not measured`). link_app, fa_link_app, connect_to_app pass. Left: the
+  `** XROUT: Link restarted, LUN 1360B **` console line (what makes it is not known from the run); the SABM
+  about 1 s after the TCP connection (link_back's moment against lane 2's is not compared); the
+  RetroServer faults this todo started from (the idle link poll) not run again.
 - [ ] **G3** COSMOS file server and client against real SINTRAN on nd100x, HDLC then Ethernet, both
   directions. Repo: sintranx, ndmonlib. Needs: G1. Lane: XMSG. from: PLAN 2026-12-09 phase 2; memory
   "Real SINTRAN partner before RetroServer".
@@ -1917,7 +1927,7 @@ flowchart TD
     end
     subgraph phaseG["Phase G"]
         tG1["[X] G1 A message to a closed port ends the"]:::done
-        tG2["[ ] G2 Link faults from the RetroServer run a"]:::open
+        tG2["[_] G2 Link faults from the RetroServer run a"]:::started
         tG3["[ ] G3 COSMOS file server and client against"]:::open
         tG4["[_] G4 The built-in file server service FASERV"]:::started
         tG5["[ ] G5 The COSMOS client COPY-FILE/LIST-FILES"]:::open

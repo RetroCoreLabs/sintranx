@@ -39,6 +39,7 @@ struct SxXlink
     uint64_t next_dial_ms;
     bool started;           /* START-LINK done (after the connect, or after the accept) */
     bool had_peer;          /* a TCP peer was connected once */
+    bool lost;              /* the TCP line was lost after the link started and is not back yet */
     SDL_AtomicInt quit;
     SDL_Mutex *lock;        /* stop text */
     char stop[320];
@@ -319,12 +320,16 @@ static int poll_call(void *arg)
     const uint64_t now = SDL_GetTicks();
     const uint32_t now_ms = (uint32_t)now;
     const char *why = "";
-    if (!xmsg_tcp_connected(&x->tcp) && x->had_peer)
+    if (!xmsg_tcp_connected(&x->tcp) && x->had_peer && !x->lost)
     {
-        /* The line was up once and is gone: what SINTRAN does when its line drops is not
-         * measured, and mon_xmsg_net has no entry for it. */
-        stop_with(x, "the TCP line to the other system was closed; a lost line is not measured");
-        return -1;
+        /* The line was up and is gone: the link goes down without a frame and XROUT answers a
+         * letter for the other system with "not available" until it is back (ndmonlib
+         * mon_xmsg_net_link_lost; nd-lang docs/measurements/xmsg-link-drop-lane2-2026-12-12.md
+         * section 1). This side listens or dials again below. */
+        (void)mon_xmsg_net_link_lost(x->net, x->set.logical_unit);
+        x->lost = true;
+        SDL_Log("XMSG link: the TCP line to the other system was lost");
+        x->next_dial_ms = now + XLINK_REDIAL_MS;
     }
     if (!xmsg_tcp_connected(&x->tcp))
     {
@@ -336,7 +341,19 @@ static int poll_call(void *arg)
                 stop_with(x, "accept failed on the listening socket");
                 return -1;
             }
-            x->had_peer = (a == 1);
+            x->had_peer = x->had_peer || (a == 1);
+            /* The line is back: a side that ran START-LINK sends SABM again by itself, with no
+             * START-LINK typed (both lane-2 SINTRANs did; the page above, section 2). */
+            if (a == 1 && x->lost)
+            {
+                if (mon_xmsg_net_link_back(x->net, x->set.logical_unit, now_ms) != 1)
+                {
+                    stop_with(x, "the link could not start again after the line came back");
+                    return -1;
+                }
+                x->lost = false;
+                SDL_Log("XMSG link: the TCP line is back, the link starts again");
+            }
             /* A peer accepted: this side starts the link too (START-LINK, SABM), as the dialling
              * side does after its connect. libxmsg_tcp/xmsg_tcp.h: "when a peer appears, call
              * xmsg_node_link_start()". On lane 2 both SINTRANs ran START-LINK and both sent SABM
@@ -351,9 +368,20 @@ static int poll_call(void *arg)
                 x->started = true;
             }
         }
-        else if (!x->started && now >= x->next_dial_ms)
+        else if ((!x->started || x->lost) && now >= x->next_dial_ms)
         {
-            if (xmsg_tcp_connect(&x->tcp, x->set.address, x->set.port) == XMSG_OK)
+            if (xmsg_tcp_connect(&x->tcp, x->set.address, x->set.port) == XMSG_OK && x->lost)
+            {
+                /* The line is back (section 2 of the page above): SABM again, no START-LINK. */
+                if (mon_xmsg_net_link_back(x->net, x->set.logical_unit, now_ms) != 1)
+                {
+                    stop_with(x, "the link could not start again after the line came back");
+                    return -1;
+                }
+                x->lost = false;
+                SDL_Log("XMSG link: the TCP line is back, the link starts again");
+            }
+            else if (xmsg_tcp_connected(&x->tcp))
             {
                 if (mon_xrout_start_link(mon_xmsg_system(), x->set.logical_unit, &why) != 1)
                 {
@@ -380,8 +408,13 @@ static int poll_call(void *arg)
         }
         if (n < 0)
         {
-            stop_with(x, "the other system closed the TCP line; a lost line is not measured");
-            return -1;
+            /* The other side closed the line (xmsg_tcp_recv dropped it): the link is lost as at
+             * the top of this step, and the line is taken again when it comes back. */
+            (void)mon_xmsg_net_link_lost(x->net, x->set.logical_unit);
+            x->lost = true;
+            SDL_Log("XMSG link: the TCP line to the other system was lost");
+            x->next_dial_ms = now + XLINK_REDIAL_MS;
+            break;
         }
         if (mon_xmsg_net_input(x->net, x->set.logical_unit, buf, (size_t)n, now_ms, &why) != 1)
         {
