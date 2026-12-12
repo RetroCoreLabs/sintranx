@@ -144,13 +144,13 @@ int sx_time_set(SxRunner *r, const char *text, char *why, size_t whyn)
                        j.year, j.month, j.day, j.hour, j.minute);
         break;
     case MON_CLOCK_SET_NOT_CARVED:
-        (void)snprintf(why, whyn, "%s",
-                       (j.day > 28) ? "This date can't be set yet: days after 28 are not supported."
-                                    : "This time can't be set yet: hour 24 is not supported.");
+        /* ndmonlib a3ca4b3 (BUGS M126): only hour 24 with minute 0 is left here; days 29-31 follow the
+         * month's length (MNTH1) */
+        (void)snprintf(why, whyn, "This time can't be set yet: hour 24 is not supported.");
         break;
     default:
         (void)snprintf(why, whyn,
-                       "SINTRAN can't take that: year 1982-2000, month 1-12, day 1-31, hour 0-24, "
+                       "SINTRAN can't take that: year 1982-2000, month 1-12, a day the month has, hour 0-24, "
                        "minute 0-59 (hour 24 only with minute 00).");
         break;
     }

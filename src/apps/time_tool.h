@@ -47,10 +47,10 @@ size_t sx_time_rows(SxRunner *r, char rows[][SX_TIME_ROW_MAX], size_t max);
  * The answers, in why:
  *  - set: "The clock is set to ... It runs on from there.";
  *  - not the form: how to type it;
- *  - MON_CLOCK_SET_OUT_OF_RANGE: the limits (year 1982-2000, month 1-12, day 1-31, hour 0-24,
- *    minute 0-59, hour 24 only with minute 00);
- *  - MON_CLOCK_SET_NOT_CARVED: "This date can't be set yet: days after 28 are not supported." or
- *    "This time can't be set yet: hour 24 is not supported." (ndmonlib BUGS M126).
+ *  - MON_CLOCK_SET_OUT_OF_RANGE: the limits (year 1982-2000, month 1-12, a day the month has, hour
+ *    0-24, minute 0-59, hour 24 only with minute 00);
+ *  - MON_CLOCK_SET_NOT_CARVED: "This time can't be set yet: hour 24 is not supported." (ndmonlib BUGS
+ *    M126).
  *
  * @param r    The runner.
  * @param text The date and time typed.

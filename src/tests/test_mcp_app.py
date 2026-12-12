@@ -1945,7 +1945,7 @@ def time_set():
         check(wait_window(sx, "Time & date"), "no Time & date window")
         for text, answer in (
                 ("1990-05-01 12.30", "The clock is set to 1990-05-01 12.30.00."),
-                ("1990-05-29 12.30", "This date can't be set yet: days after 28 are not supported.")):
+                ("1990-04-31 12.30", "SINTRAN can't take that: year 1982-2000, month 1-12, a day the month has")):
             check(fill(sx, text), "no date field")
             check(click_element(sx, "Time & date", "button", "Set clock"), "no button Set clock")
             check(wait_read(sx, "Time & date", answer) is not None,

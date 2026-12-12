@@ -365,8 +365,9 @@ static void test_time_set(void)
     CHECK(sx_time_rows(w.r, rows, 16) == 5);
     CHECK(strncmp(rows[0], "SINTRAN date: 1990-05-01  time 12.30.", 37) == 0);
     CHECK(strncmp(rows[3], "Clock:        set by hand", 25) == 0);
-    CHECK(sx_time_set(w.r, "1990-05-29 12.30", why, sizeof why) == MON_CLOCK_SET_NOT_CARVED);
-    CHECK(strcmp(why, "This date can't be set yet: days after 28 are not supported.") == 0);
+    /* days 29-31 by the month's length (ndmonlib BUGS M126, MNTH1): 31 April is refused */
+    CHECK(sx_time_set(w.r, "1990-04-31 12.30", why, sizeof why) == MON_CLOCK_SET_OUT_OF_RANGE);
+    CHECK(strncmp(why, "SINTRAN can't take that: year 1982-2000, month 1-12, a day the month has", 72) == 0);
     CHECK(sx_time_set(w.r, "1990-05-01 24.00", why, sizeof why) == MON_CLOCK_SET_NOT_CARVED);
     CHECK(strcmp(why, "This time can't be set yet: hour 24 is not supported.") == 0);
     CHECK(sx_time_set(w.r, "2001-01-01 00.00", why, sizeof why) == MON_CLOCK_SET_OUT_OF_RANGE);
@@ -376,6 +377,9 @@ static void test_time_set(void)
     /* the refused ones left the clock where it was set */
     CHECK(sx_time_rows(w.r, rows, 16) == 5);
     CHECK(strncmp(rows[0], "SINTRAN date: 1990-05-01  time 12.3", 35) == 0);
+    CHECK(sx_time_set(w.r, "1990-05-31 12.30", why, sizeof why) == MON_CLOCK_SET_DONE);
+    CHECK(sx_time_rows(w.r, rows, 16) == 5);
+    CHECK(strncmp(rows[0], "SINTRAN date: 1990-05-31", 24) == 0);
     CHECK(sx_time_use_host(w.r, why, sizeof why) == 0);
     CHECK(strcmp(why, "The clock is the host's again.") == 0);
     CHECK(sx_time_rows(w.r, rows, 16) == 5);
