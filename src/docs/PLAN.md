@@ -1305,9 +1305,13 @@ Needs: E2.
   RTOPEN-/RTCONNECT-/RTCLOSE-FILE, LIST-RTOPEN-FILES, RTRESERVE-/RTRELEASE-OPEN-FILE-ENTRIES; ndmonlib
   M74, M75, M43. Repo: ndmonlib, sintranx. Needs: N1. Lane: CMD. from: plan-sintran-commands.md;
   nd-lang plan-modern-sintran.md section 10; ndmonlib M74, M75, M43.
-- [ ] **N3** LIST-RT-PROGRAMS, LIST-RT-ACCOUNT, LIST-SERVERS values (ndmonlib M106, not-implemented C3), and
+- [_] **N3** LIST-RT-PROGRAMS, LIST-RT-ACCOUNT, LIST-SERVERS values (ndmonlib M106, not-implemented C3), and
   START-/STOP-RT-ACCOUNT, START-SERVERS; S41 item 2 (bak_fourth, bak_fifth). Repo: ndmonlib.
   Needs: N2. Lane: CMD. from: ndmonlib M106; not-implemented-stops.md C3; BUGS S41.
+  Part done 2026-12-12 (MON round 10): START-RT-ACCOUNT, STOP-RT-ACCOUNT and LIST-RT-ACCOUNT with entries in
+  RTPROJ:DATA, the layout as lane 2 printed it and the time a fixed 0 by the owner's decision (nd-lang
+  rt-accounting-2026-12-12.md; ndmonlib 657b77f, pinned in nd500x 14328e3, nd100x 19927a1). Left: real
+  accounting (M106), STOP-RT-ACCOUNT's messages, LIST-RT-PROGRAMS of a running program, START-SERVERS.
 - [ ] **N4** The RT loader and real segments (backfill from the carve): RT-LOADER, MON 167B/212B, segment
   numbers; ndmonlib M71, M72, M73; whether nd100x can map one page into several CPUs. Repo: ndmonlib,
   nd100x. Needs: N2. Lane: CMD. from: PLAN 2026-12-09 "Reentrant programs"; ndmonlib M71-M73.
@@ -2151,7 +2155,7 @@ flowchart TD
     subgraph phaseN["Phase N"]
         tN1["[_] N1 Reentrant programs quick form a name"]:::started
         tN2["[ ] N2 RT programs RT and ABORT by name, the"]:::open
-        tN3["[ ] N3 LIST-RT-PROGRAMS, LIST-RT-ACCOUNT"]:::open
+        tN3["[_] N3 LIST-RT-PROGRAMS, LIST-RT-ACCOUNT"]:::started
         tN4["[ ] N4 The RT loader and real segments"]:::open
         tN5["[ ] N5 S59 under valgrind the prompt lands"]:::open
         tN6["[ ] N6 The fixed number of ND-100 and ND-500"]:::open
