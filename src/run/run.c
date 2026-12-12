@@ -689,19 +689,24 @@ static bool console_delay(SxConsole *con, uint32_t ms)
 }
 
 /* Until ESCAPE: every other key is dropped and nothing is printed (lane 2, terminal 1 with nobody
- * logged in). false: the console closed. */
+ * logged in). false: the console closed. The wait goes through sx_console_wait_keys, so that it
+ * counts as a reader waiting (sx_console_key_waits): a watcher that types only when the terminal
+ * reads sees this wait too (sx_console_read_key is not counted, and test run/console_login waited
+ * its whole 30 s for it, BUGS S83). */
 static bool console_wait_escape(SxConsole *con)
 {
     for (;;)
     {
-        const int key = sx_console_read_key(con);
-        if (key < 0)
-        {
-            return false;
-        }
+        const int more = sx_console_wait_keys(con, 0);
+        const int key = sx_console_poll_key(con);
         if (key == CONSOLE_ESCAPE)
         {
             return true;
+        }
+        /* No key: closed (no more can come), or sx_console_wake - wait again unless closed. */
+        if (key < 0 && more == 0 && sx_console_wait_keys_until(con, 0, 0) < 0)
+        {
+            return false;
         }
     }
 }

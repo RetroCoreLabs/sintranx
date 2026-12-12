@@ -54,6 +54,8 @@ def free_port():
 def make_root(number, name, link):
     root = tempfile.mkdtemp(prefix="sxlink")
     atexit.register(shutil.rmtree, root, True)
+    # The dumps of ended programs go beside the root (root + "-DUMPS", as test_run.c remove_tree).
+    atexit.register(shutil.rmtree, root + "-DUMPS", True)
     system = {"name": "SYSTEM", "directory_index": 0, "user_index": 0, "ndfs.password": 0,
               "ndfs.last_entered": 3138388347, "ndfs.enter_count": 17, "ndfs.user_date_created": 3251425861,
               "ndfs.pages_reserved": 24750, "ndfs.pages_used": 0, "ndfs.default_file_access": 1271}

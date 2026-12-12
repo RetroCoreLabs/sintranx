@@ -1714,11 +1714,18 @@ static int SDLCALL console_login_thread(void *arg)
     return 0;
 }
 
-/* Wait (on the screen's change signal, at most 30 s) until the console's bytes since the start
- * hold needle `times` times; out gets them. */
+/* How long console_output_has waits before it calls the run hung. A log-in that is refused, or
+ * one with no password, works out a PBKDF2-SHA256 hash of 600,000 rounds (session/password.c, the
+ * same time for every answer): about 0.1 s natively, 11.6 s measured under valgrind on 2026-12-12
+ * (BUGS S83), plus the 1 s delay of a first wrong attempt. 30 s was too little for that under
+ * valgrind on a busy machine; the wait still ends as soon as the text is there. */
+#define CONSOLE_HANG_MS 120000u
+
+/* Wait (on the screen's change signal, at most CONSOLE_HANG_MS) until the console's bytes since
+ * the start hold needle `times` times; out gets them. */
 static bool console_output_has(SxConsole *c, const char *needle, int times, char *out, size_t cap)
 {
-    const uint64_t deadline = SDL_GetTicks() + 30000u;
+    const uint64_t deadline = SDL_GetTicks() + CONSOLE_HANG_MS;
     for (;;)
     {
         static char grid[SX_CONSOLE_ROWS][SX_CONSOLE_COLS];
@@ -1781,6 +1788,9 @@ static void test_console_login(void)
         static char grid[SX_CONSOLE_ROWS][SX_CONSOLE_COLS];
         (void)sx_console_wait_change(c, sx_console_read_grid(c, grid, NULL, NULL), 50);
     }
+    /* The wait for ESCAPE counts as a reader waiting: the loop above ends on it, not on its
+     * 30 s (BUGS S83). */
+    CHECK(sx_console_key_waits(c) > waits);
     static char out[4096];
     uint64_t total = 1;
     (void)sx_console_output_since(c, 0, out, sizeof out, &total);

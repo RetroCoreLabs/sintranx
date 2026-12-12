@@ -65,6 +65,8 @@ CR = chr(13)
 def make_root():
     root = tempfile.mkdtemp(prefix="sxconn")
     atexit.register(shutil.rmtree, root, True)
+    # The dumps of ended programs go beside the root (root + "-DUMPS", as test_run.c remove_tree).
+    atexit.register(shutil.rmtree, root + "-DUMPS", True)
     # SYSTEM as on the lane-2 pack (ndmonlib docs/users-json.md): a create with pages needs both page keys.
     # 44B GetUserEntry gives the whole entry, so every key it reads is there.
     system = {"name": "SYSTEM", "directory_index": 0, "user_index": 0, "ndfs.password": 0,

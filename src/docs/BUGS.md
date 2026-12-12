@@ -1524,7 +1524,7 @@ So the program read its own system name as SXA. Not found yet which call gives i
 XROUT); ndmonlib da69e4c changed where XROUT takes the own name (one name per kernel, PLAN L4), not checked
 as the cause. Sent to the XMSG lane. link_app stays red until it is found.
 
-## S83 - memcheck_unit_run: console_login fails under valgrind (open, 2026-12-12)
+## S83 - memcheck_unit_run: console_login fails under valgrind - FIXED 2026-12-12
 
 Seen in the round-6 make test (pins nd100x fa20d13 / ndmonlib 8b5d706) and twice more run alone under
 valgrind: after the first log-in banner and NOBODY typed, test_run.c line 1800 waits 30 s for the second
@@ -1532,3 +1532,16 @@ ENTER prompt and it does not come; without valgrind the test passes. Whether it 
 limit) or a wait that valgrind exposes, and whether it came with the pin move, is not checked. The UI lane saw
 it too (its own build, nd100x fa20d13): the screen ends at `ENTER NOBODY`, `PASSWORD: ` - so the second CR,
 typed ahead before the password read starts, may be lost there (GUESS, NOT VALIDATED).
+
+Measured 2026-12-12 (round 7, a log line at each key the log-in takes and around the password check, run
+under valgrind, then taken out again): no key is lost. Both CRs after NOBODY reach mon_login_byte; the
+check of the refused name works out the PBKDF2-SHA256 hash of 600,000 rounds (session/password.c, the same
+time for every answer) and took 11.6 s under valgrind (GUEST's empty password: 11.4 s), against about 0.1 s
+natively. With the 1 s delay of a wrong attempt the second ENTER came 12.6 s after the keys on an idle
+machine - slowness, not a lost key. Two causes made the 30 s too short: (1) the test's first wait (keys
+before ESCAPE) never ended on its condition and always ran its whole 30 s, because run.c waited for ESCAPE
+with sx_console_read_key, which is not counted in sx_console_key_waits; the run took 31.8 s natively for
+that. Fixed: console_wait_escape waits with sx_console_wait_keys (counted); the test now checks the count
+went up (failed first: `sx_console_key_waits(c) > waits`); console_login takes 1.4 s natively, 26 s under
+valgrind. (2) the hang guard of console_output_has was 30 s for a step that holds one such hash; it is now
+CONSOLE_HANG_MS, 120 s, with the measured reason beside it (the wait still ends as soon as the text is there).

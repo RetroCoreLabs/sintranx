@@ -703,6 +703,12 @@ Needs: F2, F6.
   Done (round 6, pins nd100x fa20d13 / ndmonlib 8b5d706): CT8 in ctest as connect_timeout_app (passes: the
   six lines after the idle minute); connect_to_app and connect_to_commands_app pass again (S80 fixed); all three
   run in `make test` where src/local.mk names SX_COS_CONN_TO_PROG. Left: CT14, CT15, CT16, CT18, CT2.
+  Round 7 (2026-12-12): not started - no lane-2 measurement of these exists to test against. Searched nd-lang
+  docs/measurements (cosmos-user-commands, cosmos-ct-echo-xfm2p, connect-to-*): only CT9's HELP text is
+  measured; the SYSTEM MALFUNCTION text in cosmos-ct-echo-xfm2p section 2 was sintranx's own, which lane 2 does
+  not print. Next: lane MEAS runs COS-CONN-TO-E02 on lane 2 for SERVICE-PROGRAM, CHANGE-LOCAL-CHARACTER (CT14),
+  SCRIPT (CT15), a second CONNECT-TO while connected and from a batch job (CT16), a malfunction (CT18), and
+  CONNECT-TO by system number and with no name (CT2); then the tests here.
 - [ ] **G10** TADADM's FD poll: 57.00-57.07 s here, 57.10-57.20 s on lane 2 (S63); the poll FD to a partner on
   this system is not built (which TADs the walk takes, 110006B, not read; ndmonlib M79). Repo: ndmonlib,
   sintranx. Needs: F2. Lane: XMSG. from: BUGS S63; PLAN 2026-12-09 phase 2.
@@ -840,6 +846,21 @@ Needs: A1. Rows that need terminals, XMSG or RT name it.
   `  1`. Not built: nd500x's run result says ABORTED for ESCAPE while running, ESCAPE in an input wait and a
   stop alike, and gives no P - sintranx cannot tell which text to print (needs nd500x: the kind of end and
   P in Nd500RunResult). Left: (2), BUGS S79; FILE-EXTRACT not compared.
+  Round 7 (2026-12-12), ESCAPE while an ND-500 program waits for terminal input, measured on lane 2
+  (nd-lang lane2-commands.sh, lane 1's oracle-out/IN01/IN01.DOM put on user LANE2, `ND IN01`, ESCAPE after 8 s,
+  LANE2_MON_LOG): CR LF, ` *** N500 USER BREAK WHEN EXECUTING MONITOR CALL AT:  1      4346B ***`, CR LF, @
+  (raw console bytes). The monitor-call log shows the program in MON 1B with resume 080008E6H = 4346B: the
+  address printed is where the call returns to, not the call itself; same layout as the running case
+  (segment after two spaces, address right-aligned in 10). In sintranx the run of KEY.DOM (tests/data, MON 1B at
+  08000021H, next instruction 08000031H) ends with ESCAPE at its `?` as ND500_RUN_MON_STOP, abort NONE, text
+  "[STOP] MON halt: User break (ESCAPE)", and Nd500RunResult.p = 08000031H - the resume address, the one
+  wanted. Not built: sintranx cannot tell this halt from any other MON stop without matching the text.
+  ndmonlib sets MonContext.user_break for it; nd100x copies it into its glue (nd100x_ndmon.c, glue->user_break,
+  ND100_RUN_USER_BREAK) but nd500x's glue (nd500_mon_glue.c, Nd500MonGlue) does not. Needs nd500x: copy
+  ctx.user_break into Nd500MonGlue and report it in Nd500RunResult (an end or abort kind of its own); then
+  sintranx tell_end prints the text above with p, and test run/nd500_user_break_input (KEY.DOM, ESCAPE at
+  `?`, expects `...AT:  1        61B ***`; written and seen failing with the MON halt text, taken out again
+  until nd500x has the flag) goes in. Lane: EMU (nd500x), then SX.
   2026-12-11: nd500x 626ca17 (nd100x f3d8c47) gives both: Nd500RunResult.abort says which kind of
   ABORTED it was (ND500_RUN_ABORT_ESCAPE while running, _ESCAPE_INPUT in a terminal read, _STOP_FLAG,
   _DEBUGGER, _CALL_WAIT), and p, p_segment (P >> 27), p_address (P & 07777777777B) give P at the end
@@ -1377,10 +1398,17 @@ Needs: -.
   enabled (MIC,TE) does it jump to TRAP before the frame writes; the compare is a carry test (A-B with
   carry in). Points 2 and 4 not looked at.
 - [_] **P4** nd-lang H18, the one part left: PLANC-500 G compiling DCL31 under SINTRAN III on lane 2 waits in 120B
-  WriteToFile (ESCAPE: N500 USER BREAK at 1 411545B, measured again 2026-12-10) where nd500x ends the compiler after
-  the same 8 warnings; which one a real machine does is not known. Read the wait on the nd100x side first. (H19 closed
+  WriteToFile (ESCAPE: N500 USER BREAK at 1 411545B, measured again 2026-12-10). Corrected 2026-12-12: the lanes do
+  NOT differ - both loop on DCL31 (see the line below the measurements). (H19 closed
   by ndmonlib e9571ec, ccb4122; B10 part 2 checked closed; the rest of H18 fixed or the same on both lanes.)
   Repo: nd100x, ndmonlib. Needs: -. Lane: EMU. from: nd-lang BUGS H18.
+  2026-12-12 correction (read in nd-lang oracle-out/DCL31, lane 1 = nd500x with planc500-oracle.sh, 2026-11-23):
+  lane 1 loops the same way. Its DCL31.LIST (954,368 bytes) holds line 10's pair `(ADI,4) DATA (#DCLC)+2264B` /
+  `(FMO,4 #DCLC-2264B)` 7,626 times, the address 2264B lower each round, and compile.log has no summary line: the
+  run was ended from outside (the script's timeout, ORACLE_TIMEOUT, 300 s by default), not by the compiler. Its
+  stderr has 15,253 `[MMU] TRAP: No data capability` lines for segment 0, address 6. "nd500x ends the compiler after
+  the 8 warnings" above was a misreading of the console. Open: is it an ND-500 CPU fault both lanes share (lane 2
+  runs the nd500x CPU too) or does the real compiler loop on DCL31? Only another CPU or the compiler's code can tell.
 - [_] **P5** nd500x's instruction test file and RetroCore's generator have drifted (one source, regenerable); waits
   for the owner's decision (still so on 2026-12-12; not done). The radix part is in nd500x 40bb85d; left of it: one NDIX init file (nd-lang TODO.md A7).
   Done 2026-12-12 (owner: RetroCore's generator is the one source): both Python case scripts ported to C#
@@ -2075,7 +2103,7 @@ flowchart TD
         tP1["[_] P1 nd100x console text sometimes never"]:::started
         tP2["[X] P2 nd100x P27 nd120tpepipe sometimes stops"]:::done
         tP3["[_] P3 nd500x P7 ENTS past the top of the"]:::started
-        tP4["[_] P4 nd-lang H18, the one part left"]:::started
+        tP4["[_] P4 nd-lang H18, DCL31 loops on both lanes"]:::started
         tP5["[_] P5 nd500xs instruction test file and"]:::started
         tP6["[X] P6 nd500x inside nd100x is built without"]:::done
         tP7["[ ] P7 The .snx runtime for wasm32 with the"]:::open
