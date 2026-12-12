@@ -195,11 +195,6 @@ static void ter_type(const Rec *r, char *o, size_t n)
     const MonDeviceRecord *d = ter_record(r);
     type_name((d != NULL) ? d->cttyp : 0, o, n);
 }
-static void ter_type_free(const Rec *r, char *o, size_t n)
-{
-    const MonDeviceRecord *d = ter_record(r);
-    (void)snprintf(o, n, "%s", (d != NULL) ? yes_no(d->type_free) : "no record");
-}
 static void ter_tad(const Rec *r, char *o, size_t n)
 {
     (void)snprintf(o, n, "%s", yes_no(mon_terminal_is_tad(mon_system()->terminals[r->i])));
@@ -208,8 +203,7 @@ static void ter_tad(const Rec *r, char *o, size_t n)
 static const Field FIELDS_TERMINAL[] = {{"Number", 7, ter_number},
                                         {"Mode", 8, ter_mode},
                                         {"TAD", 3, ter_tad},
-                                        {"Type", 34, ter_type},
-                                        {"Set while free", 14, ter_type_free}};
+                                        {"Type", 34, ter_type}};
 
 /* TADs: r->p a MonTad. */
 static void tad_lu(const Rec *r, char *o, size_t n)
