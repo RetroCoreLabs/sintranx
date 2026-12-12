@@ -626,6 +626,10 @@ Needs: F2, F6.
   mon_xmsg_net_link_add and _link_ready and nothing for a line that is lost or comes back, and what SINTRAN does
   when its line drops is not measured; so net/xlink.c poll_call still stops by name on a closed TCP line. To do:
   measure the drop on lane 2, an ndmonlib entry for it, then the sintranx wiring (listen again).
+  Round 6 (2026-12-12): measured, idle link only (nd-lang c14e1411, docs/measurements/
+  xmsg-link-drop-idle-lane2-2026-12-12.md): an idle lane-2 link sends no frame at all, and a 258 s TCP cut
+  and return gave no frame and no console line on either system. Next: a message sent during the cut, and
+  one after the line is back (script tools/image/lane2-drop.sh), before the ndmonlib entry is built.
 - [ ] **G3** COSMOS file server and client against real SINTRAN on nd100x, HDLC then Ethernet, both
   directions. Repo: sintranx, ndmonlib. Needs: G1. Lane: XMSG. from: PLAN 2026-12-09 phase 2; memory
   "Real SINTRAN partner before RetroServer".
