@@ -2127,6 +2127,7 @@ flowchart TD
         tP8["[X] P8 nd500x has no build-and-test CI job"]:::done
         tP9["[X] P9 nd500x -Werror build fails in its own"]:::done
         tP10["[X] P10 nd500xs DOM load refusals hold the"]:::done
+        tP11["[X] P11 LED-NEW traps without end in"]:::done
     end
     tP8 --> tP9
     classDef done fill:#d4edda,stroke:#1e7e34,color:#0b3d17
@@ -2163,7 +2164,6 @@ flowchart TD
     tJ5 --> tQ5
     tM3 --> tQ6
     tM5 --> tQ7
-        tP11["[X] P11 LED-NEW traps without end in"]:::done
     classDef started fill:#fff3cd,stroke:#b8860b,color:#5c4400
     classDef open fill:#f8f9fa,stroke:#6c757d,color:#212529
 ```
