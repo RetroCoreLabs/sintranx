@@ -657,6 +657,8 @@ Needs: F2, F6.
   LIST-SYSTEMS left the console at X-C: (fixed in nd-lang d8547480: RETURN to both questions), and the
   pack has no CONNECT-TO (`NO SUCH FILE NAME`): the script must put COS-CONN-TO-E02:PROG on both packs and
   run TADADM, as lane2-two-tadadm.sh does. Then the measurement, then the ndmonlib entry.
+  Round 10 (2026-12-12): not reached in the CORE lane's 150 minutes (S79 and the G14 plan took them). Still to
+  do: our SABM time against lane 2's ~1 s, and what prints `** XROUT: Link restarted, LUN 1360B **`.
   Round 8 (2026-12-12): measured and the ndmonlib entry built. nd-lang a5e0cdb5,
   docs/measurements/xmsg-link-drop-lane2-2026-12-12.md: during the cut CONNECT-TO gave "UNSUCCESSFUL
   CONNECT: Remote system LANEB not available"; when the line came back both systems sent SABM by
@@ -785,6 +787,18 @@ Needs: F2, F6.
   console gets the input waits; ESCAPE from the other system reaches the program. Closes BUGS S84 (CT16:
   COS-CONN-TO-E02's own `TERMINAL ACCESS DENIED:` text). Repo: sintranx (src/tad, src/run), ndmonlib
   (src/tadadm). Needs: -. Lane: SX. from: BUGS S84 round 9; G9.
+  Steps (round 10, 2026-12-12; each step gets its own test):
+  1. [ ] ndmonlib: the TAD console (src/tadadm/mon_tad_driver.c, `l->console`) gets wait_for_input and
+     wait_for_input_until, woken when the partner's bytes come in on the link. Lane XMSG; asked 2026-12-12,
+     the XMSG lane answered that it is not in its round brief, so it waits for the coordinator to give it out.
+  2. [ ] sintranx src/run: a runner call that runs a program in a session the runner did not make (the TAD's
+     MonSession, its console the link's ConsoleIO, the TAD's terminal number), next to sx_session_create.
+  3. [ ] sintranx src/tad: one program thread per TAD, so a running program never holds tad.c's own thread
+     (the line of every other TAD goes on); the "programs on a TAD are not built" refusal in tad.c goes.
+  4. [ ] ESCAPE from the other system (MON_TAD_EV_ESCAPE_PROGRAM) stops the program on that TAD.
+  5. [ ] The check: tests/test_connect_to_commands_app.py CT16 passes when the real COS-CONN-TO-E02 runs on the
+     TAD and prints its own `TERMINAL ACCESS DENIED:` text.
+  Order: 1 and 2 can go in parallel; 3 needs 2; a program that reads its terminal needs 1; 5 needs 2 and 3.
 
 ## Phase H - Monitor calls that stop real programs
 
@@ -944,6 +958,13 @@ Needs: A1. Rows that need terminals, XMSG or RT name it.
   BUGS S79; FILE-EXTRACT not compared.
   Round 9 (2026-12-12): S79 not built. The fact still missing (what SINTRAN does with an ESCAPE typed while
   323B has escape disabled) and the two lane-2 runs that give it are written in BUGS S79.
+  Round 10 (2026-12-12): measured (nd-lang 868c315c, docs/measurements/escape-during-323b-loop-lane2-2026-12-12.md):
+  of 11 ESCAPEs typed during a loop of 323B, 2 broke it (USER BREAK AT 6B / 7B) and the others stayed in
+  the input buffer as an ordinary byte, which a later MON 1B read as 33B. SINTRAN decides break-or-byte when
+  the ESCAPE is typed; ndmonlib (mon_1B_InByte.c) decides it when the byte is read. Not built: the change is
+  ndmonlib's console input (mark each typed ESCAPE from the terminal's 5IESC at that moment), MON-calls lane;
+  given to the coordinator. sintranx itself needs no change for it: its host 323B holds the bit for no
+  measurable time, so its ESCAPEs fall between calls, the case that breaks on lane 2 too.
 - [X] **H7** 323B SegmentOverlay, what still stops (a subsystem's first 323B with another segment; the same
   segment over other areas with a page in both); ndmonlib M45 (only SegmentNo 0 from an ND-100 program).
   The four programs that part from lane 2 after it are B4. Repo: ndmonlib. Needs: N1. Lane: MON.

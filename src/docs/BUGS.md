@@ -1500,6 +1500,19 @@ spends with the bit set. With (a) and no breaks in (2), sintranx is right only i
 calls of such a loop is also kept as a byte, and that is the rule to read in the ESCAPE carve. Not changed
 in round 9.
 
+Round 10 (2026-12-12): both runs made (nd-lang 868c315c, docs/measurements/escape-during-323b-loop-lane2-
+2026-12-12.md; probes ESC and ESS, commands ESCD). Of 11 ESCAPEs typed during a loop of 323B, 2 broke the
+loop (`USER BREAK AT       6B`, the word after the MON 323; `7B` in the other probe) and 9 did not. In the
+traced ESS run the ESCAPE did not break, the loop ran to its end and the MON 1B after it read 33B: answer
+(a), the ESCAPE is an ordinary byte, and it stays one after 323B has enabled escape again. So SINTRAN decides
+break-or-byte when the ESCAPE is typed; ndmonlib's mon_1B_InByte.c decides it when the byte is read, from
+the escape state at the read. That is the difference left, and it is ndmonlib's (the console input must mark
+each typed ESCAPE from the terminal's 5IESC at the moment it is typed); given to the coordinator for the
+MON-calls lane. In sintranx a host 323B holds the bit for no measurable time, so a typed ESCAPE falls between
+calls and breaks, as the 2 breaking ESCAPEs did on lane 2; FM-SIN-EN-C01 breaking here and not in one lane-2
+run is the same race, not a different rule. The terminal driver's own routine is still not read (GUESS, NOT
+VALIDATED: the 2 breaks came between two 323B calls). OPEN until ndmonlib classifies at typing time.
+
 ## S78 - The text editor cannot open the file it has open: FILE ALREADY OPEN - FIXED 2026-12-11
 
 Seen 2026-12-11 with the MCP tool `editor_open` (PLAN O2): a text file opened in the editor by a double
@@ -1586,3 +1599,7 @@ every TAD's line is done on tad.c's one host thread - one program thread per TAD
 gives write_char, read_char and char_available only, no wait_for_input, so a program that reads its
 terminal has nothing to wait on - ndmonlib's TAD console needs the waits (ndmonlib); (4) ESCAPE from the
 other system to a running program. Not built in round 9.
+
+Round 10 (2026-12-12): planned as PLAN G14 steps 1-5. Part (3) was offered to the XMSG lane, which owns
+ndmonlib's TAD side; it answered that it is not in its round brief and waits for the coordinator. Parts (1),
+(2) and (4) not built in round 10.
