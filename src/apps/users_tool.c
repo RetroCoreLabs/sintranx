@@ -394,7 +394,7 @@ void sx_users_row_name(const char *row, char *name, size_t n)
 // clang-format off
 enum
 {
-    LIST_CHARS = 48, /* a row: 16 + 14 + 10 and the spaces (ROW_FORMAT); the four buttons */
+    LIST_CHARS = 48, /* a row: 16 + 14 + 10 and the spaces (ROW_FORMAT) */
     LIST_ROWS = 8,
     NOTE_ROWS = 2,   /* the note wraps over this many rows */
     NAME_CHARS = 16, PAGES_CHARS = 8,
@@ -527,7 +527,14 @@ static bool make_window(Tool *t)
     const int gap = SX_CALLS_GAP;
     const int rh = sx_calls_row_h();
     const int list_w = sx_calls_list_w(LIST_CHARS);
-    const int win_w = list_w + (2 * m);
+    /* The window is as wide as the wider of the list and the row of buttons, so no button
+     * is cut at the right edge (test_layout tools_fit). */
+    int buttons_w = 0;
+    for (size_t i = 0; i < BUTTON_COUNT; i++)
+    {
+        buttons_w += sx_calls_button_w(BUTTONS[i].text) + (i > 0 ? gap : 0);
+    }
+    const int win_w = (list_w > buttons_w ? list_w : buttons_w) + (2 * m);
     /* The menu bar lies along the top of the content (window-call-design.md, Menus); a bar made
      * with height 0 is one row high (wincall.c), so everything else starts one row lower. */
     const int head_y = rh + m;
