@@ -1060,6 +1060,11 @@ Needs: O1 (form controls), I1 (directories).
   remote systems and routes; tests unit inspect network, ui_app network_window and control_panel (failed
   on the old binary: no start menu row Network). Left: changing the settings in the window; Ethernet;
   the COSMOS file server on/off (today in the Services window); remote log-in.
+  How the settings change (coordinator 2026-12-12, from the owner's F6 rule, memory "XMSG systems
+  configured"): the window writes XMSG-COMMAND lines into the start-up job (the guide's
+  XMSG-STARTEX:MODE and :BATC, appended to SINTRANX/initial-commands.txt), which take effect when
+  sintranx starts again, and says so; it never calls ndmonlib's setters live. Test: the file's content,
+  and a fresh start applies it. The link's transport (TCP, host, port) is the core lane's src/net.
 - [_] **J3** Users window: create/delete, password, page quota per directory; password reset by SYSTEM (asks
   first; through ndmonlib; if ndmonlib has no reset command, measure SINTRAN's way on lane 2 first);
   TAKE-USER-SPACE in the window; S69 (the Pages field ignored by Create: owner's choice). Repo: sintranx,
