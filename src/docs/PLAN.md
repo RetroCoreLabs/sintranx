@@ -666,6 +666,12 @@ Needs: F2, F6.
   Repo: ndmonlib (fa client texts), sintranx (tests). Needs: G5. Lane: XMSG. from: that measurement, nd-lang
   3c3cc670.
   Round 5 (2026-12-11): the texts are ndmonlib's fa client; sintranx tests follow once they are built.
+  Round 6 (2026-12-12): ndmonlib fdf018d built the unknown system: MonFaClientHost.reach answers -2 for a
+  name not in the routing table, and LIST-FILES prints CR LF CR LF UNKNOWN REMOTE SYSTEM NAME CR LF
+  (test_fa_client unknown_system). Left: net/xlink.c's reach to answer -2 for such a name (today -1, a
+  stop by name); WRONG PASSWORD, NO SUCH USER NAME IN MAIN DIRECTORY and the quoted name + NOT READ
+  ACCESS: which SINTRAN error number the remote server sends for each is not in the measurement, so
+  they still stop by name until a capture of those replies is read.
 - [ ] **G9** Not tested although the ND program does it under sintranx: CT8 timeouts and texts, CT14, CT15,
   CT16, CT18, CT2 by number and with no name. Repo: sintranx (tests). Needs: G3. Lane: SX.
   from: cosmos-coverage.md item 9.
@@ -1061,6 +1067,9 @@ Needs: G3 (real SINTRAN partner first).
 - [ ] **L4** Two sintranx joined: two kernels by a byte pipe in a unit test, two sintranx on one machine
   (app test), sintranx to nd100x `--hdlc`, then two machines by hand; links shown in a window and over MCP.
   Repo: sintranx. Needs: G3. Lane: XMSG. from: PLAN 2026-12-09 "Two sintranx talking XMSG".
+  Round 6 (2026-12-12): ndmonlib da69e4c: the system name and the background restart flags are per kernel
+  (mon_xmsg_set_name, mon_xmsg_name_of, mon_xmsg_restart_flag), so two kernels made with mon_xmsg_start run
+  in one unit test (test_xmsg two_kernels_own_names); the MON-call path still uses the one system kernel.
   Round 5 (2026-12-11): two kernels in one process need ndmonlib first: mon_xmsg_system() is one XMSG system
   per process (src/support/mon_xmsg.c). Two sintranx on one machine is already tested (link_app,
   fa_link_app, chat_app); left there: links in a window and over MCP, nd100x --hdlc, two machines.
