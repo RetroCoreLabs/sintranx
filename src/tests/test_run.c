@@ -755,6 +755,26 @@ static void test_nd500_user_break_running(void)
     many_down(&m);
 }
 
+/* ESCAPE while an ND-500 program waits in a monitor call (KEY.DOM's MON 1B at its `?`, next
+ * instruction 08000031H) prints SINTRAN's user break with the call's return address (PLAN H20,
+ * lane 2 IN01: CR LF, " *** N500 USER BREAK WHEN EXECUTING MONITOR CALL AT:  1      4346B ***",
+ * CR LF; 4346B was the resume address in the monitor-call log). */
+static void test_nd500_user_break_input(void)
+{
+    static Many m;
+    many_up(&m, false);
+    const int key = many_start_key(&m);
+    CHECK(first_row_is(m.c[key], "?"));
+    SDL_Delay(200); /* into the read */
+    CHECK(SDL_GetAtomicInt(&m.run[key].done) == 0);
+    CHECK(sx_console_put_key(m.c[key], 033) == 0);
+    CHECK(many_done(&m, key));
+    printf("user break text: %s\n", m.run[key].msg);
+    CHECK(strcmp(m.run[key].msg,
+                 "\r\n *** N500 USER BREAK WHEN EXECUTING MONITOR CALL AT:  1        61B ***\r\n") == 0);
+    many_down(&m);
+}
+
 /* A program stopped from outside while it waits in a long 104B ends at once, not when the time is
  * up (PLAN D8: the stop must wake ndmonlib's wait, mon_wait_wake). */
 /* A program stopped from outside while it waits ends at once, not when the time is up (PLAN D8:
@@ -4302,6 +4322,7 @@ const TestCase run_tests[] = {
     {"nd500_same_dom", test_nd500_same_dom},
     {"nd500_endless", test_nd500_endless},
     {"nd500_user_break_running", test_nd500_user_break_running},
+    {"nd500_user_break_input", test_nd500_user_break_input},
     {"nd500_fault", test_nd500_fault},
     {"nd500_limit", test_nd500_limit},
     {"run_texts", test_run_texts},

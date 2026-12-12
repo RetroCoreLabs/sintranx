@@ -72,11 +72,20 @@ The same text comes from the MCP tool `network`. To change the system number, th
 link, edit `SINTRANX/settings/XMSG.json` and start sintranx again.
 
 **Adding remote systems and routes (SYSTEM only).** Under the list are two fields, **Name** and
-**Number, or via**, and two buttons:
+**Number, or via**, and four buttons:
 
 - **Add system**: a system name and its decimal number. Writes `DEFINE-REMOTE-NAME,,NAME,NUMBER`.
 - **Add route**: a system name and the name of the system the route goes via. Writes
   `DEFINE-SYSTEM-ROUTE,,NAME,VIA`.
+- **Remove system**: only the name. Takes every `DEFINE-REMOTE-NAME,,NAME,` line out of the job,
+  whatever the number.
+- **Remove route**: only the name. Takes every `DEFINE-SYSTEM-ROUTE,,NAME,` line out of the job.
+  Take a system's route out before the system: a route to a system that is no longer defined is
+  refused by XMSG-COMMAND at the next start (its answer is in the output file below).
+
+The answer is under the buttons; "The start-up job has no line ..." when there was nothing to take
+out. `DEFINE-LOCAL-SYSTEM`, `@XMSG-COMMAND` and `EXIT` cannot be taken out, and the batch job and
+the initial commands stay.
 
 Nothing changes while sintranx runs. Each line goes into the start-up job, and takes effect the
 next time sintranx starts, when the real XMSG-COMMAND runs it, as on a SINTRAN III machine (see

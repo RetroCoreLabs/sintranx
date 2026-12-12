@@ -409,6 +409,81 @@ int sx_network_startup_add(const char *root, unsigned system_number, const char 
     return 0;
 }
 
+int sx_network_startup_remove(const char *root, const char *start, char *why, size_t whyn)
+{
+    const size_t want = (start != NULL) ? strlen(start) : 0u;
+    if (root == NULL || why == NULL || whyn == 0u || want < 9u ||
+        strncmp(start, "DEFINE-", 7) != 0 || strncmp(start, "DEFINE-LOCAL-SYSTEM", 19) == 0 ||
+        start[want - 1u] != ',' || strpbrk(start, "\r\n") != NULL)
+    {
+        if (why != NULL && whyn != 0u)
+        {
+            (void)snprintf(why, whyn, "No line to take out.");
+        }
+        return -1;
+    }
+    char path[1024];
+    (void)snprintf(path, sizeof path, "%s/%s", root, SX_NETWORK_STARTUP_MODE);
+    char *mode = NULL;
+    size_t mode_len = 0;
+    const int got = file_read(path, &mode, &mode_len);
+    if (got < 0)
+    {
+        (void)snprintf(why, whyn, "%s could not be read.", SX_NETWORK_STARTUP_MODE);
+        return -1;
+    }
+    if (got == 0)
+    {
+        (void)snprintf(why, whyn, "The start-up job has no line %s...", start);
+        return 1;
+    }
+    /* copy every line that does not begin with start, with its own line end */
+    char *out = SDL_malloc(mode_len + 1u);
+    if (out == NULL)
+    {
+        SDL_free(mode);
+        (void)snprintf(why, whyn, "Out of memory.");
+        return -1;
+    }
+    size_t out_len = 0;
+    unsigned taken = 0;
+    for (const char *at = mode; *at != '\0';)
+    {
+        const size_t n = strcspn(at, "\r\n");
+        const size_t ends = strspn(at + n, "\r\n");
+        if (n >= want && memcmp(at, start, want) == 0)
+        {
+            taken++;
+        }
+        else
+        {
+            memcpy(out + out_len, at, n + ends);
+            out_len += n + ends;
+        }
+        at += n + ends;
+    }
+    bool wrote = true;
+    if (taken > 0u)
+    {
+        wrote = file_write(path, out, out_len);
+    }
+    SDL_free(out);
+    SDL_free(mode);
+    if (!wrote)
+    {
+        (void)snprintf(why, whyn, "%s could not be written.", SX_NETWORK_STARTUP_MODE);
+        return -1;
+    }
+    if (taken == 0u)
+    {
+        (void)snprintf(why, whyn, "The start-up job has no line %s...", start);
+        return 1;
+    }
+    (void)snprintf(why, whyn, "Taken out of the start-up job: %s... Takes effect at the next start.",
+                   start);
+    return 0;
+}
+
 /* ---- the window ---- */
 
 // clang-format off
@@ -434,6 +509,8 @@ typedef struct
     uint32_t number;    /* its decimal number (Add system) or the name of the system between (Add route) */
     uint32_t add_system;
     uint32_t add_route;
+    uint32_t remove_system;
+    uint32_t remove_route;
     uint32_t note;
     char rows[ROWS_MAX][SX_NETWORK_ROW_MAX];
     size_t row_count;
@@ -488,6 +565,28 @@ static void field_text(Tool *t, uint32_t field, char *out, size_t n)
         out[i] = (char)SDL_toupper((unsigned char)a[i]);
     }
     out[i] = '\0';
+}
+
+/* Remove system or Remove route was clicked: only the name is needed. */
+static void remove_line(Tool *t, bool route)
+{
+    char name[64];
+    field_text(t, t->name, name, sizeof name);
+    if (!good_name(name))
+    {
+        sx_calls_set_text(&t->c, t->note, "Type a system name: letters, digits and -, at most 16.");
+        return;
+    }
+    char start[96];
+    (void)snprintf(start, sizeof start, "%s,,%s,",
+                   route ? "DEFINE-SYSTEM-ROUTE" : "DEFINE-REMOTE-NAME", name);
+    char why[256];
+    if (sx_network_startup_remove(sx_runner_root(t->host->runner), start, why, sizeof why) == 0)
+    {
+        sx_calls_set_text(&t->c, t->name, "");
+        sx_calls_set_text(&t->c, t->number, "");
+    }
+    sx_calls_set_text(&t->c, t->note, why);
 }
 
 /* Add system or Add route was clicked: the line into the start-up job, the answer into the note. */
@@ -584,12 +683,19 @@ static bool make_window(Tool *t)
         t->add_route = sx_calls_create(
             &t->c, SX_WIN_BUTTON, t->window,
             (SxRect){m + sx_calls_button_w("Add system") + gap, buttons_y, 0, 0}, "Add route");
+        int bx = m + sx_calls_button_w("Add system") + gap + sx_calls_button_w("Add route") +
+                 (3 * gap);
+        t->remove_system = sx_calls_create(&t->c, SX_WIN_BUTTON, t->window,
+                                           (SxRect){bx, buttons_y, 0, 0}, "Remove system");
+        bx += sx_calls_button_w("Remove system") + gap;
+        t->remove_route = sx_calls_create(&t->c, SX_WIN_BUTTON, t->window,
+                                          (SxRect){bx, buttons_y, 0, 0}, "Remove route");
         ok = l1 != 0 && l2 != 0 && t->name != 0 && t->number != 0 && t->add_system != 0 &&
-             t->add_route != 0;
+             t->add_route != 0 && t->remove_system != 0 && t->remove_route != 0;
     }
     t->note = sx_calls_create(
         &t->c, SX_WIN_LABEL, t->window, (SxRect){m, note_y, win_w - (2 * m), 2 * rh},
-        t->system ? "Add system and Add route write XMSG-COMMAND lines into the start-up job; "
+        t->system ? "Add and Remove change XMSG-COMMAND lines in the start-up job; "
                     "they take effect at the next start."
                   : "Read only. Settings: SINTRANX/settings/XMSG.json in the root.");
     return ok && t->bar != 0 && file != 0 && t->close_item != 0 && t->list != 0 && t->note != 0;
@@ -624,6 +730,11 @@ static void tool_loop(Tool *t)
             (ev.element == t->add_system || ev.element == t->add_route))
         {
             add_line(t, ev.element == t->add_route);
+        }
+        if (t->system && ev.kind == SX_WIN_EV_CLICK &&
+            (ev.element == t->remove_system || ev.element == t->remove_route))
+        {
+            remove_line(t, ev.element == t->remove_route);
         }
     }
     sx_calls_close(&t->c, t->window);

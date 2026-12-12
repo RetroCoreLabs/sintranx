@@ -711,6 +711,18 @@ Needs: F2, F6.
   not print. Next: lane MEAS runs COS-CONN-TO-E02 on lane 2 for SERVICE-PROGRAM, CHANGE-LOCAL-CHARACTER (CT14),
   SCRIPT (CT15), a second CONNECT-TO while connected and from a batch job (CT16), a malfunction (CT18), and
   CONNECT-TO by system number and with no name (CT2); then the tests here.
+  Done 2026-12-12 (round 8), against nd-lang docs/measurements/connect-to-g9-lane2-2026-12-12.md, in
+  tests/test_connect_to_commands_app.py (passes for these): CT2 `COS-CONN-TO-E02 100` gives `UNSUCCESSFUL
+  CONNECT:` / `Unknown remote system name 100` and C-T:; CONNECT-TO with an empty SYSTEM NAME: connects to
+  the own system (`(REMOTE AND LOCAL SYSTEMS ARE THE SAME)`). CT14 SERVICE-PROGRAM: `CT-SERV: `, HELP asks
+  `COMMAND: ` and prints CHANGE-LOCAL-CHARACTER's line, CHANGE-LOCAL-CHARACTER 0 prints nothing, EXIT back to
+  C-T:. CT15 SCRIPT at CT-SERV: is `Illegal command`. CT17 with no link: LANEB 200 named with the real
+  XMSG-COMMAND and no link started gives `UNSUCCESSFUL CONNECT:` / `Remote system LANEB not available`, as lane
+  2 (nd-lang xmsg-command-lane2-2026-12-09.md section 5; ndmonlib answers XRNRO). The same text during a CUT
+  of a running link is NOT VALIDATED (one lane2-drop.sh run, not written up; the page
+  xmsg-link-drop-idle-lane2-2026-12-12.md says a message during a cut is not measured) - left open.
+  Left: CT16 fails in the test: inside the connection sintranx prints `programs on a TAD are not built`
+  instead of `TERMINAL ACCESS DENIED:` (BUGS S84; src/tad); CT16 from a batch job and CT18 not measured.
 - [ ] **G10** TADADM's FD poll: 57.00-57.07 s here, 57.10-57.20 s on lane 2 (S63); the poll FD to a partner on
   this system is not built (which TADs the walk takes, 110006B, not read; ndmonlib M79). Repo: ndmonlib,
   sintranx. Needs: F2. Lane: XMSG. from: BUGS S63; PLAN 2026-12-09 phase 2.
@@ -881,6 +893,11 @@ Needs: A1. Rows that need terminals, XMSG or RT name it.
   text. Left for SX: tell_end prints ` *** N500 USER BREAK WHEN EXECUTING MONITOR CALL AT:  <segment><address
   right-aligned in 10>B ***` for it, and test run/nd500_user_break_input goes in; the nd100x pin with nd500x
   fc272c3 (which holds 7f154c4) is moved by the MON-calls lane.
+  Done 2026-12-12 (round 8, pins nd100x 164325c / ndmonlib 63e52f7 from sintranx 5060c62): nd500.c tell_end
+  prints, for ND500_RUN_ABORT_ESCAPE_CALL, CR LF, ` *** N500 USER BREAK WHEN EXECUTING MONITOR CALL AT:
+  <segment><return address right-aligned in 10>B ***`, CR LF (test run/nd500_user_break_input: KEY.DOM,
+  ESCAPE at its `?`, the exact text with `  1        61B`; passes). Left: a segment other than 1 never seen;
+  BUGS S79; FILE-EXTRACT not compared.
 - [X] **H7** 323B SegmentOverlay, what still stops (a subsystem's first 323B with another segment; the same
   segment over other areas with a page in both); ndmonlib M45 (only SegmentNo 0 from an ND-100 program).
   The four programs that part from lane 2 after it are B4. Repo: ndmonlib. Needs: N1. Lane: MON.
@@ -1106,6 +1123,13 @@ Needs: O1 (form controls), I1 (directories).
   network_startup (the window writes three lines, the running system unchanged, a fresh start on the
   same root runs the real XMSG-COMMAND and XROUT has LANE2 100, LANEB 200 and the route). Left: Ethernet;
   the COSMOS file server on/off; remote log-in; taking a line out of the start-up job (no button yet).
+  Done (round 9): Remove system and Remove route take a name's DEFINE-REMOTE-NAME,,NAME, or
+  DEFINE-SYSTEM-ROUTE,,NAME, lines back out of SYSTEM/XMSG-STARTEX.MODE (network_tool.h
+  sx_network_startup_remove; DEFINE-LOCAL-SYSTEM, @XMSG-COMMAND and EXIT cannot be named; the batch
+  job and initial commands stay); tests unit inspect network_startup (did not compile before: no
+  such call) and mcp_app network_startup (6 checks failed on the old binary: no buttons; now the
+  mode file loses LANEB's two lines and a fresh start's XROUT has LANE2 and no LANEB). Left:
+  Ethernet; the COSMOS file server on/off; remote log-in.
 - [_] **J3** Users window: create/delete, password, page quota per directory; password reset by SYSTEM (asks
   first; through ndmonlib; if ndmonlib has no reset command, measure SINTRAN's way on lane 2 first);
   TAKE-USER-SPACE in the window; S69 (the Pages field ignored by Create: owner's choice). Repo: sintranx,

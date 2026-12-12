@@ -173,8 +173,19 @@ static SxProgramEnd tell_end(const Nd500RunResult *res, char *msg, size_t msgn)
                            (unsigned)res->p_segment, (unsigned)res->p_address);
             return SX_END_USER_BREAK;
         }
-        /* An ESCAPE in a terminal read (lane 2 prints "... WHEN EXECUTING MONITOR CALL AT:", with
-         * which address not checked against p) and the host's own stops: not built. */
+        if (res->abort == ND500_RUN_ABORT_ESCAPE_CALL)
+        {
+            /* ESCAPE while the program waits in a monitor call that ends as a user break (1B,
+             * 310B, 503B, 104B). Lane 2 (PLAN H20 round 7, IN01.DOM, `ND IN01`, ESCAPE at its
+             * read): CR LF, " *** N500 USER BREAK WHEN EXECUTING MONITOR CALL AT:  1      4346B ***",
+             * CR LF, @. 4346B is where the call returns to, which nd500x 7f154c4 gives as p. */
+            (void)snprintf(msg, msgn,
+                           "\r\n *** N500 USER BREAK WHEN EXECUTING MONITOR CALL AT:  %o%10oB ***\r\n",
+                           (unsigned)res->p_segment, (unsigned)res->p_address);
+            return SX_END_USER_BREAK;
+        }
+        /* The host's own stops (stop flag, debugger, a call wait ended otherwise): not a SINTRAN
+         * text. */
         (void)snprintf(msg, msgn, "aborted");
         return SX_END_ABORTED;
     case ND500_RUN_INPUT_ENDED:

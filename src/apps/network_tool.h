@@ -94,6 +94,25 @@ int sx_network_startup_add(const char *root, unsigned system_number, const char 
                            size_t whyn);
 
 /**
+ * @brief Take lines back out of the start-up job's mode file, to take effect at the next start.
+ *
+ * Every line of SX_NETWORK_STARTUP_MODE that begins with start is taken out, e.g. start
+ * "DEFINE-REMOTE-NAME,,LANE2," takes out the system LANE2 whatever its number, and
+ * "DEFINE-SYSTEM-ROUTE,,LANEB," the route to LANEB. The other lines, the batch job and the initial
+ * commands stay as they are: a job with no DEFINE- line left only defines the local system.
+ * Nothing is carried out now.
+ *
+ * @param root  The SINTRAN root.
+ * @param start The beginning of the lines to take out; it must begin with "DEFINE-" and end with
+ *              ",", so @XMSG-COMMAND, DEFINE-LOCAL-SYSTEM's line and EXIT cannot be named.
+ * @param why   Gets what was done, or why nothing was.
+ * @param whyn  Room in why.
+ * @return 0 when lines were taken out, 1 when the job has no such line (or no mode file), -1 when
+ *         nothing was written (a bad start, a file that could not be read or written).
+ */
+int sx_network_startup_remove(const char *root, const char *start, char *why, size_t whyn);
+
+/**
  * @brief The tool as a row of the native subsystem, started by its name "Network"; the host
  *        given to sx_native_add is an SxNetworkHost kept by the caller.
  */

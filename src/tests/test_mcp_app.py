@@ -1737,6 +1737,45 @@ def network_startup():
         finally:
             proc.kill()
             proc.wait()
+        # Remove route and Remove system take LANEB's lines out again; the next start has no LANEB
+        proc, sx = start(root, "--user", "SYSTEM")
+        try:
+            sx.menu_open("Network")
+            check(wait_window(sx, "Network"), "remove: no Network window")
+            for button, line in (("Remove route", "DEFINE-SYSTEM-ROUTE,,LANEB,"),
+                                 ("Remove system", "DEFINE-REMOTE-NAME,,LANEB,")):
+                check(fill(sx, 0, "laneb"), "remove: no name field")
+                check(click_element(sx, "Network", "button", button), "no button " + button)
+                check(wait_read(sx, "Network", "Taken out of the start-up job: " + line)
+                      is not None, button + ": no answer:\n" + sx.read_window("Network"))
+            sx.quit()
+            check(ends(proc) == 0, f"remove: exit code {proc.returncode}")
+        finally:
+            proc.kill()
+            proc.wait()
+        with open(os.path.join(root, "SYSTEM", "XMSG-STARTEX.MODE"), "rb") as f:
+            mode = f.read()
+        check(mode == b"@XMSG-COMMAND\r\nDEFINE-LOCAL-SYSTEM,900\r\n"
+                      b"DEFINE-REMOTE-NAME,,LANE2,100\r\nEXIT\r\n",
+              f"the mode file after Remove: {mode!r}")
+        proc, sx = start(root, "--user", "SYSTEM")
+        try:
+            end = time.monotonic() + 60
+            text = ""
+            while time.monotonic() < end:
+                text = sx.call("network")
+                if "LANE2" in text:
+                    break
+                time.sleep(0.2)
+            time.sleep(1.0)  # the job has run its last line once LANE2 is in
+            text = sx.call("network")
+            check(re.search(r"LANE2 +number 100", text) is not None and "LANEB" not in text,
+                  "start after Remove: XROUT still has LANEB or lost LANE2:\n" + text)
+            sx.quit()
+            check(ends(proc) == 0, f"start after Remove: exit code {proc.returncode}")
+        finally:
+            proc.kill()
+            proc.wait()
         if bad:
             with open(os.path.join(root, "SYSTEM", "SYSTEM-OUTPUT-1.SYMB"), "rb") as f:
                 print("network_startup: the job's output:", f.read()[-2000:])

@@ -297,6 +297,19 @@ static void test_network_startup(void)
     /* BATCH was there already: only the other two are added, once */
     CHECK(strcmp(root_file(w.dir, "SINTRANX/initial-commands.txt"),
                  "SET-AVAILABLE\nBATCH\nSET-ERROR-DEVICE 1\n" SX_NETWORK_STARTUP_APPEND "\n") == 0);
+    /* PLAN J2: taking lines back out by their beginning; the rest of the job stays */
+    CHECK(sx_network_startup_remove(w.dir, "DEFINE-SYSTEM-ROUTE,,LANEB,", why, sizeof why) == 0);
+    CHECK(strstr(why, "next start") != NULL);
+    CHECK(sx_network_startup_remove(w.dir, "DEFINE-REMOTE-NAME,,LANEB,", why, sizeof why) == 0);
+    CHECK(sx_network_startup_remove(w.dir, "DEFINE-REMOTE-NAME,,LANEB,", why, sizeof why) == 1);
+    CHECK(sx_network_startup_remove(w.dir, "DEFINE-REMOTE-NAME,,LANE,", why, sizeof why) == 1);
+    CHECK(sx_network_startup_remove(w.dir, "DEFINE-LOCAL-SYSTEM,", why, sizeof why) == -1);
+    CHECK(sx_network_startup_remove(w.dir, "EXIT", why, sizeof why) == -1);
+    CHECK(strcmp(root_file(w.dir, SX_NETWORK_STARTUP_MODE),
+                 "@XMSG-COMMAND\r\nDEFINE-LOCAL-SYSTEM,900\r\nDEFINE-REMOTE-NAME,,LANE2,100\r\n"
+                 "EXIT\r\n") == 0);
+    CHECK(strcmp(root_file(w.dir, "SINTRANX/initial-commands.txt"),
+                 "SET-AVAILABLE\nBATCH\nSET-ERROR-DEVICE 1\n" SX_NETWORK_STARTUP_APPEND "\n") == 0);
     /* a mode file with no EXIT line is not changed */
     (void)snprintf(path, sizeof path, "%s/%s", w.dir, SX_NETWORK_STARTUP_MODE);
     f = fopen(path, "w");

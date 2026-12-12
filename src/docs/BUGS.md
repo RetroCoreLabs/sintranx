@@ -1549,3 +1549,13 @@ that. Fixed: console_wait_escape waits with sx_console_wait_keys (counted); the 
 went up (failed first: `sx_console_key_waits(c) > waits`); console_login takes 1.4 s natively, 26 s under
 valgrind. (2) the hang guard of console_output_has was 30 s for a step that holds one such hash; it is now
 CONSOLE_HANG_MS, 120 s, with the measured reason beside it (the wait still ends as soon as the text is there).
+
+## S84 - A program run inside a CONNECT-TO connection (on a TAD) is refused by sintranx - OPEN
+
+Found 2026-12-12 (PLAN G9, CT16). On lane 2 (nd-lang docs/measurements/connect-to-g9-lane2-2026-12-12.md),
+logged in through the TAD, `COS-CONN-TO-E02 LANE2` at `R@` ran the program, which printed CR LF,
+`TERMINAL ACCESS DENIED:`, `You are already remotely connected. Please return to`, `your local system and
+disconnect before new connection.`, then `R@`. sintranx prints `COS-CONN-TO-E02 LANE2: not done: programs on
+a TAD are not built in sintranx` (src/tad/tad.c, MON_COMMAND_NO_SUCH). Test
+tests/test_connect_to_commands_app.py checks the lane-2 text and fails on it (runs where src/local.mk names
+SX_COS_CONN_TO_PROG). Needs: running a program on a TAD.

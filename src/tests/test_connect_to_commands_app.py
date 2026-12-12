@@ -21,11 +21,20 @@
 #   CT1  COS-CONN-TO-E02 with no system gives the C-T: prompt;
 #   CT9  HELP,,, lists the commands, the local-character sentence first;
 #   CT11 LIST-LOCAL-CHARACTER, CT12 LIST-TIMEOUT-VALUES;
-#   CT17 CONNECT-TO a system that is not there: UNSUCCESSFUL CONNECT;
+#   CT17 CONNECT-TO a system no link reaches (LANEB 200 named with the real XMSG-COMMAND, no link
+#        started): "UNSUCCESSFUL CONNECT:" / "Remote system LANEB not available", as lane 2 printed
+#        (nd-lang docs/measurements/xmsg-command-lane2-2026-12-09.md section 5). Needs XMSG-COMMAND.PROG
+#        (SX_XMSG_COMMAND_PROG, default beside COS-CONN-TO-E02.PROG); without it this item says NOT RUN.
+#   CT14 SERVICE-PROGRAM: CT-SERV:, HELP asks COMMAND:, CHANGE-LOCAL-CHARACTER 0 prints nothing,
+#        EXIT back to C-T: (nd-lang docs/measurements/connect-to-g9-lane2-2026-12-12.md);
+#   CT15 SCRIPT at CT-SERV: is Illegal command (same page);
 #   CT13 EXIT back to @;
+#   CT2  COS-CONN-TO-E02 100: the number is taken as a name, UNSUCCESSFUL CONNECT (same page);
 #   CT3  COS-CONN-TO-E02 LANE2: the LOCAL CHARACTER line;
 #   CT6  the local character once while logged in: the RETYPE line, and the connection stays;
-#   CT5  the local character twice while logged in: disconnected, back at @.
+#   CT16 COS-CONN-TO-E02 LANE2 inside the connection: TERMINAL ACCESS DENIED (same page);
+#   CT5  the local character twice while logged in: disconnected, back at @;
+#   CT2  CONNECT-TO with an empty SYSTEM NAME: connects to the own system (same page).
 # The program is this test's own child and is ended by its handle.
 
 import atexit
@@ -46,6 +55,8 @@ if not PROG or not os.path.isfile(PROG):
     print("NOT RUN: set SX_COS_CONN_TO_PROG to the path of COS-CONN-TO-E02:PROG")
     sys.exit(77)
 
+XMSG_COMMAND = os.environ.get("SX_XMSG_COMMAND_PROG",
+                              os.path.join(os.path.dirname(PROG), "XMSG-COMMAND.PROG"))
 SHOW = os.environ.get("SX_TEST_SHOW", "") == "1"
 ENV = dict(os.environ, SDL_VIDEO_DRIVER="dummy", SDL_RENDER_DRIVER="software")
 CR = chr(13)
@@ -64,6 +75,8 @@ def make_root():
     with open(os.path.join(root, "SINTRANX", "settings", "XMSG.json"), "w", encoding="ascii") as f:
         json.dump({"system_number": 100, "system_name": "LANE2"}, f)
     shutil.copyfile(PROG, os.path.join(root, "SYSTEM", "COS-CONN-TO-E02.PROG"))
+    if os.path.isfile(XMSG_COMMAND):
+        shutil.copyfile(XMSG_COMMAND, os.path.join(root, "SYSTEM", "XMSG-COMMAND.PROG"))
     return root
 
 
@@ -117,6 +130,12 @@ def main():
     try:
         sx = Sintranx(wait_for_port(proc))
         t = Term(sx)
+        if os.path.isfile(XMSG_COMMAND):
+            t.step("XMSG-COMMAND" + CR, want=":")
+            t.step("DEFINE-REMOTE-NAME,,LANEB,200" + CR, want="Ok")
+            t.step("EXIT" + CR, want="@")
+        else:
+            print("connect_to_commands: CT17 NOT RUN: no XMSG-COMMAND.PROG at", XMSG_COMMAND)
         t.step("START-TADADM" + CR)
         out = t.step("COS-CONN-TO-E02" + CR, want="C-T:")
         expect(out, "CT1", ["COSMOS CONNECT-TO PROGRAM VERSION - E02", "C-T:"])
@@ -131,10 +150,28 @@ def main():
         out = t.step("LIST-TIMEOUT-VALUES" + CR, want="C-T:")
         expect(out, "CT12", ["TIMEOUT ON\nNumber of minutes inactive when not logged in: 1\n"
                              "Number of minutes inactive when logged in    : 30\nC-T:"])
+        if os.path.isfile(XMSG_COMMAND):
+            out = t.step("CONNECT-TO LANEB" + CR, want="C-T:")
+            expect(out, "CT17", ["\nUNSUCCESSFUL CONNECT:\nRemote system LANEB not available\n"])
+        out = t.step("SERVICE-PROGRAM" + CR, want="CT-SERV:")
+        expect(out, "CT14", ["\nCONNECT-TO service-program - Version E02.\nCT-SERV: "])
+        out = t.step("HELP" + CR, want="COMMAND:")
+        expect(out, "CT14", ["COMMAND: "])
+        out = t.step("CHANGE-LOCAL-CHARACTER" + CR, want="CT-SERV:")
+        expect(out, "CT14", ["\n          CHANGE-LOCAL-CHARACTER  <ASCII VALUE: >\nCT-SERV: "])
+        out = t.step("SCRIPT" + CR, want="CT-SERV:")
+        expect(out, "CT15", ["\n\nIllegal command\nCT-SERV: "])
+        out = t.step("CHANGE-LOCAL-CHARACTER 0" + CR, want="CT-SERV:")
+        expect(out, "CT14", ["CHANGE-LOCAL-CHARACTER 0\n\nCT-SERV: "])
+        out = t.step("EXIT" + CR, want="C-T:")
+        expect(out, "CT14", ["EXIT\n\nC-T: "])
         out = t.step("EXIT" + CR, want="@")
         expect(out, "CT13", ["@"])
         if "C-T:" in out.split("EXIT", 1)[-1]:
             bad.append("CT13: still at C-T: after EXIT:\n" + out)
+        out = t.step("COS-CONN-TO-E02 100" + CR, want="C-T:")
+        expect(out, "CT2", ["\nUNSUCCESSFUL CONNECT:\nUnknown remote system name 100\nC-T: "])
+        out = t.step("EXIT" + CR, want="@")
         out = t.step("COS-CONN-TO-E02 LANE2" + CR, want="TAD LOGICAL UNIT NO:")
         expect(out, "CT3", ["=== CONNECTION ESTABLISHED ===", "TAD LOGICAL UNIT NO: 768"])
         out = t.step("", ["ESCAPE"], want="ENTER")
@@ -149,9 +186,18 @@ def main():
         expect(out, "CT6", ["768"])
         if "DISCONNECTED" in out:
             bad.append("CT6: one local character disconnected:\n" + out)
+        out = t.step("COS-CONN-TO-E02 LANE2" + CR, want="R@")
+        expect(out, "CT16", ["\nTERMINAL ACCESS DENIED:\nYou are already remotely connected. Please return to\n"
+                             "your local system and disconnect before new connection.\n"])
         out = t.step("", ["NUL"], quiet_ms=300, limit_s=1)
         out += t.step("", ["NUL"], want="Returning to:")
         expect(out, "CT5", ["-- DISCONNECTED FROM: LANE2 --", "Returning to: LANE2 , as user: SYSTEM"])
+        out = t.step("COS-CONN-TO-E02" + CR, want="C-T:")
+        out = t.step("CONNECT-TO" + CR, want="SYSTEM NAME:")
+        expect(out, "CT2", ["\nSYSTEM NAME: "])
+        out = t.step(CR, want="TAD LOGICAL UNIT NO:")
+        expect(out, "CT2", ["\n\n=== CONNECTION ESTABLISHED ===\n    (REMOTE AND LOCAL SYSTEMS ARE THE SAME)\n"
+                            "    TAD LOGICAL UNIT NO: "])
         sx.quit()
         proc.wait(timeout=30)
     finally:
