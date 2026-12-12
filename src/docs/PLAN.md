@@ -291,6 +291,23 @@ Needs: A1. Others build on it: D, E, H (device-0 reads), O (terminal emulation).
   other driver words into the record; GTPB; CHANGE-DATA. Carved since (ndmonlib 63e52f7, NDInsight a1b5d14c):
   52B MTERM and 306B GTMOD read from the bytes; 52B never writes mode bit 10B, gives A 2 for devices
   100B-177B and A 201B for a mode outside 0-17B (ND-100 form built; the ND-500 form still writes 10B).
+  2026-12-12 (MON round 11), the linker loop reported with terminal type 0 (503B and 313B on device 1) tried
+  in sintranx: not reproduced, claim closed. sintranx build of 12:19 (ndmonlib e446e5f, nd100x 9c2edba),
+  headless, own root copy, MON log on. (1) Console terminal (Log in on console, terminal 1), type 147B as
+  sintranx gave it: LINKER-B01:DOM starts, runs LINKER:INIT, takes OPEN-DOMAIN, LIST-DOMAINS, EXIT.
+  (2) Console with SET-TERMINAL-TYPE 1,0 first (GET-TERMINAL-TYPE 1 printed 0): the linker prints
+  "Terminal type 000 is unknown." and the list, asks "What is your terminal type?", reads it with 3B, 4B
+  and 1B per byte, then 336B, 17B, the banner and NDL(ADV): - the same calls as lane 2 in nd-lang
+  linker-terminal-type-0-2026-12-12.md; no 313B, 503B only on the INIT file. (3) A desktop terminal
+  window (logical device 44B): the linker stops by name at its 10th call, 336B function 12B with
+  [44B, 0] ("other than [1, 0] on the console was not measured"); a stop, not a loop. Left: 336B
+  function 12B on a terminal other than the console is not measured on lane 2, so LINKER-B01 does not
+  run in a desktop window (ndmonlib BUGS M127).
+  2026-12-12 (MON round 11): DFLAG and BRECH moved into the record (ndmonlib c74b5f7): 71B/72B, 323B,
+  DISABLE/ENABLE-ESCAPE-FUNCTION of another terminal and the driver's break/echo bits work on the terminal's
+  word; the log-out clears 5IESC (CPRLOGOUT, RP-P2-1.NPL 072177B). 111B days 29-31 built from MNTH1 of the
+  K05 carve (ndmonlib a3ca4b3, nd500x d5e2f42, nd100x 8d7d827). Left: CHANGE-DATAFIELD (measured, not built),
+  DFLAG's start value, TINFO/CESCP, the 111B ND-100 form (M125, M126). The sintranx pin was not moved.
 
 ## Phase D - Sessions per terminal, batch and ESCAPE
 
