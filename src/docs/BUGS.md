@@ -1575,7 +1575,7 @@ went up (failed first: `sx_console_key_waits(c) > waits`); console_login takes 1
 valgrind. (2) the hang guard of console_output_has was 30 s for a step that holds one such hash; it is now
 CONSOLE_HANG_MS, 120 s, with the measured reason beside it (the wait still ends as soon as the text is there).
 
-## S84 - A program run inside a CONNECT-TO connection (on a TAD) is refused by sintranx - OPEN
+## S84 - A program run inside a CONNECT-TO connection (on a TAD) is refused by sintranx - FIXED
 
 Found 2026-12-12 (PLAN G9, CT16). On lane 2 (nd-lang docs/measurements/connect-to-g9-lane2-2026-12-12.md),
 logged in through the TAD, `COS-CONN-TO-E02 LANE2` at `R@` ran the program, which printed CR LF,
@@ -1603,6 +1603,11 @@ other system to a running program. Not built in round 9.
 Round 10 (2026-12-12): planned as PLAN G14 steps 1-5. Part (3) was offered to the XMSG lane, which owns
 ndmonlib's TAD side; assigned to it 2026-12-12 by the coordinator, after its current push. Parts (1),
 (2) and (4) not built in round 10.
+
+Round 11 (2026-12-12): fixed (PLAN G14 steps 2-5). A program typed on a TAD runs in the TAD's own
+MonSession on a thread of its own (src/run sx_session_create_tad, src/tad prog_thread); ESCAPE from the
+other system stops it. ctest connect_to_commands_app passes, CT16 included: the real COS-CONN-TO-E02
+running on the TAD printed its own `TERMINAL ACCESS DENIED:` text.
 
 ## S85 - B2 sweep of 2026-12-12: program stops not yet in this file or in not-implemented-stops.md - OPEN
 

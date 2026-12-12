@@ -23,6 +23,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
+#include <time.h>
 #include <unistd.h>
 
 #include "core.h"
@@ -30,10 +31,12 @@
 #include "mon_session.h"
 #include "mon_tad.h"
 #include "mon_xmsg.h"
+#include "proc.h"
 #include "run.h"
 #include "tad.h"
 #include "tasks.h"
 #include "test.h"
+#include "wincall.h"
 
 enum
 {
@@ -70,6 +73,51 @@ static const uint8_t k_out_prompt[] = {0x00, 0x00, 0x00, 0x0E, 0x01, 0x02, 0x0D,
                                        0x02, 0x00, 0x0A, 0x01, 0x02, 'R',  '@',  0x02, 0x00};
 static const uint8_t k_in_who[] = {0x00, 0x00, 0x00, 0x0C, 0x01, 0x0A, 0xD7, 0x48,
                                    0xCF, 0x2D, 0xC9, 0x53, 0x2D, 0xCF, 0x4E, 0x8D};
+/* A program name typed on the TAD: TADHI and CR, even parity in bit 7 as the partner sends it
+ * (the form of k_in_who). */
+static const uint8_t k_in_tadhi[] = {0x00, 0x00, 0x00, 0x08, 0x01, 0x06, 0xD4,
+                                     0x41, 0x44, 0x48, 0xC9, 0x8D};
+/* TADLOOP and CR: a program that never ends by itself. */
+static const uint8_t k_in_tadloop[] = {0x00, 0x00, 0x00, 0x0A, 0x01, 0x08, 0xD4, 0x41,
+                                       0x44, 0xCC, 0xCF, 0xCF, 0x50, 0x8D};
+/* TADLOOP.BPUN: JMP * at 1000B, a loop that never ends by itself. */
+static const uint16_t k_tadloop[] = {0124000};
+
+/* TADHI.BPUN: prints "OK" on its terminal, then leaves; loaded and started at 1000B (the
+ * PROGRAM of test_run.c). */
+static const uint16_t k_tadhi[] = {0171001, 0170400 | 'O', 0153002, 0170400,
+                                   0170400 | 'K', 0153002, 0170400, 0153000};
+
+static void put_be16(FILE *f, uint16_t w)
+{
+    (void)fputc(w >> 8, f);
+    (void)fputc(w & 0xFF, f);
+}
+
+/* A BPUN file of words at 1000B that starts by itself (test_run.c write_bpun). */
+static int write_bpun(const char *path, const uint16_t *words, uint16_t n)
+{
+    FILE *f = fopen(path, "wb");
+    if (f == NULL)
+    {
+        return -1;
+    }
+    static const char pre[] = "\r\n001000/000000\r\n000000\r\n000001";
+    (void)fwrite(pre, 1, sizeof pre - 1, f);
+    (void)fputc('!', f);
+    put_be16(f, 01000);
+    put_be16(f, n);
+    uint16_t sum = 0;
+    for (uint16_t i = 0; i < n; i++)
+    {
+        put_be16(f, words[i]);
+        sum = (uint16_t)(sum + words[i]);
+    }
+    put_be16(f, sum);
+    put_be16(f, 0);
+    return (fclose(f) == 0) ? 0 : -1;
+}
+
 /* Section 5 */
 static const uint8_t k_in_logout[] = {0x00, 0x00, 0x00, 0x09, 0x01, 0x07, 0xCC,
                                       0xCF, 0x47, 0xCF, 0x55, 0xD4, 0x8D};
@@ -219,6 +267,22 @@ static bool nothing_more(Peer *p)
 }
 
 /* Does the text of a data letter hold s? */
+/* The next letter, waiting up to ms for it: a program on a TAD runs on its own thread, which
+ * sx_tad_settle does not wait for. */
+static int take_wait(Peer *p, unsigned ms)
+{
+    for (unsigned waited = 0;; waited += 10u)
+    {
+        const int type = take(p);
+        if (type != 0 || waited >= ms)
+        {
+            return type;
+        }
+        const struct timespec ts = {0, 10000000L};
+        (void)nanosleep(&ts, NULL);
+    }
+}
+
 static bool letter_has(const Peer *p, const char *s)
 {
     const size_t n = strlen(s);
@@ -275,12 +339,25 @@ static void test_tad_connect_to_session(void)
     CHECK(write_file(dir, "USERS.JSON",
                      "{\"users\":[{\"name\":\"SYSTEM\",\"directory_index\":0,\"user_index\":0}]}\n") ==
           0);
+    (void)snprintf(path, sizeof path, "%s/SYSTEM", dir);
+    CHECK(mkdir(path, 0755) == 0);
+    (void)snprintf(path, sizeof path, "%s/SYSTEM/TADHI.BPUN", dir);
+    CHECK(write_bpun(path, k_tadhi, (uint16_t)(sizeof k_tadhi / sizeof k_tadhi[0])) == 0);
+    (void)snprintf(path, sizeof path, "%s/SYSTEM/TADLOOP.BPUN", dir);
+    CHECK(write_bpun(path, k_tadloop, (uint16_t)(sizeof k_tadloop / sizeof k_tadloop[0])) == 0);
     SxKernel *k = sx_kernel_start();
     CHECK(sx_core_start(k, dir) == 0);
     char why[512] = "";
     SxRunner *r = sx_runner_create(k, dir, why, sizeof why);
     CHECK(r != NULL);
     SxTasks *tasks = sx_tasks_create(NULL);
+    /* The process table the runner needs for a program (test_run.c procs_up), with its own task
+     * list, so the TAD's user rows are counted alone. */
+    SxWinService *win = sx_win_create();
+    SxTasks *prog_tasks = sx_tasks_create(NULL);
+    SxProcTable *procs = sx_procs_create(win, prog_tasks, NULL);
+    CHECK(procs != NULL);
+    sx_runner_set_procs(r, procs);
     SxTad *tad = sx_tad_create(r);
     CHECK(tad != NULL);
     sx_tad_set_tasks(tad, tasks);
@@ -370,6 +447,76 @@ static void test_tad_connect_to_session(void)
     }
     CHECK(listed);
 
+    /* A program typed on the TAD (PLAN G14 steps 2 and 3): it runs in the TAD's session, on a
+     * thread of its own, writes OK to the link, and the prompt follows its end. */
+    CHECK(put(&p, k_in_tadhi, sizeof k_in_tadhi) == 1);
+    bool printed = false;
+    bool prompted = false;
+    for (int i = 0; i < 8 && take_wait(&p, 20000u) > 0; i++)
+    {
+        printed = printed || letter_has(&p, "OK");
+        if (p.got_n > 6u && memcmp(&p.got[p.got_n - 4u], (const uint8_t[]){'R', '@', 0x02, 0x00},
+                                   4u) == 0)
+        {
+            prompted = true;
+            break;
+        }
+        if (p.got_n >= 3u && p.got[p.got_n - 3u] == 0x0Eu && p.got[p.got_n - 1u] == 0x01u)
+        {
+            CHECK(put(&p, k_cers, sizeof k_cers) == 1);
+        }
+    }
+    sx_tad_stop_text(tad, stop, sizeof stop);
+    if (!printed || !prompted)
+    {
+        printf("  TADHI on the TAD: printed %d, prompt %d; TADADM's stop: %s\n", printed, prompted,
+               stop);
+    }
+    CHECK(printed && prompted);
+
+    /* ESCAPE from the other system stops a running program (PLAN G14 step 4): the letters of
+     * nd-lang docs/measurements/tad-driver-wire-2026-12-07.md section 4, 08 -> 20, one 16 -> 17,
+     * then CR LF and the prompt. */
+    CHECK(put(&p, k_in_tadloop, sizeof k_in_tadloop) == 1);
+    /* The program writes nothing (when ndmonlib's TAD console sends a running program's text is
+     * not measured: it goes at the next flush or read); it runs when the run's record is there. */
+    bool running = false;
+    for (int i = 0; i < 2000 && !running; i++)
+    {
+        running = sx_procs_count(procs) == 1u;
+        const struct timespec ts = {0, 10000000L};
+        (void)nanosleep(&ts, NULL);
+    }
+    CHECK(running);
+    CHECK(put(&p, k_esca, sizeof k_esca) == 1);
+    bool esrs = false;
+    bool rese = false;
+    prompted = false;
+    for (int i = 0; i < 40 && !prompted && take_wait(&p, 20000u) > 0; i++)
+    {
+        if (p.got_n == sizeof k_esrs && memcmp(p.got, k_esrs, sizeof k_esrs) == 0)
+        {
+            esrs = true;
+        }
+        else if (p.got_n == sizeof k_rese && memcmp(p.got, k_rese, sizeof k_rese) == 0)
+        {
+            rese = true;
+            CHECK(put(&p, k_reco, sizeof k_reco) == 1);
+        }
+        else if (p.got_n > 6u &&
+                 memcmp(&p.got[p.got_n - 4u], (const uint8_t[]){'R', '@', 0x02, 0x00}, 4u) == 0)
+        {
+            prompted = true;
+        }
+    }
+    sx_tad_stop_text(tad, stop, sizeof stop);
+    if (!esrs || !rese || !prompted)
+    {
+        printf("  ESCAPE on the TAD: 7ESRS %d, 7RESE %d, prompt %d; TADADM's stop: %s\n", esrs, rese,
+               prompted, stop);
+    }
+    CHECK(esrs && rese && prompted);
+
     /* LOGOUT (section 5): the first letter (its bytes worked out from a 34-byte length, NOT
      * MEASURED) ends 7CESC 00; then the measured ones. */
     CHECK(put(&p, k_in_logout, sizeof k_in_logout) == 1);
@@ -400,6 +547,9 @@ static void test_tad_connect_to_session(void)
     sx_tad_destroy(tad);
     sx_tasks_destroy(tasks);
     sx_runner_destroy(r);
+    sx_procs_destroy(procs);
+    sx_tasks_destroy(prog_tasks);
+    sx_win_destroy(win);
     CHECK(sx_core_stop(k) == 0);
     sx_kernel_stop(k);
     (void)nftw(dir, remove_entry, 16, FTW_DEPTH | FTW_PHYS);

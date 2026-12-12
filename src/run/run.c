@@ -52,7 +52,9 @@
 /* A terminal's session. */
 struct SxSession
 {
-    MonSession mon;      /* ndmonlib's record; used on the kernel thread only */
+    MonSession own;      /* ndmonlib's record of a session the runner made; kernel thread only */
+    MonSession *mon;     /* the record used: &own, or a TAD's (sx_session_create_tad) */
+    bool tad;            /* mon is a TAD's: the TAD made it, ends it and owns its console */
     ConsoleIO io;        /* the window as ndmonlib's console */
     SxConsole *con;
     SxRunner *runner;    /* the runner that made it */
@@ -235,17 +237,26 @@ static bool io_is_typed(void *ctx)
 
 /* ---- runner and sessions ---- */
 
-/* The program a session runs (mon175.h), on the kernel thread while the program waits for its
- * call. A session of ours is known by its console. */
-static const SxMon175Caller *find_caller(const struct MonSession *mon)
+/* The runner session whose own record m is (create() below: mon is &own, the console is the
+ * session's io); NULL for any other session on ndmonlib's list, such as a TAD's (tad/tad.c makes
+ * those, with the link's console). */
+static SxSession *own_session(const struct MonSession *m)
 {
-    const ConsoleIO *io = (mon != NULL) ? mon->console : NULL;
+    const ConsoleIO *io = (m != NULL) ? m->console : NULL;
     if (io == NULL || io->read_char != io_read_char)
     {
         return NULL;
     }
-    const SxSession *s = io->context;
-    return (s->caller.owner != 0) ? &s->caller : NULL;
+    SxSession *s = io->context;
+    return (s->mon == m) ? s : NULL;
+}
+
+/* The program a session runs (mon175.h), on the kernel thread while the program waits for its
+ * call. A session of ours is known by its console. */
+static const SxMon175Caller *find_caller(const struct MonSession *mon)
+{
+    const SxSession *s = own_session(mon);
+    return (s != NULL && s->caller.owner != 0) ? &s->caller : NULL;
 }
 
 /* Terminal 1's kept console for sx_runner_terminal_output, which has no runner: ndmonlib's
@@ -261,14 +272,18 @@ void sx_runner_terminal_output(void *host, uint16_t terminal_no, const uint8_t *
     {
         return;
     }
-    /* Every session on ndmonlib's list is an SxSession here: windows and network lines are
-     * made by create() below, and the console session is taken off at the start (core.c). */
+    /* Windows and network lines are made by create() below; a TAD's session (tad/tad.c) has
+     * the link as its console and no window: its bytes are dropped here, as another terminal's
+     * with no window. */
     for (MonSession *m = mon_system()->sessions; m != NULL; m = m->next)
     {
         if (m->terminal_no == terminal_no)
         {
-            const SxSession *s = (const SxSession *)((char *)m - offsetof(SxSession, mon));
-            (void)sx_console_write(s->con, (const char *)bytes, count); /* takes a lock only */
+            const SxSession *s = own_session(m);
+            if (s != NULL)
+            {
+                (void)sx_console_write(s->con, (const char *)bytes, count); /* takes a lock only */
+            }
             return;
         }
     }
@@ -289,7 +304,11 @@ void sx_session_note_p(struct MonSession *m, uint16_t p)
     {
         return;
     }
-    SxSession *s = (SxSession *)((char *)m - offsetof(SxSession, mon));
+    SxSession *s = own_session(m);
+    if (s == NULL)
+    {
+        return; /* a TAD's program: its P is not kept (the slicer sees it as not known) */
+    }
     SDL_SetAtomicInt(&s->nd100_p, (int)p + 1);
 }
 
@@ -309,7 +328,11 @@ static void slicer_now(void *ctx, MonSession *m, MonSlicerNow *out)
         out->state = (m == mon_session()) ? MON_SLICER_READY : MON_SLICER_IO_WAIT;
         return;
     }
-    SxSession *s = (SxSession *)((char *)m - offsetof(SxSession, mon));
+    SxSession *s = own_session(m);
+    if (s == NULL)
+    {
+        return; /* a TAD's session: IO-WAIT, what it does is not followed (PLAN G14) */
+    }
     SDL_LockMutex(s->result_lock);
     const bool running = s->caller.owner != 0;
     const bool nd100 = running && s->caller.sub != NULL && s->caller.sub->machine == SX_MACHINE_ND100;
@@ -336,7 +359,7 @@ static void slicer_now(void *ctx, MonSession *m, MonSlicerNow *out)
 static int line_typed_call(void *arg)
 {
     SxSession *s = arg;
-    mon_slicer_line_typed(&s->mon);
+    mon_slicer_line_typed(s->mon);
     return 0;
 }
 
@@ -501,11 +524,11 @@ SxSubsystems *sx_runner_subsystems(SxRunner *r)
 static int session_init_call(void *arg)
 {
     SxSession *s = arg;
-    mon_session_init(&s->mon);
-    s->mon.console = &s->io;
-    mon_console_capitals_now(&s->mon); /* the copy key_typed uses */
+    mon_session_init(s->mon);
+    s->mon->console = &s->io;
+    mon_console_capitals_now(s->mon); /* the copy key_typed uses */
     /* No user yet: terminal 1 before its log-in (sx_session_console_login); mon_login_done sets it. */
-    if (s->user[0] != 0 && mon_session_set_user(&s->mon, s->user) != MON_PASSWORD_OK)
+    if (s->user[0] != 0 && mon_session_set_user(s->mon, s->user) != MON_PASSWORD_OK)
     {
         return -1;
     }
@@ -516,7 +539,7 @@ static int session_init_call(void *arg)
     }
     if (s->terminal_want != 0u || s->runner->console1 == NULL)
     {
-        return (mon_session_add(&s->mon, s->terminal_want) != 0) ? 0 : -1;
+        return (mon_session_add(s->mon, s->terminal_want) != 0) ? 0 : -1;
     }
     /* Terminal 1 is the console's (sx_runner_set_console): the first other free terminal of the
      * system's list, a TAD never (as mon_session_add with 0 picks). */
@@ -524,7 +547,7 @@ static int session_init_call(void *arg)
     for (size_t i = 0; i < sys->terminal_count; i++)
     {
         const uint16_t n = sys->terminals[i];
-        if (n != SX_CONSOLE_TERMINAL && !mon_terminal_is_tad(n) && mon_session_add(&s->mon, n) != 0)
+        if (n != SX_CONSOLE_TERMINAL && !mon_terminal_is_tad(n) && mon_session_add(s->mon, n) != 0)
         {
             return 0;
         }
@@ -556,6 +579,7 @@ static SxSession *create(SxRunner *r, SxConsole *con, const char *user, uint32_t
     s->terminal_want = terminal_want;
     s->login = login;
     (void)snprintf(s->user, sizeof s->user, "%s", user);
+    s->mon = &s->own;
     s->result_lock = SDL_CreateMutex();
     if (s->result_lock == NULL)
     {
@@ -598,6 +622,33 @@ static SxSession *create(SxRunner *r, SxConsole *con, const char *user, uint32_t
 SxSession *sx_session_create(SxRunner *r, SxConsole *con, const char *user, uint32_t login)
 {
     return create(r, con, user, login, true, 0u);
+}
+
+SxSession *sx_session_create_tad(SxRunner *r, MonSession *mon, uint32_t login)
+{
+    if (r == NULL || mon == NULL || mon->console == NULL)
+    {
+        return NULL;
+    }
+    SxSession *s = SDL_calloc(1, sizeof *s);
+    if (s == NULL)
+    {
+        return NULL;
+    }
+    s->mon = mon;
+    s->tad = true;
+    s->runner = r;
+    s->on_terminal = true; /* the TAD's number (mon->terminal_no), given by TADADM */
+    s->terminal_want = mon->terminal_no;
+    s->login = login;
+    (void)snprintf(s->user, sizeof s->user, "%s", mon->user);
+    s->result_lock = SDL_CreateMutex();
+    if (s->result_lock == NULL)
+    {
+        SDL_free(s);
+        return NULL;
+    }
+    return s;
 }
 
 SxSession *sx_session_create_plain(SxRunner *r, SxConsole *con, const char *user, uint32_t login)
@@ -644,7 +695,7 @@ typedef struct
 static int console_begin_call(void *arg)
 {
     ConsoleLoginJob *j = arg;
-    mon_login_begin(j->l, &j->s->mon);
+    mon_login_begin(j->l, j->s->mon);
     return 0;
 }
 
@@ -667,7 +718,7 @@ static int console_done_call(void *arg)
     if (rc == MON_LOGIN_IN)
     {
         /* The name as ndmonlib set it (mon_session_set_user), for the shell and the task list. */
-        (void)snprintf(j->s->user, sizeof j->s->user, "%s", j->s->mon.user);
+        (void)snprintf(j->s->user, sizeof j->s->user, "%s", j->s->mon->user);
     }
     return rc;
 }
@@ -827,8 +878,8 @@ SxSession *sx_session_console_login(SxRunner *r, uint32_t login)
 static int session_end_call(void *arg)
 {
     SxSession *s = arg;
-    mon_session_end(&s->mon);
-    mon_session_remove(&s->mon);
+    mon_session_end(s->mon);
+    mon_session_remove(s->mon);
     return 0;
 }
 
@@ -862,6 +913,13 @@ void sx_session_destroy(SxRunner *r, SxSession *s)
     {
         return;
     }
+    if (s->tad)
+    {
+        /* The TAD's record stays: the TAD ends it at its own log-out (tad/tad.c). */
+        SDL_DestroyMutex(s->result_lock);
+        SDL_free(s);
+        return;
+    }
     if (r != NULL)
     {
         (void)sx_kernel_call(r->kernel, session_end_call, s, NULL);
@@ -870,7 +928,7 @@ void sx_session_destroy(SxRunner *r, SxSession *s)
     /* Its ND-100 memory goes with it: after LOGOUT and a new log-in lane 2 did not have what the
      * user left (nd-lang docs/measurements/load-place-goto-2026-12-10.md section 4). */
     sx_console_drop_key_turn(s->con, s);
-    sx_nd100_session_forget(&s->mon);
+    sx_nd100_session_forget(s->mon);
     SDL_DestroyMutex(s->result_lock);
     SDL_free(s);
 }
@@ -887,7 +945,7 @@ typedef struct
 static int command_call(void *arg)
 {
     CommandJob *j = arg;
-    MonSession *before = mon_session_serve(&j->s->mon);
+    MonSession *before = mon_session_serve(j->s->mon);
     const int rc = j->fn(j->params, j->why, j->whyn);
     (void)mon_session_serve(before);
     return rc;
@@ -975,7 +1033,7 @@ typedef struct
 static int program_call(void *arg)
 {
     ProgramJob *j = arg;
-    MonSession *before = mon_session_serve(&j->s->mon);
+    MonSession *before = mon_session_serve(j->s->mon);
     const int rc = mon_command_program(j->line, j->path, j->pathn, &j->args, j->why, j->whyn);
     if (rc == MON_COMMAND_START_REENTRANT)
     {
@@ -1036,7 +1094,7 @@ int sx_session_program(SxRunner *r, SxSession *s, const char *line, char *path, 
 static int ambiguous_call(void *arg)
 {
     SxSession *s = arg;
-    MonSession *before = mon_session_serve(&s->mon);
+    MonSession *before = mon_session_serve(s->mon);
     mon_command_prompt_ambiguous();
     (void)mon_session_serve(before);
     return 0;
@@ -1123,14 +1181,40 @@ typedef struct
 static int who_call(void *arg)
 {
     WhoJob *j = arg;
-    (void)snprintf(j->user, sizeof j->user, "%s", j->s->mon.user);
-    j->terminal = j->s->on_terminal ? j->s->mon.terminal_no : 0;
+    (void)snprintf(j->user, sizeof j->user, "%s", j->s->mon->user);
+    j->terminal = j->s->on_terminal ? j->s->mon->terminal_no : 0;
+    return 0;
+}
+
+typedef struct
+{
+    SxSession *s;
+    const char *text;
+} TadSayJob;
+
+/* On the kernel thread: text to a TAD session's console (the link), as tad.c writes it. */
+static int tad_say_call(void *arg)
+{
+    const TadSayJob *j = arg;
+    const ConsoleIO *io = j->s->mon->console;
+    MonSession *before = mon_session_serve(j->s->mon);
+    for (const char *c = j->text; *c != 0; c++)
+    {
+        io->write_char(io->context, (unsigned char)*c);
+    }
+    (void)mon_session_serve(before);
     return 0;
 }
 
 static void program_say(void *host, const char *text)
 {
     SxSession *s = host;
+    if (s->tad)
+    {
+        TadSayJob j = {s, text};
+        (void)sx_kernel_call(s->runner->kernel, tad_say_call, &j, NULL);
+        return;
+    }
     (void)sx_console_write(s->con, text, strlen(text));
 }
 
@@ -1233,10 +1317,10 @@ static int mon_log_open_call(void *arg)
     (void)fprintf(f,
                   "sintranx monitor-call log\nprogram  %s\ncommand  %s\nmachine  %s\nuser     %s\n"
                   "terminal %u\nstarted  %04d-%02d-%02d %02d:%02d:%02d\nnumbers  octal\n\n",
-                  j->path, j->args, j->machine, j->s->mon.user, (unsigned)j->terminal,
+                  j->path, j->args, j->machine, j->s->mon->user, (unsigned)j->terminal,
                   tm.tm_year + 1900, tm.tm_mon + 1, tm.tm_mday, tm.tm_hour, tm.tm_min, tm.tm_sec);
     (void)fflush(f);
-    if (mon_call_log_on(&j->s->mon, j->machine, mon_log_write, f) != 0)
+    if (mon_call_log_on(j->s->mon, j->machine, mon_log_write, f) != 0)
     {
         (void)fclose(f);
         return -1;
@@ -1252,7 +1336,7 @@ static int mon_log_open_call(void *arg)
 static int mon_log_close_call(void *arg)
 {
     MonLogJob *j = arg;
-    mon_call_log_off(&j->s->mon);
+    mon_call_log_off(j->s->mon);
     if (j->s->mon_log_file != NULL)
     {
         (void)fprintf(j->s->mon_log_file, "\nended    %s\n", j->end);
@@ -1354,8 +1438,8 @@ static int start_and_wait(SxRunner *r, SxSession *s, const char *path, const cha
 static int xmsg_end_call(void *arg)
 {
     SxSession *s = arg;
-    MonSession *before = mon_session_serve(&s->mon);
-    mon_xmsg_session_end(&s->mon);
+    MonSession *before = mon_session_serve(s->mon);
+    mon_xmsg_session_end(s->mon);
     (void)mon_session_serve(before);
     return 0;
 }
@@ -1370,7 +1454,7 @@ static int xmsg_end_call(void *arg)
 static int typeahead_back_call(void *arg)
 {
     SxSession *s = arg;
-    MonSession *before = mon_session_serve(&s->mon);
+    MonSession *before = mon_session_serve(s->mon);
     char ahead[MON_TERM_INPUT_TERMINAL];
     const size_t n = mon_console_take_readahead(ahead, sizeof ahead);
     (void)mon_session_serve(before);
@@ -1386,7 +1470,7 @@ static int start_and_wait_plain(SxRunner *r, SxSession *s, const char *path, con
                                  const MonReentrant *reent, char *msg, size_t msgn, const WhoJob *wj)
 {
     const WhoJob j = *wj;
-    const SxProgramWhere where = {.mon = &s->mon,
+    const SxProgramWhere where = {.mon = s->mon,
                                   .user = j.user,
                                   .session = s->login,
                                   .terminal = j.terminal,
@@ -1410,7 +1494,11 @@ static int start_and_wait_plain(SxRunner *r, SxSession *s, const char *path, con
     const int rc = (end == SX_END_ENDED) ? 0 : ((end == SX_END_USER_BREAK) ? -2 : -1);
     /* Back to the command processor: XMSG disconnects the program (ndmonlib mon_xmsg.h). */
     (void)sx_kernel_call(r->kernel, xmsg_end_call, s, NULL);
-    (void)sx_kernel_call(r->kernel, typeahead_back_call, s, NULL);
+    if (!s->tad)
+    {
+        /* A TAD has no window queue: what the program left unread stays in ndmonlib's buffer. */
+        (void)sx_kernel_call(r->kernel, typeahead_back_call, s, NULL);
+    }
     return rc;
 }
 
@@ -1464,7 +1552,7 @@ typedef struct
 static int served_call(void *arg)
 {
     ServedJob *j = arg;
-    MonSession *before = mon_session_serve(&j->s->mon);
+    MonSession *before = mon_session_serve(j->s->mon);
     const int rc = j->fn(j->arg);
     (void)mon_session_serve(before);
     return rc;
@@ -1586,7 +1674,7 @@ typedef struct
 static int write_text_call(void *arg)
 {
     const WriteJob *j = arg;
-    MonSession *before = mon_session_serve(&j->s->mon);
+    MonSession *before = mon_session_serve(j->s->mon);
     int rc = 0;
     ConsoleIO *job = mon_mode_running() ? mon_mode_console() : NULL;
     if (job != NULL && job->write_char != NULL)
@@ -1638,7 +1726,7 @@ static void binary_take(SxSession *s)
     {
         return; /* nothing to place or start */
     }
-    if (b->place && sx_nd100_session_place(&s->mon, b->address, b->words, b->count, s->binary_why,
+    if (b->place && sx_nd100_session_place(s->mon, b->address, b->words, b->count, s->binary_why,
                                            sizeof s->binary_why) != 0)
     {
         return;
@@ -1679,7 +1767,7 @@ int sx_run_binary(SxRunner *r, SxSession *s, const char *name, uint16_t address,
 static int line_call(void *arg)
 {
     LineJob *j = arg;
-    MonSession *before = mon_session_serve(&j->s->mon);
+    MonSession *before = mon_session_serve(j->s->mon);
     int rc = MON_COMMAND_DONE;
     if (j->begin)
     {
@@ -1756,7 +1844,7 @@ typedef struct
 static int remote_poll_call(void *arg)
 {
     RemoteJob *j = arg;
-    MonSession *before = mon_session_serve(&j->s->mon);
+    MonSession *before = mon_session_serve(j->s->mon);
     const int rc = mon_command_remote_poll(j->step);
     (void)mon_session_serve(before);
     return rc;
@@ -1765,7 +1853,7 @@ static int remote_poll_call(void *arg)
 static int remote_cancel_call(void *arg)
 {
     RemoteJob *j = arg;
-    MonSession *before = mon_session_serve(&j->s->mon);
+    MonSession *before = mon_session_serve(j->s->mon);
     mon_command_cancel();
     (void)mon_session_serve(before);
     return 0;
@@ -1820,7 +1908,7 @@ typedef struct
 static int wait_end_call(void *arg)
 {
     WaitEndJob *j = arg;
-    MonSession *before = mon_session_serve(&j->s->mon);
+    MonSession *before = mon_session_serve(j->s->mon);
     const int rc = mon_command_wait_end(j->escaped, j->step);
     (void)mon_session_serve(before);
     return rc;
@@ -1850,10 +1938,10 @@ int sx_session_line_wait_end(SxRunner *r, SxSession *s, bool escaped, MonCommand
 static int mode_end_call(void *arg)
 {
     SxSession *s = arg;
-    MonSession *before = mon_session_serve(&s->mon);
+    MonSession *before = mon_session_serve(s->mon);
     mon_mode_end();
     /* The job around it, if any, or the window again (mon_mode.h). */
-    s->mon.console = mon_mode_running() ? mon_mode_console() : &s->io;
+    s->mon->console = mon_mode_running() ? mon_mode_console() : &s->io;
     (void)mon_session_serve(before);
     return 0;
 }
@@ -1882,7 +1970,7 @@ typedef struct
 static int mode_call(void *arg)
 {
     ModeJob *j = arg;
-    MonSession *before = mon_session_serve(&j->s->mon);
+    MonSession *before = mon_session_serve(j->s->mon);
     int rc = MON_MODE_STOP;
     ConsoleIO *job = mon_mode_console();
     if (job == NULL)
@@ -1891,7 +1979,7 @@ static int mode_call(void *arg)
     }
     else
     {
-        j->s->mon.console = job;
+        j->s->mon->console = job;
         if (j->prompt != NULL)
         {
             j->answer = mon_mode_question(j->prompt);
@@ -1937,11 +2025,11 @@ typedef struct
 static int loader_call(void *arg)
 {
     LoaderJob *j = arg;
-    MonSession *before = mon_session_serve(&j->s->mon);
+    MonSession *before = mon_session_serve(j->s->mon);
     int rc = MON_RT_LOADER_EXIT;
     if (j->line == NULL)
     {
-        mon_rt_loader_session_gone(&j->s->mon);
+        mon_rt_loader_session_gone(j->s->mon);
     }
     else
     {
@@ -1991,7 +2079,7 @@ typedef struct
 static int mode_program_call(void *arg)
 {
     ModeProgramJob *j = arg;
-    MonSession *before = mon_session_serve(&j->s->mon);
+    MonSession *before = mon_session_serve(j->s->mon);
     int rc = -1;
     ConsoleIO *job = mon_mode_console();
     if (job == NULL)
@@ -2000,7 +2088,7 @@ static int mode_program_call(void *arg)
     }
     else
     {
-        j->s->mon.console = job;
+        j->s->mon->console = job;
         rc = mon_mode_program_line(j->line, j->max, j->why, j->why_max);
     }
     (void)mon_session_serve(before);
@@ -2029,7 +2117,7 @@ int sx_session_mode_program_line(SxRunner *r, SxSession *s, char *line, size_t m
 static int mode_running_call(void *arg)
 {
     SxSession *s = arg;
-    MonSession *before = mon_session_serve(&s->mon);
+    MonSession *before = mon_session_serve(s->mon);
     const int running = mon_mode_running() ? 1 : 0;
     (void)mon_session_serve(before);
     return running;
@@ -2059,7 +2147,7 @@ char *sx_session_mode_question(SxRunner *r, SxSession *s, const char *prompt)
 
 struct MonLineEdit *sx_session_line_edit(SxSession *s)
 {
-    return (s != NULL) ? &s->mon.line_edit : NULL;
+    return (s != NULL) ? &s->mon->line_edit : NULL;
 }
 
 const char *sx_session_user(const SxSession *s)

@@ -141,6 +141,20 @@ SxConsole *sx_runner_console(const SxRunner *r);
  * @return The session, or NULL: no console was set, terminal 1 has a session already, or as
  *         sx_session_create.
  */
+/**
+ * @brief A runner session over a session the runner did not make: a TAD's (tad/tad.c), so a
+ *        program typed inside a CONNECT-TO connection runs in the TAD's own MonSession, with the
+ *        link's console (mon->console) and the TAD's terminal number (mon->terminal_no).
+ *        sx_session_program and sx_run_program work on it as on a window's session; what the
+ *        runner itself prints goes to the link on the kernel thread. sx_session_destroy frees
+ *        only the runner's part: the TAD ends its MonSession at its own log-out.
+ * @param r     The runner.
+ * @param mon   The TAD's session, logged in, with its console set; it must outlive the result.
+ * @param login The desktop log-in session the programs belong to; 0: none.
+ * @return The session; NULL when an argument is missing or memory ran out.
+ */
+SxSession *sx_session_create_tad(SxRunner *r, struct MonSession *mon, uint32_t login);
+
 SxSession *sx_session_create_console(SxRunner *r, const char *user, uint32_t login);
 
 /**

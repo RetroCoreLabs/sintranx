@@ -33,6 +33,7 @@
 #include "mon_tadadm_service.h"
 #include "mon_xmsg.h"
 #include "password.h"
+#include "run.h"
 
 /* The first TAD number (mon_session.h MonTad.lu: 768 and up) and how far the listing looks. */
 #define TAD_FIRST 768u
@@ -47,6 +48,14 @@ typedef struct
     MonSession mon;
     MonLogIn login;
     int task_id; /* the task list's row, -1 none (the host's own thread) */
+    /* The program typed on this TAD (G14): its own thread, so the line of every other TAD goes on.
+     * prog and prog_s are started, stopped and joined on the host's own thread only. */
+    char prog_line[LINE_MAX_TAD];
+    SDL_Thread *prog;
+    SxSession *prog_s;
+    SDL_AtomicInt prog_running; /* 1 from the start until the program's end, before its prompt */
+    SDL_AtomicInt prog_escaped; /* the other system's ESCAPE stopped it (MON_TAD_EV_ESCAPE_PROGRAM) */
+    struct SxTad *t;
 } TadUser;
 
 typedef struct
@@ -364,9 +373,9 @@ static bool run_tad_line(SxTad *t, TadUser *u, const char *line)
                        name);
         break;
     case MON_COMMAND_NO_SUCH:
-        (void)snprintf(msg, sizeof msg,
-                       "%s: not done: programs on a TAD are not built in sintranx\r\n", name);
-        break;
+        /* Not a command: a program name, run on the TAD's own program thread (input_call). */
+        (void)snprintf(u->prog_line, sizeof u->prog_line, "%s", line);
+        return false;
     case MON_COMMAND_MODE:
         mon_mode_end();
         (void)snprintf(msg, sizeof msg, "%s: not done: MODE on a TAD is not built\r\n", name);
@@ -396,6 +405,8 @@ typedef struct
     int event;
     bool right;
     bool logged_out;
+    bool program;  /* INPUT: the line names a program; u->prog_line holds it */
+    TadUser *u;    /* INPUT: the TAD's record, for the program thread */
     char user[MON_PASSWORD_TEXT_MAX + 1u];
     char password[MON_PASSWORD_TEXT_MAX + 2u];
     char out[2048];
@@ -474,8 +485,16 @@ static int input_call(void *arg)
     }
     line[n] = '\0';
     tad_put(&u->mon, "\r\n");
+    u->prog_line[0] = '\0';
     j->logged_out = run_tad_line(t, u, line);
     (void)mon_session_serve(before);
+    if (u->prog_line[0] != '\0')
+    {
+        /* The prompt comes after the program's end (prog_thread). */
+        j->program = true;
+        j->u = u;
+        return 0;
+    }
     if (!t->running)
     {
         return -1;
@@ -495,7 +514,7 @@ static int input_call(void *arg)
     return 0;
 }
 
-/* ESCAPE in a program: no program runs on a TAD in sintranx, so nothing is stopped; CR LF, then
+/* ESCAPE with no program running on the TAD (handle stops a running one): CR LF, then
  * the prompt (mon_tad_driver.h MON_TAD_EV_ESCAPE_PROGRAM, section 4). ndmonlib takes every ESCAPE
  * after the log-in as in a program (BUGS.md M80: ESCAPE at the prompt was not measured). */
 static int escape_call(void *arg)
@@ -510,6 +529,141 @@ static int escape_call(void *arg)
     tad_put(&(*slot)->mon, "\r\n");
     (void)mon_session_serve(before);
     prompt_on(j->t, j->lu);
+    return 0;
+}
+
+/* ---- a program on a TAD: its own thread ---- */
+
+typedef struct
+{
+    TadUser *u;
+    const char *text;
+} TadTextJob;
+
+/* On the kernel thread: the program's end text to the link, then the prompt. */
+static int prog_end_call(void *arg)
+{
+    TadTextJob *j = arg;
+    SxTad *t = j->u->t;
+    /* Not running any more before the prompt goes out: the partner's next line, which can only
+     * come after the prompt, is the @ prompt's again (handle, MON_TAD_EV_INPUT). */
+    SDL_SetAtomicInt(&j->u->prog_running, 0);
+    if (!t->running || user_slot(t, j->u->lu, false) == NULL || mon_tad_find(j->u->lu) == NULL)
+    {
+        return -1;
+    }
+    MonSession *before = mon_session_serve(&j->u->mon);
+    tad_put(&j->u->mon, j->text);
+    (void)mon_session_serve(before);
+    prompt_on(t, j->u->lu);
+    return 0;
+}
+
+/* The program thread: SINTRAN III's lookup for the line in the TAD's session (it prints NO SUCH
+ * FILE NAME itself), the run, then what the shell prints after a run (shell.c program_said: CR
+ * LF after a normal end of a program found as a file; a user break's text as it is; any other
+ * end's text, lines ended CR LF), then the prompt. */
+static int SDLCALL prog_thread(void *data)
+{
+    TadUser *u = data;
+    SxRunner *r = u->t->r;
+    static _Thread_local char path[1024];
+    static _Thread_local char why[400];
+    static _Thread_local char msg[4096];
+    static _Thread_local char out[8192];
+    const char *args = "";
+    out[0] = '\0';
+    const int found = sx_session_program(r, u->prog_s, u->prog_line, path, sizeof path, &args,
+                                         why, sizeof why);
+    if (found < 0)
+    {
+        (void)snprintf(out, sizeof out, "program name: not done: %s\r\n", why);
+    }
+    else if (found > 0)
+    {
+        const int ran = (found == 2) ? sx_run_subsystem(r, u->prog_s, args, msg, sizeof msg)
+                                     : sx_run_program(r, u->prog_s, path, args, msg, sizeof msg);
+        if (ran == 0)
+        {
+            (void)snprintf(out, sizeof out, "%s", (found == 1) ? "\r\n" : "");
+        }
+        else if (ran == -2 && SDL_GetAtomicInt(&u->prog_escaped) != 0)
+        {
+            /* ESCAPE from the other system: CR LF, then the prompt (ndmonlib mon_tad_driver.h
+             * MON_TAD_EV_ESCAPE_PROGRAM, nd-lang docs/measurements/tad-driver-wire-2026-12-07.md
+             * section 4); the run's user-break text is not in that measured answer. */
+            (void)snprintf(out, sizeof out, "\r\n");
+        }
+        else if (ran == -2)
+        {
+            (void)snprintf(out, sizeof out, "%s", msg);
+        }
+        else
+        {
+            size_t o = 0;
+            for (const char *c = msg; *c != '\0' && o + 3u < sizeof out; c++)
+            {
+                if (*c == '\n' && (c == msg || c[-1] != '\r'))
+                {
+                    out[o++] = '\r';
+                }
+                out[o++] = *c;
+            }
+            if (o > 0 && out[o - 1] != '\n' && o + 3u < sizeof out)
+            {
+                out[o++] = '\r';
+                out[o++] = '\n';
+            }
+            out[o] = '\0';
+        }
+    }
+    TadTextJob tj = {u, out};
+    (void)sx_kernel_call(u->t->k, prog_end_call, &tj, NULL);
+    SDL_SetAtomicInt(&u->prog_running, 0); /* also when the kernel thread did not take the call */
+    return 0;
+}
+
+/* The host's own thread: the program thread of the TAD is gone (joined), if it had one. */
+static void prog_join(TadUser *u)
+{
+    if (u != NULL && u->prog != NULL)
+    {
+        SDL_WaitThread(u->prog, NULL);
+        u->prog = NULL;
+        sx_session_destroy(u->t->r, u->prog_s);
+        u->prog_s = NULL;
+    }
+}
+
+/* The host's own thread: start the program of j->u on its own thread. */
+static void prog_start(SxTad *t, Job *j)
+{
+    TadUser *u = j->u;
+    prog_join(u); /* the last one has ended: prog_running was 0 */
+    u->t = t;
+    u->prog_s = sx_session_create_tad(t->r, &u->mon, 0u);
+    if (u->prog_s != NULL)
+    {
+        SDL_SetAtomicInt(&u->prog_running, 1);
+        SDL_SetAtomicInt(&u->prog_escaped, 0);
+        u->prog = SDL_CreateThread(prog_thread, "tad program", u);
+        if (u->prog != NULL)
+        {
+            return;
+        }
+        SDL_SetAtomicInt(&u->prog_running, 0);
+        sx_session_destroy(t->r, u->prog_s);
+        u->prog_s = NULL;
+    }
+    (void)snprintf(j->out, sizeof j->out, "a TAD's program thread could not be made");
+    (void)sx_kernel_call(t->k, stop_call, j, NULL);
+}
+
+static int user_call(void *arg)
+{
+    Job *j = arg;
+    TadUser **slot = user_slot(j->t, j->lu, false);
+    j->u = (slot != NULL) ? *slot : NULL;
     return 0;
 }
 
@@ -610,16 +764,39 @@ static void handle(SxTad *t, const TadEvent *e)
         check_password(t, &j);
         break;
     case MON_TAD_EV_INPUT:
+        (void)sx_kernel_call(t->k, user_call, &j, NULL);
+        if (j.u != NULL && SDL_GetAtomicInt(&j.u->prog_running) != 0)
+        {
+            break; /* the program reads the line itself (ndmonlib's TAD console) */
+        }
         (void)sx_kernel_call(t->k, input_call, &j, NULL);
+        if (j.program)
+        {
+            prog_start(t, &j);
+        }
         if (j.logged_out)
         {
             row_remove(t, &j);
         }
         break;
     case MON_TAD_EV_ESCAPE_PROGRAM:
+        (void)sx_kernel_call(t->k, user_call, &j, NULL);
+        if (j.u != NULL && SDL_GetAtomicInt(&j.u->prog_running) != 0)
+        {
+            /* A program runs: it stops, and its thread prints CR LF and the prompt. */
+            SDL_SetAtomicInt(&j.u->prog_escaped, 1);
+            sx_session_abort(j.u->prog_s);
+            break;
+        }
         (void)sx_kernel_call(t->k, escape_call, &j, NULL);
         break;
     case MON_TAD_EV_DISCONNECTED:
+        (void)sx_kernel_call(t->k, user_call, &j, NULL);
+        if (j.u != NULL && j.u->prog_s != NULL)
+        {
+            sx_session_abort(j.u->prog_s); /* the connection is gone: its program ends */
+        }
+        prog_join(j.u);
         row_remove(t, &j);
         (void)sx_kernel_call(t->k, free_call, &j, NULL);
         break;
@@ -723,6 +900,20 @@ SxTad *sx_tad_create(SxRunner *r)
     return t;
 }
 
+typedef struct
+{
+    SxTad *t;
+    TadUser **users;
+} UsersJob;
+
+/* On the kernel thread: a copy of the TAD records list. */
+static int users_call(void *arg)
+{
+    UsersJob *j = arg;
+    memcpy(j->users, j->t->users, sizeof j->t->users);
+    return 0;
+}
+
 static int end_all_call(void *arg)
 {
     SxTad *t = arg;
@@ -756,6 +947,17 @@ void sx_tad_destroy(SxTad *t)
     SDL_BroadcastCondition(t->cond);
     SDL_UnlockMutex(t->lock);
     SDL_WaitThread(t->thread, NULL);
+    /* Every TAD program ends before the records go (their threads use them). */
+    TadUser *users[MON_TAD_LINKS];
+    (void)sx_kernel_call(t->k, users_call, &(UsersJob){t, users}, NULL);
+    for (size_t i = 0; i < MON_TAD_LINKS; i++)
+    {
+        if (users[i] != NULL && users[i]->prog_s != NULL)
+        {
+            sx_session_abort(users[i]->prog_s);
+        }
+        prog_join(users[i]);
+    }
     (void)sx_kernel_call(t->k, end_all_call, t, NULL);
     SDL_DestroyCondition(t->cond);
     SDL_DestroyMutex(t->lock);

@@ -789,22 +789,43 @@ Needs: F2, F6.
   set-temporary (RF8-RF10, RF12); FileEntryDisconnect and DeviceFunction refused; no TAD idle timeout;
   no FLOPPY-USER fallback; no XFTRA/XFTRAD/COSPO server. Repo: RetroIO (request). Needs: -. Lane: -.
   from: cosmos-coverage.md item 8.
-- [ ] **G14** Programs run on a TAD (inside a CONNECT-TO connection): the runner runs a program in the TAD's
+- [X] **G14** Programs run on a TAD (inside a CONNECT-TO connection): the runner runs a program in the TAD's
   own session with the link's console and the TAD's number, on a thread of its own per TAD; ndmonlib's TAD
   console gets the input waits; ESCAPE from the other system reaches the program. Closes BUGS S84 (CT16:
   COS-CONN-TO-E02's own `TERMINAL ACCESS DENIED:` text). Repo: sintranx (src/tad, src/run), ndmonlib
   (src/tadadm). Needs: -. Lane: SX. from: BUGS S84 round 9; G9.
   Steps (round 10, 2026-12-12; each step gets its own test):
-  1. [ ] ndmonlib: the TAD console (src/tadadm/mon_tad_driver.c, `l->console`) gets wait_for_input and
+  1. [X] ndmonlib: the TAD console (src/tadadm/mon_tad_driver.c, `l->console`) gets wait_for_input and
      wait_for_input_until, woken when the partner's bytes come in on the link. Lane XMSG; asked 2026-12-12,
      assigned 2026-12-12 by the coordinator to the XMSG lane, after its current push.
-  2. [ ] sintranx src/run: a runner call that runs a program in a session the runner did not make (the TAD's
+     Done: ndmonlib ffe563f (XMSG lane), pinned in sintranx d664969.
+  2. [X] sintranx src/run: a runner call that runs a program in a session the runner did not make (the TAD's
      MonSession, its console the link's ConsoleIO, the TAD's terminal number), next to sx_session_create.
-  3. [ ] sintranx src/tad: one program thread per TAD, so a running program never holds tad.c's own thread
+     Done: sx_session_create_tad (run.h). SxSession.mon is now a pointer (&own, or the TAD's); the three
+     places that found an SxSession from a MonSession by its offset now go through own_session (the
+     session's own console), so a TAD's session on ndmonlib's list is never taken for an SxSession: its
+     terminal-output bytes are dropped, sx_session_note_p keeps no P for it and the slicer reports it as
+     IO-WAIT (what a TAD's program does is not followed by the slicer: open).
+  3. [X] sintranx src/tad: one program thread per TAD, so a running program never holds tad.c's own thread
      (the line of every other TAD goes on); the "programs on a TAD are not built" refusal in tad.c goes.
-  4. [ ] ESCAPE from the other system (MON_TAD_EV_ESCAPE_PROGRAM) stops the program on that TAD.
-  5. [ ] The check: tests/test_connect_to_commands_app.py CT16 passes when the real COS-CONN-TO-E02 runs on the
+     Done: MON_COMMAND_NO_SUCH keeps the line; tad.c's own thread starts prog_thread for that TAD, which
+     runs sx_session_program and sx_run_program, prints what the shell prints after a run (program_said),
+     then the prompt. A partner line while the program runs is left to the program (ndmonlib's TAD
+     console). DISCONNECTED and sx_tad_destroy stop and join the thread. Test unit_tad
+     tad_connect_to_session: TADHI.BPUN typed on the TAD prints OK and the prompt follows (failed first
+     with the refusal back in).
+  4. [X] ESCAPE from the other system (MON_TAD_EV_ESCAPE_PROGRAM) stops the program on that TAD.
+     Done: handle() calls sx_session_abort on the TAD's runner session; prog_thread prints CR LF and the
+     prompt, as nd-lang docs/measurements/tad-driver-wire-2026-12-07.md section 4 measured (no user-break
+     text). Test: TADLOOP.BPUN (JMP *) on the TAD, 7ESCA: 7ESRS, 7RESE, 7RECO, then R@ (failed first
+     without the abort). ndmonlib 8612bb5 (XMSG lane) ends a TAD console read at the ESCAPE: not pinned
+     in this round. Found on the way, not solved: a program that writes in a loop on a TAD sent no letter
+     in 20 s (ndmonlib's TAD console sends text at a flush or a read only; what SINTRAN sends for a
+     running program's text is not measured).
+  5. [X] The check: tests/test_connect_to_commands_app.py CT16 passes when the real COS-CONN-TO-E02 runs on the
      TAD and prints its own `TERMINAL ACCESS DENIED:` text.
+     Done: ctest connect_to_commands_app passes with SX_COS_CONN_TO_PROG set (CT16 included), and
+     connect_to_app, link_app, fa_link_app, link_cut_app pass; ctest unit_* 38 of 38.
   Order: 1 and 2 can go in parallel; 3 needs 2; a program that reads its terminal needs 1; 5 needs 2 and 3.
 
 ## Phase H - Monitor calls that stop real programs
@@ -2023,7 +2044,7 @@ flowchart TD
         tG10["[ ] G10 TADADMs FD poll 57.00-57.07 s here"]:::open
         tG11["[_] G11 XMSG to another system, measured"]:::started
         tG12["[ ] G12 For RetroIO sent to its session, not"]:::open
-        tG14["[ ] G14 Programs run on a TAD inside a"]:::open
+        tG14["[X] G14 Programs run on a TAD inside a"]:::done
     end
     tG1 --> tG2
     tG1 --> tG3
