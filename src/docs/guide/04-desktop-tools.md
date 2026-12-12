@@ -43,18 +43,21 @@ changed here yet.
 - **User**: who is logged in there; empty when nobody is.
 - **Type**: the terminal type number and its name from the system's VTM file (a terminal window
   is 103, the TDV 2200; 6 after the window's Terminal menu switched it to VT100); "not set" when
-  nothing set it.
+  nothing set it. The type belongs to the terminal, not to who is logged in: it stays over a
+  log-out and the next log-in, as on SINTRAN III. Its start value comes from `DEVICES.JSON` in the
+  root, when there is one.
 - **Where**: console (terminal 1), TAD (a log-in from another machine over XMSG), in use (a
   terminal window or a network line, such as ssh), free.
 - **Bkgnd**: the terminal's background program, BAKnn.
-- **Mode**: the terminal mode word (TERMINAL-MODE, monitor call 52B), octal.
+- **Mode**: the terminal mode word (TERMINAL-MODE, monitor call 52B), octal. It belongs to the
+  terminal too; a log-in clears only its bit 4B (stop on a full page).
 
 The menu bar: File, Close closes the window.
 
 ## Network
 
-Start menu **Network**, or the Network button of the Control Panel. Any user may open it; it only
-shows, nothing is changed here yet. The lines, read again every two seconds:
+Start menu **Network**, or the Network button of the Control Panel. Any user may open it. The
+lines, read again every two seconds, show XMSG as it is now:
 
 - **System number** and **System name**: this system's XMSG number (900 unless the root's
   `SINTRANX/settings/XMSG.json` says `"system_number"`) and its name (`"system_name"`; none by
@@ -65,8 +68,31 @@ shows, nothing is changed here yet. The lines, read again every two seconds:
   or why it stopped or did not start. "Link: none" when the file has no link.
 - **Remote systems** and **Routes**: the other systems and the routes XMSG's router knows.
 
-The same text comes from the MCP tool `network`. To change the settings, edit
-`SINTRANX/settings/XMSG.json` and start sintranx again.
+The same text comes from the MCP tool `network`. To change the system number, the name or the
+link, edit `SINTRANX/settings/XMSG.json` and start sintranx again.
+
+**Adding remote systems and routes (SYSTEM only).** Under the list are two fields, **Name** and
+**Number, or via**, and two buttons:
+
+- **Add system**: a system name and its decimal number. Writes `DEFINE-REMOTE-NAME,,NAME,NUMBER`.
+- **Add route**: a system name and the name of the system the route goes via. Writes
+  `DEFINE-SYSTEM-ROUTE,,NAME,VIA`.
+
+Nothing changes while sintranx runs. Each line goes into the start-up job, and takes effect the
+next time sintranx starts, when the real XMSG-COMMAND runs it, as on a SINTRAN III machine (see
+"Batch jobs and the start-up job" in chapter 5). The window makes what is missing:
+
+- `SYSTEM/XMSG-STARTEX.MODE`, the XMSG-COMMAND lines (`@XMSG-COMMAND`,
+  `DEFINE-LOCAL-SYSTEM,<this system's number>`, the lines added, `EXIT`);
+- `SYSTEM/XMSG-STARTEX.BATC`, the batch job that runs the mode file;
+- `SYSTEM/SYSTEM-OUTPUT-1.SYMB`, where the job's output goes - XMSG-COMMAND's answers to each line
+  are there after the next start;
+- the initial commands `SET-ERROR-DEVICE 1`, `BATCH` and
+  `APPEND-BATCH 1 (SYSTEM)XMSG-STARTEX:BATC SYSTEM-OUTPUT-1`, each added to
+  `SINTRANX/initial-commands.txt` only when the file does not have it already.
+
+The line under the buttons says what was written. A line the job has already is not written
+twice. XMSG-COMMAND (`SYSTEM/XMSG-COMMAND.PROG`) must be in the root for the job to work.
 
 ## Time & date
 
@@ -89,7 +115,8 @@ two seconds:
   for a log-in from another machine, RT for an RT program), open files, the program it runs.
 - **Programs**: each program running - terminal, ND-100 or ND-500, file name, start address
   (ND-100), instructions run, how many programs are under it.
-- **Terminals**: each terminal - number, mode word, TAD or not, type set while nobody uses it.
+- **Terminals**: each terminal, from the system's record of the terminal - number, mode word,
+  TAD or not, terminal type, and whether the type was set while nobody was logged in there.
 - **TADs**: each terminal access device - device, XMSG port, its state words, the partner
   (system/port), user and system.
 - **Open files**: each open file - terminal, file number (100B up), kind (file, terminal, scratch,

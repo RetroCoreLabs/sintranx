@@ -1654,6 +1654,97 @@ def network_window():
     return len(bad)
 
 
+def network_startup():
+    """PLAN J2: SYSTEM's Network window adds a remote system and a route to the start-up job
+    (SYSTEM/XMSG-STARTEX:MODE, run by a batch job from the initial commands); nothing changes
+    while sintranx runs, and a fresh start on the same root runs the real XMSG-COMMAND and XROUT
+    knows both. GUEST's window has no Add buttons. The fresh start needs the real XMSG-COMMAND
+    (SINTRANX_XMSG_COMMAND, default ~/sintranx-test/root/SYSTEM/XMSG-COMMAND.PROG); without it
+    that half prints NOT RUN."""
+    bad = []
+
+    def check(ok, what):
+        if not ok:
+            bad.append(what)
+
+    def fill(sx, nth, text):
+        fields = [l for l in sx.read_window("Network").split("\n") if l.startswith("field ")]
+        if len(fields) <= nth:
+            return False
+        fx, fy, fw, fh = (int(v) for v in fields[nth].split(" ")[1].split(","))
+        sx.click("Network", fx + 4, fy + fh // 2)
+        sx.type_into("Network", text)
+        return True
+
+    proc, sx = start(make_root(), "--user", "GUEST")
+    try:
+        sx.menu_open("Network")
+        check(wait_window(sx, "Network"), "GUEST: no Network window")
+        got = wait_read(sx, "Network", "System number: 900")
+        check(got is not None and '"Add system"' not in got, "GUEST: Add system shown:\n" + str(got))
+        sx.quit()
+        check(ends(proc) == 0, f"GUEST: exit code {proc.returncode}")
+    finally:
+        proc.kill()
+        proc.wait()
+    root = make_root()
+    proc, sx = start(root, "--user", "SYSTEM")
+    try:
+        sx.menu_open("Network")
+        check(wait_window(sx, "Network"), "no Network window")
+        check(wait_read(sx, "Network", "System number: 900") is not None, "no rows")
+        for name, other, button, line in (
+                ("lane2", "100", "Add system", "DEFINE-REMOTE-NAME,,LANE2,100"),
+                ("LANEB", "200", "Add system", "DEFINE-REMOTE-NAME,,LANEB,200"),
+                ("LANEB", "LANE2", "Add route", "DEFINE-SYSTEM-ROUTE,,LANEB,LANE2")):
+            check(fill(sx, 0, name) and fill(sx, 1, other), "no name or number field")
+            check(click_element(sx, "Network", "button", button), "no button " + button)
+            check(wait_read(sx, "Network", "Added to the start-up job: " + line) is not None,
+                  button + ": no answer:\n" + sx.read_window("Network"))
+        text = sx.call("network")
+        check("LANE2" not in text, "the running system changed at once:\n" + text)
+        sx.quit()
+        check(ends(proc) == 0, f"exit code {proc.returncode}")
+    finally:
+        proc.kill()
+        proc.wait()
+    with open(os.path.join(root, "SYSTEM", "XMSG-STARTEX.MODE"), "rb") as f:
+        mode = f.read()
+    want = (b"@XMSG-COMMAND\r\nDEFINE-LOCAL-SYSTEM,900\r\nDEFINE-REMOTE-NAME,,LANE2,100\r\n"
+            b"DEFINE-REMOTE-NAME,,LANEB,200\r\nDEFINE-SYSTEM-ROUTE,,LANEB,LANE2\r\nEXIT\r\n")
+    check(mode == want, f"the mode file: {mode!r}")
+    prog = os.environ.get("SINTRANX_XMSG_COMMAND",
+                          os.path.expanduser("~/sintranx-test/root/SYSTEM/XMSG-COMMAND.PROG"))
+    if not os.path.isfile(prog):
+        print("network_startup: fresh start NOT RUN: no XMSG-COMMAND.PROG at", prog)
+    else:
+        shutil.copy(prog, os.path.join(root, "SYSTEM", "XMSG-COMMAND.PROG"))
+        proc, sx = start(root, "--user", "SYSTEM")
+        try:
+            end = time.monotonic() + 60
+            text = ""
+            while time.monotonic() < end:
+                text = sx.call("network")
+                if "LANEB" in text and "via system 100" in text:
+                    break
+                time.sleep(0.2)
+            check(re.search(r"LANE2 +number 100", text) is not None and
+                  re.search(r"LANEB +number 200", text) is not None and
+                  "system 200 via system 100" in text,
+                  "fresh start: XROUT does not have the systems:\n" + text)
+            sx.quit()
+            check(ends(proc) == 0, f"fresh start: exit code {proc.returncode}")
+        finally:
+            proc.kill()
+            proc.wait()
+        if bad:
+            with open(os.path.join(root, "SYSTEM", "SYSTEM-OUTPUT-1.SYMB"), "rb") as f:
+                print("network_startup: the job's output:", f.read()[-2000:])
+    for what in bad:
+        print("network_startup: " + what)
+    return len(bad)
+
+
 def tools_refresh():
     """The read-only tools read their records again on their timer: a terminal window opened
     after the Terminals window shows up in it, and the Time & date window's time since the start
@@ -2003,6 +2094,7 @@ def ui_tests():
     failures += inspector_window()
     failures += keyboard_window()
     failures += network_window()
+    failures += network_startup()
     failures += tools_refresh()
     failures += onscreen_keyboard()
     failures += drag_and_menu()
@@ -2183,6 +2275,8 @@ if __name__ == "__main__":
         sys.exit(inspector_window())
     if len(sys.argv) > 3 and sys.argv[3] == "network":
         sys.exit(network_window())
+    if len(sys.argv) > 3 and sys.argv[3] == "network_startup":
+        sys.exit(network_startup())
     # "refresh": only tools_refresh.
     if len(sys.argv) > 3 and sys.argv[3] == "refresh":
         sys.exit(tools_refresh())

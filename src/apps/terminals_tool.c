@@ -16,6 +16,7 @@
 #include <SDL3/SDL.h>
 
 #include "kernel.h"
+#include "mon_device_records.h"
 #include "mon_session.h"
 #include "mon_terminal_types.h"
 #include "wincalls.h"
@@ -96,9 +97,10 @@ static int rows_call(void *arg)
         char back[8] = "";
         char mode[16];
         (void)snprintf(number, sizeof number, "%oB", (unsigned)no);
-        /* device 1 of a session is its own terminal (run.h sx_session_terminal_type) */
-        type_text((m != NULL) ? m->terminals[1].terminal_type : sys->terminal_type_free[i], type,
-                  sizeof type);
+        /* the type and the mode belong to the terminal, not to who is logged in there: its
+         * record in ndmonlib's logical-device database (mon_device_records.h) */
+        const MonDeviceRecord *rec = mon_device_record(no);
+        type_text((rec != NULL) ? rec->cttyp : 0, type, sizeof type);
         const char *where = "free";
         if (no == 1u)
         {
@@ -117,7 +119,14 @@ static int rows_call(void *arg)
         {
             (void)snprintf(back, sizeof back, "BAK%02u", bak);
         }
-        (void)snprintf(mode, sizeof mode, "%oB", (unsigned)sys->terminal_mode[i]);
+        if (rec != NULL)
+        {
+            (void)snprintf(mode, sizeof mode, "%oB", (unsigned)rec->mode);
+        }
+        else
+        {
+            (void)snprintf(mode, sizeof mode, "no record");
+        }
         (void)snprintf(j->rows[j->n], SX_TERMINALS_ROW_MAX, ROW_FORMAT, number,
                        (m != NULL && m->logged_in) ? m->user : "", type, where, back, mode);
         j->n++;

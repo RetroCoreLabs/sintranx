@@ -1,7 +1,9 @@
 /*
  * network_tool.h - "Network", the Control Panel's window on this system's XMSG network (PLAN J2):
  * a native program whose window is made through MON 175B (window-call-design.md), as the
- * Terminals tool's is (terminals_tool.h). Read only: it shows, it changes nothing.
+ * Terminals tool's is (terminals_tool.h). It shows the XMSG state as it is now; SYSTEM can add
+ * remote systems and routes, which go into the start-up job and take effect at the next start
+ * (sx_network_startup_add). It never changes ndmonlib's XMSG records while sintranx runs.
  *
  * SPDX-License-Identifier: GPL-2.0-only
  * Copyright (C) 2026 RetroCore Labs
@@ -56,6 +58,40 @@ size_t sx_network_rows(const SxNetworkHost *h, char rows[][SX_NETWORK_ROW_MAX], 
  * @return 0, or -1 with out saying why.
  */
 int sx_network_text(const SxNetworkHost *h, char *out, size_t n);
+
+/* The start-up job the window writes into, under the root (guide 05-administration.md, "Batch jobs
+ * and the start-up job"): the mode file with XMSG-COMMAND's lines, the batch job that runs it, the
+ * file the job's output goes to, and the initial command that runs the job at boot. */
+#define SX_NETWORK_STARTUP_MODE   "SYSTEM/XMSG-STARTEX.MODE"
+#define SX_NETWORK_STARTUP_BATC   "SYSTEM/XMSG-STARTEX.BATC"
+#define SX_NETWORK_STARTUP_OUTPUT "SYSTEM/SYSTEM-OUTPUT-1.SYMB"
+#define SX_NETWORK_STARTUP_APPEND "APPEND-BATCH 1 (SYSTEM)XMSG-STARTEX:BATC SYSTEM-OUTPUT-1"
+
+/**
+ * @brief Add one XMSG-COMMAND line to the start-up job, to be carried out at the next start.
+ *
+ * The mode file SX_NETWORK_STARTUP_MODE is made when missing as
+ *     @XMSG-COMMAND / DEFINE-LOCAL-SYSTEM,<system_number> / EXIT
+ * (CR LF line ends, the form XMSG-SYSTEMS:SNX saves and @MODE runs), and the line goes in before
+ * its EXIT. The batch job SX_NETWORK_STARTUP_BATC (@ENTER SYSTEM,,, / @MODE
+ * (SYSTEM)XMSG-STARTEX:MODE,, / ESC ESC, CR line ends as ndmonlib's batch tests write them) and an
+ * empty output file are made when missing. The initial commands SET-ERROR-DEVICE 1, BATCH and
+ * SX_NETWORK_STARTUP_APPEND are added at the end of SINTRANX/initial-commands.txt, each only when
+ * no line of the file is already that command.
+ *
+ * Nothing is carried out now: XMSG-COMMAND checks the line when the job runs at the next start,
+ * and what it answers is in (SYSTEM)SYSTEM-OUTPUT-1:SYMB.
+ *
+ * @param root          The SINTRAN root.
+ * @param system_number This system's XMSG number, for DEFINE-LOCAL-SYSTEM in a new mode file.
+ * @param line          The XMSG-COMMAND line, e.g. "DEFINE-REMOTE-NAME,,LANE2,100".
+ * @param why           Gets what was done, or why nothing was.
+ * @param whyn          Room in why.
+ * @return 0 when the line was added, 1 when the mode file had it already, -1 when nothing was
+ *         written (a mode file with no EXIT line, a file that could not be read or written).
+ */
+int sx_network_startup_add(const char *root, unsigned system_number, const char *line, char *why,
+                           size_t whyn);
 
 /**
  * @brief The tool as a row of the native subsystem, started by its name "Network"; the host

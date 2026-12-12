@@ -1,5 +1,5 @@
 /*
- * network_tool.c - "Network", the read-only window on the XMSG network (network_tool.h).
+ * network_tool.c - "Network", the window on the XMSG network (network_tool.h).
  *
  * SPDX-License-Identifier: GPL-2.0-only
  * Copyright (C) 2026 RetroCore Labs
@@ -10,6 +10,7 @@
  */
 #include "network_tool.h"
 
+#include <errno.h>
 #include <stdio.h>
 #include <string.h>
 
@@ -18,6 +19,7 @@
 #include "kernel.h"
 #include "mon_session.h"
 #include "mon_xmsg.h"
+#include "initial_commands.h"
 #include "wincalls.h"
 
 typedef struct
@@ -167,6 +169,246 @@ int sx_network_text(const SxNetworkHost *h, char *out, size_t n)
     return 0;
 }
 
+/* ---- the start-up job (sx_network_startup_add) ---- */
+
+/* The whole file into a new buffer with a 0 after it. 1: read; 0: there is no such file; -1: it
+ * could not be read. */
+static int file_read(const char *path, char **text, size_t *len)
+{
+    *text = NULL;
+    *len = 0;
+    FILE *f = fopen(path, "rb");
+    if (f == NULL)
+    {
+        return (errno == ENOENT) ? 0 : -1;
+    }
+    size_t room = 4096;
+    char *buf = SDL_malloc(room + 1);
+    size_t n = 0;
+    while (buf != NULL)
+    {
+        n += fread(buf + n, 1, room - n, f);
+        if (n < room)
+        {
+            break;
+        }
+        char *bigger = SDL_realloc(buf, (room * 2) + 1);
+        if (bigger == NULL)
+        {
+            SDL_free(buf);
+            buf = NULL;
+            break;
+        }
+        buf = bigger;
+        room *= 2;
+    }
+    const bool bad = ferror(f) != 0;
+    (void)fclose(f);
+    if (buf == NULL || bad)
+    {
+        SDL_free(buf);
+        return -1;
+    }
+    buf[n] = '\0';
+    *text = buf;
+    *len = n;
+    return 1;
+}
+
+/* Write the bytes as the whole file. */
+static bool file_write(const char *path, const char *text, size_t len)
+{
+    FILE *f = fopen(path, "wb");
+    if (f == NULL)
+    {
+        return false;
+    }
+    const bool ok = fwrite(text, 1, len, f) == len;
+    return (fclose(f) == 0) && ok;
+}
+
+/* Make the file with the text when there is no such file; true when it is there afterwards. */
+static bool file_make(const char *path, const char *text)
+{
+    char *old = NULL;
+    size_t n = 0;
+    const int got = file_read(path, &old, &n);
+    SDL_free(old);
+    if (got != 0)
+    {
+        return got == 1;
+    }
+    return file_write(path, text, strlen(text));
+}
+
+/* Is one line of the text (CR, LF or CR LF between lines) exactly the line? */
+static bool has_line(const char *text, const char *line)
+{
+    const size_t want = strlen(line);
+    const char *at = text;
+    while (*at != '\0')
+    {
+        size_t n = strcspn(at, "\r\n");
+        if (n == want && memcmp(at, line, n) == 0)
+        {
+            return true;
+        }
+        at += n;
+        at += strspn(at, "\r\n");
+    }
+    return false;
+}
+
+int sx_network_startup_add(const char *root, unsigned system_number, const char *line, char *why,
+                           size_t whyn)
+{
+    if (root == NULL || line == NULL || why == NULL || whyn == 0u || line[0] == '\0' ||
+        strpbrk(line, "\r\n") != NULL)
+    {
+        if (why != NULL && whyn != 0u)
+        {
+            (void)snprintf(why, whyn, "No line to add.");
+        }
+        return -1;
+    }
+    char path[1024];
+    /* 1. the mode file: the line before its EXIT */
+    (void)snprintf(path, sizeof path, "%s/%s", root, SX_NETWORK_STARTUP_MODE);
+    char *mode = NULL;
+    size_t mode_len = 0;
+    const int got = file_read(path, &mode, &mode_len);
+    if (got < 0)
+    {
+        (void)snprintf(why, whyn, "%s could not be read.", SX_NETWORK_STARTUP_MODE);
+        return -1;
+    }
+    if (got == 0)
+    {
+        char fresh[128];
+        (void)snprintf(fresh, sizeof fresh, "@XMSG-COMMAND\r\nDEFINE-LOCAL-SYSTEM,%u\r\nEXIT\r\n",
+                       system_number);
+        mode = SDL_strdup(fresh);
+        mode_len = (mode != NULL) ? strlen(mode) : 0u;
+        if (mode == NULL)
+        {
+            (void)snprintf(why, whyn, "Out of memory.");
+            return -1;
+        }
+    }
+    if (has_line(mode, line))
+    {
+        SDL_free(mode);
+        (void)snprintf(why, whyn, "The start-up job has %s already.", line);
+        return 1;
+    }
+    /* the last line that is EXIT: the new line goes in front of it */
+    const char *exit_at = NULL;
+    for (const char *at = mode; *at != '\0';)
+    {
+        const size_t n = strcspn(at, "\r\n");
+        if (n == 4u && memcmp(at, "EXIT", 4) == 0)
+        {
+            exit_at = at;
+        }
+        at += n;
+        at += strspn(at, "\r\n");
+    }
+    if (exit_at == NULL)
+    {
+        SDL_free(mode);
+        (void)snprintf(why, whyn, "%s has no EXIT line; it was not changed.",
+                       SX_NETWORK_STARTUP_MODE);
+        return -1;
+    }
+    const size_t head = (size_t)(exit_at - mode);
+    const size_t add = strlen(line) + 2u;
+    char *out = SDL_malloc(mode_len + add + 1u);
+    if (out == NULL)
+    {
+        SDL_free(mode);
+        (void)snprintf(why, whyn, "Out of memory.");
+        return -1;
+    }
+    memcpy(out, mode, head);
+    (void)snprintf(out + head, add + 1u, "%s\r\n", line);
+    memcpy(out + head + add, exit_at, mode_len - head);
+    const bool wrote = file_write(path, out, mode_len + add);
+    SDL_free(out);
+    SDL_free(mode);
+    if (!wrote)
+    {
+        (void)snprintf(why, whyn, "%s could not be written.", SX_NETWORK_STARTUP_MODE);
+        return -1;
+    }
+    /* 2. the batch job and its output file, when missing */
+    (void)snprintf(path, sizeof path, "%s/%s", root, SX_NETWORK_STARTUP_BATC);
+    if (!file_make(path, "@ENTER SYSTEM,,,\r@MODE (SYSTEM)XMSG-STARTEX:MODE,,\r\033\033"))
+    {
+        (void)snprintf(why, whyn, "%s could not be written.", SX_NETWORK_STARTUP_BATC);
+        return -1;
+    }
+    (void)snprintf(path, sizeof path, "%s/%s", root, SX_NETWORK_STARTUP_OUTPUT);
+    if (!file_make(path, ""))
+    {
+        (void)snprintf(why, whyn, "%s could not be written.", SX_NETWORK_STARTUP_OUTPUT);
+        return -1;
+    }
+    /* 3. the initial commands that run the job at boot, each only once */
+    (void)snprintf(path, sizeof path, "%s/%s", root, SX_INITIAL_COMMANDS_FILE);
+    char *init = NULL;
+    size_t init_len = 0;
+    if (file_read(path, &init, &init_len) < 0)
+    {
+        (void)snprintf(why, whyn, "%s could not be read.", SX_INITIAL_COMMANDS_FILE);
+        return -1;
+    }
+    static const char *const NEEDED[] = {"SET-ERROR-DEVICE 1", "BATCH", SX_NETWORK_STARTUP_APPEND};
+    /* the file's own line end: CR LF when it has one, else LF */
+    const char *end = (init != NULL && strstr(init, "\r\n") != NULL) ? "\r\n" : "\n";
+    char tail[256] = "";
+    size_t tail_len = 0;
+    if (init_len > 0u && init[init_len - 1u] != '\n' && init[init_len - 1u] != '\r')
+    {
+        tail_len += (size_t)snprintf(tail + tail_len, sizeof tail - tail_len, "%s", end);
+    }
+    for (size_t i = 0; i < sizeof NEEDED / sizeof NEEDED[0]; i++)
+    {
+        if (init == NULL || !has_line(init, NEEDED[i]))
+        {
+            tail_len += (size_t)snprintf(tail + tail_len, sizeof tail - tail_len, "%s%s", NEEDED[i],
+                                         end);
+        }
+    }
+    bool init_ok = true;
+    if (tail_len > 0u)
+    {
+        char *all = SDL_malloc(init_len + tail_len + 1u);
+        init_ok = all != NULL;
+        if (all != NULL)
+        {
+            if (init_len > 0u)
+            {
+                memcpy(all, init, init_len);
+            }
+            memcpy(all + init_len, tail, tail_len);
+            (void)snprintf(path, sizeof path, "%s/SINTRANX", root);
+            (void)SDL_CreateDirectory(path);
+            (void)snprintf(path, sizeof path, "%s/%s", root, SX_INITIAL_COMMANDS_FILE);
+            init_ok = file_write(path, all, init_len + tail_len);
+            SDL_free(all);
+        }
+    }
+    SDL_free(init);
+    if (!init_ok)
+    {
+        (void)snprintf(why, whyn, "%s could not be written.", SX_INITIAL_COMMANDS_FILE);
+        return -1;
+    }
+    (void)snprintf(why, whyn, "Added to the start-up job: %s. Takes effect at the next start.",
+                   line);
+    return 0;
+}
+
 /* ---- the window ---- */
 
 // clang-format off
@@ -183,10 +425,15 @@ typedef struct
 {
     SxCalls c;
     const SxNetworkHost *host;
+    bool system;        /* started by SYSTEM: the fields and buttons that add to the start-up job */
     uint32_t window;
     uint32_t bar;
     uint32_t close_item;
     uint32_t list;
+    uint32_t name;      /* the system's name */
+    uint32_t number;    /* its decimal number (Add system) or the name of the system between (Add route) */
+    uint32_t add_system;
+    uint32_t add_route;
     uint32_t note;
     char rows[ROWS_MAX][SX_NETWORK_ROW_MAX];
     size_t row_count;
@@ -209,17 +456,102 @@ static void refresh(Tool *t)
     }
 }
 
+/* On the kernel thread: this system's XMSG number, for DEFINE-LOCAL-SYSTEM. */
+static int number_call(void *arg)
+{
+    *(unsigned *)arg = (unsigned)mon_system()->xmsg_system_number;
+    return 0;
+}
+
+/* A system name as XMSG-COMMAND's DEFINE- commands take it: letters, digits and -, 1 to 16. The
+ * 16 is the most the window lets through; XMSG-COMMAND checks the name again when the job runs. */
+static bool good_name(const char *s)
+{
+    const size_t n = strlen(s);
+    return n > 0u && n <= 16u && strspn(s, "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-") == n;
+}
+
+/* Upper case, spaces before and after taken off. */
+static void field_text(Tool *t, uint32_t field, char *out, size_t n)
+{
+    char raw[64] = "";
+    sx_calls_get_text(&t->c, field, raw, sizeof raw);
+    const char *a = raw + strspn(raw, " ");
+    size_t len = strlen(a);
+    while (len > 0u && a[len - 1u] == ' ')
+    {
+        len--;
+    }
+    size_t i = 0;
+    for (; i < len && i + 1u < n; i++)
+    {
+        out[i] = (char)SDL_toupper((unsigned char)a[i]);
+    }
+    out[i] = '\0';
+}
+
+/* Add system or Add route was clicked: the line into the start-up job, the answer into the note. */
+static void add_line(Tool *t, bool route)
+{
+    char name[64];
+    char other[64];
+    field_text(t, t->name, name, sizeof name);
+    field_text(t, t->number, other, sizeof other);
+    char line[160];
+    char why[256];
+    if (!good_name(name))
+    {
+        sx_calls_set_text(&t->c, t->note, "Type a system name: letters, digits and -, at most 16.");
+        return;
+    }
+    if (route)
+    {
+        if (!good_name(other))
+        {
+            sx_calls_set_text(&t->c, t->note, "Type the name of the system the route goes via.");
+            return;
+        }
+        (void)snprintf(line, sizeof line, "DEFINE-SYSTEM-ROUTE,,%s,%s", name, other);
+    }
+    else
+    {
+        const size_t digits = strspn(other, "0123456789");
+        if (digits == 0u || digits > 5u || other[digits] != '\0')
+        {
+            sx_calls_set_text(&t->c, t->note, "Type the system's number, in decimal.");
+            return;
+        }
+        (void)snprintf(line, sizeof line, "DEFINE-REMOTE-NAME,,%s,%s", name, other);
+    }
+    unsigned number = 0;
+    if (sx_kernel_call(sx_runner_kernel(t->host->runner), number_call, &number, NULL) != 0)
+    {
+        sx_calls_set_text(&t->c, t->note, "The kernel did not answer; nothing was written.");
+        return;
+    }
+    if (sx_network_startup_add(sx_runner_root(t->host->runner), number, line, why, sizeof why) ==
+        0)
+    {
+        sx_calls_set_text(&t->c, t->name, ""); /* ready for the next one */
+        sx_calls_set_text(&t->c, t->number, "");
+    }
+    sx_calls_set_text(&t->c, t->note, why);
+}
+
 static bool make_window(Tool *t)
 {
     static const SxRect NONE = {0, 0, 0, 0};
     const int m = SX_CALLS_MARGIN;
+    const int gap = SX_CALLS_GAP;
     const int rh = sx_calls_row_h();
     const int list_w = sx_calls_list_w(LIST_CHARS);
     const int win_w = list_w + (2 * m);
     const int list_y = rh + m; /* the menu bar takes the first row */
     const int list_h = (LIST_ROWS * rh) + 2;
-    const int note_y = list_y + list_h + SX_CALLS_GAP;
-    const int win_h = note_y + rh + m;
+    const int fields_y = list_y + list_h + gap;
+    const int buttons_y = fields_y + SX_CALLS_LINE;
+    const int note_y = t->system ? buttons_y + SX_CALLS_LINE + 4 : fields_y;
+    const int win_h = note_y + (2 * rh) + m;
     t->window = sx_calls_open(&t->c, win_w, win_h, SX_WIN_FLAG_MINIMISE, "Network");
     if (t->window == 0)
     {
@@ -230,10 +562,37 @@ static bool make_window(Tool *t)
     t->close_item = sx_calls_create(&t->c, SX_WIN_MENU_ITEM, file, NONE, "Close");
     t->list = sx_calls_create(&t->c, SX_WIN_LIST, t->window, (SxRect){m, list_y, list_w, list_h},
                               "");
-    t->note = sx_calls_create(&t->c, SX_WIN_LABEL, t->window,
-                              (SxRect){m, note_y, win_w - (2 * m), rh},
-                              "Read only. Settings: SINTRANX/settings/XMSG.json in the root.");
-    return t->bar != 0 && file != 0 && t->close_item != 0 && t->list != 0 && t->note != 0;
+    bool ok = true;
+    if (t->system)
+    {
+        int x = m;
+        const uint32_t l1 = sx_calls_create(&t->c, SX_WIN_LABEL, t->window,
+                                            (SxRect){x, fields_y + 4, 0, 0}, "Name:");
+        x += sx_calls_label_w("Name:") + gap;
+        const int name_w = sx_calls_list_w(16);
+        t->name = sx_calls_create(&t->c, SX_WIN_TEXT_FIELD, t->window,
+                                  (SxRect){x, fields_y, name_w, 0}, "");
+        x += name_w + (3 * gap);
+        const char *l2_text = "Number, or via:";
+        const uint32_t l2 = sx_calls_create(&t->c, SX_WIN_LABEL, t->window,
+                                            (SxRect){x, fields_y + 4, 0, 0}, l2_text);
+        x += sx_calls_label_w(l2_text) + gap;
+        t->number = sx_calls_create(&t->c, SX_WIN_TEXT_FIELD, t->window,
+                                    (SxRect){x, fields_y, name_w, 0}, "");
+        t->add_system = sx_calls_create(&t->c, SX_WIN_BUTTON, t->window,
+                                        (SxRect){m, buttons_y, 0, 0}, "Add system");
+        t->add_route = sx_calls_create(
+            &t->c, SX_WIN_BUTTON, t->window,
+            (SxRect){m + sx_calls_button_w("Add system") + gap, buttons_y, 0, 0}, "Add route");
+        ok = l1 != 0 && l2 != 0 && t->name != 0 && t->number != 0 && t->add_system != 0 &&
+             t->add_route != 0;
+    }
+    t->note = sx_calls_create(
+        &t->c, SX_WIN_LABEL, t->window, (SxRect){m, note_y, win_w - (2 * m), 2 * rh},
+        t->system ? "Add system and Add route write XMSG-COMMAND lines into the start-up job; "
+                    "they take effect at the next start."
+                  : "Read only. Settings: SINTRANX/settings/XMSG.json in the root.");
+    return ok && t->bar != 0 && file != 0 && t->close_item != 0 && t->list != 0 && t->note != 0;
 }
 
 static void tool_loop(Tool *t)
@@ -261,6 +620,11 @@ static void tool_loop(Tool *t)
         {
             refresh(t);
         }
+        if (t->system && ev.kind == SX_WIN_EV_CLICK &&
+            (ev.element == t->add_system || ev.element == t->add_route))
+        {
+            add_line(t, ev.element == t->add_route);
+        }
     }
     sx_calls_close(&t->c, t->window);
 }
@@ -272,12 +636,14 @@ static void tool_destroy(void *program)
 
 static void *tool_create(SxProgram *p, void *host)
 {
-    (void)p;
     const SxNetworkHost *h = host;
     Tool *t = (h != NULL && h->runner != NULL) ? SDL_calloc(1, sizeof *t) : NULL;
     if (t != NULL)
     {
         t->host = h;
+        /* only SYSTEM may change XMSG's systems, as XMSG-COMMAND's DEFINE- commands are
+         * SYSTEM's only (guide 08-xmsg-systems.md) */
+        t->system = SDL_strcasecmp(p->user, "SYSTEM") == 0;
     }
     return t;
 }

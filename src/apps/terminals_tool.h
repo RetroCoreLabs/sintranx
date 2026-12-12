@@ -15,16 +15,16 @@
  * thread:
  *  - Number: the logical device number, octal with a B, as SINTRAN prints it;
  *  - User: the user logged in there (MonSession.logged_in, .user); empty when none;
- *  - Type: the terminal type word with its name from the VTM file (mon_vtm_name). For a terminal
- *    with a session: the session's own terminal (device 1, where 16B GetTerminalType reads it,
- *    run.h sx_session_terminal_type); for one with none: MonSystem.terminal_type_free. 0 is shown
- *    as "not set";
+ *  - Type: the terminal type word (CTTYP) with its name from the VTM file (mon_vtm_name), from the
+ *    terminal's record in ndmonlib's logical-device database (mon_device_records.h
+ *    mon_device_record): the type belongs to the terminal, logged in or not. 0 is shown as
+ *    "not set";
  *  - Where: "console" for terminal 1, "TAD" for a terminal access device (mon_terminal_is_tad, a
  *    log-in over XMSG), "in use" for another terminal with a session (a terminal window or a
  *    network line: run.c makes both and this record does not tell them apart), "free" otherwise;
  *  - Background: its background program BAKnn (MonSession.background_no, or
  *    MonSystem.background_terminal for a terminal that has had one and has no session now);
- *  - Mode: the 52B terminal mode word, octal (MonSystem.terminal_mode, by place in the list).
+ *  - Mode: the 52B terminal mode word, octal, from the same record.
  *
  * Threads: the program's own thread for the window; the rows are read on the kernel thread.
  */

@@ -17,8 +17,9 @@
  * (sx_inspect_text), so the two cannot differ. The groups:
  *  - Sessions: ndmonlib's session list (MonSystem.sessions);
  *  - Programs: each session's program now running (MonSession.program, when a loader gave it);
- *  - Terminals: ndmonlib's terminal list (MonSystem.terminals, .terminal_mode,
- *    .terminal_type_free);
+ *  - Terminals: ndmonlib's terminal list (MonSystem.terminals) with each terminal's record in the
+ *    logical-device database (mon_device_records.h: the 52B mode, the type CTTYP, and whether the
+ *    type was set by 17B while no session was on the terminal);
  *  - TADs: the terminal access devices (MonSystem.tads);
  *  - Open files: each session's file table (MonSession.open_files; file number = slot + 100B,
  *    mon_file_table.h FILE_NUMBER_MIN);

@@ -243,6 +243,76 @@ static void test_network(void)
     world_down(&w);
 }
 
+/* The whole of a file under the root, or "" when it cannot be read. */
+static const char *root_file(const char *root, const char *name)
+{
+    static char text[2048];
+    char path[256];
+    (void)snprintf(path, sizeof path, "%s/%s", root, name);
+    text[0] = '\0';
+    FILE *f = fopen(path, "rb");
+    if (f != NULL)
+    {
+        const size_t n = fread(text, 1, sizeof text - 1u, f);
+        text[n] = '\0';
+        (void)fclose(f);
+    }
+    return text;
+}
+
+/* PLAN J2: the Network window's Add system and Add route write XMSG-COMMAND lines into the
+ * start-up job (network_tool.h sx_network_startup_add), made the first time, each line once, and
+ * the initial commands that run the job added once; lines already in initial-commands.txt kept. */
+static void test_network_startup(void)
+{
+    World w;
+    world_up(&w);
+    char why[256];
+    char path[128];
+    (void)snprintf(path, sizeof path, "%s/SINTRANX", w.dir);
+    (void)mkdir(path, 0700); /* the core may have made it */
+    (void)snprintf(path, sizeof path, "%s/SINTRANX/initial-commands.txt", w.dir);
+    FILE *f = fopen(path, "w");
+    CHECK(f != NULL);
+    if (f != NULL)
+    {
+        (void)fputs("SET-AVAILABLE\nBATCH", f); /* no line end after the last line */
+        CHECK(fclose(f) == 0);
+    }
+    CHECK(sx_network_startup_add(w.dir, 900, "DEFINE-REMOTE-NAME,,LANE2,100", why, sizeof why) == 0);
+    CHECK(strstr(why, "next start") != NULL);
+    CHECK(sx_network_startup_add(w.dir, 900, "DEFINE-REMOTE-NAME,,LANEB,200", why, sizeof why) == 0);
+    CHECK(sx_network_startup_add(w.dir, 900, "DEFINE-SYSTEM-ROUTE,,LANEB,LANE2", why,
+                                 sizeof why) == 0);
+    CHECK(sx_network_startup_add(w.dir, 900, "DEFINE-REMOTE-NAME,,LANE2,100", why, sizeof why) == 1);
+    CHECK(strcmp(root_file(w.dir, SX_NETWORK_STARTUP_MODE),
+                 "@XMSG-COMMAND\r\nDEFINE-LOCAL-SYSTEM,900\r\nDEFINE-REMOTE-NAME,,LANE2,100\r\n"
+                 "DEFINE-REMOTE-NAME,,LANEB,200\r\nDEFINE-SYSTEM-ROUTE,,LANEB,LANE2\r\nEXIT\r\n") ==
+          0);
+    CHECK(strcmp(root_file(w.dir, SX_NETWORK_STARTUP_BATC),
+                 "@ENTER SYSTEM,,,\r@MODE (SYSTEM)XMSG-STARTEX:MODE,,\r\033\033") == 0);
+    CHECK(strcmp(root_file(w.dir, SX_NETWORK_STARTUP_OUTPUT), "") == 0);
+    (void)snprintf(path, sizeof path, "%s/%s", w.dir, SX_NETWORK_STARTUP_OUTPUT);
+    CHECK(access(path, F_OK) == 0);
+    /* BATCH was there already: only the other two are added, once */
+    CHECK(strcmp(root_file(w.dir, "SINTRANX/initial-commands.txt"),
+                 "SET-AVAILABLE\nBATCH\nSET-ERROR-DEVICE 1\n" SX_NETWORK_STARTUP_APPEND "\n") == 0);
+    /* a mode file with no EXIT line is not changed */
+    (void)snprintf(path, sizeof path, "%s/%s", w.dir, SX_NETWORK_STARTUP_MODE);
+    f = fopen(path, "w");
+    CHECK(f != NULL);
+    if (f != NULL)
+    {
+        (void)fputs("@XMSG-COMMAND\r\n", f);
+        CHECK(fclose(f) == 0);
+    }
+    CHECK(sx_network_startup_add(w.dir, 900, "DEFINE-REMOTE-NAME,,X,1", why, sizeof why) == -1);
+    CHECK(strstr(why, "no EXIT line") != NULL);
+    CHECK(strcmp(root_file(w.dir, SX_NETWORK_STARTUP_MODE), "@XMSG-COMMAND\r\n") == 0);
+    CHECK(sx_network_startup_add(w.dir, 900, "", why, sizeof why) == -1);
+    world_down(&w);
+}
+
 /* The Time & date window (time_tool.h, PLAN J5): with the clock pinned to 1990-01-01 12:00:00
  * UTC (mon_clock.h MON_CLOCK_PINNED_EPOCH_DEFAULT), SINTRAN's date is that instant as it is (the
  * pinned instant is SINTRAN's date already), the rule says 30 years, the clock says pinned. */
@@ -273,5 +343,6 @@ const TestCase inspect_tests[] = {
     {"text", test_text},
     {"own_records", test_own_records},
     {"network", test_network},
+    {"network_startup", test_network_startup},
     {NULL, NULL},
 };
