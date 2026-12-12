@@ -216,7 +216,7 @@ static SxNetworkHost s_network_host;    /* the Network window (network_tool.h) *
 /* The XMSG link as the start made it, for the Network window: the setting's words (written once
  * at the start, before any window can open), and the link while it runs (NULL before the start
  * and from the stop on). */
-static char s_link_lines[512] = "Link: none (no key \"link\" in SINTRANX/settings/XMSG.json)";
+static char s_link_lines[2048] = "Link: none (no key \"link\" in SINTRANX/settings/XMSG.json)";
 static void *s_xlink_live; /* SDL_GetAtomicPointer / SDL_SetAtomicPointer */
 
 /* SxNetworkHost.link_text: the setting's lines, then whether the link runs or why it stopped. */

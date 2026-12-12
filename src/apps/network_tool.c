@@ -31,7 +31,8 @@ static void add(RowsJob *j, const char *text)
 {
     if (j->n < j->max)
     {
-        (void)snprintf(j->rows[j->n++], SX_NETWORK_ROW_MAX, "%s", text);
+        (void)snprintf(j->rows[j->n++], SX_NETWORK_ROW_MAX, "%.*s",
+                       SX_NETWORK_ROW_MAX - 1, text); /* a longer line is cut at the row */
     }
 }
 
@@ -111,7 +112,7 @@ size_t sx_network_rows(const SxNetworkHost *h, char rows[][SX_NETWORK_ROW_MAX], 
         return 0;
     }
     /* the link, in the host's words, after the system lines (before the XROUT tables) */
-    char link[1024] = "No link code in this build.";
+    char link[2048] = "No link code in this build.";
     if (h->link_text != NULL)
     {
         h->link_text(h->ctx, link, sizeof link);
