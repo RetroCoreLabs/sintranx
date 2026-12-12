@@ -1238,6 +1238,19 @@ Needs: -.
   RetroCore 69864fd89 and c5946d920); open are only the four points ND-05.009.4 does not state (nd-lang
   BUGS P7 list 1-4). P18: the manuals do not say which saved registers a string instruction keeps its
   place in, so building it would mean inventing that layout (nd-lang BUGS P18); left open, not built.
+  Done 2026-12-12 (owner decision): P18 needs no interruption support, as sintranx is not a real-time
+  system; nd500x and RetroCore restart a string instruction from the start, which is not exactly what the
+  original does. Revisit when a working ND-5000 microcode CPU exists. A look at the ND-5000 control store
+  MICRO-5800-B30 (read in the listing, not run; NOT VALIDATED on a machine): BMOVEBY enters at 001210
+  (fresh, BMOVEBY_F 006046) or 001211 (restart, BMOVEBY_FR 006041), split by a test on bit 2 (BM02 = the
+  PD bit). A fresh start sets PD in the micro status (006050) and copies the count into scratch register
+  SC1 (006051); the loops count SC1 down per element; a restart works out elements done as SC2 - SC1
+  (006042) and goes on; the end clears PD (RESET_PD 006233). So the place is kept in a scratch register,
+  SC1, as the owner guessed. Not checked: whether CNTXTSAVE/LOAD keep SC1 over a page fault (SC1 is saved
+  at context block +6CH; no reload was found). P7 points 1 and 3 seen the same way in the ND-5000 ENTS
+  (ENTS_2 004207, ENTS_STO 004213): on overflow STO is set in the micro status, and only when it is
+  enabled (MIC,TE) does it jump to TRAP before the frame writes; the compare is a carry test (A-B with
+  carry in). Points 2 and 4 not looked at.
 - [_] **P4** nd-lang H18, the one part left: PLANC-500 G compiling DCL31 under SINTRAN III on lane 2 waits in 120B
   WriteToFile (ESCAPE: N500 USER BREAK at 1 411545B, measured again 2026-12-10) where nd500x ends the compiler after
   the same 8 warnings; which one a real machine does is not known. Read the wait on the nd100x side first. (H19 closed
