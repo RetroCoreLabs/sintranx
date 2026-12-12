@@ -53,7 +53,7 @@
 #define SX_WM_BORDER      2   /* border around the contents, pixels */
 #define SX_WM_TASKBAR_H   32  /* taskbar height, pixels */
 #define SX_WM_NEW_BTN_W   80  /* width of the Start button */
-#define SX_WM_MENU_MAX    20  /* items in the start menu */
+#define SX_WM_MENU_MAX    24  /* items in the start menu */
 #define SX_WM_MENU_W      200 /* start menu width, pixels */
 #define SX_WM_MENU_ITEM_H 24  /* height of one start menu item, pixels */
 #define SX_WM_MENU_LINE_H 9   /* room for a dividing line between two items, pixels */

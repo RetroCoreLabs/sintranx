@@ -1021,16 +1021,31 @@ Needs: O1 (form controls), I1 (directories).
   Pending: the NDInsight 175B_UserDef5.yaml entry (kind 11, function 600, the changes line) is written
   but not committed, as that file also holds another session's uncommitted edits; the exact lines are
   in window-call-design.md section 20.
-- [ ] **J2** Network window: the XMSG system number and name (default 900), the links (HDLC over TCP:
+- [_] **J2** Network window: the XMSG system number and name (default 900), the links (HDLC over TCP:
   listen/connect, host, port, partner), later Ethernet, the COSMOS file server on/off, remote log-in.
   Repo: sintranx. Needs: J1, F6. Lane: SX. from: PLAN 2026-12-09 phase 4; memory "XMSG system number 900".
+  Done: the Network window, read only (`src/apps/network_tool.c`): start menu row, Control Panel button
+  and MCP tool `network`; system number and name and XMSG's state from ndmonlib's records on the kernel
+  thread, the link of SINTRANX/settings/XMSG.json and whether it runs (main.c network_link_text), XROUT's
+  remote systems and routes; tests unit inspect network, ui_app network_window and control_panel (failed
+  on the old binary: no start menu row Network). Left: changing the settings in the window; Ethernet;
+  the COSMOS file server on/off (today in the Services window); remote log-in.
 - [ ] **J3** Users window: create/delete, password, page quota per directory; password reset by SYSTEM (asks
   first; through ndmonlib; if ndmonlib has no reset command, measure SINTRAN's way on lane 2 first);
   TAKE-USER-SPACE in the window; S69 (the Pages field ignored by Create: owner's choice). Repo: sintranx,
   ndmonlib. Needs: J1. Lane: SX. from: PLAN 2026-12-09 phase 4 and "Users"; BUGS S69.
+  Done: Take space (TAKE-USER-SPACE name,pages through ndmonlib, button and menu item) and the
+  directory's line under the list (pages of PACK-ONE given to no user, ndmonlib
+  mon_config_get_unreserved_pages); test unit usertool actions. Left: password reset by SYSTEM -
+  ndmonlib has the store call (mon_password_clear) but no SINTRAN command for it, and SINTRAN's own way
+  is not measured on lane 2 yet; S69.
 - [ ] **J4** Services window: every service on/off, start at boot, settings, built-in or the real ND program;
   records of other programs (`PROGRAM=(SYSTEM)X:PROG`) after V3 of plan-rt-services.md. Repo: sintranx.
   Needs: J1. Lane: SX. from: PLAN 2026-12-09 phase 4 and "Services".
+  Done: on/off, start at boot (Automatic, Manual, Disabled) and the settings and comment were there; the
+  detail line now says what a service runs and whether that is built into sintranx (SINTRANX:name) or an
+  ND program (sx_svc_detail); test unit svcadmin. Left: choosing the program (services.h has no call
+  that changes it) and records of other programs, both after V3 of plan-rt-services.md.
 - [_] **J5** Terminals window (number, type for VTM, window/line/port, background program, modes, the 80x25
   console, keyboard, font); Desktop window (backdrop, theme, fonts, start menu, task bar, console scale);
   Time & date window (SINTRAN clock, the 30-year date shift stored at first open, zone, host clock or by
@@ -1046,6 +1061,11 @@ Needs: O1 (form controls), I1 (directories).
   core lane's); the type becomes editable only when ndmonlib's logical-device database holds it
   (owner decision via the coordinator 2026-12-12: default 93, TDV 2200/9S ND-NOTIS; PLAN C9); the
   Desktop, Time & date, Keyboard and Sound windows.
+  Done (round 6): the Time & date window, read only (`src/apps/time_tool.c`): start menu row and Control
+  Panel button; SINTRAN's date and time, the host's with its zone, the 30-year rule, pinned or host
+  clock, time since the start, from ndmonlib's clock on the kernel thread; tests unit inspect time and
+  ui_app control_panel. Left: setting the clock or zone from the window (not built); the Desktop and
+  Keyboard windows, not built (the Control Panel's Keyboard opens Keyboard keys); Sound waits on Q5.
 - [_] **J6** Question boxes: the lock and password change on the log-in page have no title band; programs have
   no icons of their own. Repo: sintranx. Needs: -. Lane: SX. from: PLAN 2026-12-09 "Question boxes".
   Done: the log-in, lock, password and shutdown pages (src/login/page.c) wear the system question box's
@@ -1218,10 +1238,16 @@ Needs: A1.
   first; port it from RetroTerm (C#, the golden oracle; "TDV1200" type, VTM types 110 and 113) into
   RetroTermWeb with its tests, then into sintranx. Repo: RetroTermWeb, sintranx. Needs: -. Lane: TERMWEB.
   from: PLAN 2026-12-09 "Terminal emulation"; owner's list 2026-12-10; memory "TDV: C# is golden oracle".
-- [ ] **O10** Inspector: a read-only start-menu tool for SYSTEM listing ndmonlib's and sintranx's records,
+- [_] **O10** Inspector: a read-only start-menu tool for SYSTEM listing ndmonlib's and sintranx's records,
   drawn as boxes and arrays; records copied out on the kernel thread; each structure describes its fields
   in one table, which also serves an MCP tool. Repo: sintranx. Needs: -. Lane: SX.
   from: PLAN 2026-12-09 "Inspector".
+  Done: `src/apps/inspector.c`, start menu row Inspector (SYSTEM only) and MCP tool `inspect`: groups
+  Sessions, Programs, Terminals, TADs, Open files, Reservations, XMSG ports; each kind of record has one
+  field table (name, width, reader) that makes the window's heading and rows and the MCP text; read on
+  the kernel thread; tests unit inspect groups, rows, text and ui_app inspector_window (failed on the
+  old binary: no start menu row Inspector). Left: drawn as boxes and arrays (a list today); sintranx's
+  own records (the task list, terminal windows).
 - [X] **O11** The Services and Users tools' question boxes and windows are not clicked or drawn in a test.
   Repo: sintranx. Needs: O2. Lane: SX. from: PLAN 2026-12-09 "Services", "Users".
   Done: sintranx 4dffd09, test ui_app question_boxes: Users - Delete GUEST asks, Cancel keeps GUEST,
@@ -1815,9 +1841,9 @@ flowchart TD
     end
     subgraph phaseJ["Phase J"]
         tJ1["[X] J1 The Control Panel window with icons"]:::done
-        tJ2["[ ] J2 Network window the XMSG system number"]:::open
-        tJ3["[ ] J3 Users window create/delete, password"]:::open
-        tJ4["[ ] J4 Services window every service on/off"]:::open
+        tJ2["[_] J2 Network window the XMSG system number"]:::started
+        tJ3["[_] J3 Users window create/delete, password"]:::started
+        tJ4["[_] J4 Services window every service on/off"]:::started
         tJ5["[_] J5 Terminals window number, type for VTM"]:::started
         tJ6["[_] J6 Question boxes the lock and password"]:::started
     end
@@ -1949,7 +1975,7 @@ flowchart TD
         tO7["[ ] O7 S15 LED prints its screen control as"]:::open
         tO8["[ ] O8 NOTIS-BG graphics test when"]:::open
         tO9["[ ] O9 TDV 1200 in the console windows"]:::open
-        tO10["[ ] O10 Inspector a read-only start-menu tool"]:::open
+        tO10["[_] O10 Inspector a read-only start-menu tool"]:::started
         tO11["[X] O11 The Services and Users tools question"]:::done
         tO12["[ ] O12 S55, S56, S57 the graphics tests are"]:::open
         tO13["[ ] O13 S29 a line longer than 80 columns is"]:::open

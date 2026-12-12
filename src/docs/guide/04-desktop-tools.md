@@ -26,11 +26,11 @@ does. The list grows and shrinks with the window; the menu bar keeps its size.
 
 One window with a button for each area of the system, its name above an icon: Directories &
 images, Network, Users, Services, Terminals, Printers, Desktop, Time & date, Keyboard, Sound.
-A click on the icon is a click on its button. Users, Services, Terminals and
-Keyboard open the tools of those names (Keyboard opens Keyboard keys). Users and Services are
+A click on the icon is a click on its button. Users, Services, Terminals, Network, Time & date
+and Keyboard open the tools of those names (Keyboard opens Keyboard keys). Users and Services are
 for SYSTEM only: for another user the line at the bottom of the window says the area is refused
 and who may open it. The other areas have no window yet, and the line says so, for example
-"Network: not built yet."
+"Printers: not built yet."
 
 ## Terminals
 
@@ -49,6 +49,56 @@ changed here yet.
 - **Bkgnd**: the terminal's background program, BAKnn.
 - **Mode**: the terminal mode word (TERMINAL-MODE, monitor call 52B), octal.
 
+The menu bar: File, Close closes the window.
+
+## Network
+
+Start menu **Network**, or the Network button of the Control Panel. Any user may open it; it only
+shows, nothing is changed here yet. The lines, read again every two seconds:
+
+- **System number** and **System name**: this system's XMSG number (900 unless the root's
+  `SINTRANX/settings/XMSG.json` says `"system_number"`) and its name (`"system_name"`; none by
+  default).
+- **XMSG**: whether XMSG runs, and how many times it was started.
+- **Link** and **Partner**: the key `"link"` of the same file - listens or connects, the address,
+  the port and the logical unit, and the other system's name and number - and **State**: running,
+  or why it stopped or did not start. "Link: none" when the file has no link.
+- **Remote systems** and **Routes**: the other systems and the routes XMSG's router knows.
+
+The same text comes from the MCP tool `network`. To change the settings, edit
+`SINTRANX/settings/XMSG.json` and start sintranx again.
+
+## Time & date
+
+Start menu **Time & date**, or its button in the Control Panel. Any user may open it; it only
+shows, read again every second:
+
+- **SINTRAN date**: the date and time every program and every file date of this SINTRAN gets.
+- **Host date**: the PC's own date and time, and its time zone.
+- **Date rule**: SINTRAN's date is the PC's date 30 years back, always.
+- **Clock**: the PC's clock, or pinned to one fixed moment (a test run).
+- **Up for**: the time since the system started.
+
+## Inspector
+
+Start menu **Inspector**, for SYSTEM only. A read-only look at the records the monitor-call
+library keeps for this SINTRAN. A button for each kind of record shows its rows, read again every
+two seconds:
+
+- **Sessions**: each session - terminal, user, logged in or not, background program, kind (TAD
+  for a log-in from another machine, RT for an RT program), open files, the program it runs.
+- **Programs**: each program running - terminal, ND-100 or ND-500, file name, start address
+  (ND-100), instructions run, how many programs are under it.
+- **Terminals**: each terminal - number, mode word, TAD or not, type set while nobody uses it.
+- **TADs**: each terminal access device - device, XMSG port, its state words, the partner
+  (system/port), user and system.
+- **Open files**: each open file - terminal, file number (100B up), kind (file, terminal, scratch,
+  segment, job), access, position, path below the root.
+- **Reservations**: each reserved device - who holds its input and its output.
+- **XMSG ports**: each open port - its owner, whether an ND-500 program opened it, the names it
+  holds.
+
+The same rows come from the MCP tool `inspect` (`group` names one kind; without it, all of them).
 The menu bar: File, Close closes the window.
 
 ## Virtual machines

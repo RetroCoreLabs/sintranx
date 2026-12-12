@@ -169,6 +169,21 @@ static void test_actions(void)
     CHECK(why[0] != '\0');
     CHECK(sx_users_act(d, SX_USERS_GIVE, "SXNEW", "", false, why, sizeof why) == -1);
     CHECK(why[0] != '\0'); /* no pages typed: nothing run */
+    /* The directory's pool: 500 at the start (world_up), 10 given to SXNEW. */
+    char dir[96];
+    sx_users_directory_line(d, dir, sizeof dir);
+    CHECK(strcmp(dir, "Free pages of the directory: 490") == 0);
+
+    /* TAKE-USER-SPACE: the pages go back from the user's reserve to the directory. */
+    CHECK(sx_users_act(d, SX_USERS_TAKE, "SXNEW", "4", false, why, sizeof why) == 0);
+    CHECK(strstr(why, "4 pages were taken from user SXNEW") != NULL);
+    CHECK(sx_users_rows(d, rows, 8) == 3);
+    row = row_of(rows, 3, "SXNEW");
+    CHECK(row != NULL && strstr(row, " 6 ") != NULL);
+    sx_users_directory_line(d, dir, sizeof dir);
+    CHECK(strcmp(dir, "Free pages of the directory: 494") == 0);
+    CHECK(sx_users_act(d, SX_USERS_TAKE, "SXNEW", "", false, why, sizeof why) == -1);
+    CHECK(sx_users_act(d, SX_USERS_TAKE, "SXNEW", "1,2", false, why, sizeof why) == -1);
 
     /* DELETE-USER: asked first, naming the user; nothing done until it is answered. */
     CHECK(sx_users_act(d, SX_USERS_DELETE, "SXNEW", "", false, why, sizeof why) ==

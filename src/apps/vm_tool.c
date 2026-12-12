@@ -373,7 +373,8 @@ static void tool_loop(Tool *t)
     SxCallsEvent ev;
     while (sx_calls_wait(&t->c, &ev)) /* false: the program is being stopped */
     {
-        if (ev.window != t->window)
+        /* A timer's event names no window (wincall.c run_timers): it is let through. */
+        if (ev.window != t->window && ev.kind != SX_WIN_EV_TIMER)
         {
             continue;
         }

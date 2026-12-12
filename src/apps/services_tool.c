@@ -186,10 +186,17 @@ void sx_svc_detail(SxServices *s, const char *name, char *out, size_t n)
     (void)sx_services_state(s, name, &st);
     (void)sx_services_problem(s, name, problem, sizeof problem);
     sx_svc_settings_text(&r, settings, sizeof settings);
-    (void)snprintf(out, n, "%s%s%sSettings: %s. Comment: %s.",
+    /* What it runs: SINTRANX:name is a part built into sintranx; any other name is an ND
+     * program (service_file.h: those wait for the RT program loader). */
+    const bool built_in = SDL_strncasecmp(r.program, "SINTRANX:", 9) == 0;
+    (void)snprintf(out, n, "%s%s%sProgram: %s%s. Settings: %s. Comment: %s.",
                    (problem[0] != '\0' && st == SX_SERVICE_STOPPED) ? "FAILED: " : "",
                    (st == SX_SERVICE_STOPPED) ? problem : "",
                    (problem[0] != '\0' && st == SX_SERVICE_STOPPED) ? ". " : "",
+                   (r.program[0] != '\0') ? r.program : "not given",
+                   (r.program[0] == '\0') ? ""
+                   : built_in             ? " (built into sintranx)"
+                                          : " (an ND program)",
                    (settings[0] != '\0') ? settings : "none",
                    (r.comment[0] != '\0') ? r.comment : "none");
 }
@@ -529,7 +536,8 @@ static void tool_loop(Tool *t)
     SxCallsEvent ev;
     while (sx_calls_wait(&t->c, &ev)) /* false: the program is being stopped */
     {
-        if (ev.window != t->window)
+        /* A timer's event names no window (wincall.c run_timers): it is let through. */
+        if (ev.window != t->window && ev.kind != SX_WIN_EV_TIMER)
         {
             continue;
         }

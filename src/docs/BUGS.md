@@ -1483,3 +1483,15 @@ choice, then a test that opens the same file twice.
 Fixed 2026-12-11 (owner's choice: read it again from the disc; unsaved text is asked about first):
 open_file lets go of the editor's file before it opens the one asked for, and opens the old one again
 when that open fails. Test unit_editor editor_open_again (failed first: a "Not opened" box).
+
+## S81 - The tools' lists never refreshed: their timer events were dropped - FIXED 2026-12-12
+
+Found 2026-12-12 in a headless run of the new Time & date window: "Up for" stayed at 0 s. Every tool with a
+refresh timer (Terminals, Users, Services, Virtual machines, and the new Inspector, Network, Time & date) read
+its records once, at the start, and never again: a log-in, a new terminal window or a user made at the @
+prompt did not show until the window was opened again. Cause, read in the code: a timer's event names no
+window (`src/win/wincall.c` run_timers fills it with zeros but the kind and the timer's handle), and each
+tool's event loop let through only the events of its own window (`if (ev.window != t->window) continue;`),
+so the timer event was thrown away before the TIMER branch. Fixed in the seven loops in `src/apps`: a timer
+event is let through. Test ui_app tools_refresh (failed first on the old binary: the new terminal window never
+showed in Terminals, Time & date did not go on).

@@ -84,6 +84,11 @@ typedef struct
     /* console_login: "Log in on console" in the console window's Terminal menu, for terminal
      * window number; out gets what happened, or why it was refused. */
     int (*console_login)(void *ctx, int number, char *out, size_t outn);
+    /* inspect: the Inspector's records as text (apps/inspector.h sx_inspect_text); group NULL or
+     * "" every group. 0, or -1 with out saying why. */
+    int (*inspect)(void *ctx, const char *group, char *out, size_t outn);
+    /* network: the Network window's text (apps/network_tool.h). 0, or -1 with out saying why. */
+    int (*network)(void *ctx, char *out, size_t outn);
 } SxMcpHost;
 
 /**

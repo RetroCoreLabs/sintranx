@@ -34,6 +34,9 @@
 #include "service_file.h"
 #include "services_tool.h"
 #include "terminals_tool.h"
+#include "inspector.h"
+#include "network_tool.h"
+#include "time_tool.h"
 #include "users_tool.h"
 #include "vm_manager.h"
 #include "vm_tool.h"
@@ -208,6 +211,33 @@ static SxKeyboardUser s_user_keys;
 static SDL_AtomicInt s_keys_changed;
 static SxKeysHost s_keys_host;
 static SxControlPanelHost s_panel_host; /* the Control Panel opens start menu rows */
+static SxNetworkHost s_network_host;    /* the Network window (network_tool.h) */
+
+/* The XMSG link as the start made it, for the Network window: the setting's words (written once
+ * at the start, before any window can open), and the link while it runs (NULL before the start
+ * and from the stop on). */
+static char s_link_lines[512] = "Link: none (no key \"link\" in SINTRANX/settings/XMSG.json)";
+static void *s_xlink_live; /* SDL_GetAtomicPointer / SDL_SetAtomicPointer */
+
+/* SxNetworkHost.link_text: the setting's lines, then whether the link runs or why it stopped. */
+static void network_link_text(void *ctx, char *out, size_t n)
+{
+    (void)ctx;
+#ifdef SX_HAVE_XLINK
+    SxXlink *x = SDL_GetAtomicPointer(&s_xlink_live);
+    char stop[256] = "";
+    if (x != NULL)
+    {
+        sx_xlink_stop_text(x, stop, sizeof stop);
+        (void)snprintf(out, n, "%s\nState: %s%s", s_link_lines, (stop[0] == '\0') ? "running" : "stopped: ",
+                       stop);
+        return;
+    }
+    (void)snprintf(out, n, "%s", s_link_lines);
+#else
+    (void)snprintf(out, n, "Link: no XMSG link code in this build");
+#endif
+}
 
 /* The log-in sessions (session/session.h), and the one the desktop shows; 0: none. */
 static SxLogins *s_logins;
@@ -3906,6 +3936,21 @@ static int host_service(void *ctx, const char *action, const char *name, const c
     return ui_send(&r);
 }
 
+/* MCP inspect: the Inspector's text, read on the kernel thread (inspector.h). The MCP server is
+ * the owner's own, on 127.0.0.1: it is not limited to SYSTEM as the start menu row is. */
+static int host_inspect(void *ctx, const char *group, char *out, size_t outn)
+{
+    (void)ctx;
+    return sx_inspect_text(s_runner, group, out, outn);
+}
+
+/* MCP network: the Network window's text (network_tool.h). */
+static int host_network(void *ctx, char *out, size_t outn)
+{
+    (void)ctx;
+    return sx_network_text(&s_network_host, out, outn);
+}
+
 static int host_vm(void *ctx, const char *action, const char *name, const char *text, char *out,
                    size_t outn)
 {
@@ -4544,6 +4589,7 @@ static bool subsystems_up(void)
         sx_subsystems_set_procs(s_subsystems, s_procs);
     }
     s_panel_host = (SxControlPanelHost){.open_row = host_menu_open, .ctx = NULL};
+    s_network_host = (SxNetworkHost){.runner = s_runner, .link_text = network_link_text, .ctx = NULL};
     s_keys_host = (SxKeysHost){.runner = s_runner,
                                .system_language = &s_language,
                                .changed = user_keys_changed,
@@ -4559,6 +4605,9 @@ static bool subsystems_up(void)
            sx_native_add(s_subsystems, sx_services_tool_program(), &s_svc_host) == 0 &&
            sx_native_add(s_subsystems, sx_users_tool_program(), s_runner) == 0 &&
            sx_native_add(s_subsystems, sx_terminals_tool_program(), s_runner) == 0 &&
+           sx_native_add(s_subsystems, sx_inspector_program(), s_runner) == 0 &&
+           sx_native_add(s_subsystems, sx_network_tool_program(), &s_network_host) == 0 &&
+           sx_native_add(s_subsystems, sx_time_tool_program(), s_runner) == 0 &&
            sx_native_add(s_subsystems, sx_help_tool_program(), NULL) == 0 &&
            sx_native_add(s_subsystems, sx_control_panel_program(), &s_panel_host) == 0 &&
            sx_native_add(s_subsystems, sx_vm_tool_program(), s_runner) == 0 &&
@@ -4658,6 +4707,31 @@ static void menu_terminals(SxWm *wm, int *next_number)
     (void)wm;
     (void)next_number;
     (void)start_native(sx_terminals_tool_program(), "");
+}
+
+/* Inspector, SYSTEM's read-only window on ndmonlib's records (inspector.h, PLAN O10); its menu
+ * row is SYSTEM's only. */
+static void menu_inspector(SxWm *wm, int *next_number)
+{
+    (void)wm;
+    (void)next_number;
+    (void)start_native(sx_inspector_program(), "");
+}
+
+/* Network, any user's read-only window on the XMSG network (network_tool.h, PLAN J2). */
+static void menu_network(SxWm *wm, int *next_number)
+{
+    (void)wm;
+    (void)next_number;
+    (void)start_native(sx_network_tool_program(), "");
+}
+
+/* Time & date, any user's read-only window on SINTRAN's clock (time_tool.h, PLAN J5). */
+static void menu_time_date(SxWm *wm, int *next_number)
+{
+    (void)wm;
+    (void)next_number;
+    (void)start_native(sx_time_tool_program(), "");
 }
 
 /* Virtual machines, SYSTEM's VM manager (vm_tool.h); its menu row is SYSTEM's only. The VM
@@ -4760,6 +4834,9 @@ static const MenuEntry MENU[] = {
     {"Services", menu_services, false, true},
     {"Users", menu_users, false, true},
     {"Terminals", menu_terminals, false, false},
+    {"Network", menu_network, false, false},
+    {"Time & date", menu_time_date, false, false},
+    {"Inspector", menu_inspector, false, true},
     {"Virtual machines", menu_virtual_machines, false, true},
     {"Keyboard keys", menu_keyboard_keys, false, false},
     {"Key list", menu_key_list, false, false},
@@ -5745,6 +5822,8 @@ int main(int argc, char *argv[])
         if (sx_xlink_setting_read(root, &xs, xwhy, sizeof xwhy) != 0)
         {
             SDL_Log("XMSG link: %s; no link", xwhy);
+            (void)snprintf(s_link_lines, sizeof s_link_lines, "Link: none, the setting is wrong: %s",
+                           xwhy);
         }
         else if (xs.mode != SX_XLINK_NONE)
         {
@@ -5753,9 +5832,17 @@ int main(int argc, char *argv[])
             xs.on_input = xlink_input_wakes_tad;
             xs.on_input_ctx = sx_runner_tad(s_runner);
             xlink = sx_xlink_start(kernel, &xs, xwhy, sizeof xwhy);
+            (void)snprintf(s_link_lines, sizeof s_link_lines,
+                           "Link: %s %s port %u, logical unit %oB\nPartner: system %s, number %u",
+                           (xs.mode == SX_XLINK_LISTEN) ? "listens on" : "connects to", xs.address,
+                           (unsigned)xs.port, (unsigned)xs.logical_unit, xs.remote_name,
+                           (unsigned)xs.remote_number);
             if (xlink == NULL)
             {
                 SDL_Log("XMSG link not started: %s", xwhy);
+                const size_t at = strlen(s_link_lines);
+                (void)snprintf(s_link_lines + at, sizeof s_link_lines - at,
+                               "\nState: not started: %s", xwhy);
             }
             else
             {
@@ -5763,6 +5850,7 @@ int main(int argc, char *argv[])
                         (xs.mode == SX_XLINK_LISTEN) ? "listening on" : "connecting to", xs.address,
                         (unsigned)xs.port, xs.remote_name, (unsigned)xs.remote_number);
             }
+            SDL_SetAtomicPointer(&s_xlink_live, xlink);
         }
     }
 #endif
@@ -5801,7 +5889,9 @@ int main(int argc, char *argv[])
                             .window_place = host_window_place,
                             .window_act = host_window_act,
                             .terminal_emulation = host_terminal_emulation,
-                            .console_login = host_console_login};
+                            .console_login = host_console_login,
+                            .inspect = host_inspect,
+                            .network = host_network};
     s_ren = ren;
     sx_mcp_set_host(s_mcp, &host);
     if (s_mcp == NULL)
@@ -5990,6 +6080,7 @@ int main(int argc, char *argv[])
     s_mcp = NULL;
     (void)sx_tasks_remove(s_tasks, mcp_task);
 #ifdef SX_HAVE_XLINK
+    SDL_SetAtomicPointer(&s_xlink_live, NULL);
     sx_xlink_stop(xlink);
 #endif
     subsystems_down();

@@ -345,7 +345,8 @@ static void test_tool_settings(void)
 {
     SxServices *s = sx_services_create(NULL);
     char why[512];
-    SxServiceRecord r = {.name = "SSH", .what = "ssh server", .start = SX_SERVICE_MANUAL};
+    SxServiceRecord r = {
+        .name = "SSH", .what = "ssh server", .start = SX_SERVICE_MANUAL, .program = "SINTRANX:SSH"};
     const SxServiceOps ops = {svc_fail, svc_stop, NULL, NULL};
     CHECK(sx_services_add(s, &r, &ops, why, sizeof why) == 0);
     const SxServiceStore store = {save_ok, NULL};
@@ -373,6 +374,8 @@ static void test_tool_settings(void)
     sx_svc_detail(s, "SSH", text, sizeof text);
     CHECK(strstr(text, "FAILED: another program already uses port 22") != NULL);
     CHECK(strstr(text, "port=2222") != NULL && strstr(text, "lab only") != NULL);
+    /* What it runs, and whether that is built into sintranx (PLAN J4). */
+    CHECK(strstr(text, "Program: SINTRANX:SSH (built into sintranx). Settings:") != NULL);
     sx_services_destroy(s);
 }
 

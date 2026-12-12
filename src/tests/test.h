@@ -61,6 +61,7 @@ extern const TestCase svcadmin_tests[];
 extern const TestCase fa_tests[]; /* only with SX_HAVE_FA */
 extern const TestCase usertool_tests[];
 extern const TestCase termtool_tests[];
+extern const TestCase inspect_tests[];
 extern const TestCase vm_tests[];
 extern const TestCase keystool_tests[];
 extern const TestCase layout_tests[];

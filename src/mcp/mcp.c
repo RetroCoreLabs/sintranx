@@ -282,6 +282,16 @@ static const ToolInfo TOOLS[] = {
      "{\"type\":\"object\",\"properties\":{\"terminal\":{\"type\":\"integer\"},"
      "\"emulation\":{\"type\":\"string\",\"enum\":[\"TDV 2200\",\"VT100\"]}},"
      "\"required\":[\"terminal\"]}"},
+    {"inspect",
+     "The Inspector's records (start menu row Inspector): ndmonlib's sessions, programs, "
+     "terminals, TADs, open files, reservations and XMSG ports, one group a heading and a row a "
+     "record, read only. group names one (case not counted); without it every group.",
+     "{\"type\":\"object\",\"properties\":{\"group\":{\"type\":\"string\"}}}"},
+    {"network",
+     "The Network window's text (start menu row Network): the XMSG system number and name, the "
+     "link of SINTRANX/settings/XMSG.json and its state, the remote systems and routes XROUT "
+     "knows. Read only.",
+     "{\"type\":\"object\",\"properties\":{}}"},
     {"console_login",
      "Choose \"Log in on console\" in the console window's Terminal menu: the window (the start "
      "menu row Console, a scrolling log of terminal 1 until then) becomes SINTRAN's terminal 1, "
@@ -1251,6 +1261,27 @@ static cJSON *tool_vm(SxMcp *m, const char *n, const cJSON *args)
     return text_result(text, rc != 0);
 }
 
+/* inspect and network: read-only text of ndmonlib's records, made by the host on the kernel
+ * thread (apps/inspector.h, apps/network_tool.h). */
+static cJSON *tool_records(SxMcp *m, const char *n, const cJSON *args)
+{
+    SDL_LockMutex(m->lock);
+    const SxMcpHost host = m->host;
+    SDL_UnlockMutex(m->lock);
+    static char text[131072]; /* tool calls run one at a time (call_lock) */
+    (void)snprintf(text, sizeof text, "%s is not available", n);
+    int rc = -1;
+    if (strcmp(n, "inspect") == 0 && host.inspect != NULL)
+    {
+        rc = host.inspect(host.ctx, string_arg(args, "group"), text, sizeof text);
+    }
+    else if (strcmp(n, "network") == 0 && host.network != NULL)
+    {
+        rc = host.network(host.ctx, text, sizeof text);
+    }
+    return text_result(text, rc != 0);
+}
+
 /* help_search and help_show: the SINTRAN help (sx_help.h), read only, no desktop needed. */
 static cJSON *tool_help(const char *n, const cJSON *args)
 {
@@ -1353,6 +1384,10 @@ static cJSON *call_tool(SxMcp *m, const cJSON *params)
     else if (strncmp(n, "vm_", 3) == 0)
     {
         res = tool_vm(m, n, args);
+    }
+    else if (strcmp(n, "inspect") == 0 || strcmp(n, "network") == 0)
+    {
+        res = tool_records(m, n, args);
     }
     else if (is_session_tool(n))
     {

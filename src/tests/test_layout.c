@@ -21,14 +21,17 @@
 
 #include "core.h"
 #include "kernel.h"
+#include "inspector.h"
 #include "keys_tool.h"
 #include "native_programs.h"
+#include "network_tool.h"
 #include "program.h"
 #include "run.h"
 #include "services.h"
 #include "services_tool.h"
 #include "tasks.h"
 #include "test.h"
+#include "time_tool.h"
 #include "users_tool.h"
 #include "ui.h"
 #include "wincall.h"
@@ -58,6 +61,7 @@ typedef struct
     SxServices *services;
     SxSvcHost svc_host;
     SxKeysHost keys_host;
+    SxNetworkHost net_host;
 } Desk;
 
 static int svc_start(void *ctx, char *where, size_t wheren, char *why, size_t whyn)
@@ -128,6 +132,10 @@ static void desk_up(Desk *d)
     CHECK(sx_native_add(ss, sx_users_tool_program(), d->r) == 0);
     CHECK(sx_native_add(ss, sx_keys_tool_program(), &d->keys_host) == 0);
     CHECK(sx_native_add(ss, sx_key_list_program(), &d->keys_host) == 0);
+    CHECK(sx_native_add(ss, sx_inspector_program(), d->r) == 0);
+    d->net_host.runner = d->r;
+    CHECK(sx_native_add(ss, sx_network_tool_program(), &d->net_host) == 0);
+    CHECK(sx_native_add(ss, sx_time_tool_program(), d->r) == 0);
 }
 
 static void desk_down(Desk *d)
@@ -183,6 +191,9 @@ static void test_tools_fit(void)
     check_tool(&d, "Users");
     check_tool(&d, "KeyboardKeys");
     check_tool(&d, "KeyList");
+    check_tool(&d, "Inspector");
+    check_tool(&d, "Network");
+    check_tool(&d, "Time & date");
     desk_down(&d);
 }
 

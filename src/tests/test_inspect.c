@@ -1,0 +1,246 @@
+/*
+ * test_inspect.c - unit tests for the Inspector (apps/inspector.h): each group's rows read from
+ * ndmonlib's records on the kernel thread, the heading and the rows made from one field table,
+ * and the MCP text.
+ *
+ * SPDX-License-Identifier: GPL-2.0-only
+ * Copyright (C) 2026 RetroCore Labs
+ *
+ * This program is free software; you can redistribute it and/or modify it under the terms of
+ * the GNU General Public License version 2 as published by the Free Software Foundation.
+ * See the LICENSE file in the repository root.
+ */
+#define _XOPEN_SOURCE 700 /* nftw */
+#include <ftw.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/stat.h>
+#include <unistd.h>
+
+#include "console.h"
+#include "core.h"
+#include "inspector.h"
+#include "kernel.h"
+#include "mon_clock.h"
+#include "network_tool.h"
+#include "run.h"
+#include "test.h"
+#include "time_tool.h"
+
+typedef struct
+{
+    char dir[32];
+    SxKernel *k;
+    SxRunner *r;
+} World;
+
+static void world_up(World *w)
+{
+    char path[96];
+    char why[512] = "";
+    (void)snprintf(w->dir, sizeof w->dir, "/tmp/sxinsXXXXXX");
+    CHECK(mkdtemp(w->dir) != NULL);
+    (void)snprintf(path, sizeof path, "%s/USERS.JSON", w->dir);
+    FILE *f = fopen(path, "w");
+    CHECK(f != NULL);
+    if (f != NULL)
+    {
+        (void)fputs("{\"users\":[{\"name\":\"SYSTEM\",\"directory_index\":0,\"user_index\":0}]}\n",
+                    f);
+        CHECK(fclose(f) == 0);
+    }
+    (void)snprintf(path, sizeof path, "%s/SYSTEM", w->dir);
+    CHECK(mkdir(path, 0700) == 0);
+    w->k = sx_kernel_start();
+    CHECK(sx_core_start(w->k, w->dir) == 0);
+    w->r = sx_runner_create(w->k, w->dir, why, sizeof why);
+    CHECK(w->r != NULL);
+}
+
+static int remove_entry(const char *path, const struct stat *st, int flag, struct FTW *ftw)
+{
+    (void)st;
+    (void)flag;
+    (void)ftw;
+    return remove(path);
+}
+
+static void world_down(World *w)
+{
+    sx_runner_destroy(w->r);
+    CHECK(sx_core_stop(w->k) == 0);
+    sx_kernel_stop(w->k);
+    (void)nftw(w->dir, remove_entry, 8, FTW_DEPTH | FTW_PHYS);
+}
+
+/* The group's number by its name; the count when there is none. */
+static size_t group_of(const char *name)
+{
+    size_t g = 0;
+    while (g < sx_inspect_group_count() && strcmp(sx_inspect_group_name(g), name) != 0)
+    {
+        g++;
+    }
+    return g;
+}
+
+/* A row that holds every one of the texts; NULL none. */
+static const char *row_with(char rows[][SX_INSPECT_ROW_MAX], size_t n, const char *a,
+                            const char *b)
+{
+    for (size_t i = 0; i < n; i++)
+    {
+        if (strstr(rows[i], a) != NULL && (b == NULL || strstr(rows[i], b) != NULL))
+        {
+            return rows[i];
+        }
+    }
+    return NULL;
+}
+
+/* The groups of inspector.h, in that order; each has a heading. */
+static void test_groups(void)
+{
+    static const char *const WANT[] = {"Sessions",   "Programs",     "Terminals", "TADs",
+                                       "Open files", "Reservations", "XMSG ports"};
+    CHECK(sx_inspect_group_count() == sizeof WANT / sizeof WANT[0]);
+    for (size_t i = 0; i < sizeof WANT / sizeof WANT[0]; i++)
+    {
+        CHECK(sx_inspect_group_name(i) != NULL && strcmp(sx_inspect_group_name(i), WANT[i]) == 0);
+        char head[SX_INSPECT_ROW_MAX];
+        sx_inspect_heading(i, head, sizeof head);
+        CHECK(head[0] != '\0');
+    }
+    CHECK(sx_inspect_group_name(sx_inspect_group_count()) == NULL);
+    char head[SX_INSPECT_ROW_MAX] = "x";
+    sx_inspect_heading(99, head, sizeof head);
+    CHECK(head[0] == '\0');
+    const SxNativeProgram *p = sx_inspector_program();
+    CHECK(p != NULL && strcmp(p->name, "Inspector") == 0);
+}
+
+/* A terminal window's session shows in Sessions with its terminal (44B, the first free after 1,
+ * run.h sx_session_create), its user and its background program; Terminals lists 1B and the
+ * first TAD 1400B; TADs lists 1400B. */
+static void test_rows(void)
+{
+    World w;
+    world_up(&w);
+    static char rows[256][SX_INSPECT_ROW_MAX];
+    SxConsole *con1 = sx_console_create();
+    CHECK(con1 != NULL);
+    sx_runner_set_console(w.r, con1);
+    SxConsole *con = sx_console_create();
+    CHECK(con != NULL);
+    SxSession *s = sx_session_create(w.r, con, "SYSTEM", 0);
+    CHECK(s != NULL);
+
+    size_t n = sx_inspect_rows(w.r, group_of("Sessions"), rows, 256);
+    CHECK(n >= 1);
+    const char *row = row_with(rows, n, "44B", "SYSTEM");
+    CHECK(row != NULL && strstr(row, "yes") != NULL && strstr(row, "BAK") != NULL);
+
+    n = sx_inspect_rows(w.r, group_of("Terminals"), rows, 256);
+    CHECK(n > 10);
+    CHECK(strncmp(rows[0], "1B ", 3) == 0);
+    row = row_with(rows, n, "1400B", NULL);
+    CHECK(row != NULL && strstr(row, "yes") != NULL); /* a TAD */
+
+    n = sx_inspect_rows(w.r, group_of("TADs"), rows, 256);
+    CHECK(n >= 1 && strncmp(rows[0], "1400B ", 6) == 0);
+
+    CHECK(sx_inspect_rows(NULL, 0, rows, 256) == 0);
+    CHECK(sx_inspect_rows(w.r, 99, rows, 256) == 0);
+
+    sx_session_destroy(w.r, s);
+    sx_console_destroy(con);
+    n = sx_inspect_rows(w.r, group_of("Sessions"), rows, 256);
+    CHECK(row_with(rows, n, "44B", "SYSTEM") == NULL); /* gone with its session */
+    world_down(&w);
+    sx_console_destroy(con1);
+}
+
+/* The MCP text: a group by its name (case not counted), all groups for none, and a name that is
+ * no group refused with the list. */
+static void test_text(void)
+{
+    World w;
+    world_up(&w);
+    static char text[65536];
+    CHECK(sx_inspect_text(w.r, "terminals", text, sizeof text) == 0);
+    CHECK(strncmp(text, "Terminals\nNumber", 16) == 0);
+    CHECK(strstr(text, "\n1B ") != NULL);
+    CHECK(strstr(text, "Sessions") == NULL);
+    CHECK(sx_inspect_text(w.r, "", text, sizeof text) == 0);
+    for (size_t g = 0; g < sx_inspect_group_count(); g++)
+    {
+        CHECK(strstr(text, sx_inspect_group_name(g)) != NULL);
+    }
+    CHECK(strstr(text, "Reservations\nDevice") != NULL);
+    CHECK(sx_inspect_text(w.r, "Nothing", text, sizeof text) == -1);
+    CHECK(strstr(text, "no group is called Nothing") != NULL && strstr(text, "XMSG ports") != NULL);
+    world_down(&w);
+}
+
+static void link_words(void *ctx, char *out, size_t n)
+{
+    (void)ctx;
+    (void)snprintf(out, n, "Link: listens on 127.0.0.1 port 1362\nState: running");
+}
+
+/* The Network window (network_tool.h, PLAN J2): with no settings file the system number is the
+ * default 900 (core.c), no name, XMSG's state, the host's link lines after the system lines, then
+ * XROUT's (empty) tables. */
+static void test_network(void)
+{
+    World w;
+    world_up(&w);
+    const SxNetworkHost h = {w.r, link_words, NULL};
+    static char text[8192];
+    CHECK(sx_network_text(&h, text, sizeof text) == 0);
+    CHECK(strncmp(text, "System number: 900\nSystem name:   none\nXMSG:          ", 54) == 0);
+    const char *link = strstr(text, "\n\nLink: listens on 127.0.0.1 port 1362\nState: running\n");
+    const char *remotes = strstr(text, "Remote systems (XROUT):\n  none\nRoutes (XROUT):\n  none\n");
+    CHECK(link != NULL && remotes != NULL && link < remotes);
+    const SxNetworkHost bare = {w.r, NULL, NULL};
+    CHECK(sx_network_text(&bare, text, sizeof text) == 0);
+    CHECK(strstr(text, "No link code in this build.") != NULL);
+    const SxNetworkHost none = {NULL, NULL, NULL};
+    CHECK(sx_network_text(&none, text, sizeof text) == -1);
+    const SxNativeProgram *p = sx_network_tool_program();
+    CHECK(p != NULL && strcmp(p->name, "Network") == 0);
+    world_down(&w);
+}
+
+/* The Time & date window (time_tool.h, PLAN J5): with the clock pinned to 1990-01-01 12:00:00
+ * UTC (mon_clock.h MON_CLOCK_PINNED_EPOCH_DEFAULT), SINTRAN's date is that instant as it is (the
+ * pinned instant is SINTRAN's date already), the rule says 30 years, the clock says pinned. */
+static void test_time(void)
+{
+    World w;
+    world_up(&w);
+    mon_clock_set_deterministic(MON_CLOCK_PINNED_EPOCH_DEFAULT);
+    static char rows[16][SX_TIME_ROW_MAX];
+    const size_t n = sx_time_rows(w.r, rows, 16);
+    mon_clock_clear_deterministic();
+    CHECK(n == 5);
+    CHECK(strcmp(rows[0], "SINTRAN date: 1990-01-01  time 12.00.00") == 0);
+    CHECK(strncmp(rows[1], "Host date:    ", 14) == 0);
+    CHECK(strcmp(rows[2], "Date rule:    the host's date 30 years back, fixed") == 0);
+    CHECK(strcmp(rows[3], "Clock:        pinned to a fixed instant") == 0);
+    CHECK(strncmp(rows[4], "Up for:       ", 14) == 0);
+    CHECK(sx_time_rows(NULL, rows, 16) == 0);
+    const SxNativeProgram *p = sx_time_tool_program();
+    CHECK(p != NULL && strcmp(p->name, "Time & date") == 0);
+    world_down(&w);
+}
+
+const TestCase inspect_tests[] = {
+    {"time", test_time},
+    {"groups", test_groups},
+    {"rows", test_rows},
+    {"text", test_text},
+    {"network", test_network},
+    {NULL, NULL},
+};

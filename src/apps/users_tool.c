@@ -231,6 +231,19 @@ int sx_users_act(SxUsersDoor *d, SxUsersAction a, const char *name, const char *
         }
         (void)snprintf(why, whyn, "User %s was given %s pages.", upper, pages);
         return 0;
+    case SX_USERS_TAKE:
+        if (!one_parameter(pages))
+        {
+            (void)snprintf(why, whyn, "Type the number of pages to take, no spaces or commas.");
+            return -1;
+        }
+        (void)snprintf(line, sizeof line, "TAKE-USER-SPACE %s,%s", name, pages);
+        if (run_line(d, line, why, whyn) != 0)
+        {
+            return -1;
+        }
+        (void)snprintf(why, whyn, "%s pages were taken from user %s.", pages, upper);
+        return 0;
     default:
         (void)snprintf(why, whyn, "an unknown action");
         return -1;
@@ -311,6 +324,43 @@ size_t sx_users_rows(SxUsersDoor *d, char rows[][SX_USERS_ROW_MAX], size_t max)
     return j.n;
 }
 
+typedef struct
+{
+    int known;
+    int64_t pages;
+} DirJob;
+
+/* On the kernel thread: the directory's unreserved pages. */
+static int dir_call(void *arg)
+{
+    DirJob *j = arg;
+    j->known = mon_config_get_unreserved_pages(&j->pages);
+    return 0;
+}
+
+void sx_users_directory_line(SxUsersDoor *d, char *out, size_t n)
+{
+    if (out == NULL || n == 0)
+    {
+        return;
+    }
+    DirJob j = {0, 0};
+    if (d == NULL || sx_session_kernel_call(d->runner, d->session, dir_call, &j, NULL) != 0)
+    {
+        (void)snprintf(out, n, "Free pages of the directory: not read");
+        return;
+    }
+    if (j.known == 1)
+    {
+        (void)snprintf(out, n, "Free pages of the directory: %lld",
+                       (long long)j.pages);
+    }
+    else
+    {
+        (void)snprintf(out, n, "Free pages of the directory: not set");
+    }
+}
+
 void sx_users_row_name(const char *row, char *name, size_t n)
 {
     if (name == NULL || n == 0)
@@ -326,7 +376,7 @@ void sx_users_row_name(const char *row, char *name, size_t n)
 // clang-format off
 enum
 {
-    LIST_CHARS = 42, /* a row: 16 + 14 + 10 and the spaces (ROW_FORMAT) */
+    LIST_CHARS = 48, /* a row: 16 + 14 + 10 and the spaces (ROW_FORMAT); the four buttons */
     LIST_ROWS = 8,
     NOTE_ROWS = 2,   /* the note wraps over this many rows */
     NAME_CHARS = 16, PAGES_CHARS = 8,
@@ -341,7 +391,8 @@ static const struct
     const char *text;
     SxUsersAction action;
 } BUTTONS[] = {
-    {"Create", SX_USERS_CREATE}, {"Delete", SX_USERS_DELETE}, {"Give space", SX_USERS_GIVE}};
+    {"Create", SX_USERS_CREATE}, {"Delete", SX_USERS_DELETE}, {"Give space", SX_USERS_GIVE},
+    {"Take space", SX_USERS_TAKE}};
 #define BUTTON_COUNT (sizeof BUTTONS / sizeof BUTTONS[0])
 
 typedef struct
@@ -358,6 +409,8 @@ typedef struct
     uint32_t pages;
     uint32_t button[BUTTON_COUNT];
     uint32_t note;
+    uint32_t directory; /* the directory line (sx_users_directory_line) */
+    char dir_text[96];  /* what it shows */
     char rows[ROWS_MAX][SX_USERS_ROW_MAX];
     size_t row_count;
 } Tool;
@@ -367,6 +420,13 @@ static void refresh(Tool *t)
 {
     static char rows[ROWS_MAX][SX_USERS_ROW_MAX]; /* the tool runs once at a time (most = 1) */
     const size_t n = sx_users_rows(t->door, rows, ROWS_MAX);
+    char dir[sizeof t->dir_text];
+    sx_users_directory_line(t->door, dir, sizeof dir);
+    if (strcmp(dir, t->dir_text) != 0) /* only a change is sent to the window */
+    {
+        memcpy(t->dir_text, dir, sizeof dir);
+        sx_calls_set_text(&t->c, t->directory, dir);
+    }
     if (n == t->row_count && memcmp(rows, t->rows, n * sizeof rows[0]) == 0)
     {
         return;
@@ -450,7 +510,8 @@ static bool make_window(Tool *t)
     const int head_y = rh + m;
     const int list_y = head_y + rh;
     const int list_h = (LIST_ROWS * rh) + 2;
-    const int fields_y = list_y + list_h + gap + 4;
+    const int dir_y = list_y + list_h + 4;
+    const int fields_y = dir_y + rh + gap + 4;
     const int buttons_y = fields_y + SX_CALLS_LINE;
     const int note_y = buttons_y + SX_CALLS_LINE + 4;
     const int win_h = note_y + (NOTE_ROWS * rh) + m;
@@ -466,6 +527,8 @@ static bool make_window(Tool *t)
                                           (SxRect){m + 7, head_y, 0, 0}, heading);
     t->list = sx_calls_create(&t->c, SX_WIN_LIST, t->window, (SxRect){m, list_y, list_w, list_h},
                               "");
+    t->directory = sx_calls_create(&t->c, SX_WIN_LABEL, t->window,
+                                   (SxRect){m, dir_y, win_w - (2 * m), rh}, "");
     int x = m;
     const uint32_t name_label = sx_calls_create(&t->c, SX_WIN_LABEL, t->window,
                                                 (SxRect){x, fields_y + 4, 0, 0}, "Name:");
@@ -490,7 +553,7 @@ static bool make_window(Tool *t)
                               (SxRect){m, note_y, win_w - (2 * m), NOTE_ROWS * rh},
                               "Choose a user or type a name. The commands are SINTRAN's.");
     bool ok = t->window != 0 && head != 0 && t->list != 0 && name_label != 0 && t->name != 0 &&
-              pages_label != 0 && t->pages != 0 && t->note != 0;
+              pages_label != 0 && t->pages != 0 && t->note != 0 && t->directory != 0;
     for (size_t i = 0; i < BUTTON_COUNT; i++)
     {
         ok = ok && t->button[i] != 0;
@@ -509,7 +572,8 @@ static void tool_loop(Tool *t)
     SxCallsEvent ev;
     while (sx_calls_wait(&t->c, &ev)) /* false: the program is being stopped */
     {
-        if (ev.window != t->window)
+        /* A timer's event names no window (wincall.c run_timers): it is let through. */
+        if (ev.window != t->window && ev.kind != SX_WIN_EV_TIMER)
         {
             continue;
         }

@@ -1046,9 +1046,13 @@ def emulation_tool():
         sx.send(1, "GET-TERMINAL-TYPE\r")
         sx.waitfor(1, "TERMINAL NUMBER:", 10000)
         sx.send(1, "\r")  # this terminal
-        out = sx.waitfor(1, "TERMINAL TYPE:", 10000)
-        if "TERMINAL TYPE:       6" not in out:
-            print("GET-TERMINAL-TYPE after the switch gave:\n" + out)
+        # ndmonlib puts the line out one character at a time (mon_command.c mon_command_put_text),
+        # so a wait for the label can return before the number (CI run 48960159214 read the
+        # screen there): wait for the number itself; a timeout says what was there.
+        try:
+            sx.waitfor(1, "TERMINAL TYPE:       6", 10000)
+        except SintranxError as e:
+            print("GET-TERMINAL-TYPE after the switch gave:\n" + str(e))
             bad += 1
         if refused(lambda: sx.call("terminal_emulation", terminal=1, emulation="VT52")) is None:
             print("terminal_emulation VT52 was not refused")
@@ -1416,9 +1420,9 @@ def drag_and_menu():
     return len(bad)
 
 
-CONTROL_PANEL_AREAS = (("Directories & images", None), ("Network", None), ("Users", "Users"),
+CONTROL_PANEL_AREAS = (("Directories & images", None), ("Network", "Network"), ("Users", "Users"),
                        ("Services", "Services"), ("Terminals", "Terminals"), ("Printers", None),
-                       ("Desktop", None), ("Time & date", None), ("Keyboard", "Keyboard keys"),
+                       ("Desktop", None), ("Time & date", "Time & date"), ("Keyboard", "Keyboard keys"),
                        ("Sound", None))
 
 
@@ -1507,6 +1511,132 @@ def terminals_window():
         proc.wait()
     for what in bad:
         print("terminals_window: " + what)
+    return len(bad)
+
+
+def inspector_window():
+    """PLAN O10: the Inspector, SYSTEM's read-only window on ndmonlib's records. Its start menu
+    row is SYSTEM's only; each group button shows that group's heading and rows; the MCP tool
+    inspect gives the same rows."""
+    bad = []
+
+    def check(ok, what):
+        if not ok:
+            bad.append(what)
+
+    proc, sx = start(make_root(), "--user", "GUEST")
+    try:
+        check(refused(sx.menu_open, "Inspector") is not None, "GUEST opened the Inspector")
+        sx.quit()
+        check(ends(proc) == 0, f"GUEST: exit code {proc.returncode}")
+    finally:
+        proc.kill()
+        proc.wait()
+    proc, sx = start(make_root(), "--user", "SYSTEM")
+    try:
+        sx.open_terminal()
+        sx.menu_open("Inspector")
+        check(wait_window(sx, "Inspector"), "no Inspector window")
+        got = wait_read(sx, "Inspector", "Sessions:")
+        check(got is not None and re.search(r"\b44B +SYSTEM +yes", got) is not None,
+              "Sessions: no row for the window's terminal:\n" + str(got))
+        for group, row in (("Terminals", r"\b1400B +\S+ +yes"), ("TADs", r"\b1400B "),
+                           ("Programs", None), ("Open files", None), ("Reservations", None),
+                           ("XMSG ports", None)):
+            check(click_element(sx, "Inspector", "button", group), f"no button {group}")
+            got = wait_read(sx, "Inspector", group + ":")
+            check(got is not None, f"{group}: not shown:\n{sx.read_window('Inspector')}")
+            if got is not None and row is not None:
+                check(re.search(row, got) is not None, f"{group}: no row {row}:\n{got}")
+        text = sx.call("inspect", group="sessions")
+        check(text.startswith("Sessions\nTerminal") and re.search(r"\b44B +SYSTEM", text),
+              "inspect sessions:\n" + text)
+        why = refused(lambda: sx.call("inspect", group="Nothing"))
+        check(why is not None and "no group is called Nothing" in why,
+              "inspect Nothing not refused: " + str(why))
+        sx.close_window("Inspector")
+        check(wait_window(sx, "Inspector", there=False), "Inspector not closed")
+        sx.quit()
+        check(ends(proc) == 0, f"exit code {proc.returncode}")
+    finally:
+        proc.kill()
+        proc.wait()
+    for what in bad:
+        print("inspector_window: " + what)
+    return len(bad)
+
+
+def network_window():
+    """PLAN J2: the Network window, read only: the XMSG system number (900 by default), the
+    name, the link and XROUT's remote systems; the MCP tool network gives the same text."""
+    bad = []
+
+    def check(ok, what):
+        if not ok:
+            bad.append(what)
+
+    proc, sx = start(make_root(), "--user", "GUEST")
+    try:
+        sx.menu_open("Network")
+        check(wait_window(sx, "Network"), "no Network window")
+        got = wait_read(sx, "Network", "System number: 900")
+        check(got is not None, "no system number 900:\n" + sx.read_window("Network"))
+        if got is not None:
+            check("System name:   none" in got and "Link: none" in got and
+                  "Remote systems (XROUT):" in got, "rows:\n" + got)
+        text = sx.call("network")
+        check(text.startswith("System number: 900\n"), "network tool:\n" + text)
+        sx.close_window("Network")
+        check(wait_window(sx, "Network", there=False), "Network not closed")
+        sx.quit()
+        check(ends(proc) == 0, f"exit code {proc.returncode}")
+    finally:
+        proc.kill()
+        proc.wait()
+    for what in bad:
+        print("network_window: " + what)
+    return len(bad)
+
+
+def tools_refresh():
+    """The read-only tools read their records again on their timer: a terminal window opened
+    after the Terminals window shows up in it, and the Time & date window's time since the start
+    goes on. (The timer's event names no window; a tool loop that let only its own window's
+    events through never refreshed.)"""
+    bad = []
+
+    def check(ok, what):
+        if not ok:
+            bad.append(what)
+
+    proc, sx = start(make_root(), "--user", "SYSTEM")
+    try:
+        sx.menu_open("Terminals")
+        check(wait_window(sx, "Terminals"), "no Terminals window")
+        before = sx.read_window("Terminals").count(" in use ")
+        sx.open_terminal()
+        end = time.monotonic() + 10
+        while time.monotonic() < end and sx.read_window("Terminals").count(" in use ") <= before:
+            time.sleep(0.2)
+        check(sx.read_window("Terminals").count(" in use ") > before,
+              "the new terminal window never showed:\n" + sx.read_window("Terminals"))
+        sx.menu_open("Time & date")
+        check(wait_window(sx, "Time & date"), "no Time & date window")
+        first = re.search(r"Up for: +(.*)", sx.read_window("Time & date"))
+        end = time.monotonic() + 10
+        moved = False
+        while first is not None and time.monotonic() < end and not moved:
+            now = re.search(r"Up for: +(.*)", sx.read_window("Time & date"))
+            moved = now is not None and now.group(1) != first.group(1)
+            time.sleep(0.2)
+        check(moved, "Time & date did not go on:\n" + sx.read_window("Time & date"))
+        sx.quit()
+        check(ends(proc) == 0, f"exit code {proc.returncode}")
+    finally:
+        proc.kill()
+        proc.wait()
+    for what in bad:
+        print("tools_refresh: " + what)
     return len(bad)
 
 
@@ -1814,6 +1944,9 @@ def ui_tests():
     failures += question_boxes()
     failures += control_panel()
     failures += terminals_window()
+    failures += inspector_window()
+    failures += network_window()
+    failures += tools_refresh()
     failures += onscreen_keyboard()
     failures += drag_and_menu()
     failures += tool_menus()
@@ -1986,6 +2119,14 @@ if __name__ == "__main__":
     # "terminals": only terminals_window.
     if len(sys.argv) > 3 and sys.argv[3] == "terminals":
         sys.exit(terminals_window())
+    # "inspector": only inspector_window; "network": only network_window.
+    if len(sys.argv) > 3 and sys.argv[3] == "inspector":
+        sys.exit(inspector_window())
+    if len(sys.argv) > 3 and sys.argv[3] == "network":
+        sys.exit(network_window())
+    # "refresh": only tools_refresh.
+    if len(sys.argv) > 3 and sys.argv[3] == "refresh":
+        sys.exit(tools_refresh())
     # "panel": only control_panel.
     if len(sys.argv) > 3 and sys.argv[3] == "panel":
         sys.exit(control_panel())

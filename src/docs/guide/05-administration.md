@@ -7,8 +7,11 @@ The tools in this chapter are in the start menu of user SYSTEM only.
 ## Users
 
 The Users tool looks after the users of the root (the list in `USERS.JSON` and their folders).
-Its menu bar has File (Close, the same as the close box) and User (Create, Delete, Give space:
-the same as the buttons of those names).
+Its menu bar has File (Close, the same as the close box) and User (Create, Delete, Give space,
+Take space: the same as the buttons of those names). Give space and Take space move the number of
+pages typed in the Pages field from the directory to the user and back, as GIVE-USER-SPACE and
+TAKE-USER-SPACE do; the line under the list says how many pages of the directory are given to no
+user.
 
 ![The Users tool, opened by SYSTEM: the users SYSTEM, GUEST and DEMO, a name field and the Create, Delete and Give space buttons.](images/users-tool.png)
 
@@ -19,7 +22,9 @@ tool shows each one's state and start mode (automatic, manual, disabled) and sta
 Each service has its record `SINTRANX/services/NAME.SRVC`. A stop with users still connected
 asks first; each user is told, their program ends and they are logged out.
 Its menu bar has File (Close, the same as the close box) and Service (Start, Stop, Restart,
-Automatic, Manual, Disabled: the same as the buttons of those names).
+Automatic, Manual, Disabled: the same as the buttons of those names). The line under the buttons
+says what the chosen service runs - a part built into sintranx (`SINTRANX:name`) or an ND program -
+and its settings and comment.
 
 ![The Services tool: the SSH service, stopped, start mode manual.](images/services-tool.png)
 

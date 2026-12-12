@@ -42,11 +42,23 @@ typedef enum
 {
     SX_USERS_CREATE = 0, /* CREATE-USER name */
     SX_USERS_DELETE,     /* DELETE-USER name, after the question */
-    SX_USERS_GIVE        /* GIVE-USER-SPACE name,pages */
+    SX_USERS_GIVE,       /* GIVE-USER-SPACE name,pages */
+    SX_USERS_TAKE        /* TAKE-USER-SPACE name,pages */
 } SxUsersAction;
 
 /** The tool's way to the commands: a session of its own and what ndmonlib printed in it. */
 typedef struct SxUsersDoor SxUsersDoor;
+
+/**
+ * @brief The directory's line: the pages of PACK-ONE given to no user (ndmonlib
+ *        mon_config_get_unreserved_pages, USERS.JSON's "ndfs.directory_pages_unreserved", the
+ *        pool GIVE-USER-SPACE takes from and TAKE-USER-SPACE gives back to), read on the kernel
+ *        thread; "not set" when USERS.JSON has no such count.
+ * @param d The door.
+ * @param out Gets the line.
+ * @param n Room in out.
+ */
+void sx_users_directory_line(SxUsersDoor *d, char *out, size_t n);
 
 /**
  * @brief Open the tool's session: a console that keeps what is written to it, a plain session
@@ -66,7 +78,7 @@ void sx_users_door_close(SxUsersDoor *d);
  * @param d The door.
  * @param a The action.
  * @param name The user name, as typed in the field.
- * @param pages SX_USERS_GIVE: the number of pages, as typed; else not used.
+ * @param pages SX_USERS_GIVE and SX_USERS_TAKE: the number of pages, as typed; else not used.
  * @param asked SX_USERS_DELETE: the question was answered Delete.
  * @param why Gets what was done, the question to ask (SX_USERS_ASK), or why it was refused:
  *            ndmonlib's printed text as it is, or its reason for a form not measured.
