@@ -15,6 +15,7 @@
 
 #include <SDL3/SDL.h>
 
+#include "gfx.h"
 #include "kernel.h"
 #include "mon_device_records.h"
 #include "mon_file_table.h"
@@ -667,6 +668,39 @@ size_t sx_inspect_rows(SxRunner *r, size_t group, char rows[][SX_INSPECT_ROW_MAX
     return j.n;
 }
 
+size_t sx_inspect_box(size_t group, const char *row, char lines[][SX_INSPECT_ROW_MAX], size_t max)
+{
+    if (group >= GROUP_COUNT || row == NULL || lines == NULL)
+    {
+        return 0;
+    }
+    const Group *g = &GROUPS[group];
+    const size_t len = strlen(row);
+    size_t at = 0; /* where the field starts in the row: line_of's widths, one space between */
+    size_t n = 0;
+    for (size_t f = 0; f < g->count && n < max; f++)
+    {
+        const bool last = f + 1u == g->count;
+        size_t w = last ? ((at < len) ? len - at : 0u) : (size_t)g->fields[f].width;
+        if (at >= len)
+        {
+            w = 0;
+        }
+        else if (at + w > len)
+        {
+            w = len - at;
+        }
+        while (w > 0u && row[at + w - 1u] == ' ')
+        {
+            w--;
+        }
+        (void)snprintf(lines[n++], SX_INSPECT_ROW_MAX, "%s: %.*s", g->fields[f].name, (int)w,
+                       (at < len) ? row + at : "");
+        at += (size_t)g->fields[f].width + 1u;
+    }
+    return n;
+}
+
 /* Text appended at out + *at, never past n. */
 static void put(char *out, size_t n, size_t *at, const char *text)
 {
@@ -735,8 +769,10 @@ int sx_inspect_text(SxRunner *r, const char *group, char *out, size_t n)
 enum
 {
     LIST_CHARS = 88, /* the widest row: Sessions, 50 and the program name */
-    LIST_ROWS = 16,
+    LIST_ROWS = 10,
     ROWS_MAX = 256,
+    BOXES_H = 300,      /* the drawing of the boxes, pixels high */
+    BATCH_ROOM = 8192,  /* the drawing's batch, after the window call's block */
     REFRESH_MS = 2000
 };
 // clang-format on
@@ -751,11 +787,94 @@ typedef struct
     uint32_t button[GROUP_COUNT];
     uint32_t head;
     uint32_t list;
+    uint32_t boxes; /* the drawing: a box a record, its fields inside */
+    int boxes_w;
+    SxGfxBatch batch;
     uint32_t note;
     size_t group; /* the group shown */
     char rows[ROWS_MAX][SX_INSPECT_ROW_MAX];
     size_t row_count;
 } Tool;
+
+static int batch_call(void *context, uint32_t block)
+{
+    const SxCalls *c = context;
+    return sx_win_mon175(c->w, c->number, c->mem, block);
+}
+
+/* Draw each record as a box with its fields inside (0, or the status of the step refused), left to right, a new line of boxes where the
+ * next would pass the right edge; what does not fit is counted at the bottom. Pixel space: 0,0
+ * the top left, text placed by its first cell's top left (drawing.c pixel, raster.h). */
+static int draw_boxes(Tool *t, char rows[][SX_INSPECT_ROW_MAX], size_t n)
+{
+    const int cw = sx_calls_list_w(1) - sx_calls_list_w(0); /* one character */
+    const int lh = sx_calls_row_h();
+    const int pad = 4;
+    const int gap = 8;
+    SxGfxBatch *b = &t->batch;
+    int st = sx_gfx_batch_begin(b, t->boxes, SX_GFX_SPACE_PIXELS, SX_GFX_FORM_32);
+    st = (st == 0) ? sx_gfx_clear(b) : st;
+    int x = gap;
+    int y = gap;
+    int line_h = 0; /* the tallest box of this line of boxes */
+    size_t shown = 0;
+    for (size_t i = 0; i < n && st == 0; i++)
+    {
+        static char lines[32][SX_INSPECT_ROW_MAX];
+        const size_t k = sx_inspect_box(t->group, rows[i], lines, 32);
+        size_t widest = 0;
+        for (size_t j = 0; j < k; j++)
+        {
+            const size_t l = strlen(lines[j]);
+            widest = (l > widest) ? l : widest;
+        }
+        widest = (widest > 40u) ? 40u : widest; /* longer values are cut at the box's edge */
+        const int bw = ((int)(widest + 1u) * cw) + (2 * pad); /* one cell more: the last glyph keeps off the frame */
+        const int bh = ((int)k * lh) + (2 * pad);
+        if (x > gap && x + bw > t->boxes_w - gap)
+        {
+            x = gap;
+            y += line_h + gap;
+            line_h = 0;
+        }
+        if (y + bh > BOXES_H - lh - gap)
+        {
+            break; /* no room: counted below */
+        }
+        const SxGfxPoint frame[] = {
+            {x, y}, {x + bw, y}, {x + bw, y + bh}, {x, y + bh}, {x, y}};
+        st = sx_gfx_colour(b, SX_WIN_COLOUR_RGB | 0x60A0E0u);
+        st = (st == 0) ? sx_gfx_polyline(b, 5, frame) : st;
+        st = (st == 0) ? sx_gfx_clip(b, (SxGfxPoint){x, y}, (SxGfxPoint){x + bw - 1, y + bh - 1}) : st;
+        for (size_t j = 0; j < k && st == 0; j++)
+        {
+            st = sx_gfx_colour(b, SX_WIN_COLOUR_RGB | ((j == 0u) ? 0xFFFFFFu : 0xC8C8C8u));
+            st = (st == 0) ? sx_gfx_text(b, (SxGfxPoint){x + pad, y + pad + ((int)j * lh)},
+                                         (const uint8_t *)lines[j], strlen(lines[j]))
+                           : st;
+        }
+        st = (st == 0) ? sx_gfx_clip(b, (SxGfxPoint){0, 0},
+                                     (SxGfxPoint){t->boxes_w - 1, BOXES_H - 1})
+                       : st;
+        x += bw + gap;
+        line_h = (bh > line_h) ? bh : line_h;
+        shown++;
+    }
+    if (st == 0 && shown < n)
+    {
+        char more[64];
+        (void)snprintf(more, sizeof more, "%zu more: see the list above.", n - shown);
+        st = sx_gfx_colour(b, SX_WIN_COLOUR_RGB | 0xC8C8C8u);
+        st = (st == 0) ? sx_gfx_text(b, (SxGfxPoint){gap, BOXES_H - lh - 2}, (const uint8_t *)more,
+                                     strlen(more))
+                       : st;
+    }
+    if (st == 0)
+    {
+        st = sx_gfx_batch_send(b); /* refused: the drawing stays as it was */
+    }
+    return st;
+}
 
 /* Show the group's rows again; all of them when shown_new (another group was chosen). */
 static void refresh(Tool *t, bool shown_new)
@@ -772,6 +891,14 @@ static void refresh(Tool *t, bool shown_new)
     for (size_t i = 0; i < n; i++)
     {
         sx_calls_add_row(&t->c, t->list, rows[i]);
+    }
+    const int drawn = draw_boxes(t, rows, n);
+    if (drawn != 0)
+    {
+        char note[128];
+        (void)snprintf(note, sizeof note, "The boxes could not be drawn: status %d.", drawn);
+        sx_calls_set_text(&t->c, t->note, note);
+        return;
     }
     if (shown_new)
     {
@@ -814,7 +941,8 @@ static bool make_window(Tool *t)
     const int head_y = y + SX_CALLS_LINE;
     const int list_y = head_y + rh;
     const int list_h = (LIST_ROWS * rh) + 2;
-    const int note_y = list_y + list_h + SX_CALLS_GAP;
+    const int boxes_y = list_y + list_h + SX_CALLS_GAP;
+    const int note_y = boxes_y + BOXES_H + SX_CALLS_GAP;
     const int win_h = note_y + rh + m;
     t->window = sx_calls_open(&t->c, win_w, win_h, SX_WIN_FLAG_MINIMISE, "Inspector");
     if (t->window == 0)
@@ -835,9 +963,15 @@ static bool make_window(Tool *t)
                               (SxRect){m + 7, head_y, list_w - 7, rh}, "");
     t->list = sx_calls_create(&t->c, SX_WIN_LIST, t->window, (SxRect){m, list_y, list_w, list_h},
                               "");
+    t->boxes_w = list_w;
+    t->boxes = sx_calls_create(&t->c, SX_WIN_DRAWING, t->window,
+                               (SxRect){m, boxes_y, list_w, BOXES_H}, "");
+    t->batch = (SxGfxBatch){.call = batch_call, .context = &t->c,
+                            .bytes = t->c.memory + SX_CALLS_MEMORY, .address = SX_CALLS_MEMORY,
+                            .room = BATCH_ROOM};
     t->note = sx_calls_create(&t->c, SX_WIN_LABEL, t->window,
                               (SxRect){m, note_y, win_w - (2 * m), rh}, "");
-    return ok && t->head != 0 && t->list != 0 && t->note != 0;
+    return ok && t->head != 0 && t->list != 0 && t->boxes != 0 && t->note != 0;
 }
 
 static void tool_loop(Tool *t)
@@ -909,7 +1043,7 @@ const SxNativeProgram *sx_inspector_program(void)
 {
     static const SxNativeProgram ROW = {.name = "Inspector",
                                         .what = "native program, MON 175B",
-                                        .memory_size = SX_CALLS_MEMORY,
+                                        .memory_size = SX_CALLS_MEMORY + BATCH_ROOM,
                                         .most = 1,
                                         .create = tool_create,
                                         .run = tool_run,

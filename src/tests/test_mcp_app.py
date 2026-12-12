@@ -1582,6 +1582,24 @@ def inspector_window():
         got = wait_read(sx, "Inspector", "Sessions:")
         check(got is not None and re.search(r"\b44B +SYSTEM +yes", got) is not None,
               "Sessions: no row for the window's terminal:\n" + str(got))
+        # PLAN O10: under the list a drawing with a box a record (frame colour 60A0E0), the list
+        # stays, so the text is still read from it
+        check(got is not None and re.search(r"^drawing ", got, re.M) is not None,
+              "no drawing of boxes:\n" + str(got))
+        shot = os.path.join(tempfile.mkdtemp(prefix="sxinsp"), "inspector.png")
+        try:
+            frame = (0x60, 0xA0, 0xE0)
+            pic, frames = [], 0
+            end = time.monotonic() + 10
+            while time.monotonic() < end and frames < 2:
+                sx.screenshot(shot, window="Inspector")
+                pic = png_rows(shot)
+                frames = sum(1 for row in pic if row.count(frame) > 20)
+                time.sleep(0.2)
+            # a box is two long rows of frame colour (its top and bottom)
+            check(frames >= 2, f"no box frames in the picture ({frames} rows of the frame colour)")
+        finally:
+            shutil.rmtree(os.path.dirname(shot), ignore_errors=True)
         for group, row in (("Terminals", r"\b1400B +\S+ +yes"), ("TADs", r"\b1400B "),
                            ("Programs", None), ("Open files", None), ("Reservations", None),
                            ("XMSG ports", None)):

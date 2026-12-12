@@ -152,6 +152,11 @@ two seconds:
 - **Kernel**: the thread that runs every monitor call - how many calls it has run, and how many
   times it has told the windows that something changed.
 
+Under the list the same records are drawn as boxes, one a record, each field on a line of its own
+("Terminal: 44B", "User: SYSTEM", ...), the first in white. The boxes go left to right and on to
+a new line; when there are more than the space holds, the last line says how many more there are,
+and the list above has them all. A drawing that is refused says so in the line at the bottom.
+
 The same rows come from the MCP tool `inspect` (`group` names one kind; without it, all of them).
 The menu bar: File, Close closes the window.
 

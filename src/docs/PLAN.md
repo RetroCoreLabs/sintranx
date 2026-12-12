@@ -1422,6 +1422,14 @@ Needs: A1.
   the database has one record per terminal of the list and no way to walk it other than by device
   number, so it would repeat the Terminals group row for row. Tests unit inspect rows, mcp_app
   inspector_window.
+  Done (round 9): ndmonlib 63e52f7 took MonDeviceRecord.type_free away (a type set on a free terminal
+  stays), so the column "Set while free" went with that pin (5060c62). Boxes: under the list a drawing
+  (175B drawing element, pixel space) with a box a record, its fields inside as "Field: value"
+  (inspector.h sx_inspect_box cuts them out of the row by the field widths), left to right, the rest
+  counted; the list stays, so window_read and the MCP tool keep the text; a refused drawing shows its
+  status in the note. Tests unit inspect inspect_box (did not compile before) and mcp_app inspector
+  (2 checks failed on the old binary: no drawing, no frame pixels 60A0E0 in the window's picture).
+  Left: the window manager's own window records; how many calls wait in the kernel's queue.
 - [X] **O11** The Services and Users tools' question boxes and windows are not clicked or drawn in a test.
   Repo: sintranx. Needs: O2. Lane: SX. from: PLAN 2026-12-09 "Services", "Users".
   Done: sintranx 4dffd09, test ui_app question_boxes: Users - Delete GUEST asks, Cancel keeps GUEST,

@@ -82,6 +82,18 @@ void sx_inspect_heading(size_t group, char *out, size_t n);
 size_t sx_inspect_rows(SxRunner *r, size_t group, char rows[][SX_INSPECT_ROW_MAX], size_t max);
 
 /**
+ * @brief One record as the lines of its box: "Field: value" for each field of the group, the
+ *        value taken from the record's row (sx_inspect_rows) by the field's width, spaces after
+ *        it taken off.
+ * @param group The group.
+ * @param row   A row of that group.
+ * @param lines Gets the lines.
+ * @param max   Room in lines.
+ * @return How many lines (the group's field count, at most max); 0 for a group out of range.
+ */
+size_t sx_inspect_box(size_t group, const char *row, char lines[][SX_INSPECT_ROW_MAX], size_t max);
+
+/**
  * @brief A group as text, for the MCP tool `inspect`: the group's name, its heading, then its
  *        rows, a line each ("(none)" when there are no records). The group is named case not
  *        counted; an empty or NULL name gives every group, one after the other.

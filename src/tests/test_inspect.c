@@ -326,6 +326,32 @@ static void test_network_startup(void)
     world_down(&w);
 }
 
+/* PLAN O10: a record's box lines come from its row by the field widths (inspector.h
+ * sx_inspect_box): "Field: value", spaces after a value taken off, the last field to the end. */
+static void test_inspect_box(void)
+{
+    size_t g = 0;
+    while (g < sx_inspect_group_count() && strcmp(sx_inspect_group_name(g), "Terminals") != 0)
+    {
+        g++;
+    }
+    CHECK(g < sx_inspect_group_count());
+    char row[SX_INSPECT_ROW_MAX];
+    (void)snprintf(row, sizeof row, "%-7s %-8s %-3s %s", "39", "17B", "no", "93 TDV 2200");
+    static char lines[8][SX_INSPECT_ROW_MAX];
+    CHECK(sx_inspect_box(g, row, lines, 8) == 4);
+    CHECK(strcmp(lines[0], "Number: 39") == 0);
+    CHECK(strcmp(lines[1], "Mode: 17B") == 0);
+    CHECK(strcmp(lines[2], "TAD: no") == 0);
+    CHECK(strcmp(lines[3], "Type: 93 TDV 2200") == 0);
+    /* a short row: the fields past its end are empty */
+    CHECK(sx_inspect_box(g, "40", lines, 8) == 4);
+    CHECK(strcmp(lines[0], "Number: 40") == 0);
+    CHECK(strcmp(lines[3], "Type: ") == 0);
+    CHECK(sx_inspect_box(g, row, lines, 2) == 2);
+    CHECK(sx_inspect_box(sx_inspect_group_count(), row, lines, 8) == 0);
+}
+
 /* PLAN J5: Time & date's Set clock and Use host clock (time_tool.h sx_time_set, sx_time_use_host)
  * through ndmonlib's mon_clock_set; each answer of the call is a plain sentence. */
 static void test_time_set(void)
@@ -389,5 +415,6 @@ const TestCase inspect_tests[] = {
     {"network", test_network},
     {"network_startup", test_network_startup},
     {"time_set", test_time_set},
+    {"inspect_box", test_inspect_box},
     {NULL, NULL},
 };
