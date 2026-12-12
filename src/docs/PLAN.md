@@ -1383,6 +1383,12 @@ Needs: -.
   Repo: nd100x, ndmonlib. Needs: -. Lane: EMU. from: nd-lang BUGS H18.
 - [_] **P5** nd500x's instruction test file and RetroCore's generator have drifted (one source, regenerable); waits
   for the owner's decision (still so on 2026-12-12; not done). The radix part is in nd500x 40bb85d; left of it: one NDIX init file (nd-lang TODO.md A7).
+  Done 2026-12-12 (owner: RetroCore's generator is the one source): both Python case scripts ported to C#
+  (RetroCore d6f87e4c8, local, not pushed; the 15,929 FConst_/Ext87_ cases equal case for case); the 6 float
+  divide-by-zero cases were already right in the generator and equal in both files; nd500x's file is now a
+  fresh export, 100,437 -> 100,442 (nd500x 4b4cf49, nd100x pin 6f22bd4; differences by name in the commit);
+  RetroCore test TestConformanceFileMatchesExport fails when they differ; nd500x's guide "Regenerating Tests"
+  rewritten. Left: retire the two Python scripts only when the owner says so; the NDIX init file (A7).
   Repo: nd500x. Needs: -. Lane: EMU. from: nd-lang TODO.md A7, E5.
 - [X] **P6** nd500x inside nd100x is built without its MON libraries (ND500X_WITH_NDMON=OFF); one library call
   in nd100x and nd500x that sets up the machine exactly as `--shell` does. Check what is still open of
