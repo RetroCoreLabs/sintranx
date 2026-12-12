@@ -215,7 +215,8 @@ static SxKeysHost s_keys_host;
 /* The desktop user's own desktop colours, (USER)DESKTOP:SXCF (session/desktop_setting.h): the
  * backdrop and the task bar. Read at log-in and again when the Desktop settings window saved it
  * (s_desk_changed, set on that window's thread). */
-static SxDesktopUser s_user_desk = {SX_DESKTOP_BACKDROP, false, SX_DESKTOP_TASKBAR, false};
+static SxDesktopUser s_user_desk = {SX_DESKTOP_BACKDROP, false, SX_DESKTOP_TASKBAR, false,
+                                     SX_DESKTOP_KEYS_SYSTEM};
 static SDL_AtomicInt s_desk_changed;
 static SxDesktopHost s_desk_host;
 static SxControlPanelHost s_panel_host; /* the Control Panel opens start menu rows */

@@ -367,6 +367,21 @@ static void test_desktop_user_text(void)
     sx_desktop_user_defaults(&back);
     CHECK(sx_desktop_user_format(&back, out, sizeof out) == 0);
     CHECK(sx_desktop_user_format(&u, out, 10) == -1);
+    /* The keys line: both words in any case, written back in lower case after the colours. */
+    const char keys[] = "KEYS = PC\r\nbackdrop = #000001\r\n";
+    sx_desktop_user_defaults(&back);
+    CHECK(back.keys == SX_DESKTOP_KEYS_SYSTEM);
+    CHECK(sx_desktop_user_text(keys, sizeof keys - 1, &back, why, sizeof why) == 0);
+    CHECK(back.keys == SX_DESKTOP_KEYS_PC && back.backdrop == 0x000001u);
+    CHECK(sx_desktop_user_format(&back, out, sizeof out) > 0);
+    CHECK(strcmp(out, "backdrop = #000001\r\nkeys = pc\r\n") == 0);
+    back.keys = SX_DESKTOP_KEYS_SINTRAN;
+    back.has_backdrop = false;
+    CHECK(sx_desktop_user_format(&back, out, sizeof out) > 0 &&
+          strcmp(out, "keys = sintran\r\n") == 0);
+    const char word[] = "keys = windows\r\n";
+    CHECK(sx_desktop_user_text(word, sizeof word - 1, &back, why, sizeof why) == -1);
+    CHECK(strstr(why, "windows") != NULL && back.keys == SX_DESKTOP_KEYS_SINTRAN);
 }
 
 /* The Desktop settings window's fields into a setting: a colour sets the line, empty takes it
@@ -376,18 +391,27 @@ static void test_desktop_tool_take(void)
     char why[160] = "";
     SxDesktopUser u;
     sx_desktop_user_defaults(&u);
-    CHECK(sx_desktop_tool_take(&u, "#FF0000", " ", why, sizeof why) == 0);
+    CHECK(sx_desktop_tool_take(&u, "#FF0000", " ", "", why, sizeof why) == 0);
     CHECK(u.has_backdrop && u.backdrop == 0xFF0000u && !u.has_taskbar &&
           u.taskbar == SX_DESKTOP_TASKBAR);
-    CHECK(sx_desktop_tool_take(&u, "red", "", why, sizeof why) == -1);
+    CHECK(sx_desktop_tool_take(&u, "red", "", "", why, sizeof why) == -1);
     CHECK(strstr(why, "Backdrop") != NULL && u.backdrop == 0xFF0000u);
-    CHECK(sx_desktop_tool_take(&u, "", "#00ff00", why, sizeof why) == 0);
+    CHECK(sx_desktop_tool_take(&u, "", "#00ff00", "", why, sizeof why) == 0);
     CHECK(!u.has_backdrop && u.backdrop == SX_DESKTOP_BACKDROP && u.taskbar == 0x00FF00u);
     char field[16];
     sx_desktop_tool_field(true, 0x00FF00u, field, sizeof field);
     CHECK(strcmp(field, "#00FF00") == 0);
     sx_desktop_tool_field(false, 0x00FF00u, field, sizeof field);
     CHECK(field[0] == '\0');
+    /* The keys field: a word sets the line, empty takes it out, another word changes nothing. */
+    CHECK(sx_desktop_tool_take(&u, "", "", " PC ", why, sizeof why) == 0);
+    CHECK(u.keys == SX_DESKTOP_KEYS_PC && strcmp(sx_desktop_tool_keys_field(u.keys), "pc") == 0);
+    CHECK(sx_desktop_tool_take(&u, "", "", "windows", why, sizeof why) == -1);
+    CHECK(strstr(why, "sintran or pc") != NULL && u.keys == SX_DESKTOP_KEYS_PC);
+    CHECK(sx_desktop_tool_take(&u, "", "", "sintran", why, sizeof why) == 0);
+    CHECK(u.keys == SX_DESKTOP_KEYS_SINTRAN);
+    CHECK(sx_desktop_tool_take(&u, "", "", "", why, sizeof why) == 0);
+    CHECK(u.keys == SX_DESKTOP_KEYS_SYSTEM && sx_desktop_tool_keys_field(u.keys)[0] == '\0');
 }
 
 /* (GUEST)DESKTOP:SXCF: saved private to GUEST, read back; saved again over the old one; a file

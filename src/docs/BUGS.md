@@ -1603,3 +1603,26 @@ other system to a running program. Not built in round 9.
 Round 10 (2026-12-12): planned as PLAN G14 steps 1-5. Part (3) was offered to the XMSG lane, which owns
 ndmonlib's TAD side; assigned to it 2026-12-12 by the coordinator, after its current push. Parts (1),
 (2) and (4) not built in round 10.
+
+## S85 - B2 sweep of 2026-12-12: program stops not yet in this file or in not-implemented-stops.md - OPEN
+
+Found 2026-12-12 by the B2 sweep (PLAN B2; `src/tests/test_console_sweep.py`, programs part, 6 jobs, on
+private copies of the B1 root `~/sintranx-b1/root`, logged in as SYSTEM, headless; sintranx master
+`4ca9446` with the working tree's pins nd100x `c04df70`, ndmonlib `ffe563f`). Each row: what was typed at `@`
+and what the sweep read as the stop. None is in sintranx's own folders: each goes to the lane named.
+
+| Typed | What came out | Lane |
+|---|---|---|
+| DS-SERVICE-C02, BACKUP-SERV-H01, BACKUP-SERV-H04, XMSG-XROU-NX-J00:BPUN, XMSG-XR-S-CX-J00:BPUN, XMSG-XR-S-NX-J00:BPUN, XMSG-XROU-CX-J00:BPUN | `[STOP] GetErrorDevice (254B) from the ND-100: no user on terminal 1 (or its background program not known); only a user on terminal 1 was measured` | ndmonlib (MON calls) |
+| 210636C00-IN-EN, INST-BASY-H00, 210733C00-IN, COS-LIB-IN-B02, INST-BASY-I04, INST-BASY-I05 | `[STOP] CallCommand (70B) from an ND-100 program: the command SET-TEMPORARY-FILE (line SET-TEMPORARY-FILE "(SYSTEM)TEMP-FILE-36D:TEMP") is not built here` | ndmonlib (commands) |
+| BONDESJAKK, LIMERICKS, ORM | `[STOP] CallCommand (70B) ...: the command TERMINAL-MODE (line TER-MOD N N N N) is not built here: TERMINAL-MODE: the answer 'N N N N' to CAPITAL LETTERS? was ...` | ndmonlib (commands) |
+| INSTALL-WP-100-L | `[STOP] CallCommand (70B) ...: the command COPY-FILE (line COPY-FILE (SYSTEM)XCOM:PROG (10079L-1:FL-USER)XCOM:PROG) is not built here` | ndmonlib (commands) |
+| XMSG-IN-L03 | `[STOP] CallCommand (70B) ...: the command CREATE-FILE (line CREATE-FILE XMSG-IN-L:OUTP 0) is not built here: CREATE-FILE with a name character other than A-Z or 0-9, ...` | ndmonlib (commands) |
+| UE-PSERVER-B00, UE-PSERVER-C02, UE-PSERVER-C03 | `[STOP] StopRTProgram (105B) from a program that is not an RT program: not measured` | ndmonlib (MON calls) |
+| DOC-IN-S5-C05 | `[STOP] a directory part (DIR:USER) (not measured)` | ndmonlib (file layer) |
+| F48MAC-1408D, LIST-RANKING, AIM, FMAC-1408D, FMAC-1920C | `Could not load the :PROG file - not running. Bank1 needs words 144304B to 177777B; the file ends at word 177777B, 1 words short. ...` | the root's files (copied by length, the text says so); core lane to judge |
+| INST-ENCRYPT-A01 | `Could not load Bank 2 of the :PROG file - not running. Bank2 needs words 000000B to 062652B; the file ends at word 020152B, 17729 words short. ...` | as the row above |
+
+Checked and not faults: `ST-SY`, `RE-SY` and `CO-ST` answer `AMBIGUOUS COMMAND` although one name of the
+252 matches each; the real command table holds STOP-SYSTEM, RESTART-SYSTEM and COLD-START twice
+(analysis-bak-100.md section 1.2). Totals of the round: PLAN B2.

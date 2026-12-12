@@ -41,12 +41,18 @@ typedef struct
  * @param u        The setting; changed only when 0 is returned.
  * @param backdrop The backdrop field's text.
  * @param taskbar  The task bar field's text.
+ * @param keys     The @ prompt keys field's text: "sintran" or "pc" (any case) sets the keys
+ *                 line, empty takes it out (the system's setting counts).
  * @param why      Gets the reason when refused.
  * @param whyn     Room in why.
- * @return 0, or -1 when a text is no colour or an argument is NULL.
+ * @return 0, or -1 when a text is no colour, the keys text is another word, or an argument is
+ *         NULL.
  */
-int sx_desktop_tool_take(SxDesktopUser *u, const char *backdrop, const char *taskbar, char *why,
-                         size_t whyn);
+int sx_desktop_tool_take(SxDesktopUser *u, const char *backdrop, const char *taskbar,
+                         const char *keys, char *why, size_t whyn);
+
+/** @brief The text the keys field shows: "sintran", "pc", or "" for the system's setting. */
+const char *sx_desktop_tool_keys_field(SxDesktopKeys keys);
 
 /**
  * @brief The text a field shows for a line: "#RRGGBB" when set, else "".

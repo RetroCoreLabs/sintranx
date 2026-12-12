@@ -17,7 +17,10 @@
  * The lines are the two colours the desktop draws (main.c draw_frame, draw_taskbar):
  *   backdrop = #RRGGBB   the desktop behind the windows (without the line: SX_DESKTOP_BACKDROP)
  *   taskbar = #RRGGBB    the strip along the bottom      (without the line: SX_DESKTOP_TASKBAR)
- * The names are upper or lower case, the hex digits too.
+ *   keys = sintran | pc  who gets TAB and BACKSPACE at the user's @ prompt (shell.c): sintran is
+ *                        SINTRAN III's meaning, pc is completion and delete-left; without the
+ *                        line the system's SINTRANX/settings/LINE-EDITOR.json decides
+ * The names are upper or lower case, the hex digits and the key words too.
  */
 #ifndef SX_DESKTOP_SETTING_H
 #define SX_DESKTOP_SETTING_H
@@ -33,6 +36,14 @@
 #define SX_DESKTOP_BACKDROP    0x143C5Au /* main.c's desktop colour: 20, 60, 90 */
 #define SX_DESKTOP_TASKBAR     0x282830u /* main.c's taskbar colour: 40, 40, 48 */
 
+/** The keys line of a user's desktop file. */
+typedef enum
+{
+    SX_DESKTOP_KEYS_SYSTEM = 0, /* no line: the system's LINE-EDITOR.json decides */
+    SX_DESKTOP_KEYS_SINTRAN,    /* keys = sintran */
+    SX_DESKTOP_KEYS_PC          /* keys = pc */
+} SxDesktopKeys;
+
 /** A user's desktop file. */
 typedef struct
 {
@@ -40,6 +51,7 @@ typedef struct
     bool has_backdrop;  /* the file has a backdrop line */
     uint32_t taskbar;   /* 0xRRGGBB; SX_DESKTOP_TASKBAR when !has_taskbar */
     bool has_taskbar;   /* the file has a taskbar line */
+    SxDesktopKeys keys; /* the keys line; SX_DESKTOP_KEYS_SYSTEM without one */
 } SxDesktopUser;
 
 /** @brief No lines: the built-in colours. NULL does nothing. */
@@ -66,7 +78,7 @@ int sx_desktop_user_text(const char *text, size_t n, SxDesktopUser *out, char *w
 
 /**
  * @brief The text of a user's file: "backdrop = #RRGGBB" when set, then "taskbar = #RRGGBB"
- *        when set, lines ended with CR LF.
+ *        when set, then "keys = sintran" or "keys = pc" when set, lines ended with CR LF.
  * @param u   The setting.
  * @param out Gets the text, ended with NUL.
  * @param cap Room in out.

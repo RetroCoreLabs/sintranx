@@ -106,17 +106,24 @@ twice. XMSG-COMMAND (`SYSTEM/XMSG-COMMAND.PROG`) must be in the root for the job
 ## Desktop settings
 
 Start menu **Desktop settings**, or the Desktop button in the Control Panel. Any user sets two
-colours of his own desktop:
+colours of his own desktop and the meaning of two keys at his own @ prompt:
 
 - **Backdrop**: the desktop behind the windows.
 - **Task bar**: the strip along the bottom.
+- **Keys at @**: who gets TAB and BACKSPACE at the @ prompt. `sintran` is SINTRAN III's meaning
+  (TAB fills with spaces to the next tab stop, BACKSPACE copies the rest of the previous line);
+  `pc` makes TAB complete a command name and BACKSPACE delete the character left of the cursor.
+  Empty: the system's choice counts (`SINTRANX/settings/LINE-EDITOR.json` in the root,
+  `sintran` when nobody changed it).
 
 Type a colour as `#RRGGBB` (for example `#804020`), or leave the field empty for the built-in
-colour, and press **Save**. **Built-in colours** puts both back. A text that is no colour is
-refused and the line at the bottom says so. The colours are kept in your file
-`(USER)DESKTOP:SXCF`, one line each (`backdrop = #804020`, `taskbar = #203040`); the desktop uses
-them at once and at every later log-in, also after sintranx is started again. A file that another
-user may change is not used: the built-in colours are drawn, and the log says why.
+colour, and press **Save**. **Built-in colours** puts both colours back and leaves the keys as
+they are. A text that is no colour, or a keys word other than `sintran` or `pc`, is refused and
+the line at the bottom says so. Everything is kept in your file `(USER)DESKTOP:SXCF`, one line
+each (`backdrop = #804020`, `taskbar = #203040`, `keys = pc`); the desktop uses the colours at
+once, a terminal window uses the keys from the next one you open, and both hold at every later
+log-in, also after sintranx is started again. A file that another user may change is not used:
+the built-in colours and the system's keys count, and the log says why.
 
 ## Time & date
 

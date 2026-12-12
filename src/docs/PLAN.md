@@ -121,6 +121,13 @@ Needs: A1.
   everyday, desktop and MODE as on 2026-12-10. New: a host path on the screen (BUGS S76, the :BPUN text fixed
   in 9244174) and 332B on a terminal other than 1 (C7). not-implemented-stops.md not changed in this round
   (another session has uncommitted work in that file).
+  Round 2026-12-12 (sintranx 4ca9446 with pins nd100x c04df70 / ndmonlib ffe563f, 6 jobs; the binary was
+  rebuilt with the J5 keys line part-way through the programs part): 798 programs (298 stopped, 235
+  wait for input, 127 no output after 20 s, 132 ended (76 with an error text), 6 commands); the 332B
+  stop of the last round is gone; commands 506 checks (322 not in sintranx yet, 83 AMBIGUOUS COMMAND,
+  77 ask, 23 answer, LOGOUT closes the terminal); everyday 17 of 17, desktop 17 of 17, MODE 14 of 14
+  with faults. The stops not filed before are BUGS S85, each with its lane; none is in sintranx's
+  own folders, so nothing was fixed here.
 - [X] **B3** The 83 stand-alone :BPUN programs not yet checked: run each on lane 2 and in sintranx, compare,
   and put each difference into nd-lang `docs/not-implemented-stops.md` or a BUGS entry. Repo: sintranx,
   nd-lang (docs). Needs: -. Lane: MEAS. from: owner's list 2026-12-10.
@@ -1264,6 +1271,17 @@ Needs: O1 (form controls), I1 (directories).
   binary: no row "Desktop settings"). Left: the time zone; the SINTRAN-or-PC key setting; window
   placement, theme, fonts and console scale (no place for them in sintranx yet: new windows cascade,
   the rest is fixed in main.c); Sound waits on Q5.
+  Done (round 11): the SINTRAN-or-PC key setting per user: the Desktop settings window's field
+  "Keys at @" (sintran, pc, or empty for the system's LINE-EDITOR.json), kept as the line
+  `keys = sintran|pc` in (USER)DESKTOP:SXCF; a terminal window's shell takes the user's line over
+  the system file when it starts (shell.c user_shared_keys); Built-in colours leaves it; tests unit
+  admin desktop_user_text and desktop_tool_take (did not compile before: no keys field) and ui_app
+  desktop_settings (after a restart GUEST's TAB completes WHO-I to WHO-IS-ON; fails with the shell
+  part taken out). Left: the time zone (the PLAN does not say what a zone changes: the SINTRAN
+  clock, or only what Time & date shows - owner to say); window placement per user (fits the file's
+  form, but then the desktop and the Desktop settings window both write the file, and the window
+  keeps the file as read at open, so one would undo the other's lines - needs one writer first);
+  theme, fonts and console scale; Sound waits on Q5.
 - [_] **J6** Question boxes: the lock and password change on the log-in page have no title band; programs have
   no icons of their own. Repo: sintranx. Needs: -. Lane: SX. from: PLAN 2026-12-09 "Question boxes".
   Done: the log-in, lock, password and shutdown pages (src/login/page.c) wear the system question box's

@@ -40,6 +40,7 @@
 
 #include "cJSON.h"
 #include "command_lookup.h"
+#include "desktop_setting.h"
 #include "commands_table.h"
 #include "line_editor.h"
 #include "mon_command_line.h"
@@ -1025,6 +1026,32 @@ static SxSharedKeys shared_keys_setting(const char *root)
     return keys;
 }
 
+/* The logged-in user's own choice (PLAN J5): the keys line of (USER)DESKTOP:SXCF, set in the
+ * Desktop settings window, wins over the system's LINE-EDITOR.json; without the line, or with a
+ * file that is refused (the refusal is printed on stderr), the system's setting stays. */
+static SxSharedKeys user_shared_keys(SxRunner *runner, const SxSession *session,
+                                     SxSharedKeys system)
+{
+    const char *user = (session != NULL) ? sx_session_user(session) : NULL;
+    if (user == NULL || user[0] == '\0')
+    {
+        return system;
+    }
+    SxDesktopUser desk;
+    sx_desktop_user_defaults(&desk);
+    char why[256] = "";
+    if (sx_desktop_user_load(sx_runner_kernel(runner), user, &desk, why, sizeof why) != 0)
+    {
+        (void)fprintf(stderr, "sintranx: %s; the system's line editor keys are used\n", why);
+        return system;
+    }
+    if (desk.keys == SX_DESKTOP_KEYS_PC)
+    {
+        return SX_SHARED_PC;
+    }
+    return (desk.keys == SX_DESKTOP_KEYS_SINTRAN) ? SX_SHARED_SINTRAN : system;
+}
+
 int sx_shell_run(SxConsole *con, SxRunner *runner, SxSession *session)
 {
     if (con == NULL)
@@ -1039,6 +1066,7 @@ int sx_shell_run(SxConsole *con, SxRunner *runner, SxSession *session)
     if (runner != NULL)
     {
         ed.shared = shared_keys_setting(sx_runner_root(runner));
+        ed.shared = user_shared_keys(runner, session, ed.shared);
     }
     /* The session's one SINTRAN line editor (ndmonlib MonSession.line_edit): MONED edits a
      * program's device-0 line against the same old line, as SINTRAN III does (nd-lang

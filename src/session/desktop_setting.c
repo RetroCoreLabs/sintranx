@@ -66,6 +66,7 @@ void sx_desktop_user_defaults(SxDesktopUser *u)
     u->has_backdrop = false;
     u->taskbar = SX_DESKTOP_TASKBAR;
     u->has_taskbar = false;
+    u->keys = SX_DESKTOP_KEYS_SYSTEM;
 }
 
 int sx_desktop_colour_take(const char *text, uint32_t *out)
@@ -109,6 +110,20 @@ static int take_line(const char *spec, const char *line, SxDesktopUser *u, char 
     {
         *eq = '\0';
         const char *name = trimmed(copy);
+        if (strcasecmp(name, "keys") == 0)
+        {
+            const char *word = trimmed(eq + 1);
+            if (strcasecmp(word, "sintran") == 0)
+            {
+                u->keys = SX_DESKTOP_KEYS_SINTRAN;
+                return 0;
+            }
+            if (strcasecmp(word, "pc") == 0)
+            {
+                u->keys = SX_DESKTOP_KEYS_PC;
+                return 0;
+            }
+        }
         uint32_t colour = 0;
         if (sx_desktop_colour_take(eq + 1, &colour) == 0)
         {
@@ -192,6 +207,17 @@ int sx_desktop_user_format(const SxDesktopUser *u, char *out, size_t cap)
         }
         const int w = snprintf(out + used, cap - used, "%s = #%06X\r\n", lines[i].name,
                                (unsigned)(lines[i].colour & 0xFFFFFFu));
+        if (w < 0 || (size_t)w >= cap - used)
+        {
+            out[0] = '\0';
+            return -1;
+        }
+        used += (size_t)w;
+    }
+    if (u->keys != SX_DESKTOP_KEYS_SYSTEM)
+    {
+        const int w = snprintf(out + used, cap - used, "keys = %s\r\n",
+                               (u->keys == SX_DESKTOP_KEYS_PC) ? "pc" : "sintran");
         if (w < 0 || (size_t)w >= cap - used)
         {
             out[0] = '\0';
