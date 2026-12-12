@@ -217,7 +217,7 @@ target_link_libraries(sxgfx PUBLIC sxwin PRIVATE house_warnings)
 add_library(sxproc STATIC proc/proc.c)
 target_include_directories(sxproc PUBLIC proc)
 target_link_libraries(sxproc PUBLIC sxwin sxsystem SDL3::SDL3-static PRIVATE house_warnings)
-add_library(sxapps STATIC apps/files.c apps/windemo.c apps/drawdemo.c apps/wincalls.c apps/editdialogs.c apps/editor.c apps/notice.c apps/services_tool.c apps/users_tool.c apps/keys_tool.c apps/vm_tool.c apps/help_tool.c apps/control_panel.c apps/control_icons.c)
+add_library(sxapps STATIC apps/files.c apps/windemo.c apps/drawdemo.c apps/wincalls.c apps/editdialogs.c apps/editor.c apps/notice.c apps/services_tool.c apps/users_tool.c apps/keys_tool.c apps/vm_tool.c apps/help_tool.c apps/control_panel.c apps/control_icons.c apps/terminals_tool.c)
 target_include_directories(sxapps PUBLIC apps)
 target_link_libraries(sxapps PUBLIC sxnativesub sxproc sxwin sxgfx sxui sxnative sxrun sxconsole sxservices sxvm sxhelp PRIVATE mon house_warnings)
 
@@ -352,8 +352,8 @@ set(SX_TEST_ENV "SX_TEST_SRC=${CMAKE_CURRENT_SOURCE_DIR}"
     "SX_TEST_DOM=${CMAKE_CURRENT_SOURCE_DIR}/tests/data/TRAP2.DOM"
     "SX_TEST_WINDOW_DOM=${CMAKE_CURRENT_SOURCE_DIR}/tests/data/WINDOW.DOM")
 
-list(APPEND SX_SUITES gfx draw admin svcadmin usertool keystool layout pointer snx vm help)
-target_sources(sintranx_unit_tests PRIVATE tests/test_gfx.c tests/test_draw.c tests/test_admin.c tests/test_svcadmin.c tests/test_usertool.c tests/test_keystool.c tests/test_layout.c tests/test_pointer.c tests/test_snx.c tests/test_vm.c tests/test_help.c)
+list(APPEND SX_SUITES gfx draw admin svcadmin usertool termtool keystool layout pointer snx vm help)
+target_sources(sintranx_unit_tests PRIVATE tests/test_gfx.c tests/test_draw.c tests/test_admin.c tests/test_svcadmin.c tests/test_usertool.c tests/test_termtool.c tests/test_keystool.c tests/test_layout.c tests/test_pointer.c tests/test_snx.c tests/test_vm.c tests/test_help.c)
 # test_help.c reads commands.json itself to compare each description with the manual page in it:
 # cJSON.h only (its objects come in through sxhelp once).
 target_include_directories(sintranx_unit_tests PRIVATE

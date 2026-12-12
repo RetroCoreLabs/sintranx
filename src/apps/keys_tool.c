@@ -208,6 +208,9 @@ typedef struct
     uint32_t own;           /* Keyboard keys: own colours as hex */
     uint32_t colour_button; /* Keyboard keys: "Set colours" */
     uint32_t note;
+    uint32_t close_item;     /* File, Close: as the close box (both windows) */
+    uint32_t key_item[3];    /* Keyboard keys: Key, an item a button, the same action */
+    uint32_t colours_item;   /* Keyboard keys: Key, Set colours */
 } Tool;
 
 /* The user's file into t->keys; a refused file is named in the note text. */
@@ -267,6 +270,31 @@ enum
 // clang-format on
 
 static const char *const BUTTON_TEXT[3] = {"Set key", "None", "Default"};
+
+/* The menu bar along the top of the content (window-call-design.md, Menus): File (Close) and, with
+ * keys true, Key (an item for each button, then Set colours). A bar made with height 0 is one row
+ * high (wincall.c), so the window makers put everything one row lower. */
+static bool make_menus(Tool *t, bool keys)
+{
+    static const SxRect NONE = {0, 0, 0, 0};
+    const uint32_t bar = sx_calls_create(&t->c, SX_WIN_MENU_BAR, t->window, NONE, "");
+    const uint32_t file = sx_calls_create(&t->c, SX_WIN_MENU, bar, NONE, "File");
+    t->close_item = sx_calls_create(&t->c, SX_WIN_MENU_ITEM, file, NONE, "Close");
+    bool ok = bar != 0 && file != 0 && t->close_item != 0;
+    if (keys)
+    {
+        const uint32_t key = sx_calls_create(&t->c, SX_WIN_MENU, bar, NONE, "Key");
+        ok = ok && key != 0;
+        for (int i = 0; i < 3; i++)
+        {
+            t->key_item[i] = sx_calls_create(&t->c, SX_WIN_MENU_ITEM, key, NONE, BUTTON_TEXT[i]);
+            ok = ok && t->key_item[i] != 0;
+        }
+        t->colours_item = sx_calls_create(&t->c, SX_WIN_MENU_ITEM, key, NONE, "Set colours");
+        ok = ok && t->colours_item != 0;
+    }
+    return ok && (int)sx_calls_get(&t->c, bar, SX_WIN_PROP_H) == sx_calls_row_h();
+}
 
 static char s_rows[512][SX_KEYS_ROW_MAX]; /* Keyboard keys runs once at a time (most = 1) */
 
@@ -398,7 +426,8 @@ static bool make_keys_window(Tool *t, const char *note)
     const int right_w = sx_calls_list_w(SDL_max(choice_chars, colour_chars));
     const int right_x = m + slots_w + (2 * gap);
     const int win_w = right_x + right_w + m;
-    const int list_y = m + rh;
+    const int top = rh + m; /* below the menu bar */
+    const int list_y = top + rh;
     const int slots_h = (SLOT_ROWS * rh) + 2;
     const int choices_h = (CHOICE_ROWS * rh) + 2;
     const int chead_y = list_y + choices_h + gap;
@@ -409,10 +438,14 @@ static bool make_keys_window(Tool *t, const char *note)
     const int note_y = buttons_y + SX_CALLS_LINE + 4;
     const int win_h = note_y + (NOTE_ROWS * rh) + m;
     t->window = sx_calls_open(&t->c, win_w, win_h, SX_WIN_FLAG_MINIMISE, "Keyboard keys");
-    const uint32_t head = sx_calls_create(&t->c, SX_WIN_LABEL, t->window, (SxRect){m + 7, m, 0, 0},
-                                          "Key            sends");
+    if (t->window == 0 || !make_menus(t, true))
+    {
+        return false;
+    }
+    const uint32_t head = sx_calls_create(&t->c, SX_WIN_LABEL, t->window,
+                                          (SxRect){m + 7, top, 0, 0}, "Key            sends");
     const uint32_t khead = sx_calls_create(&t->c, SX_WIN_LABEL, t->window,
-                                           (SxRect){right_x, m, 0, 0}, "Choose a key:");
+                                           (SxRect){right_x, top, 0, 0}, "Choose a key:");
     t->slots = sx_calls_create(&t->c, SX_WIN_LIST, t->window, (SxRect){m, list_y, slots_w, slots_h},
                                "");
     t->choices = sx_calls_create(&t->c, SX_WIN_LIST, t->window,
@@ -486,7 +519,8 @@ static void keys_run(void *program, SxProgram *p)
         {
             continue;
         }
-        if (ev.kind == SX_WIN_EV_CLOSE)
+        if (ev.kind == SX_WIN_EV_CLOSE ||
+            (ev.kind == SX_WIN_EV_CLICK && ev.element == t->close_item))
         {
             break;
         }
@@ -498,13 +532,14 @@ static void keys_run(void *program, SxProgram *p)
         {
             act_colours(t, true); /* a double press on a row sets those colours */
         }
-        if (ev.kind == SX_WIN_EV_CLICK && ev.element == t->colour_button)
+        if (ev.kind == SX_WIN_EV_CLICK &&
+            (ev.element == t->colour_button || ev.element == t->colours_item))
         {
             act_colours(t, false);
         }
         for (int i = 0; ev.kind == SX_WIN_EV_CLICK && i < 3; i++)
         {
-            if (ev.element == t->button[i])
+            if (ev.element == t->button[i] || ev.element == t->key_item[i])
             {
                 act(t, i);
             }
@@ -549,13 +584,18 @@ static void list_run(void *program, SxProgram *p)
     static const char HEADING[] = "TDV 2200 key                   PC keys that send it";
     const int list_w = sx_calls_list_w(SDL_max(longest(rows, n), sizeof HEADING - 1));
     const int list_h = (HELP_ROWS * rh) + 2;
-    t->window = sx_calls_open(&t->c, list_w + (2 * m), m + rh + list_h + m, SX_WIN_FLAG_MINIMISE,
+    const int top = rh + m; /* below the menu bar (make_menus) */
+    t->window = sx_calls_open(&t->c, list_w + (2 * m), top + rh + list_h + m, SX_WIN_FLAG_MINIMISE,
                               "Key list");
-    const uint32_t head = sx_calls_create(&t->c, SX_WIN_LABEL, t->window, (SxRect){m + 7, m, 0, 0},
-                                          HEADING);
+    if (t->window == 0 || !make_menus(t, false))
+    {
+        return;
+    }
+    const uint32_t head = sx_calls_create(&t->c, SX_WIN_LABEL, t->window,
+                                          (SxRect){m + 7, top, 0, 0}, HEADING);
     t->list = sx_calls_create(&t->c, SX_WIN_LIST, t->window,
-                              (SxRect){m, m + rh, list_w, list_h}, "");
-    if (t->window == 0 || head == 0 || t->list == 0)
+                              (SxRect){m, top + rh, list_w, list_h}, "");
+    if (head == 0 || t->list == 0)
     {
         return;
     }
@@ -566,7 +606,9 @@ static void list_run(void *program, SxProgram *p)
     SxCallsEvent ev;
     while (sx_calls_wait(&t->c, &ev))
     {
-        if (ev.window == t->window && ev.kind == SX_WIN_EV_CLOSE)
+        if (ev.window == t->window &&
+            (ev.kind == SX_WIN_EV_CLOSE ||
+             (ev.kind == SX_WIN_EV_CLICK && ev.element == t->close_item)))
         {
             break;
         }

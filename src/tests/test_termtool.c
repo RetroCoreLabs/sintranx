@@ -1,0 +1,147 @@
+/*
+ * test_termtool.c - unit tests for the Terminals tool's list (apps/terminals_tool.h): one row a
+ * terminal of ndmonlib's list, each field read from ndmonlib's records.
+ *
+ * SPDX-License-Identifier: GPL-2.0-only
+ * Copyright (C) 2026 RetroCore Labs
+ *
+ * This program is free software; you can redistribute it and/or modify it under the terms of
+ * the GNU General Public License version 2 as published by the Free Software Foundation.
+ * See the LICENSE file in the repository root.
+ */
+#define _XOPEN_SOURCE 700 /* nftw */
+#include <ftw.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/stat.h>
+#include <unistd.h>
+
+#include "console.h"
+#include "core.h"
+#include "kernel.h"
+#include "run.h"
+#include "terminals_tool.h"
+#include "test.h"
+
+typedef struct
+{
+    char dir[32];
+    SxKernel *k;
+    SxRunner *r;
+} World;
+
+static void world_up(World *w)
+{
+    char path[96];
+    char why[512] = "";
+    (void)snprintf(w->dir, sizeof w->dir, "/tmp/sxtrmXXXXXX");
+    CHECK(mkdtemp(w->dir) != NULL);
+    (void)snprintf(path, sizeof path, "%s/USERS.JSON", w->dir);
+    FILE *f = fopen(path, "w");
+    CHECK(f != NULL);
+    if (f != NULL)
+    {
+        (void)fputs("{\"users\":[{\"name\":\"SYSTEM\",\"directory_index\":0,\"user_index\":0}]}\n",
+                    f);
+        CHECK(fclose(f) == 0);
+    }
+    (void)snprintf(path, sizeof path, "%s/SYSTEM", w->dir);
+    CHECK(mkdir(path, 0700) == 0);
+    w->k = sx_kernel_start();
+    CHECK(sx_core_start(w->k, w->dir) == 0);
+    w->r = sx_runner_create(w->k, w->dir, why, sizeof why);
+    CHECK(w->r != NULL);
+}
+
+static int remove_entry(const char *path, const struct stat *st, int flag, struct FTW *ftw)
+{
+    (void)st;
+    (void)flag;
+    (void)ftw;
+    return remove(path);
+}
+
+static void world_down(World *w)
+{
+    sx_runner_destroy(w->r);
+    CHECK(sx_core_stop(w->k) == 0);
+    sx_kernel_stop(w->k);
+    (void)nftw(w->dir, remove_entry, 8, FTW_DEPTH | FTW_PHYS);
+}
+
+/* The row whose number field is number; NULL none. */
+static const char *row_of(char rows[][SX_TERMINALS_ROW_MAX], size_t n, const char *number)
+{
+    const size_t len = strlen(number);
+    for (size_t i = 0; i < n; i++)
+    {
+        if (strncmp(rows[i], number, len) == 0 && rows[i][len] == ' ')
+        {
+            return rows[i];
+        }
+    }
+    return NULL;
+}
+
+/* The lane-2 pack's list (ndmonlib's default): 1 first, the TADs 1400B on; a window's session
+ * takes 44B, the first free terminal after 1 (run.h sx_session_create), and shows its user,
+ * its type (103, sx_session_set_window_type) and its background program. */
+static void test_rows(void)
+{
+    World w;
+    world_up(&w);
+    static char rows[256][SX_TERMINALS_ROW_MAX];
+    const size_t before = sx_terminals_rows(w.r, rows, 256);
+    CHECK(before > 10);
+    CHECK(strncmp(rows[0], "1B ", 3) == 0);
+    CHECK(strstr(rows[0], "console") != NULL);
+    const char *tad = row_of(rows, before, "1400B");
+    CHECK(tad != NULL && strstr(tad, "TAD") != NULL);
+    const char *free44 = row_of(rows, before, "44B");
+    CHECK(free44 != NULL && strstr(free44, "free") != NULL && strstr(free44, "SYSTEM") == NULL);
+
+    /* With terminal 1 kept for the console, a window's session takes the first free other. */
+    SxConsole *con1 = sx_console_create();
+    CHECK(con1 != NULL);
+    sx_runner_set_console(w.r, con1);
+    SxConsole *con = sx_console_create();
+    CHECK(con != NULL);
+    SxSession *s = sx_session_create(w.r, con, "SYSTEM", 0);
+    CHECK(s != NULL);
+    CHECK(sx_session_set_window_type(w.r, s) == 0);
+    CHECK(sx_terminals_rows(w.r, rows, 256) == before);
+    const char *used = row_of(rows, before, "44B");
+    CHECK(used != NULL);
+    if (used != NULL)
+    {
+        CHECK(strstr(used, "SYSTEM") != NULL);
+        CHECK(strstr(used, "in use") != NULL);
+        CHECK(strstr(used, "BAK") != NULL);
+        char type[16];
+        (void)snprintf(type, sizeof type, " %d", SX_WINDOW_TERMINAL_TYPE);
+        CHECK(strstr(used, type) != NULL);
+    }
+    sx_session_destroy(w.r, s);
+    sx_console_destroy(con);
+    CHECK(sx_terminals_rows(NULL, rows, 256) == 0);
+    world_down(&w);
+    sx_console_destroy(con1); /* after the runner, as main.c does */
+}
+
+/* The heading lines up with the rows: the same width. */
+static void test_heading(void)
+{
+    char heading[SX_TERMINALS_ROW_MAX];
+    sx_terminals_heading(heading, sizeof heading);
+    CHECK(strncmp(heading, "Number", 6) == 0);
+    CHECK(strstr(heading, "Mode") != NULL);
+    const SxNativeProgram *p = sx_terminals_tool_program();
+    CHECK(p != NULL && strcmp(p->name, "Terminals") == 0);
+}
+
+const TestCase termtool_tests[] = {
+    {"rows", test_rows},
+    {"heading", test_heading},
+    {NULL, NULL},
+};

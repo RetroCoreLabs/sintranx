@@ -964,7 +964,7 @@ Needs: E2 (commands go through the ported parser). In this order (owner 2026-12-
 - [ ] **I2** LIST-DIRECTORIES-ENTERED, DIRECTORY-STATISTICS; then RESERVE-/UNRESERVE-DIRECTORY,
   SET-DEFAULT-DIRECTORY, CLEAR-DEFAULT-DIRECTORY, SET-MAIN-DIRECTORY, CLEAR-MAIN-DIRECTORY.
   Repo: ndmonlib. Needs: I1. Lane: CMD. from: PLAN 2026-12-09 phase 3 item 2; plan-sintran-commands.md.
-- [_] **I3** A menu bar (drop-down menus) inside app windows. Repo: sintranx. Needs: -. Lane: SX.
+- [X] **I3** A menu bar (drop-down menus) inside app windows. Repo: sintranx. Needs: -. Lane: SX.
   from: PLAN 2026-12-09 phase 3 item 3.
   Done: sintranx 1e37615 (Services and Users tools: File and Service/User menus; the editor had its own;
   window_read gives menu places; test ui_app tool_menus). Left: the file browser and the task manager are not
@@ -973,7 +973,10 @@ Needs: E2 (commands go through the ported parser). In this order (owner 2026-12-
   menu bar drawn by the desktop (`src/win/menubar.c`), a fixed-height bar between the title bar and the
   contents (`sx_wm_set_bar`), so the task manager's list scales and the bar does not; window_read gives
   its places like a window-call bar's; test ui_app desk_menus (failed first on the old binary).
-  Left: the Keys and VM tools.
+  Done: the Keyboard keys tool (File Close; Key: Set key, None, Default, Set colours), the Key list
+  (File Close) and the Virtual machines tool (File Close; Machine: an item a button), everything else
+  one row lower; test ui_app tool_menus clicks Key, None and Machine, Start (failed on the old
+  binary). The new Terminals window has File Close too.
 - [ ] **I4** File browser: a selector for DIRECTORY (entered directories and images) and COSMOS HOST (systems
   XMSG knows); open, view and copy through the same file layer and COSMOS transfer. Also S67 (which file
   types open in the editor: owner's choice) and S68 (no refresh, unsorted new files, cut details).
@@ -1009,6 +1012,9 @@ Needs: O1 (form controls), I1 (directories).
   section 20, NDInsight 175B_UserDef5.yaml), a 32 x 32 icon under each button's label
   (`src/apps/control_icons.c`); tests unit_wincall win_picture and ui_app control_panel (both failed
   first: kind 11 refused, no picture lines).
+  Pending: the NDInsight 175B_UserDef5.yaml entry (kind 11, function 600, the changes line) is written
+  but not committed, as that file also holds another session's uncommitted edits; the exact lines are
+  in window-call-design.md section 20.
 - [ ] **J2** Network window: the XMSG system number and name (default 900), the links (HDLC over TCP:
   listen/connect, host, port, partner), later Ethernet, the COSMOS file server on/off, remote log-in.
   Repo: sintranx. Needs: J1, F6. Lane: SX. from: PLAN 2026-12-09 phase 4; memory "XMSG system number 900".
@@ -1019,13 +1025,21 @@ Needs: O1 (form controls), I1 (directories).
 - [ ] **J4** Services window: every service on/off, start at boot, settings, built-in or the real ND program;
   records of other programs (`PROGRAM=(SYSTEM)X:PROG`) after V3 of plan-rt-services.md. Repo: sintranx.
   Needs: J1. Lane: SX. from: PLAN 2026-12-09 phase 4 and "Services".
-- [ ] **J5** Terminals window (number, type for VTM, window/line/port, background program, modes, the 80x25
+- [_] **J5** Terminals window (number, type for VTM, window/line/port, background program, modes, the 80x25
   console, keyboard, font); Desktop window (backdrop, theme, fonts, start menu, task bar, console scale);
   Time & date window (SINTRAN clock, the 30-year date shift stored at first open, zone, host clock or by
   hand); Keyboard window (layout, national variant, host keys to ND function keys through VTM's tables per
   terminal type, never hard-coded; the SINTRAN-or-PC key setting, line_editor_shared_keys in the shell); Sound window. Repo: sintranx.
   Needs: J1. Lane: SX. from: PLAN 2026-12-09 phase 4; memory "Use VTM, never hard-coded keys",
   "Console is 80x25", "Owner answers 2026-12-02".
+  Done: the Terminals window, read only (`src/apps/terminals_tool.c`): start menu row and Control Panel
+  button; one row a terminal of ndmonlib's list - number, user, type with its VTM name, where (console,
+  TAD, in use, free), background program BAKnn, 52B mode - read on the kernel thread; tests unit
+  termtool and ui_app terminals_window (failed on the old binary: no row "Terminals"). Left: "in use"
+  does not tell a terminal window from a network line (the session record does not say; run.c is the
+  core lane's); the type becomes editable only when ndmonlib's logical-device database holds it
+  (owner decision via the coordinator 2026-12-12: default 93, TDV 2200/9S ND-NOTIS; PLAN C9); the
+  Desktop, Time & date, Keyboard and Sound windows.
 - [_] **J6** Question boxes: the lock and password change on the log-in page have no title band; programs have
   no icons of their own. Repo: sintranx. Needs: -. Lane: SX. from: PLAN 2026-12-09 "Question boxes".
   Done: the log-in, lock, password and shutdown pages (src/login/page.c) wear the system question box's
@@ -1180,9 +1194,13 @@ Needs: A1.
 - [ ] **O5** The overview picture's missing window (NOTIS graphs or Tektronix output) and NOTIS-DS back on the
   screenshots page, when the terminal has its Tektronix plotter or the NOTIS-BG test runs. Repo: sintranx.
   Needs: O8. Lane: SX. from: PLAN 2026-12-09 "Desktop", phase 8.
-- [ ] **O6** The on-screen keyboard window has no test that clicks it; a VT100 window (ssh line) has no
+- [_] **O6** The on-screen keyboard window has no test that clicks it; a VT100 window (ssh line) has no
   on-screen keyboard (RetroTermWeb has only the TDV 2200's). Repo: sintranx, RetroTermWeb. Needs: -.
   Lane: TERMWEB. from: PLAN 2026-12-09 "Terminal emulation".
+  Done: test ui_app onscreen_keyboard: the K box (new MCP tool window_boxes) opens KEYBOARD TERM n, a
+  click on the key 5 at its place (window_read of a keyboard window now lists `key x,y,w,h "c"`) puts 5
+  on the @ line (failed on the old binary: no window_boxes). Left: the VT100 window's keyboard
+  (RetroTermWeb).
 - [ ] **O7** S15: LED prints its screen control as text (the console does not carry out cursor and erase
   sequences); settled by the terminal emulation. Repo: sintranx. Needs: -. Lane: SX. from: BUGS S15.
 - [ ] **O8** NOTIS-BG graphics test when RetroTermWeb supports TDV 2200 Tektronix graphics (the TD720 board):
@@ -1732,7 +1750,7 @@ flowchart TD
     subgraph phaseI["Phase I"]
         tI1["[ ] I1 ENTER-DIRECTORY / RELEASE-DIRECTORY"]:::open
         tI2["[ ] I2 LIST-DIRECTORIES-ENTERED"]:::open
-        tI3["[_] I3 A menu bar drop-down menus inside app"]:::started
+        tI3["[X] I3 A menu bar drop-down menus inside app"]:::done
         tI4["[ ] I4 File browser a selector for DIRECTORY"]:::open
         tI5["[ ] I5 ND Commander a two-pane file manager"]:::open
         tI6["[ ] I6 For .IMG directories CREATE-, RENAME"]:::open
@@ -1748,6 +1766,7 @@ flowchart TD
     tI1 --> tI6
     tI1 --> tI8
     tI1 --> tI7
+    classDef done fill:#d4edda,stroke:#1e7e34,color:#0b3d17
     classDef started fill:#fff3cd,stroke:#b8860b,color:#5c4400
     classDef open fill:#f8f9fa,stroke:#6c757d,color:#212529
 ```
@@ -1765,7 +1784,7 @@ flowchart TD
         tJ2["[ ] J2 Network window the XMSG system number"]:::open
         tJ3["[ ] J3 Users window create/delete, password"]:::open
         tJ4["[ ] J4 Services window every service on/off"]:::open
-        tJ5["[ ] J5 Terminals window number, type for VTM"]:::open
+        tJ5["[_] J5 Terminals window number, type for VTM"]:::started
         tJ6["[_] J6 Question boxes the lock and password"]:::started
     end
     tO1 --> tJ1
@@ -1892,7 +1911,7 @@ flowchart TD
         tO3["[X] O3 Terminal windows can be resized the"]:::done
         tO4["[X] O4 Task manager each new part adds itself"]:::done
         tO5["[ ] O5 The overview pictures missing window"]:::open
-        tO6["[ ] O6 The on-screen keyboard window has no"]:::open
+        tO6["[_] O6 The on-screen keyboard window has no"]:::started
         tO7["[ ] O7 S15 LED prints its screen control as"]:::open
         tO8["[ ] O8 NOTIS-BG graphics test when"]:::open
         tO9["[ ] O9 TDV 1200 in the console windows"]:::open
@@ -1906,6 +1925,7 @@ flowchart TD
     tO8 --> tO5
     tO2 --> tO11
     classDef done fill:#d4edda,stroke:#1e7e34,color:#0b3d17
+    classDef started fill:#fff3cd,stroke:#b8860b,color:#5c4400
     classDef open fill:#f8f9fa,stroke:#6c757d,color:#212529
 ```
 
@@ -1940,7 +1960,7 @@ flowchart TD
         tL4["[ ] L4"]:::open
         tO1["[ ] O1"]:::open
         tM3["[ ] M3"]:::open
-        tJ5["[ ] J5"]:::open
+        tJ5["[_] J5"]:::started
         tM5["[ ] M5"]:::open
     end
     subgraph phaseQ["Phase Q"]

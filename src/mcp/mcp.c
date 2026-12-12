@@ -474,7 +474,14 @@ static const ToolInfo TOOLS[] = {
      "browser: its lists with the click point of every row, the chosen one marked \"> \", and "
      "the details. A program's window (editor, services, users, ...): one line an element, "
      "`kind x,y,w,h \"text\"`, list rows and text lines under it. The page: fields (secret ones "
-     "as stars), buttons with their click points, error.",
+     "as stars), buttons with their click points, error. An on-screen keyboard: one line a key, "
+     "`key x,y,w,h \"c\"`, c the character it types without SHIFT (\"\" for a word key).",
+     "{\"type\":\"object\",\"properties\":{\"window\":{\"type\":\"string\"}},"
+     "\"required\":[\"window\"]}"},
+    {"window_boxes",
+     "The boxes in a window's title bar, one a line: close, maximize, minimize, keyboard (a "
+     "terminal's on-screen keyboard), menu (a terminal's Terminal menu), each `name x,y,w,h` in "
+     "desktop pixels; window_drag from and to the middle of one clicks it.",
      "{\"type\":\"object\",\"properties\":{\"window\":{\"type\":\"string\"}},"
      "\"required\":[\"window\"]}"},
     {"help_search",
@@ -1360,7 +1367,7 @@ static cJSON *call_tool(SxMcp *m, const cJSON *params)
              strcmp(n, "window_close") == 0 || strcmp(n, "window_type") == 0 ||
              strcmp(n, "window_click") == 0 || strcmp(n, "window_read") == 0 ||
              strcmp(n, "window_scroll") == 0 || strcmp(n, "window_drag") == 0 ||
-             strcmp(n, "menu_show") == 0)
+             strcmp(n, "menu_show") == 0 || strcmp(n, "window_boxes") == 0)
     {
         res = tool_window(m, n, args);
     }

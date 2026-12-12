@@ -99,6 +99,8 @@ typedef struct
     uint32_t field[SX_VM_F_COUNT];
     uint32_t button[B_COUNT];
     uint32_t note;
+    uint32_t close_item;            /* File, Close: as the close box */
+    uint32_t machine_item[B_COUNT]; /* Machine: an item a button, the same action */
     uint32_t lines_head;
     uint32_t lines;
     char rows[ROWS_MAX][SX_VM_ROW_MAX];
@@ -293,21 +295,47 @@ static void press(Tool *t, Button b)
     }
 }
 
+/* The menu bar: File (Close) and Machine (an item for each button, in the buttons' order). It
+ * lies along the top of the content and is one row high (wincall.c: a bar made with height 0), so
+ * every other element is placed that much lower (top in make_window). */
+static bool make_menus(Tool *t)
+{
+    static const SxRect NONE = {0, 0, 0, 0};
+    const uint32_t bar = sx_calls_create(&t->c, SX_WIN_MENU_BAR, t->window, NONE, "");
+    const uint32_t file = sx_calls_create(&t->c, SX_WIN_MENU, bar, NONE, "File");
+    const uint32_t machine = sx_calls_create(&t->c, SX_WIN_MENU, bar, NONE, "Machine");
+    t->close_item = sx_calls_create(&t->c, SX_WIN_MENU_ITEM, file, NONE, "Close");
+    bool ok = bar != 0 && file != 0 && machine != 0 && t->close_item != 0;
+    for (int b = 0; b < B_COUNT; b++)
+    {
+        t->machine_item[b] = sx_calls_create(&t->c, SX_WIN_MENU_ITEM, machine, NONE,
+                                             BUTTON_TEXT[b]);
+        ok = ok && t->machine_item[b] != 0;
+    }
+    return ok && (int)sx_calls_get(&t->c, bar, SX_WIN_PROP_H) == sx_calls_row_h();
+}
+
 /* Make the window; false when a part of it was refused. */
 static bool make_window(Tool *t)
 {
-    t->window = sx_calls_open(&t->c, WIN_W, WIN_H, SX_WIN_FLAG_MINIMISE, "Virtual machines");
-    bool ok = t->window != 0;
-    ok = ok && sx_calls_create(&t->c, SX_WIN_LABEL, t->window, (SxRect){M, HEAD_Y, 0, 0},
+    const int top = sx_calls_row_h(); /* the menu bar's row */
+    t->window = sx_calls_open(&t->c, WIN_W, WIN_H + top, SX_WIN_FLAG_MINIMISE,
+                              "Virtual machines");
+    if (t->window == 0 || !make_menus(t))
+    {
+        return false;
+    }
+    bool ok = true;
+    ok = ok && sx_calls_create(&t->c, SX_WIN_LABEL, t->window, (SxRect){M, top + HEAD_Y, 0, 0},
                                "Name             Kind                State") != 0;
-    t->list = sx_calls_create(&t->c, SX_WIN_LIST, t->window, (SxRect){M, LIST_Y, LIST_W, LIST_H},
+    t->list = sx_calls_create(&t->c, SX_WIN_LIST, t->window, (SxRect){M, top + LIST_Y, LIST_W, LIST_H},
                               "");
     ok = ok && t->list != 0;
     for (int f = 0; f < SX_VM_F_COUNT; f++)
     {
         const int column = f / 6;
         const int x = M + column * COLUMN_W;
-        const int y = FORM_Y + (f % 6) * FIELD_STEP;
+        const int y = top + FORM_Y + (f % 6) * FIELD_STEP;
         ok = ok && sx_calls_create(&t->c, SX_WIN_LABEL, t->window, (SxRect){x, y + 4, LABEL_W, 0},
                                    LABELS[f]) != 0;
         t->field[f] = sx_calls_create(&t->c, SX_WIN_TEXT_FIELD, t->window,
@@ -318,15 +346,15 @@ static bool make_window(Tool *t)
     {
         const int x = M + b * (BUTTON_W + BUTTON_GAP);
         t->button[b] = sx_calls_create(&t->c, SX_WIN_BUTTON, t->window,
-                                       (SxRect){x, BUTTONS_Y, BUTTON_W, 0}, BUTTON_TEXT[b]);
+                                       (SxRect){x, top + BUTTONS_Y, BUTTON_W, 0}, BUTTON_TEXT[b]);
         ok = ok && t->button[b] != 0;
     }
-    t->note = sx_calls_create(&t->c, SX_WIN_LABEL, t->window, (SxRect){M, NOTE_Y, 0, 0},
+    t->note = sx_calls_create(&t->c, SX_WIN_LABEL, t->window, (SxRect){M, top + NOTE_Y, 0, 0},
                               "Choose a machine, or press New.");
     t->lines_head = sx_calls_create(&t->c, SX_WIN_LABEL, t->window,
-                                    (SxRect){M, LINES_HEAD_Y, 0, 0}, "");
+                                    (SxRect){M, top + LINES_HEAD_Y, 0, 0}, "");
     t->lines = sx_calls_create(&t->c, SX_WIN_LIST, t->window,
-                               (SxRect){M, LINES_Y, LIST_W, LINES_H}, "");
+                               (SxRect){M, top + LINES_Y, LIST_W, LINES_H}, "");
     return ok && t->note != 0 && t->lines_head != 0 && t->lines != 0;
 }
 
@@ -349,7 +377,8 @@ static void tool_loop(Tool *t)
         {
             continue;
         }
-        if (ev.kind == SX_WIN_EV_CLOSE)
+        if (ev.kind == SX_WIN_EV_CLOSE ||
+            (ev.kind == SX_WIN_EV_CLICK && ev.element == t->close_item))
         {
             break;
         }
@@ -368,7 +397,7 @@ static void tool_loop(Tool *t)
         }
         for (int b = 0; ev.kind == SX_WIN_EV_CLICK && b < B_COUNT; b++)
         {
-            if (ev.element == t->button[b])
+            if (ev.element == t->button[b] || ev.element == t->machine_item[b])
             {
                 press(t, (Button)b);
             }

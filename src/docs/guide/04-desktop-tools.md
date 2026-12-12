@@ -26,11 +26,37 @@ does. The list grows and shrinks with the window; the menu bar keeps its size.
 
 One window with a button for each area of the system, its name above an icon: Directories &
 images, Network, Users, Services, Terminals, Printers, Desktop, Time & date, Keyboard, Sound.
-A click on the icon is a click on its button. Users, Services and
+A click on the icon is a click on its button. Users, Services, Terminals and
 Keyboard open the tools of those names (Keyboard opens Keyboard keys). Users and Services are
 for SYSTEM only: for another user the line at the bottom of the window says the area is refused
 and who may open it. The other areas have no window yet, and the line says so, for example
 "Network: not built yet."
+
+## Terminals
+
+Start menu **Terminals**, or the Terminals button of the Control Panel. One row for each terminal
+this SINTRAN has, in SINTRAN's order, as the monitor-call library has it; the list follows log-ins
+and new terminal windows every two seconds. Any user may open it; it only shows, nothing is
+changed here yet.
+
+- **Number**: the terminal's number, octal with a B, as SINTRAN prints it (1B is the console).
+- **User**: who is logged in there; empty when nobody is.
+- **Type**: the terminal type number and its name from the system's VTM file (a terminal window
+  is 103, the TDV 2200; 6 after the window's Terminal menu switched it to VT100); "not set" when
+  nothing set it.
+- **Where**: console (terminal 1), TAD (a log-in from another machine over XMSG), in use (a
+  terminal window or a network line, such as ssh), free.
+- **Bkgnd**: the terminal's background program, BAKnn.
+- **Mode**: the terminal mode word (TERMINAL-MODE, monitor call 52B), octal.
+
+The menu bar: File, Close closes the window.
+
+## Virtual machines
+
+Start menu **Virtual machines**, for SYSTEM only. A list of machines and a form to define one
+(name, kind, CPU, memory, disks, terminals and lines). The machines themselves cannot run yet:
+Start and Stop say so. The menu bar: File, Close closes the window; Machine has New, Edit, Save,
+Delete, Start and Stop, the same as the buttons.
 
 ## File browser
 
@@ -99,6 +125,9 @@ Scripts and agents get the same help over MCP: `help_search` and `help_show`
 "Keyboard keys" sets which TDV 2200 key each of the 24 ALT keys sends, for you alone; the choice
 is kept in your file `(USER)KEYBOARD:SXCF`. "Key list" shows every TDV 2200 key, its key-top label
 in your keyboard language and the PC keys that send it.
+
+Both have a menu bar. Keyboard keys: File, Close closes the window; Key has Set key, None and
+Default, the same as the buttons, and Set colours. Key list: File, Close.
 
 ![The Keyboard keys window: the 24 ALT keys and the TDV key each sends.](images/keyboard-keys.png)
 

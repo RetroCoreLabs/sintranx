@@ -1117,8 +1117,8 @@ def wait_read(sx, window, text, seconds=10):
 
 
 def tool_menus():
-    """PLAN I3: the Services and Users tools have a menu bar, worked with the mouse as a person
-    does: a press on a menu's title opens it, a press on an item does what the button of the
+    """PLAN I3: the Services, Users, Keyboard keys and Virtual machines tools have a menu bar,
+    worked with the mouse as a person does: a press on a menu's title opens it, a press on an item does what the button of the
     same name does, File, Close closes the window. Every press goes through window_click at the
     place window_read gives."""
     bad = []
@@ -1130,7 +1130,10 @@ def tool_menus():
     proc, sx = start(make_root(), "--user", "SYSTEM")
     try:
         for row, menu, item, says in (("Services", "Service", "Stop", "Choose a service in the list first."),
-                                      ("Users", "User", "Delete", None)):
+                                      ("Users", "User", "Delete", None),
+                                      ("Keyboard keys", "Key", "None", None),
+                                      ("Virtual machines", "Machine", "Start",
+                                       "Choose a machine in the list first.")):
             sx.menu_open(row)
             check(wait_window(sx, row), f"{row}: no window")
             text = sx.read_window(row)
@@ -1414,7 +1417,7 @@ def drag_and_menu():
 
 
 CONTROL_PANEL_AREAS = (("Directories & images", None), ("Network", None), ("Users", "Users"),
-                       ("Services", "Services"), ("Terminals", None), ("Printers", None),
+                       ("Services", "Services"), ("Terminals", "Terminals"), ("Printers", None),
                        ("Desktop", None), ("Time & date", None), ("Keyboard", "Keyboard keys"),
                        ("Sound", None))
 
@@ -1471,6 +1474,91 @@ def control_panel():
             proc.wait()
     for what in bad:
         print("control_panel: " + what)
+    return len(bad)
+
+
+def terminals_window():
+    """PLAN J5: the Terminals window lists ndmonlib's terminals, read only. Terminal 1 is the
+    console; a terminal window opened as SYSTEM shows its terminal in use by SYSTEM with type 103
+    (the window's type, run.h SX_WINDOW_TERMINAL_TYPE) and a background program."""
+    bad = []
+
+    def check(ok, what):
+        if not ok:
+            bad.append(what)
+
+    proc, sx = start(make_root(), "--user", "SYSTEM")
+    try:
+        sx.open_terminal()
+        sx.menu_open("Terminals")
+        check(wait_window(sx, "Terminals"), "no Terminals window")
+        got = wait_read(sx, "Terminals", "in use")
+        check(got is not None, "no terminal in use:\n" + sx.read_window("Terminals"))
+        if got is not None:
+            rows = got.split("\n")
+            check(any(re.search(r"\b1B .*console", r) for r in rows), "no console row:\n" + got)
+            check(any("SYSTEM" in r and " 103" in r and "in use" in r and "BAK" in r
+                      for r in rows), "no row for the window's terminal:\n" + got)
+            check(any("1400B" in r and "TAD" in r for r in rows), "no TAD row:\n" + got)
+        sx.quit()
+        check(ends(proc) == 0, f"exit code {proc.returncode}")
+    finally:
+        proc.kill()
+        proc.wait()
+    for what in bad:
+        print("terminals_window: " + what)
+    return len(bad)
+
+
+def onscreen_keyboard():
+    """PLAN O6: the on-screen keyboard clicked as a person does. The terminal's keyboard box in
+    its title bar (window_boxes) opens KEYBOARD TERM n; a click on the key that types 5 (its
+    place from window_read) puts 5 on the terminal's @ line."""
+    bad = []
+
+    def check(ok, what):
+        if not ok:
+            bad.append(what)
+
+    proc, sx = start(make_root(), "--user", "SYSTEM")
+    try:
+        number = sx.open_terminal()
+        title = f"TERM {number}"
+        check(wait_window(sx, title), "no terminal window:\n" + sx.call("windows"))
+        box = next((l for l in sx.call("window_boxes", window=title).split("\n")
+                    if l.startswith("keyboard ")), None)
+        check(box is not None, "no keyboard box")
+        if box is not None:
+            x, y, w, h = (int(v) for v in box.split(" ", 1)[1].split(","))
+            sx.call("window_drag", x=x + w // 2, y=y + h // 2, to_x=x + w // 2, to_y=y + h // 2)
+            kb = f"KEYBOARD TERM {number}"
+            check(wait_window(sx, kb), "the keyboard box opened no keyboard")
+            key = None
+            end = time.monotonic() + 10
+            while key is None and time.monotonic() < end:
+                key = element(sx.read_window(kb), "key", "5")
+                time.sleep(0.02)
+            check(key is not None, "no key 5:\n" + sx.read_window(kb))
+            before = sx.read_window(title)
+            if key is not None:
+                sx.click(kb, key[0] + key[2] // 2, key[1] + key[3] // 2)
+                end = time.monotonic() + 10
+                got = before
+                while time.monotonic() < end:
+                    got = sx.read_window(title)
+                    if got != before:
+                        break
+                    time.sleep(0.02)
+                rows = [r.rstrip() for r in got.split("\n")]
+                check(any(r.startswith("@") and r.endswith("5") for r in rows),
+                      "5 not on the @ line:\n" + got)
+        sx.quit()
+        check(ends(proc) == 0, f"exit code {proc.returncode}")
+    finally:
+        proc.kill()
+        proc.wait()
+    for what in bad:
+        print("onscreen_keyboard: " + what)
     return len(bad)
 
 
@@ -1725,6 +1813,8 @@ def ui_tests():
     failures += parts_in_task_list()
     failures += question_boxes()
     failures += control_panel()
+    failures += terminals_window()
+    failures += onscreen_keyboard()
     failures += drag_and_menu()
     failures += tool_menus()
     failures += task_manager()
@@ -1890,6 +1980,12 @@ if __name__ == "__main__":
     # "steps": only step_tools.
     if len(sys.argv) > 3 and sys.argv[3] == "steps":
         sys.exit(step_tools())
+    # "keyboard": only onscreen_keyboard.
+    if len(sys.argv) > 3 and sys.argv[3] == "keyboard":
+        sys.exit(onscreen_keyboard())
+    # "terminals": only terminals_window.
+    if len(sys.argv) > 3 and sys.argv[3] == "terminals":
+        sys.exit(terminals_window())
     # "panel": only control_panel.
     if len(sys.argv) > 3 and sys.argv[3] == "panel":
         sys.exit(control_panel())

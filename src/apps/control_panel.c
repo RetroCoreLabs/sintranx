@@ -22,7 +22,7 @@
  * start menu rows; the others have no window yet. */
 static const SxControlPanelArea AREAS[SX_CONTROL_PANEL_AREAS] = {
     {"Directories & images", NULL}, {"Network", NULL},  {"Users", "Users"},
-    {"Services", "Services"},       {"Terminals", NULL}, {"Printers", NULL},
+    {"Services", "Services"},       {"Terminals", "Terminals"}, {"Printers", NULL},
     {"Desktop", NULL},              {"Time & date", NULL}, {"Keyboard", "Keyboard keys"},
     {"Sound", NULL}};
 

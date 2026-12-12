@@ -578,3 +578,23 @@ length must be exactly width x height x 4 (BAD-SIZE, detail 28); another format 
 (detail 20). A pixel with A 0 is not drawn, so what lies below shows; any other A draws the colour
 whole, with no blending. The pixels are copied in; the program may change its memory afterwards.
 QUERY feature bit 10 says the call has pictures. window_read gives `picture x,y,w,h ""`.
+
+**The call description (pending).** NDInsight `Developer/MON/calls/175B_UserDef5.yaml` is to get
+these lines. They are written in that file but not committed yet, because the same file holds
+another piece of work that is not committed either. In `emulation.function_codes`, the line for
+code 200 and a new line after code 401:
+
+```yaml
+      - {code: 200, name: Create-Element, description: 'in 16 kind (1 label, 2 button, 3 container, 4 menu bar, 5 menu, 6 menu item, 7 text area, 8 text field, 9 list, 10 drawing area, 11 picture: no text, 1 to 256 pixels each way, its size fixed - width and height cannot be set later), 20 parent (32), 24 x, 26 y, 28 width, 30 height (0 = natural), 32 text address (32), 36 text length; out 40 handle; size 44', status: implemented}
+      - {code: 600, name: Set-Picture, description: 'in 16 picture element (32), 20 format (1 = 4 bytes a pixel R G B A, row by row from the top left), 22 zero, 24 pixels address (32), 28 length in bytes (32, exactly width * height * 4, else bad size with detail 28); a pixel with A 0 is not drawn, what is below shows; any other A draws its colour whole, no blending; size 32. Feature bit 10 (pictures). Clicks on a picture go to the button under it, if any', status: implemented}
+```
+
+At the end of `changes:`:
+
+```yaml
+  - date: '2026-12-11'
+    field: emulation.function_codes
+    old: element kinds 1 to 10; no function 600
+    new: element kind 11 (picture), function 600 Set-Picture (RGBA pixels), feature bit 10 (pictures)
+    why: built in sintranx for the Control Panel's icons (PLAN J1, window-call-design.md section 20)
+```

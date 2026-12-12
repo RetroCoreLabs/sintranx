@@ -33,6 +33,7 @@
 #include "initial_commands.h"
 #include "service_file.h"
 #include "services_tool.h"
+#include "terminals_tool.h"
 #include "users_tool.h"
 #include "vm_manager.h"
 #include "vm_tool.h"
@@ -3175,6 +3176,51 @@ static void grid_text(const char *grid, char *out, size_t n, size_t *at)
 }
 
 /* What a window shows, as text (window_read). */
+/* window_read of an on-screen keyboard: a line for each key, `key x,y,w,h "c"`, its place counted
+ * from the click tools' point (window_origin) as the keyboard is drawn now, and the character it
+ * types without SHIFT in the terminal's keyboard language (rt_vkeyboard_char; "" for a key whose
+ * label is a word). A key is listed only when a click at its middle reaches it, through the same
+ * sums keyboard_click makes, so a test that clicks there presses that key. */
+static void keyboard_read(const SxWindow *win, char *out, size_t n, size_t *at)
+{
+    const KeyboardWin *kw = win->content;
+    const SxRect rc = sx_wm_content_rect(win);
+    const SxRect o = window_origin(win);
+    if (kw->term == NULL || rc.w <= 0 || rc.h <= 0 || kw->pix_w <= 0 || kw->pix_h <= 0)
+    {
+        return;
+    }
+    const int count = rt_vkeyboard_count();
+    for (int i = 0; i < count; i++)
+    {
+        RtVKey k;
+        if (rt_vkeyboard_key(i, &k) != 1)
+        {
+            continue;
+        }
+        /* library units -> the drawing's pixels (rt_vk_render_at) -> the window's points */
+        const int x0 = rc.x + ((((k.x * kw->percent) / 100) * rc.w) / kw->pix_w);
+        const int y0 = rc.y + ((((k.y * kw->percent) / 100) * rc.h) / kw->pix_h);
+        const int x1 = rc.x + (((((k.x + k.width) * kw->percent) / 100) * rc.w) / kw->pix_w);
+        const int y1 = rc.y + (((((k.y + k.height) * kw->percent) / 100) * rc.h) / kw->pix_h);
+        const int mx = (x0 + x1) / 2;
+        const int my = (y0 + y1) / 2;
+        const int px = ((mx - rc.x) * kw->pix_w) / rc.w; /* keyboard_click's sums */
+        const int py = ((my - rc.y) * kw->pix_h) / rc.h;
+        if (rt_vk_render_at(kw->percent, px, py) != i)
+        {
+            continue;
+        }
+        const uint32_t ch = rt_vkeyboard_char(k.key, kw->term->keyboard.language, false, false);
+        char text[8] = "";
+        if (ch >= 0x20u && ch < 0x7fu && ch != '"')
+        {
+            text[0] = (char)ch;
+        }
+        act_put(out, n, at, "key %d,%d,%d,%d \"%s\"\n", x0 - o.x, y0 - o.y, x1 - x0, y1 - y0, text);
+    }
+}
+
 static int window_read(SxWm *wm, const UiRequest *r, const SxWindow *win)
 {
     size_t at = 0;
@@ -3219,6 +3265,9 @@ static int window_read(SxWm *wm, const UiRequest *r, const SxWindow *win)
             (void)snprintf(r->out, r->outn, "window_read: %s has nothing to read", win->title);
             return -1;
         }
+        break;
+    case SX_CONTENT_KEYBOARD:
+        keyboard_read(win, r->out, r->outn, &at);
         break;
     default:
         (void)snprintf(r->out, r->outn, "window_read: a %s window has no text",
@@ -3483,6 +3532,30 @@ static int window_act_from_mcp(SxWm *wm, int *next_number, const UiRequest *r)
     if (SDL_strcmp(act, "read") == 0)
     {
         return to_page ? page_read(wm, r) : window_read(wm, r, win);
+    }
+    if (SDL_strcmp(act, "boxes") == 0 && !to_page)
+    {
+        /* The title bar's boxes the window has, "name x,y,w,h" in desktop pixels, as drawn
+         * (sx_wm_box_rect): a press and release there (window_drag) is a click on it. */
+        static const struct
+        {
+            SxHitKind kind;
+            const char *name;
+        } BOXES[] = {{SX_HIT_CLOSE, "close"},       {SX_HIT_MAXIMIZE, "maximize"},
+                     {SX_HIT_MINIMIZE, "minimize"}, {SX_HIT_KEYBOARD, "keyboard"},
+                     {SX_HIT_WINDOW_MENU, "menu"}};
+        size_t at = 0;
+        r->out[0] = '\0';
+        for (size_t i = 0; i < sizeof BOXES / sizeof BOXES[0]; i++)
+        {
+            const SxRect b = sx_wm_box_rect(win, BOXES[i].kind);
+            if (b.w > 0)
+            {
+                act_put(r->out, r->outn, &at, "%s %d,%d,%d,%d\n", BOXES[i].name, b.x, b.y, b.w,
+                        b.h);
+            }
+        }
+        return 0;
     }
     if (SDL_strcmp(act, "raise") == 0)
     {
@@ -4485,6 +4558,7 @@ static bool subsystems_up(void)
            sx_native_add(s_subsystems, sx_service_question_program(), &s_svc_ask.answer) == 0 &&
            sx_native_add(s_subsystems, sx_services_tool_program(), &s_svc_host) == 0 &&
            sx_native_add(s_subsystems, sx_users_tool_program(), s_runner) == 0 &&
+           sx_native_add(s_subsystems, sx_terminals_tool_program(), s_runner) == 0 &&
            sx_native_add(s_subsystems, sx_help_tool_program(), NULL) == 0 &&
            sx_native_add(s_subsystems, sx_control_panel_program(), &s_panel_host) == 0 &&
            sx_native_add(s_subsystems, sx_vm_tool_program(), s_runner) == 0 &&
@@ -4576,6 +4650,14 @@ static void menu_users(SxWm *wm, int *next_number)
     (void)wm;
     (void)next_number;
     (void)start_native(sx_users_tool_program(), "");
+}
+
+/* Terminals, any user's read-only window on the terminals (terminals_tool.h, PLAN J5). */
+static void menu_terminals(SxWm *wm, int *next_number)
+{
+    (void)wm;
+    (void)next_number;
+    (void)start_native(sx_terminals_tool_program(), "");
 }
 
 /* Virtual machines, SYSTEM's VM manager (vm_tool.h); its menu row is SYSTEM's only. The VM
@@ -4677,6 +4759,7 @@ static const MenuEntry MENU[] = {
     {"Control Panel", menu_control_panel, false, false},
     {"Services", menu_services, false, true},
     {"Users", menu_users, false, true},
+    {"Terminals", menu_terminals, false, false},
     {"Virtual machines", menu_virtual_machines, false, true},
     {"Keyboard keys", menu_keyboard_keys, false, false},
     {"Key list", menu_key_list, false, false},
