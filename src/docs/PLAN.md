@@ -1397,6 +1397,8 @@ Needs: the phases named per todo.
   in 120B because that is where the loop spends its time. nd500x ends the compiler after the same 8
   warnings. Next: find where the two lanes part (a trap the compiler's handler gets on one lane and SINTRAN
   gets on the other is the first thing to check, as in P11 - GUESS, NOT VALIDATED).
+  2026-12-12 (measured, lane 2, nd100x 2b818dc with the THA fix): unchanged - the same 8 warnings, then the
+  listing without end (7,048,192 bytes taken off). So the THA reload of P11 is not the cause here.
   it needs, one per :DOM: no swapper, no microcode load, no CPU-attach hardware; only the user-visible
   commands and calls. Repo: ndmonlib, sintranx. Needs: H3. Lane: -. from: PLAN 2026-12-09 "The real ND-500
   monitor"; memory "ND-500 monitor LOW pri"; owner's list 2026-12-10.
@@ -1425,7 +1427,7 @@ Needs: the phases named per todo.
 
 ## Parallel lanes
 
-- [_] **P11** LED-NEW:DOM (the ND-500 screen editor) traps without end in sintranx and nd500x (44B at
+- [X] **P11** LED-NEW:DOM (the ND-500 screen editor) traps without end in sintranx and nd500x (44B at
   1 377143B, then 43B at 1 400404B) in a root with only LED-NEW:DOM and DDBTABLES-G06:VTM. Repo: nd500x,
   nd100x pin, sintranx pin. Needs: -. Lane: EMU. from: the sintranx desktop agent, 2026-12-12.
   Done 2026-12-12 (part): the cause is a missing file plus an nd500x CPU fault. With terminal type 6 LED opens
@@ -1442,6 +1444,15 @@ Needs: the phases named per todo.
   an empty slot 36, while LED set THA itself with `THA:=` before (nd500x trace); so on lane 2 LED's own
   THA is gone by the time of the trap. Open: which is right - is THA reloaded from the domain at a monitor
   call or swap on a real machine? Not validated; ask before changing either lane. sintranx pin not moved.
+  2026-12-12 (settled by the manual): ND-05.009.4 section 16.27: "Registers residing in the domain
+  information table are modified whenever they are changed. These registers are loaded from the domain
+  information table before execution is started." THA is one of them (Table 6, 266B). nd500x's THA:= wrote
+  only the live register, and nd100x mfbus_bridge.c reloads THA from DIT 266B on every activation, so lane 2
+  handed LED the header value back. Fixed in nd500x 443a20b (THA:= also writes DIT[CED] 266B; test tha_dit
+  failed first), nd100x pin 2b818dc, RetroCore ThaSet the same (test TestND500_ThaLoadGoesToTheDit).
+  Measured after: LED-CONV:DOM without the D/E tables, terminal type 6, on lane 2 and in nd500x --monitor
+  gives the same: PV at 1 15052B and at 1 277645B and stack underflow at 1 27B to LED's handler (lane 2 THA
+  0801D598H), then PV at 1 377143B, logical 0 14B, ends the program. With the tables LED reaches its screen.
 Each lane is a group of todos that can run at the same time as the other lanes, because it owns its own
 files. One agent per lane at a time.
 
@@ -2070,7 +2081,7 @@ flowchart TD
     tJ5 --> tQ5
     tM3 --> tQ6
     tM5 --> tQ7
-        tP11["[_] P11 LED-NEW traps without end in"]:::started
+        tP11["[X] P11 LED-NEW traps without end in"]:::done
     classDef started fill:#fff3cd,stroke:#b8860b,color:#5c4400
     classDef open fill:#f8f9fa,stroke:#6c757d,color:#212529
 ```
