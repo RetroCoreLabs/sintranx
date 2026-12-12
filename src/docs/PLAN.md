@@ -288,7 +288,9 @@ Needs: A1. Others build on it: D, E, H (device-0 reads), O (terminal emulation).
   Done (ndmonlib 4c67588): the logical-device database, one record per terminal with the type (CTTYP) and
   the 52B mode, start values from DEVICES.JSON in the SINTRAN root; a log-in clears only mode bit 4B (lane 2
   TML). Left (ndmonlib BUGS M125): sintranx to ship DEVICES.JSON with terminal_type 93; DFLAG, BRECH and the
-  other driver words into the record; carve 52B/306B; GTPB; CHANGE-DATA.
+  other driver words into the record; GTPB; CHANGE-DATA. Carved since (ndmonlib 63e52f7, NDInsight a1b5d14c):
+  52B MTERM and 306B GTMOD read from the bytes; 52B never writes mode bit 10B, gives A 2 for devices
+  100B-177B and A 201B for a mode outside 0-17B (ND-100 form built; the ND-500 form still writes 10B).
 
 ## Phase D - Sessions per terminal, batch and ESCAPE
 
@@ -1149,9 +1151,10 @@ Needs: O1 (form controls), I1 (directories).
   and the Control Panel's Keyboard button; any user picks the layout (national variant) of the own
   terminal windows, or the system's; saved as LANGUAGE= in the user's KEYBOARD:SXCF and taken by the
   open windows at once; tests unit keystool language_rows and ui_app keyboard_window (failed on the old
-  binary: no row "Keyboard"). Left: setting the clock from Time & date - ndmonlib's 111B SetClock is not
-  built and mon_clock.h has no call to set the time (the coordinator passed it to the monitor-call
-  agent, 2026-12-12); the SINTRAN-or-PC key setting in the Keyboard window; the Desktop window (sintranx
+  binary: no row "Keyboard"). Left: setting the clock from Time & date - ndmonlib 63e52f7 has the call:
+  mon_clock_set(minute, hour, day, month, year) in mon_clock.h, SINTRAN values (year 1982-2000), 0 done,
+  -1 outside UPDAT's limits, -2 a day above 28 or hour 24 (not carved, BUGS M126); 111B SetClock (ND-500)
+  uses it; the SINTRAN-or-PC key setting in the Keyboard window; the Desktop window (sintranx
   keeps no desktop settings yet: backdrop, theme and fonts are fixed in main.c); Sound waits on Q5.
 - [_] **J6** Question boxes: the lock and password change on the log-in page have no title band; programs have
   no icons of their own. Repo: sintranx. Needs: -. Lane: SX. from: PLAN 2026-12-09 "Question boxes".
@@ -1609,7 +1612,7 @@ Needs changes.
 flowchart TD
     phA["[_] A - CI green and shared rules: 1 done, 0 started, 5 open"]:::started
     phB["[_] B - A test sintranx for the owner: 3 done, 2 started, 2 open"]:::started
-    phC["[_] C - Terminal input and the line editor, shared in ndmonlib: 3 done, 2 started, 4 open"]:::started
+    phC["[_] C - Terminal input and the line editor, shared in ndmonlib: 4 done, 4 started, 1 open"]:::started
     phD["[_] D - Sessions per terminal, batch and ESCAPE: 3 done, 3 started, 9 open"]:::started
     phE["[_] E - Command parsing at 100 and every SINTRAN command: 0 done, 7 started, 7 open"]:::started
     phF["[_] F - XMSG kernel pieces: 1 done, 0 started, 10 open"]:::started
