@@ -890,6 +890,48 @@ def keys_tools():
     return bad
 
 
+def keyboard_window():
+    """PLAN J5: the start menu row Keyboard, for any user (GUEST here): the layouts listed; a
+    click on "de German" and Set layout saves LANGUAGE= in the user's KEYBOARD:SXCF; Close."""
+    bad = []
+
+    def check(ok, what):
+        if not ok:
+            bad.append(what)
+
+    root = make_root()
+    proc, sx = start(root, "--user", "GUEST")
+    try:
+        sx.menu_open("Keyboard")
+        check(wait_window(sx, "Keyboard"), "no Keyboard window")
+        text = wait_read(sx, "Keyboard", "German") or ""
+        lines = text.split("\n")
+        lst = element(text, "list", "")
+        at = next((i for i, l in enumerate(lines) if l.startswith("list ")), None)
+        row = next((i for i, l in enumerate(lines[at + 1:] if at is not None else [])
+                    if l.lstrip(" >").startswith("de ")), None)
+        check(row is not None and lst is not None and "The system's layout" in text,
+              "Keyboard: no layout rows:\n" + text)
+        if row is not None and lst is not None:
+            sx.click("Keyboard", lst[0] + 20, lst[1] + row * 22 + 11)
+            check(click_element(sx, "Keyboard", "button", "Set layout"), "no Set layout button")
+            check(wait_read(sx, "Keyboard", "Saved.") is not None,
+                  "Keyboard: not saved:\n" + sx.read_window("Keyboard"))
+            path = os.path.join(root, "GUEST", "KEYBOARD.SXCF")
+            saved = open(path, "rb").read() if os.path.exists(path) else b""
+            check(b"LANGUAGE=DE" in saved.upper(), f"KEYBOARD.SXCF: {saved!r}")
+        sx.close_window("Keyboard")
+        check(wait_window(sx, "Keyboard", there=False), "Keyboard not closed")
+        sx.quit()
+        check(ends(proc) == 0, f"exit code {proc.returncode}")
+    finally:
+        proc.kill()
+        proc.wait()
+    for what in bad:
+        print("keyboard_window: " + what)
+    return len(bad)
+
+
 def admin_rows_refused():
     """--open Users and --open Services are SYSTEM's rows only: for GUEST they are refused with a
     box and a log line naming the row, and the tool does not start."""
@@ -1422,7 +1464,7 @@ def drag_and_menu():
 
 CONTROL_PANEL_AREAS = (("Directories & images", None), ("Network", "Network"), ("Users", "Users"),
                        ("Services", "Services"), ("Terminals", "Terminals"), ("Printers", None),
-                       ("Desktop", None), ("Time & date", "Time & date"), ("Keyboard", "Keyboard keys"),
+                       ("Desktop", None), ("Time & date", "Time & date"), ("Keyboard", "Keyboard"),
                        ("Sound", None))
 
 
@@ -1551,6 +1593,20 @@ def inspector_window():
         text = sx.call("inspect", group="sessions")
         check(text.startswith("Sessions\nTerminal") and re.search(r"\b44B +SYSTEM", text),
               "inspect sessions:\n" + text)
+        # PLAN O10: sintranx's own records - the task list and the kernel thread
+        why = refused(lambda: sx.call("inspect", group="Tasks"))
+        text = sx.call("inspect", group="Tasks") if why is None else ""
+        check(re.search(r"\bsystem +Kernel +MON call queue", text) is not None
+              and re.search(r"\bsystem +MCP server\b", text) is not None,
+              "inspect Tasks: no Kernel or MCP server row:\n" + str(why or text))
+        why = refused(lambda: sx.call("inspect", group="Kernel"))
+        text = sx.call("inspect", group="Kernel") if why is None else ""
+        check(re.search(r"^Kernel\nCalls run +News\n\d+ +\d+", text) is not None,
+              "inspect Kernel: no counters row:\n" + str(why or text))
+        check(click_element(sx, "Inspector", "button", "Tasks"), "no button Tasks")
+        got = wait_read(sx, "Inspector", "Tasks:")
+        check(got is not None and "MON call queue" in got,
+              "Tasks: not shown in the window:\n" + str(got))
         why = refused(lambda: sx.call("inspect", group="Nothing"))
         check(why is not None and "no group is called Nothing" in why,
               "inspect Nothing not refused: " + str(why))
@@ -1945,6 +2001,7 @@ def ui_tests():
     failures += control_panel()
     failures += terminals_window()
     failures += inspector_window()
+    failures += keyboard_window()
     failures += network_window()
     failures += tools_refresh()
     failures += onscreen_keyboard()
@@ -2120,6 +2177,8 @@ if __name__ == "__main__":
     if len(sys.argv) > 3 and sys.argv[3] == "terminals":
         sys.exit(terminals_window())
     # "inspector": only inspector_window; "network": only network_window.
+    if len(sys.argv) > 3 and sys.argv[3] == "keyboard_window":
+        sys.exit(keyboard_window())
     if len(sys.argv) > 3 and sys.argv[3] == "inspector":
         sys.exit(inspector_window())
     if len(sys.argv) > 3 and sys.argv[3] == "network":

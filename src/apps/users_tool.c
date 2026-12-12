@@ -244,6 +244,24 @@ int sx_users_act(SxUsersDoor *d, SxUsersAction a, const char *name, const char *
         }
         (void)snprintf(why, whyn, "%s pages were taken from user %s.", pages, upper);
         return 0;
+    case SX_USERS_CLEAR:
+        if (!asked)
+        {
+            /* What happens, as measured on lane 2: the session of a user logged in goes on. */
+            (void)snprintf(why, whyn,
+                           "Clear the password of %s? %s then logs in with the name alone and "
+                           "sets a new one with CHANGE-PASSWORD. A session already logged in goes "
+                           "on.",
+                           upper, upper);
+            return SX_USERS_ASK;
+        }
+        (void)snprintf(line, sizeof line, "CLEAR-PASSWORD %s", name);
+        if (run_line(d, line, why, whyn) != 0)
+        {
+            return -1;
+        }
+        (void)snprintf(why, whyn, "The password of %s is cleared.", upper);
+        return 0;
     default:
         (void)snprintf(why, whyn, "an unknown action");
         return -1;
@@ -392,7 +410,7 @@ static const struct
     SxUsersAction action;
 } BUTTONS[] = {
     {"Create", SX_USERS_CREATE}, {"Delete", SX_USERS_DELETE}, {"Give space", SX_USERS_GIVE},
-    {"Take space", SX_USERS_TAKE}};
+    {"Take space", SX_USERS_TAKE}, {"Clear password", SX_USERS_CLEAR}};
 #define BUTTON_COUNT (sizeof BUTTONS / sizeof BUTTONS[0])
 
 typedef struct
@@ -462,14 +480,19 @@ static void act(Tool *t, SxUsersAction a)
     int rc = sx_users_act(t->door, a, name, pages, false, why, sizeof why);
     if (rc == SX_USERS_ASK)
     {
-        static const char *const ASK[3] = {"Delete", "Cancel", NULL};
-        if (sx_dlg_ask(&t->c, "Delete a user", why, ASK) == 0)
+        const bool clear = a == SX_USERS_CLEAR;
+        static const char *const ASK_DELETE[3] = {"Delete", "Cancel", NULL};
+        static const char *const ASK_CLEAR[3] = {"Clear", "Cancel", NULL};
+        if (sx_dlg_ask(&t->c, clear ? "Clear a password" : "Delete a user", why,
+                       clear ? ASK_CLEAR : ASK_DELETE) == 0)
         {
             (void)sx_users_act(t->door, a, name, pages, true, why, sizeof why);
         }
         else
         {
-            (void)snprintf(why, sizeof why, "User %s: not deleted.", name);
+            (void)snprintf(why, sizeof why, clear ? "User %s: password not cleared."
+                                                  : "User %s: not deleted.",
+                           name);
         }
     }
     /* The list first, then the note: the note's change says the action is done, so whoever

@@ -1060,7 +1060,7 @@ Needs: O1 (form controls), I1 (directories).
   remote systems and routes; tests unit inspect network, ui_app network_window and control_panel (failed
   on the old binary: no start menu row Network). Left: changing the settings in the window; Ethernet;
   the COSMOS file server on/off (today in the Services window); remote log-in.
-- [ ] **J3** Users window: create/delete, password, page quota per directory; password reset by SYSTEM (asks
+- [_] **J3** Users window: create/delete, password, page quota per directory; password reset by SYSTEM (asks
   first; through ndmonlib; if ndmonlib has no reset command, measure SINTRAN's way on lane 2 first);
   TAKE-USER-SPACE in the window; S69 (the Pages field ignored by Create: owner's choice). Repo: sintranx,
   ndmonlib. Needs: J1. Lane: SX. from: PLAN 2026-12-09 phase 4 and "Users"; BUGS S69.
@@ -1069,6 +1069,11 @@ Needs: O1 (form controls), I1 (directories).
   mon_config_get_unreserved_pages); test unit usertool actions. Left: password reset by SYSTEM -
   ndmonlib has the store call (mon_password_clear) but no SINTRAN command for it, and SINTRAN's own way
   is not measured on lane 2 yet; S69.
+  Done (round 7): password reset by SYSTEM, SINTRAN's way as measured on lane 2 (nd-lang
+  docs/measurements/clear-password-lane2-2026-12-12.md: SYSTEM can only clear a password; the user logs
+  in with none and sets one with CHANGE-PASSWORD; a session logged in goes on): button and menu item
+  "Clear password" asks first, then runs CLEAR-PASSWORD name through ndmonlib; test unit usertool actions
+  and not_system (failed first: no such action). Left: S69.
 - [ ] **J4** Services window: every service on/off, start at boot, settings, built-in or the real ND program;
   records of other programs (`PROGRAM=(SYSTEM)X:PROG`) after V3 of plan-rt-services.md. Repo: sintranx.
   Needs: J1. Lane: SX. from: PLAN 2026-12-09 phase 4 and "Services".
@@ -1096,6 +1101,14 @@ Needs: O1 (form controls), I1 (directories).
   clock, time since the start, from ndmonlib's clock on the kernel thread; tests unit inspect time and
   ui_app control_panel. Left: setting the clock or zone from the window (not built); the Desktop and
   Keyboard windows, not built (the Control Panel's Keyboard opens Keyboard keys); Sound waits on Q5.
+  Done (round 7): the Keyboard window (`src/apps/keys_tool.c` sx_keyboard_tool_program): start menu row
+  and the Control Panel's Keyboard button; any user picks the layout (national variant) of the own
+  terminal windows, or the system's; saved as LANGUAGE= in the user's KEYBOARD:SXCF and taken by the
+  open windows at once; tests unit keystool language_rows and ui_app keyboard_window (failed on the old
+  binary: no row "Keyboard"). Left: setting the clock from Time & date - ndmonlib's 111B SetClock is not
+  built and mon_clock.h has no call to set the time (the coordinator passed it to the monitor-call
+  agent, 2026-12-12); the SINTRAN-or-PC key setting in the Keyboard window; the Desktop window (sintranx
+  keeps no desktop settings yet: backdrop, theme and fonts are fixed in main.c); Sound waits on Q5.
 - [_] **J6** Question boxes: the lock and password change on the log-in page have no title band; programs have
   no icons of their own. Repo: sintranx. Needs: -. Lane: SX. from: PLAN 2026-12-09 "Question boxes".
   Done: the log-in, lock, password and shutdown pages (src/login/page.c) wear the system question box's
@@ -1257,8 +1270,14 @@ Needs: A1.
   click on the key 5 at its place (window_read of a keyboard window now lists `key x,y,w,h "c"`) puts 5
   on the @ line (failed on the old binary: no window_boxes). Left: the VT100 window's keyboard
   (RetroTermWeb).
-- [ ] **O7** S15: LED prints its screen control as text (the console does not carry out cursor and erase
+- [X] **O7** S15: LED prints its screen control as text (the console does not carry out cursor and erase
   sequences); settled by the terminal emulation. Repo: sintranx. Needs: -. Lane: SX. from: BUGS S15.
+  Done 2026-12-12: rechecked in a root holding LED-NEW:DOM and DDBTABLES-E:VTM (nd500x 56ef113 through
+  nd100x fa20d13): LED-NEW:DOM in a terminal window draws its screen - row 0 "LED:", row 1 the date, row 2
+  "Main" in inverse, a line drawing at the right of row 0 - and no control sequence shows as text. The
+  window's TDV 2200 emulation (RetroTermWeb) carries it out; no sintranx change was needed. Test
+  `led_app` (tests/test_led_app.py, NOT RUN without SX_LED_DOM and SX_ND_SYSTEM); it passes on the
+  binary before this round too, as the fix came earlier. Not compared with LED's screen on lane 2.
 - [ ] **O8** NOTIS-BG graphics test when RetroTermWeb supports TDV 2200 Tektronix graphics (the TD720 board):
   the library test against the xterm byte streams, the install, the run, the comparison with the D102
   captures, an MCP test (notis-bg-graphics-test.md); light pen through mouse clicks in that design.
@@ -1278,6 +1297,13 @@ Needs: A1.
   the kernel thread; tests unit inspect groups, rows, text and ui_app inspector_window (failed on the
   old binary: no start menu row Inspector). Left: drawn as boxes and arrays (a list today); sintranx's
   own records (the task list, terminal windows).
+  Done (round 7): sintranx's own records as two more groups: Tasks (every entry of the task list, which
+  holds the terminal windows, services and system parts: id, group, log-in, name, owner, what; tasks.h
+  sx_tasks_copy) and Kernel (the kernel thread's calls run and news given); the group buttons wrap to a
+  second line; tests unit inspect own_records and ui_app inspector_window (failed on the old binary: no
+  group Tasks or Kernel). Left: drawn as boxes and arrays (still a list); the window manager's own
+  window records (they belong to the UI thread, not readable on the kernel thread); how many calls wait
+  in the kernel's queue (kernel.h gives no such count; src/kernel is the core lane's).
 - [X] **O11** The Services and Users tools' question boxes and windows are not clicked or drawn in a test.
   Repo: sintranx. Needs: O2. Lane: SX. from: PLAN 2026-12-09 "Services", "Users".
   Done: sintranx 4dffd09, test ui_app question_boxes: Users - Delete GUEST asks, Cancel keeps GUEST,
@@ -2013,7 +2039,7 @@ flowchart TD
         tO4["[X] O4 Task manager each new part adds itself"]:::done
         tO5["[ ] O5 The overview pictures missing window"]:::open
         tO6["[_] O6 The on-screen keyboard window has no"]:::started
-        tO7["[ ] O7 S15 LED prints its screen control as"]:::open
+        tO7["[X] O7 S15 LED prints its screen control as"]:::done
         tO8["[ ] O8 NOTIS-BG graphics test when"]:::open
         tO9["[ ] O9 TDV 1200 in the console windows"]:::open
         tO10["[_] O10 Inspector a read-only start-menu tool"]:::started

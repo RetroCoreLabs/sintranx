@@ -131,4 +131,32 @@ int sx_tasks_format(SxTasks *t, uint32_t login, const char *user, char *out, siz
 int sx_tasks_format_ids(SxTasks *t, uint32_t login, const char *user, char *out, int *ids,
                         size_t rows, size_t cols);
 
+/** @brief One entry of the list as sx_tasks_copy gives it. */
+typedef struct
+{
+    int id;
+    SxTaskGroup group;
+    uint32_t login; /* the log-in session of a user program, 0 for the other groups */
+    char name[SX_TASK_NAME_MAX + 1];
+    char owner[SX_TASK_OWNER_MAX + 1];
+    char what[SX_TASK_WHAT_MAX + 1];
+} SxTaskInfo;
+
+/**
+ * @brief Copy the entries out, in the order added, every group and every session (the
+ *        Inspector, PLAN O10, shows them as records).
+ * @param t   The list.
+ * @param out Gets the entries.
+ * @param max Room in out.
+ * @return How many were copied (at most max); 0 for a bad argument.
+ */
+size_t sx_tasks_copy(SxTasks *t, SxTaskInfo *out, size_t max);
+
+/**
+ * @brief A group's title as the task manager prints it ("User programs", ...).
+ * @param group The group.
+ * @return The title; "" for a group out of range.
+ */
+const char *sx_tasks_group_title(SxTaskGroup group);
+
 #endif

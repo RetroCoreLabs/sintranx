@@ -189,7 +189,48 @@ size_t sx_keys_help_rows(const RtKeymap *map, RtLanguage language, char rows[][S
     return n;
 }
 
-/* ---- what the two windows share ---- */
+/* The layouts' names, in RtLanguage's order (rt_keys.h: RT_LANG_NORWEGIAN ... RT_LANG_ICELANDIC).
+ * SDS and FAO are named by their codes only: rt_keys.h does not say more. */
+static const char *const LANGUAGE_NAME[RT_LANG_COUNT] = {
+    "Norwegian", "Danish", "Swedish", "German", "US ASCII", "French",
+    "SDS",       "FAO",    "English", "Swiss",  "Finnish",  "Icelandic"};
+
+size_t sx_keys_language_rows(RtLanguage system_language, char rows[][SX_KEYS_ROW_MAX], size_t max)
+{
+    if (rows == NULL || max == 0u)
+    {
+        return 0;
+    }
+    const char *code = rt_keys_language_code(system_language);
+    (void)snprintf(rows[0], SX_KEYS_ROW_MAX, "The system's layout (%s)",
+                   (code != NULL) ? code : "?");
+    size_t n = 1;
+    for (int l = 0; l < (int)RT_LANG_COUNT && n < max; l++)
+    {
+        code = rt_keys_language_code((RtLanguage)l);
+        (void)snprintf(rows[n++], SX_KEYS_ROW_MAX, "%-4s %s", (code != NULL) ? code : "?",
+                       LANGUAGE_NAME[l]);
+    }
+    return n;
+}
+
+int sx_keys_language_choose(SxKeyboardUser *u, size_t row)
+{
+    if (u == NULL || row > (size_t)RT_LANG_COUNT)
+    {
+        return -1;
+    }
+    if (row == SX_KEYS_LANGUAGE_SYSTEM)
+    {
+        u->has_language = false; /* no LANGUAGE= line: (SYSTEM)KEYBOARD:SXCF's layout counts */
+        return 0;
+    }
+    u->language = (RtLanguage)(row - 1u);
+    u->has_language = true;
+    return 0;
+}
+
+/* ---- what the windows share ---- */
 
 typedef struct
 {
@@ -405,7 +446,10 @@ static void save(Tool *t, const SxKeyboardUser *in)
         return;
     }
     t->keys = next;
-    show_slots(t);
+    if (t->slots != 0) /* the Keyboard window has no slot list */
+    {
+        show_slots(t);
+    }
     sx_calls_set_text(&t->c, t->note, "Saved. Terminal windows use it at once.");
     if (t->host->changed != NULL)
     {
@@ -557,6 +601,110 @@ const SxNativeProgram *sx_keys_tool_program(void)
                                         .system = false, /* the user's own file only */
                                         .create = tool_create,
                                         .run = keys_run,
+                                        .destroy = tool_destroy};
+    return &ROW;
+}
+
+/* ---- Keyboard: the layout (PLAN J5) ---- */
+
+// clang-format off
+enum
+{
+    LANGUAGE_ROWS = 13 /* rows the layout list shows: all of them */
+};
+// clang-format on
+
+/* "Set layout", or a double press on a row: the chosen row into the user's file. */
+static void act_language(Tool *t)
+{
+    const uint32_t row = sx_calls_get(&t->c, t->list, SX_WIN_PROP_VALUE);
+    SxKeyboardUser next = t->keys;
+    if (row == SX_WIN_NO_ROW || sx_keys_language_choose(&next, row) != 0)
+    {
+        sx_calls_set_text(&t->c, t->note, "Choose a layout in the list first.");
+        return;
+    }
+    save(t, &next);
+}
+
+static void keyboard_run(void *program, SxProgram *p)
+{
+    Tool *t = program;
+    char why[512];
+    tool_begin(t, p, "Keyboard");
+    read_keys(t, why, sizeof why);
+    const RtLanguage system =
+        (t->host->system_language != NULL) ? *t->host->system_language : SX_KEYBOARD_DEFAULT;
+    const size_t n = sx_keys_language_rows(system, s_rows, 512);
+    const int m = SX_CALLS_MARGIN;
+    const int gap = SX_CALLS_GAP;
+    const int rh = sx_calls_row_h();
+    static const char HEADING[] = "Keyboard layout of your terminal windows:";
+    const int list_w = sx_calls_list_w(SDL_max(longest(s_rows, n), sizeof HEADING - 1));
+    const int list_h = (LANGUAGE_ROWS * rh) + 2;
+    const int top = rh + m; /* below the menu bar (make_menus) */
+    const int list_y = top + rh;
+    const int button_y = list_y + list_h + gap + 4;
+    const int note_y = button_y + SX_CALLS_LINE + 4;
+    const int win_w = list_w + (2 * m);
+    t->window = sx_calls_open(&t->c, win_w, note_y + (NOTE_ROWS * rh) + m, SX_WIN_FLAG_MINIMISE,
+                              "Keyboard");
+    if (t->window == 0 || !make_menus(t, false))
+    {
+        return;
+    }
+    const uint32_t head = sx_calls_create(&t->c, SX_WIN_LABEL, t->window, (SxRect){m, top, 0, 0},
+                                          HEADING);
+    t->list = sx_calls_create(&t->c, SX_WIN_LIST, t->window, (SxRect){m, list_y, list_w, list_h},
+                              "");
+    t->button[0] = sx_calls_create(&t->c, SX_WIN_BUTTON, t->window, (SxRect){m, button_y, 0, 0},
+                                   "Set layout");
+    t->note = sx_calls_create(&t->c, SX_WIN_LABEL, t->window,
+                              (SxRect){m, note_y, win_w - (2 * m), NOTE_ROWS * rh},
+                              (why[0] != '\0') ? why
+                                               : "Choose a layout, then Set layout. Kept in your "
+                                                 "KEYBOARD:SXCF.");
+    if (head == 0 || t->list == 0 || t->button[0] == 0 || t->note == 0)
+    {
+        return;
+    }
+    for (size_t i = 0; i < n; i++)
+    {
+        sx_calls_add_row(&t->c, t->list, s_rows[i]);
+    }
+    (void)sx_calls_set(&t->c, t->list, SX_WIN_PROP_VALUE,
+                       t->keys.has_language ? (uint32_t)t->keys.language + 1u
+                                            : (uint32_t)SX_KEYS_LANGUAGE_SYSTEM);
+    SxCallsEvent ev;
+    while (sx_calls_wait(&t->c, &ev)) /* false: the program is being stopped */
+    {
+        if (ev.window != t->window)
+        {
+            continue;
+        }
+        if (ev.kind == SX_WIN_EV_CLOSE ||
+            (ev.kind == SX_WIN_EV_CLICK && ev.element == t->close_item))
+        {
+            break;
+        }
+        if ((ev.kind == SX_WIN_EV_ROW && ev.element == t->list) ||
+            (ev.kind == SX_WIN_EV_CLICK && ev.element == t->button[0]))
+        {
+            act_language(t);
+        }
+    }
+    sx_calls_close(&t->c, t->window);
+}
+
+const SxNativeProgram *sx_keyboard_tool_program(void)
+{
+    static const SxNativeProgram ROW = {.name = "Keyboard",
+                                        .what = "native program, MON 175B",
+                                        .memory_size = SX_CALLS_MEMORY,
+                                        .most = 1,
+                                        .system = false, /* the user's own file only */
+                                        .create = tool_create,
+                                        .run = keyboard_run,
                                         .destroy = tool_destroy};
     return &ROW;
 }

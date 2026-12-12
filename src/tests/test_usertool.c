@@ -47,7 +47,8 @@ static void world_up(World *w)
         (void)fputs("{\"ndfs.directory_pages_unreserved\":500,\"users\":["
                     "{\"name\":\"SYSTEM\",\"directory_index\":0,\"user_index\":0,"
                     "\"ndfs.pages_reserved\":100,\"ndfs.pages_used\":3},"
-                    "{\"name\":\"GUEST\",\"directory_index\":0,\"user_index\":9}]}\n",
+                    "{\"name\":\"GUEST\",\"directory_index\":0,\"user_index\":9,"
+                    "\"ndfs.password\":4660}]}\n",
                     f);
         CHECK(fclose(f) == 0);
     }
@@ -199,6 +200,19 @@ static void test_actions(void)
     CHECK(sx_users_act(d, SX_USERS_DELETE, "NOSUCHU", "", true, why, sizeof why) == -1);
     CHECK(strstr(why, "NO SUCH USER") != NULL);
 
+    /* CLEAR-PASSWORD (PLAN J3): asked first, naming the user; then GUEST's password word goes
+     * (world_up gave it 4660). An unknown name: ndmonlib's text, as lane 2 printed it. */
+    CHECK(sx_users_act(d, SX_USERS_CLEAR, "GUEST", "", false, why, sizeof why) == SX_USERS_ASK);
+    CHECK(strstr(why, "GUEST") != NULL && strstr(why, "CHANGE-PASSWORD") != NULL);
+    users_file(&w, text, sizeof text);
+    CHECK(strstr(text, "4660") != NULL);
+    CHECK(sx_users_act(d, SX_USERS_CLEAR, "GUEST", "", true, why, sizeof why) == 0);
+    CHECK(strstr(why, "password of GUEST is cleared") != NULL);
+    users_file(&w, text, sizeof text);
+    CHECK(strstr(text, "4660") == NULL && strstr(text, "\"GUEST\"") != NULL);
+    CHECK(sx_users_act(d, SX_USERS_CLEAR, "NOSUCHU", "", true, why, sizeof why) == -1);
+    CHECK(strstr(why, "NO SUCH USER NAME IN MAIN DIRECTORY") != NULL);
+
     /* What the field holds is checked before a command line is made of it. */
     CHECK(sx_users_act(d, SX_USERS_CREATE, "", "", false, why, sizeof why) == -1);
     CHECK(why[0] != '\0');
@@ -221,6 +235,8 @@ static void test_not_system(void)
     CHECK(strstr(why, "NOT AUTHORIZED") != NULL);
     CHECK(sx_users_act(d, SX_USERS_DELETE, "SYSTEM", "", true, why, sizeof why) == -1);
     CHECK(strstr(why, "NOT AUTHORIZED") != NULL);
+    CHECK(sx_users_act(d, SX_USERS_CLEAR, "SYSTEM", "", true, why, sizeof why) == -1);
+    CHECK(strstr(why, "YOU ARE NOT AUTHORIZED TO DO THIS") != NULL); /* lane 2, the same text */
     sx_users_door_close(d);
     world_down(&w);
 }

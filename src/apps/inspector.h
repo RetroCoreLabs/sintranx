@@ -23,6 +23,9 @@
  *  - Open files: each session's file table (MonSession.open_files; file number = slot + 100B,
  *    mon_file_table.h FILE_NUMBER_MIN);
  *  - Reservations: the reserved devices (MonSystem.reservations, by device number);
+ *  - Tasks (sintranx's own): every entry of the task list (system/tasks.h sx_tasks_copy) - id,
+ *    group, log-in session, name, owner, what;
+ *  - Kernel (sintranx's own): the kernel thread's counters (kernel.h): calls run, news given;
  *  - XMSG ports: the open ports of the XMSG kernel (mon_xmsg_port_owner) and the XROUT names
  *    each holds (mon_xmsg_xrout_names).
  * Every record is copied out on the kernel thread (kernel.h sx_kernel_call), which owns them.
@@ -36,6 +39,15 @@
 
 #include "native_programs.h"
 #include "run.h"
+#include "tasks.h"
+
+/**
+ * @brief Give the Inspector sintranx's task list (system/tasks.h), shown as the group "Tasks".
+ *        Call once at start-up, before the tool or the MCP tool `inspect` runs; NULL: the group
+ *        is empty.
+ * @param tasks The list; must outlive every read.
+ */
+void sx_inspect_set_tasks(SxTasks *tasks);
 
 #define SX_INSPECT_ROW_MAX 128 /* one row of a group */
 

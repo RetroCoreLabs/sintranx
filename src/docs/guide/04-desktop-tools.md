@@ -27,7 +27,7 @@ does. The list grows and shrinks with the window; the menu bar keeps its size.
 One window with a button for each area of the system, its name above an icon: Directories &
 images, Network, Users, Services, Terminals, Printers, Desktop, Time & date, Keyboard, Sound.
 A click on the icon is a click on its button. Users, Services, Terminals, Network, Time & date
-and Keyboard open the tools of those names (Keyboard opens Keyboard keys). Users and Services are
+and Keyboard open the tools of those names. Users and Services are
 for SYSTEM only: for another user the line at the bottom of the window says the area is refused
 and who may open it. The other areas have no window yet, and the line says so, for example
 "Printers: not built yet."
@@ -97,6 +97,10 @@ two seconds:
 - **Reservations**: each reserved device - who holds its input and its output.
 - **XMSG ports**: each open port - its owner, whether an ND-500 program opened it, the names it
   holds.
+- **Tasks**: sintranx's own task list - each terminal window, service and system part, with its
+  group, log-in, name, owner and what it does (the same entries as the task manager).
+- **Kernel**: the thread that runs every monitor call - how many calls it has run, and how many
+  times it has told the windows that something changed.
 
 The same rows come from the MCP tool `inspect` (`group` names one kind; without it, all of them).
 The menu bar: File, Close closes the window.
@@ -169,6 +173,14 @@ from the manual's, and where they differ the manual and the measurements win. A 
 help file has (START, STOP, ...) is marked `file` and is not shown as a SINTRAN III command.
 Scripts and agents get the same help over MCP: `help_search` and `help_show`
 ([Scripting](06-scripting.md)).
+
+## Keyboard
+
+Start menu **Keyboard**, or the Keyboard button in the Control Panel. Any user picks the keyboard
+layout (the national variant: Norwegian, Danish, Swedish, German, US ASCII and the others) of his
+own terminal windows, or the system's layout. Choose a row and press **Set layout** (or press the
+row twice): it is kept as `LANGUAGE=` in your file `(USER)KEYBOARD:SXCF`, and the terminal windows
+you have open use it at once.
 
 ## Keyboard keys and key list
 

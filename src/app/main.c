@@ -4611,6 +4611,7 @@ static bool subsystems_up(void)
            sx_native_add(s_subsystems, sx_help_tool_program(), NULL) == 0 &&
            sx_native_add(s_subsystems, sx_control_panel_program(), &s_panel_host) == 0 &&
            sx_native_add(s_subsystems, sx_vm_tool_program(), s_runner) == 0 &&
+           sx_native_add(s_subsystems, sx_keyboard_tool_program(), &s_keys_host) == 0 &&
            sx_native_add(s_subsystems, sx_keys_tool_program(), &s_keys_host) == 0 &&
            sx_native_add(s_subsystems, sx_key_list_program(), &s_keys_host) == 0;
 }
@@ -4743,6 +4744,14 @@ static void menu_virtual_machines(SxWm *wm, int *next_number)
     (void)start_native(sx_vm_tool_program(), "");
 }
 
+/* Keyboard, any user's window for the own keyboard layout (keys_tool.h, PLAN J5). */
+static void menu_keyboard(SxWm *wm, int *next_number)
+{
+    (void)wm;
+    (void)next_number;
+    (void)start_native(sx_keyboard_tool_program(), "");
+}
+
 /* Keyboard keys, any user's window for the own ALT keys (keys_tool.h). */
 static void menu_keyboard_keys(SxWm *wm, int *next_number)
 {
@@ -4838,6 +4847,7 @@ static const MenuEntry MENU[] = {
     {"Time & date", menu_time_date, false, false},
     {"Inspector", menu_inspector, false, true},
     {"Virtual machines", menu_virtual_machines, false, true},
+    {"Keyboard", menu_keyboard, false, false},
     {"Keyboard keys", menu_keyboard_keys, false, false},
     {"Key list", menu_key_list, false, false},
     {"SINTRAN help", menu_sintran_help, false, false},
@@ -5666,6 +5676,7 @@ int main(int argc, char *argv[])
     s_reaper = sx_reaper_create();
     s_logins = sx_logins_create();
     s_tasks = sx_tasks_create(s_logins);
+    sx_inspect_set_tasks(s_tasks); /* the Inspector group Tasks (PLAN O10) */
     s_procs = sx_procs_create(s_win, s_tasks, s_logins); /* NULL when either is */
     if (s_procs == NULL)
     {
@@ -6097,6 +6108,7 @@ int main(int argc, char *argv[])
     sx_kernel_stop(kernel);
     (void)sx_tasks_remove(s_tasks, kernel_task);
     (void)sx_tasks_remove(s_tasks, ui_task);
+    sx_inspect_set_tasks(NULL);
     sx_tasks_destroy(s_tasks);
     sx_logins_destroy(s_logins);
     if (watch != NULL)

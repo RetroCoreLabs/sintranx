@@ -492,6 +492,12 @@ if(Python3_Interpreter_FOUND)
         set_tests_properties(chat_app PROPERTIES LABELS run TIMEOUT 400 RUN_SERIAL TRUE SKIP_RETURN_CODE 77
                                                  ENVIRONMENT PYTHONDONTWRITEBYTECODE=1)
     endif()
+    # LED-NEW:DOM draws its screen in a terminal window (tests/test_led_app.py; BUGS S15, PLAN O7), on a
+    # free port. Needs LED-NEW.DOM (SX_LED_DOM) and the VTM table (SX_ND_SYSTEM); without them NOT RUN.
+    add_test(NAME led_app COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/test_led_app.py
+                                  $<TARGET_FILE:sintranx> ${CMAKE_CURRENT_SOURCE_DIR}/tools)
+    set_tests_properties(led_app PROPERTIES LABELS run TIMEOUT 180 SKIP_RETURN_CODE 77
+                                            ENVIRONMENT PYTHONDONTWRITEBYTECODE=1)
     # The VM manager in the real program through MCP (tests/test_vm_app.py), on a free port.
     add_test(NAME vm_app COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/test_vm_app.py
                                  $<TARGET_FILE:sintranx> ${CMAKE_CURRENT_SOURCE_DIR}/tools)

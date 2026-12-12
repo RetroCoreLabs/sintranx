@@ -32,7 +32,7 @@ window is made larger or smaller by dragging its right or bottom border or that 
 ## The start menu
 
 The Start button opens the start menu: New terminal, File browser, Text editor, Window demo,
-Drawing demo, Task manager, Services and Users (SYSTEM only), Keyboard keys, Key list, SINTRAN
+Drawing demo, Task manager, Services and Users (SYSTEM only), Keyboard, Keyboard keys, Key list, SINTRAN
 help, Change password, Lock, Logout, Shutdown. (A picture of the open menu is planned: it needs an MCP tool
 that opens the menu, see the plan.)
 

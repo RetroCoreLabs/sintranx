@@ -456,6 +456,90 @@ static size_t walk_xports(Rec *out, size_t max)
     return c;
 }
 
+/* ---- sintranx's own records (PLAN O10): the task list and the kernel thread ---- */
+
+/* The task list (system/tasks.h), given by the app (sx_inspect_set_tasks); NULL: none. It has a
+ * mutex of its own, so it is read from the kernel thread like any other thread may. */
+static SxTasks *s_tasks;
+/* The kernel of the read now in progress: set by rows_call on the kernel thread, one at a time. */
+static SxKernel *s_walk_kernel;
+
+void sx_inspect_set_tasks(SxTasks *tasks)
+{
+    s_tasks = tasks;
+}
+
+/* Tasks: r->p an SxTaskInfo (copied out of the list under its mutex). */
+static void tsk_id(const Rec *r, char *o, size_t n)
+{
+    (void)snprintf(o, n, "%d", ((const SxTaskInfo *)r->p)->id);
+}
+static void tsk_group(const Rec *r, char *o, size_t n)
+{
+    static const char *const SHORT[SX_TASK_GROUPS] = {"user", "RT", "service", "system"};
+    const SxTaskGroup g = ((const SxTaskInfo *)r->p)->group;
+    (void)snprintf(o, n, "%s", ((int)g >= 0 && g < SX_TASK_GROUPS) ? SHORT[g] : "?");
+}
+static void tsk_login(const Rec *r, char *o, size_t n)
+{
+    const SxTaskInfo *t = r->p;
+    if (t->login == 0u)
+    {
+        o[0] = '\0';
+        return;
+    }
+    (void)snprintf(o, n, "%u", (unsigned)t->login);
+}
+static void tsk_name(const Rec *r, char *o, size_t n)
+{
+    (void)snprintf(o, n, "%s", ((const SxTaskInfo *)r->p)->name);
+}
+static void tsk_owner(const Rec *r, char *o, size_t n)
+{
+    (void)snprintf(o, n, "%s", ((const SxTaskInfo *)r->p)->owner);
+}
+static void tsk_what(const Rec *r, char *o, size_t n)
+{
+    (void)snprintf(o, n, "%s", ((const SxTaskInfo *)r->p)->what);
+}
+
+static const Field FIELDS_TASK[] = {{"Id", 4, tsk_id},         {"Group", 7, tsk_group},
+                                    {"Log-in", 6, tsk_login},  {"Name", 20, tsk_name},
+                                    {"Owner", 12, tsk_owner},  {"What", 60, tsk_what}};
+
+static size_t walk_tasks(Rec *out, size_t max)
+{
+    static SxTaskInfo infos[RECS_MAX]; /* the kernel thread runs one call at a time */
+    const size_t c = sx_tasks_copy(s_tasks, infos, (max < RECS_MAX) ? max : RECS_MAX);
+    for (size_t i = 0; i < c; i++)
+    {
+        out[i] = (Rec){&infos[i], NULL, (unsigned)i};
+    }
+    return c;
+}
+
+/* Kernel: one record, r->p the SxKernel. Its counters (kernel.h): calls run since the start,
+ * and news (sx_kernel_news) given. How many calls wait in its queue is not given by kernel.h. */
+static void ker_calls(const Rec *r, char *o, size_t n)
+{
+    (void)snprintf(o, n, "%lu", sx_kernel_calls_run((SxKernel *)r->p));
+}
+static void ker_news(const Rec *r, char *o, size_t n)
+{
+    (void)snprintf(o, n, "%llu", (unsigned long long)sx_kernel_news_count((SxKernel *)r->p));
+}
+static const Field FIELDS_KERNEL[] = {{"Calls run", 12, ker_calls}, {"News", 12, ker_news}};
+
+static size_t walk_kernel(Rec *out, size_t max)
+{
+    if (s_walk_kernel == NULL || max == 0u)
+    {
+        return 0;
+    }
+    out[0] = (Rec){s_walk_kernel, NULL, 0};
+    return 1;
+}
+
 typedef struct
 {
     const char *name;
@@ -471,7 +555,9 @@ static const Group GROUPS[] = {GROUP("Sessions", FIELDS_SESSION, walk_sessions),
                                GROUP("TADs", FIELDS_TAD, walk_tads),
                                GROUP("Open files", FIELDS_FILE, walk_files),
                                GROUP("Reservations", FIELDS_RESERVATION, walk_reservations),
-                               GROUP("XMSG ports", FIELDS_XPORT, walk_xports)};
+                               GROUP("XMSG ports", FIELDS_XPORT, walk_xports),
+                               GROUP("Tasks", FIELDS_TASK, walk_tasks),
+                               GROUP("Kernel", FIELDS_KERNEL, walk_kernel)};
 #undef GROUP
 #define GROUP_COUNT (sizeof GROUPS / sizeof GROUPS[0])
 
@@ -532,12 +618,14 @@ typedef struct
     char (*rows)[SX_INSPECT_ROW_MAX];
     size_t max;
     size_t n;
+    SxKernel *kernel;
 } RowsJob;
 
 /* On the kernel thread: walk the group and make its rows. */
 static int rows_call(void *arg)
 {
     RowsJob *j = arg;
+    s_walk_kernel = j->kernel;
     static Rec recs[RECS_MAX]; /* the kernel thread runs one call at a time */
     const Group *g = &GROUPS[j->group];
     const size_t c = g->walk(recs, (j->max < RECS_MAX) ? j->max : RECS_MAX);
@@ -551,9 +639,9 @@ static int rows_call(void *arg)
 
 size_t sx_inspect_rows(SxRunner *r, size_t group, char rows[][SX_INSPECT_ROW_MAX], size_t max)
 {
-    RowsJob j = {group, rows, max, 0};
+    RowsJob j = {group, rows, max, 0, (r != NULL) ? sx_runner_kernel(r) : NULL};
     if (r == NULL || rows == NULL || group >= GROUP_COUNT ||
-        sx_kernel_call(sx_runner_kernel(r), rows_call, &j, NULL) != 0)
+        sx_kernel_call(j.kernel, rows_call, &j, NULL) != 0)
     {
         return 0;
     }
@@ -686,7 +774,25 @@ static bool make_window(Tool *t)
     const int list_w = sx_calls_list_w(LIST_CHARS);
     const int win_w = list_w + (2 * m);
     const int buttons_y = rh + m; /* the menu bar takes the first row */
-    const int head_y = buttons_y + SX_CALLS_LINE;
+    /* The group buttons go left to right and start a new line where the next would pass the
+     * list's right edge. */
+    int bx[GROUP_COUNT];
+    int by[GROUP_COUNT];
+    int x = m;
+    int y = buttons_y;
+    for (size_t i = 0; i < GROUP_COUNT; i++)
+    {
+        const int bw = sx_calls_button_w(GROUPS[i].name);
+        if (x > m && x + bw > m + list_w)
+        {
+            x = m;
+            y += SX_CALLS_LINE;
+        }
+        bx[i] = x;
+        by[i] = y;
+        x += bw + SX_CALLS_GAP;
+    }
+    const int head_y = y + SX_CALLS_LINE;
     const int list_y = head_y + rh;
     const int list_h = (LIST_ROWS * rh) + 2;
     const int note_y = list_y + list_h + SX_CALLS_GAP;
@@ -700,12 +806,10 @@ static bool make_window(Tool *t)
     const uint32_t file = sx_calls_create(&t->c, SX_WIN_MENU, t->bar, NONE, "File");
     t->close_item = sx_calls_create(&t->c, SX_WIN_MENU_ITEM, file, NONE, "Close");
     bool ok = t->bar != 0 && file != 0 && t->close_item != 0;
-    int x = m;
     for (size_t i = 0; i < GROUP_COUNT; i++)
     {
         t->button[i] = sx_calls_create(&t->c, SX_WIN_BUTTON, t->window,
-                                       (SxRect){x, buttons_y, 0, 0}, GROUPS[i].name);
-        x += sx_calls_button_w(GROUPS[i].name) + SX_CALLS_GAP;
+                                       (SxRect){bx[i], by[i], 0, 0}, GROUPS[i].name);
         ok = ok && t->button[i] != 0;
     }
     t->head = sx_calls_create(&t->c, SX_WIN_LABEL, t->window,

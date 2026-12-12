@@ -468,6 +468,19 @@ static int users_tool(const SxMcpHost *h, const char *n, const cJSON *args, char
     char box[32];
     if (strcmp(n, "user_remove") == 0 && window_titled(h, "Delete a user", true, box, sizeof box))
     {
+        /* The Users window's note as it is before the answer: the tool writes its new note only
+         * after the box has closed (users_tool.c act), so the step waits for the note to change
+         * from this one, not from "" (an old note is not "", and was taken as the answer). */
+        const bool users = window_titled(h, "Users", false, id, sizeof id);
+        before[0] = '\0';
+        if (users)
+        {
+            static char read[READ_MAX];
+            if (read_window(h, id, read, sizeof read) == 0)
+            {
+                last_label(read, before, sizeof before);
+            }
+        }
         if (answer_box(h, box, arg(args, "answer"), out, outn) != 0)
         {
             return -1;
@@ -477,8 +490,7 @@ static int users_tool(const SxMcpHost *h, const char *n, const cJSON *args, char
             return 0; /* out: asking and the question */
         }
         (void)wait_window(h, "Delete a user", true, false, NULL, 0);
-        return window_titled(h, "Users", false, id, sizeof id) ? wait_note(h, id, "", out, outn)
-                                                               : 0;
+        return users ? wait_note(h, id, before, out, outn) : 0;
     }
     if (name[0] == '\0')
     {

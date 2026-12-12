@@ -110,6 +110,34 @@ size_t sx_keys_colour_rows(char rows[][SX_KEYS_ROW_MAX], size_t max);
  */
 int sx_keys_colour_choose(SxKeyboardUser *u, size_t row, const char *own);
 
+/* Layout row 0: no LANGUAGE= line, the system's layout counts; row l + 1 is RtLanguage l. */
+#define SX_KEYS_LANGUAGE_SYSTEM 0
+
+/**
+ * @brief The rows of the layout list of the Keyboard window (PLAN J5): "The system's layout
+ *        (code)", then each national layout of rt_keys.h as "code name", in RtLanguage's order.
+ * @param system_language The layout of (SYSTEM)KEYBOARD:SXCF.
+ * @param rows Gets the rows.
+ * @param max  Room in rows.
+ * @return How many rows (RT_LANG_COUNT + 1 with room); 0 for NULL.
+ */
+size_t sx_keys_language_rows(RtLanguage system_language, char rows[][SX_KEYS_ROW_MAX], size_t max);
+
+/**
+ * @brief Give a user's file the layout of a row of sx_keys_language_rows.
+ * @param u   The setting; changed only when 0 is returned.
+ * @param row The row.
+ * @return 0, or -1 for a row out of range or NULL.
+ */
+int sx_keys_language_choose(SxKeyboardUser *u, size_t row);
+
+/**
+ * @brief "Keyboard" as a row of the native subsystem; its host is an SxKeysHost: the user's
+ *        keyboard layout (national variant), saved in the user's KEYBOARD:SXCF as LANGUAGE=,
+ *        which the user's terminal windows take at once (SxKeysHost.changed).
+ */
+const SxNativeProgram *sx_keyboard_tool_program(void);
+
 /** @brief "Keyboard keys" as a row of the native subsystem; its host is an SxKeysHost. */
 const SxNativeProgram *sx_keys_tool_program(void);
 

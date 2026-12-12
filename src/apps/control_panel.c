@@ -23,7 +23,7 @@
 static const SxControlPanelArea AREAS[SX_CONTROL_PANEL_AREAS] = {
     {"Directories & images", NULL}, {"Network", "Network"},  {"Users", "Users"},
     {"Services", "Services"},       {"Terminals", "Terminals"}, {"Printers", NULL},
-    {"Desktop", NULL},              {"Time & date", "Time & date"}, {"Keyboard", "Keyboard keys"},
+    {"Desktop", NULL},              {"Time & date", "Time & date"}, {"Keyboard", "Keyboard"},
     {"Sound", NULL}};
 
 const SxControlPanelArea *sx_control_panel_areas(void)

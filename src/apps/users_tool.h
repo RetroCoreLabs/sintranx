@@ -43,7 +43,11 @@ typedef enum
     SX_USERS_CREATE = 0, /* CREATE-USER name */
     SX_USERS_DELETE,     /* DELETE-USER name, after the question */
     SX_USERS_GIVE,       /* GIVE-USER-SPACE name,pages */
-    SX_USERS_TAKE        /* TAKE-USER-SPACE name,pages */
+    SX_USERS_TAKE,       /* TAKE-USER-SPACE name,pages */
+    SX_USERS_CLEAR       /* CLEAR-PASSWORD name, after the question (PLAN J3): SYSTEM's way to
+                          * reset a password on lane 2 - it can only clear it; the user logs in
+                          * with an empty password and sets a new one with CHANGE-PASSWORD (nd-lang
+                          * docs/measurements/clear-password-lane2-2026-12-12.md) */
 } SxUsersAction;
 
 /** The tool's way to the commands: a session of its own and what ndmonlib printed in it. */
@@ -79,7 +83,7 @@ void sx_users_door_close(SxUsersDoor *d);
  * @param a The action.
  * @param name The user name, as typed in the field.
  * @param pages SX_USERS_GIVE and SX_USERS_TAKE: the number of pages, as typed; else not used.
- * @param asked SX_USERS_DELETE: the question was answered Delete.
+ * @param asked SX_USERS_DELETE, SX_USERS_CLEAR: the question was answered yes.
  * @param why Gets what was done, the question to ask (SX_USERS_ASK), or why it was refused:
  *            ndmonlib's printed text as it is, or its reason for a form not measured.
  * @param whyn Room in why.

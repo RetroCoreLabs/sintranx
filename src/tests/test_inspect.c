@@ -102,8 +102,9 @@ static const char *row_with(char rows[][SX_INSPECT_ROW_MAX], size_t n, const cha
 /* The groups of inspector.h, in that order; each has a heading. */
 static void test_groups(void)
 {
-    static const char *const WANT[] = {"Sessions",   "Programs",     "Terminals", "TADs",
-                                       "Open files", "Reservations", "XMSG ports"};
+    static const char *const WANT[] = {"Sessions",     "Programs",   "Terminals", "TADs",
+                                       "Open files",   "Reservations", "XMSG ports", "Tasks",
+                                       "Kernel"};
     CHECK(sx_inspect_group_count() == sizeof WANT / sizeof WANT[0]);
     for (size_t i = 0; i < sizeof WANT / sizeof WANT[0]; i++)
     {
@@ -183,6 +184,35 @@ static void test_text(void)
     world_down(&w);
 }
 
+/* sintranx's own records (PLAN O10): the task list given with sx_inspect_set_tasks is the group
+ * Tasks, a row an entry; Kernel is one row with the kernel's calls run, which grows. */
+static void test_own_records(void)
+{
+    World w;
+    world_up(&w);
+    static char rows[64][SX_INSPECT_ROW_MAX];
+    SxTasks *t = sx_tasks_create(NULL);
+    CHECK(t != NULL);
+    CHECK(sx_tasks_add(t, SX_TASK_SYSTEM, "Kernel", "", "MON call queue", 0) > 0);
+    CHECK(sx_tasks_add(t, SX_TASK_SERVICE, "COSMOS", "SYSTEM", "stopped", 0) > 0);
+    sx_inspect_set_tasks(t);
+    size_t n = sx_inspect_rows(w.r, group_of("Tasks"), rows, 64);
+    CHECK(n == 2);
+    CHECK(row_with(rows, n, "system", "MON call queue") != NULL);
+    CHECK(row_with(rows, n, "service", "COSMOS") != NULL);
+
+    n = sx_inspect_rows(w.r, group_of("Kernel"), rows, 64);
+    CHECK(n == 1);
+    unsigned long first = strtoul(rows[0], NULL, 10);
+    n = sx_inspect_rows(w.r, group_of("Kernel"), rows, 64);
+    CHECK(n == 1 && strtoul(rows[0], NULL, 10) > first); /* the read itself is a call */
+
+    sx_inspect_set_tasks(NULL);
+    CHECK(sx_inspect_rows(w.r, group_of("Tasks"), rows, 64) == 0);
+    sx_tasks_destroy(t);
+    world_down(&w);
+}
+
 static void link_words(void *ctx, char *out, size_t n)
 {
     (void)ctx;
@@ -241,6 +271,7 @@ const TestCase inspect_tests[] = {
     {"groups", test_groups},
     {"rows", test_rows},
     {"text", test_text},
+    {"own_records", test_own_records},
     {"network", test_network},
     {NULL, NULL},
 };

@@ -277,3 +277,31 @@ int sx_tasks_format_ids(SxTasks *t, uint32_t login, const char *user, char *out,
     SDL_UnlockMutex(t->lock);
     return (int)r;
 }
+
+size_t sx_tasks_copy(SxTasks *t, SxTaskInfo *out, size_t max)
+{
+    if (t == NULL || out == NULL)
+    {
+        return 0;
+    }
+    SDL_LockMutex(t->lock);
+    size_t n = 0;
+    for (size_t i = 0; i < t->count && n < max; i++)
+    {
+        const TaskEntry *e = &t->entries[i];
+        SxTaskInfo *o = &out[n++];
+        o->id = e->id;
+        o->group = e->group;
+        o->login = e->login;
+        (void)memcpy(o->name, e->name, sizeof o->name);
+        (void)memcpy(o->owner, e->owner, sizeof o->owner);
+        (void)memcpy(o->what, e->what, sizeof o->what);
+    }
+    SDL_UnlockMutex(t->lock);
+    return n;
+}
+
+const char *sx_tasks_group_title(SxTaskGroup group)
+{
+    return ((int)group >= 0 && group < SX_TASK_GROUPS) ? GROUP_TITLES[group] : "";
+}

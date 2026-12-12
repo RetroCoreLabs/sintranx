@@ -125,7 +125,38 @@ static void test_program_rows(void)
     CHECK(h != NULL && !h->system && strcmp(h->name, "KeyList") == 0);
 }
 
+/* The Keyboard window's layouts (PLAN J5): the system's first, then each of rt_keys.h by code;
+ * a row chosen gives the file a LANGUAGE= line, row 0 takes it away; the text of the file says so. */
+static void test_language_rows(void)
+{
+    char rows[32][SX_KEYS_ROW_MAX];
+    const size_t n = sx_keys_language_rows(RT_LANG_NORWEGIAN, rows, 32);
+    CHECK(n == (size_t)RT_LANG_COUNT + 1u);
+    CHECK(strcmp(rows[0], "The system's layout (no)") == 0);
+    CHECK(strcmp(rows[1], "no   Norwegian") == 0);
+    CHECK(strncmp(rows[1 + RT_LANG_GERMAN], "de ", 3) == 0);
+    CHECK(strstr(rows[1 + RT_LANG_ICELANDIC], "Icelandic") != NULL);
+    CHECK(sx_keys_language_rows(RT_LANG_NORWEGIAN, NULL, 32) == 0);
+    CHECK(sx_keys_language_rows(RT_LANG_NORWEGIAN, rows, 3) == 3);
+
+    SxKeyboardUser u;
+    sx_keyboard_user_defaults(&u);
+    CHECK(sx_keys_language_choose(&u, 1u + RT_LANG_GERMAN) == 0);
+    CHECK(u.has_language && u.language == RT_LANG_GERMAN);
+    char text[512];
+    CHECK(sx_keyboard_user_format(&u, text, sizeof text) > 0);
+    CHECK(strstr(text, "LANGUAGE=") != NULL);
+    CHECK(sx_keys_language_choose(&u, SX_KEYS_LANGUAGE_SYSTEM) == 0);
+    CHECK(!u.has_language);
+    CHECK(sx_keyboard_user_format(&u, text, sizeof text) == 0); /* nothing left to write */
+    CHECK(sx_keys_language_choose(&u, (size_t)RT_LANG_COUNT + 1u) == -1);
+    CHECK(sx_keys_language_choose(NULL, 1) == -1);
+    const SxNativeProgram *p = sx_keyboard_tool_program();
+    CHECK(p != NULL && !p->system && strcmp(p->name, "Keyboard") == 0);
+}
+
 const TestCase keystool_tests[] = {
+    {"language_rows", test_language_rows},
     {"slot_rows", test_slot_rows},
     {"choices", test_choices},
     {"help_rows", test_help_rows},

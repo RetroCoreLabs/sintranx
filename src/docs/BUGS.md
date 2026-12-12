@@ -179,10 +179,14 @@ The ND-100: each run has a CPU of its own (nd100x d4e7094, ND100X_CPU_LOCAL), 16
 instruction. A program that starts another (70B, 317B) still stops by name: sintranx gives ndmonlib no
 starter. Not tried: real ND-100 compilers side by side.
 
-## S15 - LED cannot be used: the window prints its screen control as text
+## S15 - LED cannot be used: the window prints its screen control as text - FIXED 2026-12-12
 
 LED-NEW:DOM runs, but its screen is `<[?3l=(B)0[1;1H[2J...`: the console is plain text (console.h,
 phase 1) and does not carry out cursor and erase sequences. Settled by: the terminal emulation.
+
+Rechecked 2026-12-12 (PLAN O7) in a root with LED-NEW:DOM and DDBTABLES-E:VTM, nd500x 56ef113: the
+terminal window's TDV 2200 emulation carries LED's screen out (row 0 "LED:", row 2 "Main" in inverse, a
+line drawing on row 0) and no sequence shows as text. Test `led_app` (NOT RUN without the ND files).
 
 ## S16 - A test run of the program ended with signal 9, cause not known
 
