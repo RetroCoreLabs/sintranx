@@ -1525,4 +1525,6 @@ as the cause. Sent to the XMSG lane. link_app stays red until it is found.
 Seen in the round-6 make test (pins nd100x fa20d13 / ndmonlib 8b5d706) and twice more run alone under
 valgrind: after the first log-in banner and NOBODY typed, test_run.c line 1800 waits 30 s for the second
 ENTER prompt and it does not come; without valgrind the test passes. Whether it is only slowness (the 30 s
-limit) or a wait that valgrind exposes, and whether it came with the pin move, is not checked.
+limit) or a wait that valgrind exposes, and whether it came with the pin move, is not checked. The UI lane saw
+it too (its own build, nd100x fa20d13): the screen ends at `ENTER NOBODY`, `PASSWORD: ` - so the second CR,
+typed ahead before the password read starts, may be lost there (GUESS, NOT VALIDATED).
