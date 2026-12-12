@@ -640,6 +640,15 @@ Needs: F2, F6.
   LIST-SYSTEMS left the console at X-C: (fixed in nd-lang d8547480: RETURN to both questions), and the
   pack has no CONNECT-TO (`NO SUCH FILE NAME`): the script must put COS-CONN-TO-E02:PROG on both packs and
   run TADADM, as lane2-two-tadadm.sh does. Then the measurement, then the ndmonlib entry.
+  Round 8 (2026-12-12): measured and the ndmonlib entry built. nd-lang a5e0cdb5,
+  docs/measurements/xmsg-link-drop-lane2-2026-12-12.md: during the cut CONNECT-TO gave "UNSUCCESSFUL
+  CONNECT: Remote system LANEB not available"; when the line came back both systems sent SABM by
+  themselves (1.0 s and 1.1 s after the TCP connection), no START-LINK, "XROUT: Link restarted" on both
+  consoles; a CONNECT-TO after the return went through. ndmonlib d415938: mon_xmsg_net_link_lost(n, lu)
+  and mon_xmsg_net_link_back(n, lu, now_ms) (test test_xmsg_net test_line_cut_and_back); pinned in
+  nd500x 8adf001, nd100x 9c2edba (ndmonlib e446e5f). Left: the sintranx wiring in net/xlink.c (on a closed
+  TCP line call link_lost instead of stopping, listen or connect again, call link_back when it is up),
+  and the sintranx ndmonlib pin.
 - [ ] **G3** COSMOS file server and client against real SINTRAN on nd100x, HDLC then Ethernet, both
   directions. Repo: sintranx, ndmonlib. Needs: G1. Lane: XMSG. from: PLAN 2026-12-09 phase 2; memory
   "Real SINTRAN partner before RetroServer".
