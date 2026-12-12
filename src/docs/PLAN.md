@@ -492,7 +492,8 @@ Needs: C1 (the line editor), A1.
   Scope of the rest, 2026-12-11 round 4: the terminal driver of a running program is ndmonlib's
   (`mon_terminal_input.c` mon_tin_arrive, after MP-P2-TERM-DRIV 054633B..055157B): type-ahead kept in order,
   the 72-byte limit, echo when read, NUL dropped on output (H20). Measured differences left: an ESCAPE during
-  a loop of 323B calls (BUGS S79: SINTRAN disables ESCAPE inside 323B; needs ndmonlib), and ESCAPE to a running
+  a loop of 323B calls (BUGS S79: SINTRAN disables ESCAPE inside 323B; ndmonlib b29d215 now does the same,
+  BUGS M121; when SINTRAN looks at a typed ESCAPE is not read, needs a carve), and ESCAPE to a running
   ND-500 program (` *** N500 USER BREAK AT: ...`, H20 (2); needs nd500x to give the kind of end and P). Both
   outside sintranx; nothing left to build here until they come.
 - [ ] **E6** SET-LOCAL-MODE: measure on lane 2 and build; it stops the most real programs that give it with
@@ -678,6 +679,9 @@ Needs: F2, F6.
   Round 5 (2026-12-11): CT8 test written (tests/test_connect_to_app.py with "timeout": the six lines lane 2
   printed after the idle minute), not added to ctest: COS-CONN-TO-E02 now stops at once on this build,
   also in the existing connect_to_app (BUGS S80), so neither the old nor the new test can pass. Next: S80.
+  Round 7 (2026-12-12): S80 built in ndmonlib: 306B on a terminal other than 1 as measured on lane 2 (nd-lang
+  probe GTMOB: T 1 is the own terminal, another terminal gives its mode; ndmonlib b29d215, BUGS M122; nd500x
+  ef7dc63, nd100x 6e7846b). The sintranx pin was not moved.
 - [ ] **G10** TADADM's FD poll: 57.00-57.07 s here, 57.10-57.20 s on lane 2 (S63); the poll FD to a partner on
   this system is not built (which TADs the walk takes, 110006B, not read; ndmonlib M79). Repo: ndmonlib,
   sintranx. Needs: F2. Lane: XMSG. from: BUGS S63; PLAN 2026-12-09 phase 2.
@@ -931,7 +935,8 @@ Needs: A1. Rows that need terminals, XMSG or RT name it.
   3400B; 1206B, 3401B and 3402B-3777B stop by name; ndmonlib 4ac2550 (NDInsight cd4cf62a, nd500x 9826204,
   nd100x cab4079). Left: M104 (60B, 347B), M105 (241B with accounting, 142B report, 315B), M95 (words after
   ENABLE-TERMINATION-HANDLING: the command asks RT OR BACKGROUND and TERMINAL NUMBER, probe MONUD), M111 (RT
-  program), M3, M10 (22B on the device list, 1206B, 3401B up), M24, M30, M31, M47. The sintranx pin was not moved.
+  program), M3, M10 (22B on the device list, 1206B, 3401B up), M30, M31, M47. The sintranx pin was not moved.
+  Round 7 (2026-12-12): M24 built, 16B answers 0 with no terminal type set (ndmonlib 9175053).
 - [ ] **H15** File layer leftovers: ndmonlib M48 and M51 (file dates and the clock), M44 (the terminal scratch
   file), M54 (a SINTRAN name reaching outside the root, part open), M56. Repo: ndmonlib. Needs: A1.
   Lane: MON. from: ndmonlib M48, M51, M44, M54.
