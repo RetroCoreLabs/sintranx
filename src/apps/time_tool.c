@@ -18,6 +18,7 @@
 
 #include "kernel.h"
 #include "mon_clock.h"
+#include "mon_session.h"
 #include "wincalls.h"
 
 typedef struct
@@ -65,8 +66,21 @@ static int rows_call(void *arg)
     (void)snprintf(line, sizeof line, "Date rule:    the host's date %d years back, fixed",
                    MON_DATE_YEARS_BACK);
     add(j, line);
-    add(j, mon_clock_is_deterministic() ? "Clock:        pinned to a fixed instant"
-                                        : "Clock:        the host's clock");
+    const int64_t offset = mon_system()->clock_offset; /* what mon_clock_set added */
+    if (mon_clock_is_deterministic())
+    {
+        add(j, "Clock:        pinned to a fixed instant");
+    }
+    else if (offset != 0)
+    {
+        (void)snprintf(line, sizeof line, "Clock:        set by hand (the host's clock %+lld s)",
+                       (long long)offset);
+        add(j, line);
+    }
+    else
+    {
+        add(j, "Clock:        the host's clock");
+    }
     const uint32_t units = mon_clock_system_basic_units(); /* 1/50 s */
     const uint32_t secs = units / 50u;
     (void)snprintf(line, sizeof line, "Up for:       %u h %02u min %02u s", secs / 3600u,
@@ -86,6 +100,74 @@ size_t sx_time_rows(SxRunner *r, char rows[][SX_TIME_ROW_MAX], size_t max)
     return j.n;
 }
 
+typedef struct
+{
+    int minute, hour, day, month, year;
+    int answer;
+} SetJob;
+
+/* On the kernel thread: ndmonlib's clock call. */
+static int set_call(void *arg)
+{
+    SetJob *j = arg;
+    j->answer = mon_clock_set(j->minute, j->hour, j->day, j->month, j->year);
+    return 0;
+}
+
+static int host_call(void *arg)
+{
+    (void)arg;
+    mon_clock_set_offset_zero();
+    return 0;
+}
+
+int sx_time_set(SxRunner *r, const char *text, char *why, size_t whyn)
+{
+    SetJob j = {0};
+    char tail = '\0';
+    if (r == NULL || text == NULL ||
+        sscanf(text, " %4d-%2d-%2d %2d.%2d %c", &j.year, &j.month, &j.day, &j.hour, &j.minute,
+               &tail) != 5)
+    {
+        (void)snprintf(why, whyn, "Type the date and time as YYYY-MM-DD HH.MM, e.g. 1990-05-01 12.30.");
+        return -3;
+    }
+    if (sx_kernel_call(sx_runner_kernel(r), set_call, &j, NULL) != 0)
+    {
+        (void)snprintf(why, whyn, "The kernel did not answer; the clock was not changed.");
+        return -3;
+    }
+    switch (j.answer)
+    {
+    case MON_CLOCK_SET_DONE:
+        (void)snprintf(why, whyn, "The clock is set to %04d-%02d-%02d %02d.%02d.00. It runs on from there.",
+                       j.year, j.month, j.day, j.hour, j.minute);
+        break;
+    case MON_CLOCK_SET_NOT_CARVED:
+        (void)snprintf(why, whyn, "%s",
+                       (j.day > 28) ? "This date can't be set yet: days after 28 are not supported."
+                                    : "This time can't be set yet: hour 24 is not supported.");
+        break;
+    default:
+        (void)snprintf(why, whyn,
+                       "SINTRAN can't take that: year 1982-2000, month 1-12, day 1-31, hour 0-24, "
+                       "minute 0-59 (hour 24 only with minute 00).");
+        break;
+    }
+    return j.answer;
+}
+
+int sx_time_use_host(SxRunner *r, char *why, size_t whyn)
+{
+    if (r == NULL || sx_kernel_call(sx_runner_kernel(r), host_call, NULL, NULL) != 0)
+    {
+        (void)snprintf(why, whyn, "The kernel did not answer; the clock was not changed.");
+        return -1;
+    }
+    (void)snprintf(why, whyn, "The clock is the host's again.");
+    return 0;
+}
+
 /* ---- the window ---- */
 
 // clang-format off
@@ -102,6 +184,10 @@ typedef struct
 {
     SxCalls c;
     SxRunner *runner;
+    bool system; /* started by SYSTEM: the field and buttons that set the clock */
+    uint32_t when;
+    uint32_t set;
+    uint32_t host;
     uint32_t window;
     uint32_t bar;
     uint32_t close_item;
@@ -129,8 +215,9 @@ static bool make_window(Tool *t)
     const int win_w = list_w + (2 * m);
     const int list_y = rh + m; /* the menu bar takes the first row */
     const int list_h = (LIST_ROWS * rh) + 2;
-    const int note_y = list_y + list_h + SX_CALLS_GAP;
-    const int win_h = note_y + rh + m;
+    const int set_y = list_y + list_h + SX_CALLS_GAP;
+    const int note_y = t->system ? set_y + SX_CALLS_LINE + 4 : set_y;
+    const int win_h = note_y + (2 * rh) + m;
     t->window = sx_calls_open(&t->c, win_w, win_h, SX_WIN_FLAG_MINIMISE, "Time & date");
     if (t->window == 0)
     {
@@ -141,10 +228,30 @@ static bool make_window(Tool *t)
     t->close_item = sx_calls_create(&t->c, SX_WIN_MENU_ITEM, file, NONE, "Close");
     t->list = sx_calls_create(&t->c, SX_WIN_LIST, t->window, (SxRect){m, list_y, list_w, list_h},
                               "");
+    bool ok = true;
+    if (t->system)
+    {
+        int x = m;
+        const char *label = "New date and time:";
+        const uint32_t l = sx_calls_create(&t->c, SX_WIN_LABEL, t->window,
+                                           (SxRect){x, set_y + 4, 0, 0}, label);
+        x += sx_calls_label_w(label) + SX_CALLS_GAP;
+        const int field_w = sx_calls_list_w(17);
+        t->when = sx_calls_create(&t->c, SX_WIN_TEXT_FIELD, t->window,
+                                  (SxRect){x, set_y, field_w, 0}, "");
+        x += field_w + SX_CALLS_GAP;
+        t->set = sx_calls_create(&t->c, SX_WIN_BUTTON, t->window, (SxRect){x, set_y, 0, 0},
+                                 "Set clock");
+        x += sx_calls_button_w("Set clock") + SX_CALLS_GAP;
+        t->host = sx_calls_create(&t->c, SX_WIN_BUTTON, t->window, (SxRect){x, set_y, 0, 0},
+                                  "Use host clock");
+        ok = l != 0 && t->when != 0 && t->set != 0 && t->host != 0;
+    }
     t->note = sx_calls_create(&t->c, SX_WIN_LABEL, t->window,
-                              (SxRect){m, note_y, win_w - (2 * m), rh},
-                              "SINTRAN's clock, as ndmonlib keeps it. Read only.");
-    return t->bar != 0 && file != 0 && t->close_item != 0 && t->list != 0 && t->note != 0;
+                              (SxRect){m, note_y, win_w - (2 * m), 2 * rh},
+                              t->system ? "Type SINTRAN's date and time as YYYY-MM-DD HH.MM."
+                                        : "SINTRAN's clock, as ndmonlib keeps it. Read only.");
+    return ok && t->bar != 0 && file != 0 && t->close_item != 0 && t->list != 0 && t->note != 0;
 }
 
 static void tool_loop(Tool *t)
@@ -172,6 +279,25 @@ static void tool_loop(Tool *t)
         {
             refresh(t);
         }
+        if (t->system && ev.kind == SX_WIN_EV_CLICK && (ev.element == t->set || ev.element == t->host))
+        {
+            char why[160];
+            if (ev.element == t->set)
+            {
+                char text[64] = "";
+                sx_calls_get_text(&t->c, t->when, text, sizeof text);
+                if (sx_time_set(t->runner, text, why, sizeof why) == MON_CLOCK_SET_DONE)
+                {
+                    sx_calls_set_text(&t->c, t->when, ""); /* ready for the next one */
+                }
+            }
+            else
+            {
+                (void)sx_time_use_host(t->runner, why, sizeof why);
+            }
+            sx_calls_set_text(&t->c, t->note, why);
+            refresh(t);
+        }
     }
     sx_calls_close(&t->c, t->window);
 }
@@ -183,12 +309,14 @@ static void tool_destroy(void *program)
 
 static void *tool_create(SxProgram *p, void *host)
 {
-    (void)p;
     SxRunner *r = host;
     Tool *t = (r != NULL) ? SDL_calloc(1, sizeof *t) : NULL;
     if (t != NULL)
     {
         t->runner = r;
+        /* setting the clock is SYSTEM's, as SINTRAN III's UPDATE-CLOCK and 111B are; the call runs
+         * on the kernel thread like every ndmonlib call */
+        t->system = SDL_strcasecmp(p->user, "SYSTEM") == 0;
     }
     return t;
 }

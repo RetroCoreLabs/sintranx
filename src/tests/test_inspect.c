@@ -326,6 +326,37 @@ static void test_network_startup(void)
     world_down(&w);
 }
 
+/* PLAN J5: Time & date's Set clock and Use host clock (time_tool.h sx_time_set, sx_time_use_host)
+ * through ndmonlib's mon_clock_set; each answer of the call is a plain sentence. */
+static void test_time_set(void)
+{
+    World w;
+    world_up(&w);
+    char why[160];
+    static char rows[16][SX_TIME_ROW_MAX];
+    CHECK(sx_time_set(w.r, "1990-05-01 12.30", why, sizeof why) == MON_CLOCK_SET_DONE);
+    CHECK(strcmp(why, "The clock is set to 1990-05-01 12.30.00. It runs on from there.") == 0);
+    CHECK(sx_time_rows(w.r, rows, 16) == 5);
+    CHECK(strncmp(rows[0], "SINTRAN date: 1990-05-01  time 12.30.", 37) == 0);
+    CHECK(strncmp(rows[3], "Clock:        set by hand", 25) == 0);
+    CHECK(sx_time_set(w.r, "1990-05-29 12.30", why, sizeof why) == MON_CLOCK_SET_NOT_CARVED);
+    CHECK(strcmp(why, "This date can't be set yet: days after 28 are not supported.") == 0);
+    CHECK(sx_time_set(w.r, "1990-05-01 24.00", why, sizeof why) == MON_CLOCK_SET_NOT_CARVED);
+    CHECK(strcmp(why, "This time can't be set yet: hour 24 is not supported.") == 0);
+    CHECK(sx_time_set(w.r, "2001-01-01 00.00", why, sizeof why) == MON_CLOCK_SET_OUT_OF_RANGE);
+    CHECK(strncmp(why, "SINTRAN can't take that: year 1982-2000", 39) == 0);
+    CHECK(sx_time_set(w.r, "1990-05-01", why, sizeof why) == -3);
+    CHECK(strncmp(why, "Type the date and time as YYYY-MM-DD HH.MM", 42) == 0);
+    /* the refused ones left the clock where it was set */
+    CHECK(sx_time_rows(w.r, rows, 16) == 5);
+    CHECK(strncmp(rows[0], "SINTRAN date: 1990-05-01  time 12.3", 35) == 0);
+    CHECK(sx_time_use_host(w.r, why, sizeof why) == 0);
+    CHECK(strcmp(why, "The clock is the host's again.") == 0);
+    CHECK(sx_time_rows(w.r, rows, 16) == 5);
+    CHECK(strcmp(rows[3], "Clock:        the host's clock") == 0);
+    world_down(&w);
+}
+
 /* The Time & date window (time_tool.h, PLAN J5): with the clock pinned to 1990-01-01 12:00:00
  * UTC (mon_clock.h MON_CLOCK_PINNED_EPOCH_DEFAULT), SINTRAN's date is that instant as it is (the
  * pinned instant is SINTRAN's date already), the rule says 30 years, the clock says pinned. */
@@ -357,5 +388,6 @@ const TestCase inspect_tests[] = {
     {"own_records", test_own_records},
     {"network", test_network},
     {"network_startup", test_network_startup},
+    {"time_set", test_time_set},
     {NULL, NULL},
 };

@@ -1180,6 +1180,13 @@ Needs: O1 (form controls), I1 (directories).
   -1 outside UPDAT's limits, -2 a day above 28 or hour 24 (not carved, BUGS M126); 111B SetClock (ND-500)
   uses it; the SINTRAN-or-PC key setting in the Keyboard window; the Desktop window (sintranx
   keeps no desktop settings yet: backdrop, theme and fonts are fixed in main.c); Sound waits on Q5.
+  Done (round 9): Time & date sets the clock, for SYSTEM only: the field "New date and time"
+  (YYYY-MM-DD HH.MM, SINTRAN's date) and the buttons Set clock (ndmonlib mon_clock_set on the kernel
+  thread, time_tool.h sx_time_set) and Use host clock (mon_clock_set_offset_zero, sx_time_use_host);
+  each answer of the call is a sentence (a day after 28 and hour 24: "can't be set yet", BUGS M126);
+  the Clock row says "set by hand" with the seconds added; tests unit inspect time_set (did not compile
+  before) and mcp_app time_set (9 checks failed on the old binary: no field or buttons). Left: the time
+  zone; the SINTRAN-or-PC key setting in the Keyboard window; the Desktop window; Sound waits on Q5.
 - [_] **J6** Question boxes: the lock and password change on the log-in page have no title band; programs have
   no icons of their own. Repo: sintranx. Needs: -. Lane: SX. from: PLAN 2026-12-09 "Question boxes".
   Done: the log-in, lock, password and shutdown pages (src/login/page.c) wear the system question box's

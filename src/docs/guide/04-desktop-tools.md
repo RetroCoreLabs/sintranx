@@ -111,8 +111,22 @@ shows, read again every second:
 - **SINTRAN date**: the date and time every program and every file date of this SINTRAN gets.
 - **Host date**: the PC's own date and time, and its time zone.
 - **Date rule**: SINTRAN's date is the PC's date 30 years back, always.
-- **Clock**: the PC's clock, or pinned to one fixed moment (a test run).
+- **Clock**: the PC's clock, set by hand (the PC's clock plus how many seconds), or pinned to one
+  fixed moment (a test run).
 - **Up for**: the time since the system started.
+
+**Setting the clock (SYSTEM only).** Under the list are the field **New date and time** and two
+buttons:
+
+- **Set clock**: type SINTRAN's date and time as `YYYY-MM-DD HH.MM`, e.g. `1990-05-01 12.30`. The
+  seconds start at 0 and the clock runs on from there. SINTRAN takes the year 1982-2000, month 1-12,
+  day 1-31, hour 0-24 and minute 0-59 (hour 24 only with minute 00), as its own clock-setting
+  monitor call does. Two of those are not built yet and say so: a day after 28 ("This date can't be
+  set yet: days after 28 are not supported.") and hour 24.
+- **Use host clock**: back to the PC's clock, 30 years back.
+
+The answer is under the buttons. The clock set is kept only while sintranx runs; the next start has
+the PC's clock again.
 
 ## Inspector
 

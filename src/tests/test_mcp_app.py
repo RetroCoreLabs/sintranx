@@ -1784,6 +1784,64 @@ def network_startup():
     return len(bad)
 
 
+def time_set():
+    """PLAN J5: SYSTEM's Time & date window sets SINTRAN's clock (ndmonlib mon_clock_set): the
+    answer under the buttons, the SINTRAN date row shows the date set, a day above 28 is refused
+    in plain words, Use host clock goes back. GUEST's window has no Set clock."""
+    bad = []
+
+    def check(ok, what):
+        if not ok:
+            bad.append(what)
+
+    def fill(sx, text):
+        fields = [l for l in sx.read_window("Time & date").split("\n") if l.startswith("field ")]
+        if not fields:
+            return False
+        fx, fy, fw, fh = (int(v) for v in fields[0].split(" ")[1].split(","))
+        sx.click("Time & date", fx + 4, fy + fh // 2)
+        sx.type_into("Time & date", text)
+        return True
+
+    proc, sx = start(make_root(), "--user", "GUEST")
+    try:
+        sx.menu_open("Time & date")
+        check(wait_window(sx, "Time & date"), "GUEST: no Time & date window")
+        got = wait_read(sx, "Time & date", "SINTRAN date:")
+        check(got is not None and '"Set clock"' not in got, "GUEST: Set clock shown:\n" + str(got))
+        sx.quit()
+        check(ends(proc) == 0, f"GUEST: exit code {proc.returncode}")
+    finally:
+        proc.kill()
+        proc.wait()
+    proc, sx = start(make_root(), "--user", "SYSTEM")
+    try:
+        sx.menu_open("Time & date")
+        check(wait_window(sx, "Time & date"), "no Time & date window")
+        for text, answer in (
+                ("1990-05-01 12.30", "The clock is set to 1990-05-01 12.30.00."),
+                ("1990-05-29 12.30", "This date can't be set yet: days after 28 are not supported.")):
+            check(fill(sx, text), "no date field")
+            check(click_element(sx, "Time & date", "button", "Set clock"), "no button Set clock")
+            check(wait_read(sx, "Time & date", answer) is not None,
+                  text + ": no answer:\n" + sx.read_window("Time & date"))
+        check(wait_read(sx, "Time & date", "SINTRAN date: 1990-05-01  time 12.3") is not None,
+              "the date row does not show the clock set:\n" + sx.read_window("Time & date"))
+        check(click_element(sx, "Time & date", "button", "Use host clock"), "no button Use host clock")
+        check(wait_read(sx, "Time & date", "The clock is the host's again.") is not None,
+              "Use host clock: no answer:\n" + sx.read_window("Time & date"))
+        check(wait_read(sx, "Time & date", "Clock:        the host's clock") is not None,
+              "Use host clock: the row:\n" + sx.read_window("Time & date"))
+        sx.quit()
+        check(ends(proc) == 0, f"exit code {proc.returncode}")
+    finally:
+        proc.kill()
+        proc.wait()
+    for what in bad:
+        print("time_set: " + what)
+    return len(bad)
+
+
 def tools_refresh():
     """The read-only tools read their records again on their timer: a terminal window opened
     after the Terminals window shows up in it, and the Time & date window's time since the start
@@ -2134,6 +2192,7 @@ def ui_tests():
     failures += keyboard_window()
     failures += network_window()
     failures += network_startup()
+    failures += time_set()
     failures += tools_refresh()
     failures += onscreen_keyboard()
     failures += drag_and_menu()
@@ -2316,6 +2375,8 @@ if __name__ == "__main__":
         sys.exit(network_window())
     if len(sys.argv) > 3 and sys.argv[3] == "network_startup":
         sys.exit(network_startup())
+    if len(sys.argv) > 3 and sys.argv[3] == "time_set":
+        sys.exit(time_set())
     # "refresh": only tools_refresh.
     if len(sys.argv) > 3 and sys.argv[3] == "refresh":
         sys.exit(tools_refresh())
