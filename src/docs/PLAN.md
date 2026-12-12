@@ -686,6 +686,8 @@ Needs: F2, F6.
   Round 7 (2026-12-12): S80 built in ndmonlib: 306B on a terminal other than 1 as measured on lane 2 (nd-lang
   probe GTMOB: T 1 is the own terminal, another terminal gives its mode; ndmonlib b29d215, BUGS M122; nd500x
   ef7dc63, nd100x 6e7846b). The sintranx pin was not moved.
+  Then 260B and 313B on such a terminal, the same answers as terminal 1 on lane 2 (probes USCNA, IBSTA; ndmonlib
+  72a59e7, BUGS M123). The OPERATOR command through 70B is the last terminal-1-only stop.
 - [ ] **G10** TADADM's FD poll: 57.00-57.07 s here, 57.10-57.20 s on lane 2 (S63); the poll FD to a partner on
   this system is not built (which TADs the walk takes, 110006B, not read; ndmonlib M79). Repo: ndmonlib,
   sintranx. Needs: F2. Lane: XMSG. from: BUGS S63; PLAN 2026-12-09 phase 2.
