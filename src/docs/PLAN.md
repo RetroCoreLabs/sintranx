@@ -790,7 +790,7 @@ Needs: F2, F6.
   Steps (round 10, 2026-12-12; each step gets its own test):
   1. [ ] ndmonlib: the TAD console (src/tadadm/mon_tad_driver.c, `l->console`) gets wait_for_input and
      wait_for_input_until, woken when the partner's bytes come in on the link. Lane XMSG; asked 2026-12-12,
-     the XMSG lane answered that it is not in its round brief, so it waits for the coordinator to give it out.
+     assigned 2026-12-12 by the coordinator to the XMSG lane, after its current push.
   2. [ ] sintranx src/run: a runner call that runs a program in a session the runner did not make (the TAD's
      MonSession, its console the link's ConsoleIO, the TAD's terminal number), next to sx_session_create.
   3. [ ] sintranx src/tad: one program thread per TAD, so a running program never holds tad.c's own thread
@@ -963,7 +963,7 @@ Needs: A1. Rows that need terminals, XMSG or RT name it.
   the input buffer as an ordinary byte, which a later MON 1B read as 33B. SINTRAN decides break-or-byte when
   the ESCAPE is typed; ndmonlib (mon_1B_InByte.c) decides it when the byte is read. Not built: the change is
   ndmonlib's console input (mark each typed ESCAPE from the terminal's 5IESC at that moment), MON-calls lane;
-  given to the coordinator. sintranx itself needs no change for it: its host 323B holds the bit for no
+  assigned 2026-12-12 to the MON-calls lane, first item of its round. sintranx itself needs no change for it: its host 323B holds the bit for no
   measurable time, so its ESCAPEs fall between calls, the case that breaks on lane 2 too.
 - [X] **H7** 323B SegmentOverlay, what still stops (a subsystem's first 323B with another segment; the same
   segment over other areas with a page in both); ndmonlib M45 (only SegmentNo 0 from an ND-100 program).

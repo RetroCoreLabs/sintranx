@@ -1507,7 +1507,7 @@ traced ESS run the ESCAPE did not break, the loop ran to its end and the MON 1B 
 (a), the ESCAPE is an ordinary byte, and it stays one after 323B has enabled escape again. So SINTRAN decides
 break-or-byte when the ESCAPE is typed; ndmonlib's mon_1B_InByte.c decides it when the byte is read, from
 the escape state at the read. That is the difference left, and it is ndmonlib's (the console input must mark
-each typed ESCAPE from the terminal's 5IESC at the moment it is typed); given to the coordinator for the
+each typed ESCAPE from the terminal's 5IESC at the moment it is typed); assigned 2026-12-12 to the
 MON-calls lane. In sintranx a host 323B holds the bit for no measurable time, so a typed ESCAPE falls between
 calls and breaks, as the 2 breaking ESCAPEs did on lane 2; FM-SIN-EN-C01 breaking here and not in one lane-2
 run is the same race, not a different rule. The terminal driver's own routine is still not read (GUESS, NOT
@@ -1601,5 +1601,5 @@ terminal has nothing to wait on - ndmonlib's TAD console needs the waits (ndmonl
 other system to a running program. Not built in round 9.
 
 Round 10 (2026-12-12): planned as PLAN G14 steps 1-5. Part (3) was offered to the XMSG lane, which owns
-ndmonlib's TAD side; it answered that it is not in its round brief and waits for the coordinator. Parts (1),
+ndmonlib's TAD side; assigned to it 2026-12-12 by the coordinator, after its current push. Parts (1),
 (2) and (4) not built in round 10.
