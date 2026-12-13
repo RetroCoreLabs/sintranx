@@ -8,10 +8,6 @@
  * the GNU General Public License version 2 as published by the Free Software Foundation.
  * See the LICENSE file in the repository root.
  */
-#ifndef _WIN32
-#define _XOPEN_SOURCE 700 /* mkdtemp, lstat */
-#endif
-
 #include "sx_files.h"
 
 #include <dirent.h>
