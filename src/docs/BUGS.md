@@ -1880,3 +1880,21 @@ on SINTRAN L, so these are started with LOAD-BINARY there. Refused the same way 
 (the lane-2 run stopped at FILSYS-INV-2135H, which did not leave with ESCAPE): PED-ENG-J, COS-COSP-VSX-E02,
 COS-FAU-VSX-E03, DIR-BACKUP-D01, TCP-SER-B0/B1, XMSG-XROUT-L03 ("does not start by itself") and BACKUP-SYSTEM-B,
 COS-TADADM, ENCOSE0-DUMP, TCP-SER-B2/B3, ENCOS-SER-B0..B3 ("gives no start address").
+
+## S99 - Programs the real discs install as reentrant subsystems or RT programs that sintranx cannot install that way yet - OPEN
+
+From the round-3 check of every :MODE and :BATC file on all 415 images of the ND image archive (nd-lang
+docs/measurements/test-system-layout-2026-12-13.md, section "Where each program goes", gaps table). Read in ndmonlib
+fed03ca: `src/support/mon_command_line.c` carries LOAD-REENTRANT-SEGMENT, DUMP-PROGRAM-REENTRANT and LIST-REENTRANT.
+
+- DUMP-REENTRANT, the form with start and restart address (`DUMP-REENTRANT BACKUP-SYSTEM-B 0 0 (SYSTEM)BACKUP-SYSTEM-B`
+  in SYSTEM/DUMP-REENTRANT:MODE of HDD/BIGDISK0-L.IMG), is only a name in the generated command list
+  (`mon_s3cp_cmdtable_gen.c`); no routine carries it out. Discs install BACKUP-SYSTEM-B, DEBUGGER-F01,
+  NOTIS-TF-SWE-K and WP-MAIN-SWE-K (all :BPUN) with it.
+- RT-LOADER: `mon_rt_loader.c` refuses the steps not measured; GRAFS:BPUN is installed with `@RT-LOADER GRAFS`
+  (LASSE/DUMP-GRAFS:MODE).
+- 22 programs a disc installs with DUMP-PROGRAM-REENTRANT or LOAD-REENTRANT-SEGMENT have no segment in the test
+  root's SEGMENTS.JSON (PED-ENG-J, BRF-LINKER-C01, PLANC-100-A/B-I01, the SIBAS II F programs, NOTIS-DS-SW-D04,
+  DS-BACKUP-SW-D04, NCALC-S1/S2-SW-D03, OEA-AREAS-A00, SSY-MAIN/PSHA/SECO-A05, OWS-MAIN/UTIL-B00, ZX-ALL).
+- SEGMENTS.JSON in the test root names all 54 segments' files `(SYSTEM)...`; the discs keep those files under
+  NOTIS, UTILITY or ND-OPERATIONS (FIRMAI: `(UTILITY)OEB-FIRE1-A00` in UTILITY/DUMP-FIRE-EN-A00:MODE of SMD0.IMG).
