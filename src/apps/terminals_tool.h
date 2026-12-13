@@ -20,8 +20,9 @@
  *    mon_device_record): the type belongs to the terminal, logged in or not. 0 is shown as
  *    "not set";
  *  - Where: "console" for terminal 1, "TAD" for a terminal access device (mon_terminal_is_tad, a
- *    log-in over XMSG), "in use" for another terminal with a session (a terminal window or a
- *    network line: run.c makes both and this record does not tell them apart), "free" otherwise;
+ *    log-in over XMSG), "window" for another terminal whose session is a terminal window,
+ *    "line" for one whose session is at the other end of a network line (run.h
+ *    sx_runner_terminal_is_line), "free" otherwise;
  *  - Background: its background program BAKnn (MonSession.background_no, or
  *    MonSystem.background_terminal for a terminal that has had one and has no session now);
  *  - Mode: the 52B terminal mode word, octal, from the same record.

@@ -1526,7 +1526,7 @@ def control_panel():
 
 def terminals_window():
     """PLAN J5: the Terminals window lists ndmonlib's terminals, read only. Terminal 1 is the
-    console; a terminal window opened as SYSTEM shows its terminal in use by SYSTEM with type 103
+    console; a terminal window opened as SYSTEM shows its terminal as a window, used by SYSTEM, with type 103
     (the window's type, run.h SX_WINDOW_TERMINAL_TYPE) and a background program."""
     bad = []
 
@@ -1539,12 +1539,12 @@ def terminals_window():
         sx.open_terminal()
         sx.menu_open("Terminals")
         check(wait_window(sx, "Terminals"), "no Terminals window")
-        got = wait_read(sx, "Terminals", "in use")
-        check(got is not None, "no terminal in use:\n" + sx.read_window("Terminals"))
+        got = wait_read(sx, "Terminals", " window ")
+        check(got is not None, "no terminal window row:\n" + sx.read_window("Terminals"))
         if got is not None:
             rows = got.split("\n")
             check(any(re.search(r"\b1B .*console", r) for r in rows), "no console row:\n" + got)
-            check(any("SYSTEM" in r and " 103" in r and "in use" in r and "BAK" in r
+            check(any("SYSTEM" in r and " 103" in r and " window " in r and "BAK" in r
                       for r in rows), "no row for the window's terminal:\n" + got)
             check(any("1400B" in r and "TAD" in r for r in rows), "no TAD row:\n" + got)
         sx.quit()
@@ -2023,12 +2023,12 @@ def tools_refresh():
     try:
         sx.menu_open("Terminals")
         check(wait_window(sx, "Terminals"), "no Terminals window")
-        before = sx.read_window("Terminals").count(" in use ")
+        before = sx.read_window("Terminals").count(" window ")
         sx.open_terminal()
         end = time.monotonic() + 10
-        while time.monotonic() < end and sx.read_window("Terminals").count(" in use ") <= before:
+        while time.monotonic() < end and sx.read_window("Terminals").count(" window ") <= before:
             time.sleep(0.2)
-        check(sx.read_window("Terminals").count(" in use ") > before,
+        check(sx.read_window("Terminals").count(" window ") > before,
               "the new terminal window never showed:\n" + sx.read_window("Terminals"))
         sx.menu_open("Time & date")
         check(wait_window(sx, "Time & date"), "no Time & date window")

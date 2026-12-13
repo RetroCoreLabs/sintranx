@@ -1366,6 +1366,10 @@ Needs: O1 (form controls), I1 (directories).
   core lane's); the type becomes editable only when ndmonlib's logical-device database holds it
   (owner decision via the coordinator 2026-12-12: default 93, TDV 2200/9S ND-NOTIS; PLAN C9); the
   Desktop, Time & date, Keyboard and Sound windows.
+  Done (round 14): Where tells a terminal window ("window") from a network line ("line") in place of
+  "in use", through run.h sx_runner_terminal_is_line (core lane, 4c65300), read on the kernel thread;
+  tests unit termtool rows (failed first: "in use", no line row) and ui_app terminals_window,
+  tools_refresh.
   Done (round 6): the Time & date window, read only (`src/apps/time_tool.c`): start menu row and Control
   Panel button; SINTRAN's date and time, the host's, the 30-year rule, pinned or host
   clock, time since the start, from ndmonlib's clock on the kernel thread; tests unit inspect time and

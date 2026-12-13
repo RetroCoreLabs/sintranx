@@ -85,6 +85,13 @@ static const char *row_of(char rows[][SX_TERMINALS_ROW_MAX], size_t n, const cha
     return NULL;
 }
 
+/* A network line's room call for the test: a line that can always take text. */
+static void line_room(void *ctx, const volatile int *stop)
+{
+    (void)ctx;
+    (void)stop;
+}
+
 /* The lane-2 pack's list (ndmonlib's default): 1 first, the TADs 1400B on; a window's session
  * takes 44B, the first free terminal after 1 (run.h sx_session_create), and shows its user,
  * its type (103, sx_session_set_window_type) and its background program. */
@@ -117,12 +124,30 @@ static void test_rows(void)
     if (used != NULL)
     {
         CHECK(strstr(used, "SYSTEM") != NULL);
-        CHECK(strstr(used, "in use") != NULL);
+        CHECK(strstr(used, "window") != NULL);
         CHECK(strstr(used, "BAK") != NULL);
         char type[16];
         (void)snprintf(type, sizeof type, " %d", SX_WINDOW_TERMINAL_TYPE);
         CHECK(strstr(used, type) != NULL);
     }
+    /* A session at the other end of a network line (sx_session_set_line, run.h
+     * sx_runner_terminal_is_line) takes the next free terminal and shows "line". */
+    SxConsole *con2 = sx_console_create();
+    CHECK(con2 != NULL);
+    SxSession *s2 = sx_session_create(w.r, con2, "SYSTEM", 0);
+    CHECK(s2 != NULL);
+    sx_session_set_line(s2, line_room, NULL);
+    CHECK(sx_terminals_rows(w.r, rows, 256) == before);
+    size_t lines = 0;
+    size_t windows = 0;
+    for (size_t i = 0; i < before; i++)
+    {
+        lines += strstr(rows[i], " line ") != NULL ? 1u : 0u;
+        windows += strstr(rows[i], " window ") != NULL ? 1u : 0u;
+    }
+    CHECK(lines == 1 && windows == 1);
+    sx_session_destroy(w.r, s2);
+    sx_console_destroy(con2);
     sx_session_destroy(w.r, s);
     sx_console_destroy(con);
     CHECK(sx_terminals_rows(NULL, rows, 256) == 0);

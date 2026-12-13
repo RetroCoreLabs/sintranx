@@ -31,6 +31,7 @@ void sx_terminals_heading(char *out, size_t n)
 
 typedef struct
 {
+    SxRunner *runner; /* to tell a terminal window from a network line */
     char (*rows)[SX_TERMINALS_ROW_MAX];
     size_t max;
     size_t n;
@@ -112,7 +113,9 @@ static int rows_call(void *arg)
         }
         else if (m != NULL)
         {
-            where = "in use";
+            /* run.h sx_runner_terminal_is_line: a session made by a network line (net/line.h),
+             * otherwise a terminal window; it waits for nothing, so it is safe on this thread */
+            where = sx_runner_terminal_is_line(j->runner, no) ? "line" : "window";
         }
         const unsigned bak = (m != NULL) ? m->background_no : background_kept(sys, no);
         if (bak != 0u)
@@ -136,7 +139,7 @@ static int rows_call(void *arg)
 
 size_t sx_terminals_rows(SxRunner *r, char rows[][SX_TERMINALS_ROW_MAX], size_t max)
 {
-    RowsJob j = {rows, max, 0};
+    RowsJob j = {r, rows, max, 0};
     if (r == NULL || rows == NULL ||
         sx_kernel_call(sx_runner_kernel(r), rows_call, &j, NULL) != 0)
     {

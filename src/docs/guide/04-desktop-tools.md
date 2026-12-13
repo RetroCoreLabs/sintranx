@@ -46,8 +46,8 @@ changed here yet.
   nothing set it. The type belongs to the terminal, not to who is logged in: it stays over a
   log-out and the next log-in, as on SINTRAN III. Its start value comes from `DEVICES.JSON` in the
   root, when there is one.
-- **Where**: console (terminal 1), TAD (a log-in from another machine over XMSG), in use (a
-  terminal window or a network line, such as ssh), free.
+- **Where**: console (terminal 1), TAD (a log-in from another machine over XMSG), window (a
+  terminal window on this desktop), line (a log-in over a network line, such as ssh), free.
 - **Bkgnd**: the terminal's background program, BAKnn.
 - **Mode**: the terminal mode word (TERMINAL-MODE, monitor call 52B), octal. It belongs to the
   terminal too; a log-in clears only its bit 4B (stop on a full page).
