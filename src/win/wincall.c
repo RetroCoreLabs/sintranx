@@ -3710,7 +3710,10 @@ size_t sx_win_cut_texts(SxWinService *w, uint32_t window, char *out, size_t n)
 
 /* ---- a window's elements as text (the MCP tool window_read) ---- */
 
-/* Append to out at *at: printf-style; stops quietly when out is full. */
+/* Append to out at *at: printf-style; stops quietly when out is full. The format attribute lets
+ * the compiler check every call's arguments (clang's -Wformat-nonliteral asks for it). */
+static void read_put(char *out, size_t n, size_t *at, SDL_PRINTF_FORMAT_STRING const char *fmt, ...)
+    SDL_PRINTF_VARARG_FUNC(4);
 static void read_put(char *out, size_t n, size_t *at, const char *fmt, ...)
 {
     if (*at + 1u >= n)

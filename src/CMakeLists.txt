@@ -328,8 +328,6 @@ target_link_libraries(gfx_measure PRIVATE sxwin sxkernel house_warnings)
 enable_testing()
 add_executable(sintranx_unit_tests tests/test_main.c tests/test_console.c tests/test_shell.c tests/test_wm.c tests/test_tasks.c tests/test_kernel.c tests/test_core.c tests/test_run.c tests/test_mcp.c tests/test_native.c tests/test_files.c tests/test_wincall.c tests/test_proc.c tests/test_tek.c tests/test_editor.c tests/test_subsys.c tests/test_session.c tests/test_page.c tests/test_logout.c tests/test_password.c tests/test_services.c tests/test_tad.c)
 target_link_libraries(sintranx_unit_tests PRIVATE mon mon_tadadm sxservices sxservicefile sxlogin sxsubsys sxtek sxproc sxwin sxapps sxui sxcore sxkernel sxsystem sxdesktop sxshell sxnative sxrun sxmcp sxconsole house_warnings)
-# test_password.c sees the begin and the end of a hash.
-target_link_options(sintranx_unit_tests PRIVATE -Wl,--wrap=mon_password_check)
 
 if(TARGET sx_libssh)
     target_sources(sintranx_unit_tests PRIVATE tests/test_ssh.c)

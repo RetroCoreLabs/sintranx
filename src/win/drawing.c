@@ -67,7 +67,8 @@ static size_t right_length(const uint8_t *r, size_t room, uint16_t form, size_t 
     case SX_DRAW_LINE:
         return at + pair;
     case SX_DRAW_TEXT:
-        at += pair; /* fall through */
+        at += pair;
+        SDL_FALLTHROUGH; /* then the count, as a polyline */
     case SX_DRAW_POLYLINE:
     case SX_DRAW_POLYMARKER:
     case SX_DRAW_FILL_AREA:

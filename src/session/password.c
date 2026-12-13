@@ -18,6 +18,15 @@
 #include "kernel.h"
 #include "mon_password.h"
 
+/* The check of a text against a user's hash: ndmonlib's, or the one a test put in front of it
+ * (sx_password_set_check_fn). Set before any check runs. */
+static SxPasswordCheckFn s_check_fn = mon_password_check;
+
+void sx_password_set_check_fn(SxPasswordCheckFn fn)
+{
+    s_check_fn = (fn != NULL) ? fn : mon_password_check;
+}
+
 /* A value no text is checked against: the hash is worked out, its answer is not used. */
 #define NOBODY                                                                                   \
     "pbkdf2-sha256:600000:00000000000000000000000000000000:"                                     \
@@ -63,7 +72,7 @@ static SxPasswordAnswer answer_for(const ValuesJob *j, int read_rc, const char *
     MonPasswordValues nobody = {.has_hash = true, .hash = NOBODY};
     const bool slow = read_rc == MON_PASSWORD_OK && j->values.has_hash &&
                       strlen(text) <= MON_PASSWORD_TEXT_MAX;
-    const int rc = mon_password_check(text, slow ? &j->values : &nobody);
+    const int rc = s_check_fn(text, slow ? &j->values : &nobody);
     if (read_rc == MON_PASSWORD_NO_USER)
     {
         return SX_PASSWORD_NO_USER;
@@ -77,7 +86,7 @@ static SxPasswordAnswer answer_for(const ValuesJob *j, int read_rc, const char *
     {
         return (text[0] == '\0') ? SX_PASSWORD_NONE : SX_PASSWORD_WRONG;
     }
-    switch (slow ? rc : mon_password_check(text, &j->values))
+    switch (slow ? rc : s_check_fn(text, &j->values))
     {
     case MON_PASSWORD_WORD_DIFFERS:
         SDL_Log("user %s: the SINTRAN password word in USERS.JSON is of another text than the "

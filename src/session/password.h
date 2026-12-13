@@ -60,4 +60,11 @@ int sx_password_change(SxRunner *r, const char *user, const char *old, const cha
 /** @brief Overwrite a text in a way the compiler keeps. */
 void sx_password_wipe(void *p, size_t size);
 
+/* The function that checks a password text against a user's hash: mon_password_check, unless a
+ * test puts its own in front of it (test_password.c sees when a hash begins and ends). NULL puts
+ * mon_password_check back. Set it before any check runs. */
+struct MonPasswordValues;
+typedef int (*SxPasswordCheckFn)(const char *text, const struct MonPasswordValues *v);
+void sx_password_set_check_fn(SxPasswordCheckFn fn);
+
 #endif /* SX_PASSWORD_H */

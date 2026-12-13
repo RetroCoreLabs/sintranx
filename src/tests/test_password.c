@@ -146,9 +146,9 @@ static void test_password_kinds(void)
     world_down(&w);
 }
 
-/* The order of events around one hash. The linker sends every call of mon_password_check to
- * __wrap_mon_password_check (--wrap in CMakeLists.txt); with a gate set it says when the hash has
- * begun, and does not end before a call to the kernel thread has been answered. */
+/* The order of events around one hash. gated_check is put in front of mon_password_check
+ * (sx_password_set_check_fn); with a gate set it says when the hash has begun, and does not end
+ * before a call to the kernel thread has been answered. */
 typedef struct
 {
     World *w;
@@ -163,21 +163,18 @@ typedef struct
 static SDL_AtomicInt s_gate_on;
 static Gate *s_gate; /* set before s_gate_on is */
 
-int __real_mon_password_check(const char *text, const MonPasswordValues *v);
-int __wrap_mon_password_check(const char *text, const MonPasswordValues *v);
-
-int __wrap_mon_password_check(const char *text, const MonPasswordValues *v)
+static int gated_check(const char *text, const MonPasswordValues *v)
 {
     if (!SDL_CompareAndSwapAtomicInt(&s_gate_on, 1, 0))
     {
-        return __real_mon_password_check(text, v);
+        return mon_password_check(text, v);
     }
     Gate *g = s_gate;
     const bool on_kernel = sx_kernel_is_current(g->w->k);
     SDL_SetAtomicInt(&g->entered, 1);
     SDL_SetAtomicInt(&g->on_kernel, on_kernel ? 1 : 0);
     SDL_SignalSemaphore(g->begun);
-    const int rc = __real_mon_password_check(text, v);
+    const int rc = mon_password_check(text, v);
     if (!on_kernel) /* the kernel thread cannot answer while it waits here */
     {
         SDL_WaitSemaphore(g->answered);
@@ -203,6 +200,7 @@ static void test_password_meanwhile(void)
     Gate g = {.w = &w, .begun = SDL_CreateSemaphore(0), .answered = SDL_CreateSemaphore(0)};
     CHECK(g.begun != NULL && g.answered != NULL);
     s_gate = &g;
+    sx_password_set_check_fn(gated_check);
     SDL_SetAtomicInt(&s_gate_on, 1);
     SDL_Thread *t = SDL_CreateThread(check_thread, "check", &g);
     CHECK(t != NULL);
@@ -216,6 +214,7 @@ static void test_password_meanwhile(void)
     CHECK(g.answer == SX_PASSWORD_WRONG);
     SDL_SetAtomicInt(&s_gate_on, 0);
     s_gate = NULL;
+    sx_password_set_check_fn(NULL);
     SDL_DestroySemaphore(g.begun);
     SDL_DestroySemaphore(g.answered);
     world_down(&w);
