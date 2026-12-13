@@ -1630,6 +1630,21 @@ MonSession on a thread of its own (src/run sx_session_create_tad, src/tad prog_t
 other system stops it. ctest connect_to_commands_app passes, CT16 included: the real COS-CONN-TO-E02
 running on the TAD printed its own `TERMINAL ACCESS DENIED:` text.
 
+## S86 - A TAD link that ends while its program starts leaves the program's session on the closed link - FIXED 2026-12-13
+
+Found by reading the code (round 13, PLAN G14). prog_start (tad/tad.c) made the program's session with
+sx_session_create_tad, which hooks the TAD's console on the kernel thread, and only then set u->prog_s on
+the host's thread. A MON_TAD_EV_DISCONNECTED handled on the kernel thread in between found prog_s NULL,
+so sx_session_tad_release was not called: the TAD's console stayed the session's io, and the session's
+link pointer pointed at the link ndmonlib then closed, until the session was freed. Fixed: the record is
+set inside the same kernel call as the hook (sx_session_create_tad's new record argument). With that, the
+program's end asked TADADM for a prompt on the TAD whose session had ended, and TADADM stopped by name
+(`a prompt on a TAD with no session`); prog_end_call now gives no text and no prompt once the connection
+ended (TadUser.gone, set at DISCONNECTED). Test: unit tad_link_end_at_program_start sends the disconnect
+from sx_tad_set_prog_start_hook, so it hits that moment without a sleep; it failed before each fix.
+Seen and not followed: the program's `OK`, written after the link closed, came out on the test's stdout.
+Where that text goes once the link is closed is not read.
+
 ## S85 - B2 sweep of 2026-12-12: program stops not yet in this file or in not-implemented-stops.md - OPEN
 
 Found 2026-12-12 by the B2 sweep (PLAN B2; `src/tests/test_console_sweep.py`, programs part, 6 jobs, on
@@ -1689,3 +1704,16 @@ owns (its index block, or its contiguous run of pages_in_file pages), into the r
 Checked and not faults: `ST-SY`, `RE-SY` and `CO-ST` answer `AMBIGUOUS COMMAND` although one name of the
 252 matches each; the real command table holds STOP-SYSTEM, RESTART-SYSTEM and COLD-START twice
 (analysis-bak-100.md section 1.2). Totals of the round: PLAN B2.
+
+## S87 - The TAD test's BPUN programs are a form real SINTRAN refuses with END OF FILE - OPEN
+
+`src/tests/test_tad.c` runs TADHI.BPUN and TADLOOP.BPUN, written by its `write_bpun` (the form of
+`test_run.c` `write_bpun`: CR LF, `001000/000000`, `000000`, `000001!`, then the block of words at
+1000B with its count and checksum). sintranx loads and runs them. Real SINTRAN does not: on lane 2
+(SINTRAN III VSX/500 L on nd100x, nd-lang run tl4, 2026-12-13) `LOAD-BINARY TXLOOP:BPUN` of the
+same form, put on the pack with ndtool, printed `END OF FILE` and came back to the prompt. nd-lang `docs/measurements/tad-output-loop-lane2-2026-12-13.md` section 1 has the
+frame. So the test checks a loader path that accepts what SINTRAN refuses.
+
+For the core agent: find the BPUN form SINTRAN loads (not measured in run tl4), make `write_bpun` write it, or run a program made by the
+real MAC and BRF-LINKER instead (run tl4 made `PTXLOOP:PROG` that way); then check whether sintranx
+should refuse the old form as SINTRAN does.

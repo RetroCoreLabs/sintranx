@@ -151,9 +151,12 @@ SxConsole *sx_runner_console(const SxRunner *r);
  * @param r     The runner.
  * @param mon   The TAD's session, logged in, with its console set; it must outlive the result.
  * @param login The desktop log-in session the programs belong to; 0: none.
+ * @param record Where the TAD keeps the session; set on the kernel thread in the same call that
+ *               hooks the console, so the link's end finds one or the other, never half. NULL: none.
  * @return The session; NULL when an argument is missing or memory ran out.
  */
-SxSession *sx_session_create_tad(SxRunner *r, struct MonSession *mon, uint32_t login);
+SxSession *sx_session_create_tad(SxRunner *r, struct MonSession *mon, uint32_t login,
+                                 SxSession **record);
 
 /**
  * @brief While a program runs on a TAD, the TAD's console is the runner session's own over the
@@ -164,6 +167,13 @@ SxSession *sx_session_create_tad(SxRunner *r, struct MonSession *mon, uint32_t l
  * @param s A session from sx_session_create_tad; any other or NULL: nothing happens.
  */
 void sx_session_tad_release(SxSession *s);
+
+/**
+ * @brief Whether a TAD's program session still holds the link's console (sx_session_tad_release
+ *        not yet given). For tests.
+ * @param s A session from sx_session_create_tad; any other or NULL: false.
+ */
+bool sx_session_tad_linked(const SxSession *s);
 
 struct MonSlicerNow;
 /**

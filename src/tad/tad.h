@@ -55,6 +55,14 @@ void sx_tad_destroy(SxTad *t);
 void sx_tad_set_tasks(SxTad *t, SxTasks *tasks);
 
 /**
+ * @brief For a test only: fn is called on the host's own thread when a TAD's program session has
+ *        been made (its console hooked on the kernel thread) and before its program thread starts,
+ *        with the session. A test gives the link's end there to reach that moment without a sleep.
+ * @param t The host. @param fn The call; NULL: none. @param ctx Its first argument.
+ */
+void sx_tad_set_prog_start_hook(SxTad *t, void (*fn)(void *ctx, SxSession *s), void *ctx);
+
+/**
  * @brief Carry out START-TADADM, STOP-TADADM or TADADM (the @TADADM listing) for a terminal.
  * @param t       The host; NULL: every one of the three is refused (not done, why says so).
  * @param command The full command name as ndmonlib found it (MON_COMMAND_NO_ROW).

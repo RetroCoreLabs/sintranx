@@ -55,6 +55,7 @@ typedef struct
     SxSession *prog_s;
     SDL_AtomicInt prog_running; /* 1 from the start until the program's end, before its prompt */
     SDL_AtomicInt prog_escaped; /* the other system's ESCAPE stopped it (MON_TAD_EV_ESCAPE_PROGRAM) */
+    bool gone; /* the connection ended (MON_TAD_EV_DISCONNECTED; kernel thread only) */
     struct SxTad *t;
 } TadUser;
 
@@ -67,6 +68,8 @@ typedef struct
 struct SxTad
 {
     SxRunner *r;
+    void (*prog_start_hook)(void *ctx, SxSession *s); /* sx_tad_set_prog_start_hook */
+    void *prog_start_ctx;
     SxKernel *k;
     /* kernel thread */
     MonTadadmService svc;
@@ -166,6 +169,7 @@ static int host_fn(void *host, MonTadLink *l, int event, MonSession **session, M
              * has closed the link (mon_tad_link_close runs after this returns). A running
              * program's session lets go of the link first, so the close finds the link's own
              * console on the record and the program's later calls touch no closed link. */
+            (*slot)->gone = true; /* a program ending later prints nothing and gives no prompt */
             sx_session_tad_release((*slot)->prog_s);
             mon_session_end(&(*slot)->mon);
             mon_session_remove(&(*slot)->mon);
@@ -551,7 +555,8 @@ static int prog_end_call(void *arg)
     /* Not running any more before the prompt goes out: the partner's next line, which can only
      * come after the prompt, is the @ prompt's again (handle, MON_TAD_EV_INPUT). */
     SDL_SetAtomicInt(&j->u->prog_running, 0);
-    if (!t->running || user_slot(t, j->u->lu, false) == NULL || mon_tad_find(j->u->lu) == NULL)
+    if (!t->running || j->u->gone || user_slot(t, j->u->lu, false) == NULL ||
+        mon_tad_find(j->u->lu) == NULL)
     {
         return -1;
     }
@@ -644,7 +649,12 @@ static void prog_start(SxTad *t, Job *j)
     TadUser *u = j->u;
     prog_join(u); /* the last one has ended: prog_running was 0 */
     u->t = t;
-    u->prog_s = sx_session_create_tad(t->r, &u->mon, 0u);
+    SxSession *made = sx_session_create_tad(t->r, &u->mon, 0u, &u->prog_s);
+    if (made != NULL && t->prog_start_hook != NULL)
+    {
+        t->prog_start_hook(t->prog_start_ctx, made);
+    }
+    u->prog_s = made;
     if (u->prog_s != NULL)
     {
         SDL_SetAtomicInt(&u->prog_running, 1);
@@ -1218,4 +1228,13 @@ void sx_tad_poll_state(SxTad *t, bool *started, int *counter, uint32_t *hold_end
     *started = c.started;
     *counter = c.counter;
     *hold_end_ms = c.hold_end_ms;
+}
+
+void sx_tad_set_prog_start_hook(SxTad *t, void (*fn)(void *ctx, SxSession *s), void *ctx)
+{
+    if (t != NULL)
+    {
+        t->prog_start_hook = fn;
+        t->prog_start_ctx = ctx;
+    }
 }

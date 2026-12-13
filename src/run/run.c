@@ -720,9 +720,23 @@ SxSession *sx_session_create(SxRunner *r, SxConsole *con, const char *user, uint
 }
 
 /* Kernel thread: the TAD's console becomes the session's io over the link's console. */
+typedef struct
+{
+    SxSession *s;
+    SxSession **record;
+} TadHook;
+
 static int tad_hook_call(void *arg)
 {
-    SxSession *s = arg;
+    TadHook *h = arg;
+    SxSession *s = h->s;
+    /* The TAD's record of the session is set here, in the same kernel call as the hook, so the
+     * link's end (MON_TAD_EV_DISCONNECTED, on this thread) never finds the console hooked and the
+     * session not yet recorded: it then lets go of the link (sx_session_tad_release) first. */
+    if (h->record != NULL)
+    {
+        *h->record = s;
+    }
     const ConsoleIO *l = s->mon->console;
     if (l == NULL)
     {
@@ -772,6 +786,11 @@ void sx_session_tad_release(SxSession *s)
     }
 }
 
+bool sx_session_tad_linked(const SxSession *s)
+{
+    return s != NULL && s->tad && tad_link(s) != NULL;
+}
+
 int sx_runner_slicer_now(struct MonSession *m, MonSlicerNow *out)
 {
     if (m == NULL || out == NULL)
@@ -783,7 +802,7 @@ int sx_runner_slicer_now(struct MonSession *m, MonSlicerNow *out)
     return 0;
 }
 
-SxSession *sx_session_create_tad(SxRunner *r, MonSession *mon, uint32_t login)
+SxSession *sx_session_create_tad(SxRunner *r, MonSession *mon, uint32_t login, SxSession **record)
 {
     if (r == NULL || mon == NULL || mon->console == NULL)
     {
@@ -807,7 +826,8 @@ SxSession *sx_session_create_tad(SxRunner *r, MonSession *mon, uint32_t login)
         SDL_free(s);
         return NULL;
     }
-    (void)sx_kernel_call(r->kernel, tad_hook_call, s, NULL);
+    TadHook h = {s, record};
+    (void)sx_kernel_call(r->kernel, tad_hook_call, &h, NULL);
     return s;
 }
 

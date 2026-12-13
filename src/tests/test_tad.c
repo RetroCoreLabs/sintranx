@@ -362,8 +362,36 @@ static void test_tad_commands_without_start(void)
     CHECK(sx_tad_command(NULL, "START-TADADM", "", out, sizeof out) == -1);
 }
 
-/* CONNECT-TO's whole session: connect, ESCAPE, log-in, WHO-IS-ON, LOGOUT, disconnect. */
-static void test_tad_connect_to_session(void)
+/* The link ends at the moment a TAD's program session has been made and is not yet the TAD's
+ * (sx_tad_set_prog_start_hook): the disconnect letter is given from the hook, on the host's own
+ * thread, without the settle of put (that thread is the one settle would wait for). */
+typedef struct
+{
+    Peer *p;
+    SDL_AtomicInt done;
+    bool linked_after; /* the session still holds the closed link's console */
+    int rc;
+} RaceJob;
+
+static void race_hook(void *ctx, SxSession *s)
+{
+    RaceJob *rj = ctx;
+    rj->p->in = k_dcon;
+    rj->p->in_n = sizeof k_dcon;
+    rj->p->to = rj->p->tad_magic;
+    rj->p->xrout = false;
+    rj->rc = -1;
+    if (sx_kernel_call(rj->p->k, send_call, rj->p, &rj->rc) != 0)
+    {
+        rj->rc = -2;
+    }
+    rj->linked_after = sx_session_tad_linked(s);
+    SDL_SetAtomicInt(&rj->done, 1);
+}
+
+/* CONNECT-TO's whole session: connect, ESCAPE, log-in, WHO-IS-ON, LOGOUT, disconnect. With race,
+ * after WHO-IS-ON the link ends while a program is being started (race_hook) and the run ends. */
+static void tad_session(bool race)
 {
     char dir[] = "/tmp/sxtadXXXXXX";
     CHECK(mkdtemp(dir) != NULL);
@@ -484,6 +512,41 @@ static void test_tad_connect_to_session(void)
         }
     }
     CHECK(listed);
+
+    if (race)
+    {
+        RaceJob rj;
+        memset(&rj, 0, sizeof rj);
+        rj.p = &p;
+        sx_tad_set_prog_start_hook(tad, race_hook, &rj);
+        CHECK(put(&p, k_in_tadhi, sizeof k_in_tadhi) == 1);
+        for (int i = 0; i < 2000 && SDL_GetAtomicInt(&rj.done) == 0; i++)
+        {
+            const struct timespec ts = {0, 10000000L};
+            (void)nanosleep(&ts, NULL);
+        }
+        sx_tad_set_prog_start_hook(tad, NULL, NULL);
+        sx_tad_settle(tad);
+        if (rj.linked_after)
+        {
+            printf("  link ended at the program's start: the session still holds the link\n");
+        }
+        CHECK(SDL_GetAtomicInt(&rj.done) == 1 && rj.rc == 1 && !rj.linked_after);
+        sx_tad_stop_text(tad, stop, sizeof stop);
+        CHECK(stop[0] == '\0');
+        CHECK(sx_tad_command(tad, "STOP-TADADM", "", out, sizeof out) == 0);
+        sx_runner_set_tad(r, NULL);
+        sx_tad_destroy(tad);
+        sx_tasks_destroy(tasks);
+        sx_runner_destroy(r);
+        sx_procs_destroy(procs);
+        sx_tasks_destroy(prog_tasks);
+        sx_win_destroy(win);
+        CHECK(sx_core_stop(k) == 0);
+        sx_kernel_stop(k);
+        (void)nftw(dir, remove_entry, 16, FTW_DEPTH | FTW_PHYS);
+        return;
+    }
 
     /* A program typed on the TAD (PLAN G14 steps 2 and 3): it runs in the TAD's session, on a
      * thread of its own, writes OK to the link, and the prompt follows its end. */
@@ -638,6 +701,17 @@ static void test_tad_connect_to_session(void)
     (void)nftw(dir, remove_entry, 16, FTW_DEPTH | FTW_PHYS);
 }
 
+static void test_tad_connect_to_session(void)
+{
+    tad_session(false);
+}
+
+/* PLAN G14: the link ends between the program session's hook and its record on the TAD. */
+static void test_tad_link_end_at_program_start(void)
+{
+    tad_session(true);
+}
+
 /* The fake clock of TADADM's HOLD loop: the test moves it, nothing waits. */
 static uint64_t fake_ms;
 
@@ -728,6 +802,7 @@ static void test_tad_hold_loop_clock(void)
 const TestCase tad_tests[] = {
     {"tad_commands_without_start", test_tad_commands_without_start},
     {"tad_connect_to_session", test_tad_connect_to_session},
+    {"tad_link_end_at_program_start", test_tad_link_end_at_program_start},
     {"tad_hold_loop_clock", test_tad_hold_loop_clock},
     {NULL, NULL},
 };

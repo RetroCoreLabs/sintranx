@@ -879,6 +879,15 @@ Needs: F2, F6.
   next letter, as a running program's own text does (when SINTRAN sends them is not measured). unit_tad:
   the slicer check on TADLOOP and the QZ7 check both failed with the fix disabled, pass with it; memcheck
   passes.
+  Round 13 (2026-12-13), BUGS S86 fixed: the link could end between the hook of a program's session
+  (tad_hook_call, kernel thread) and the TAD's record of it (u->prog_s, set afterwards on the host's
+  thread), so the disconnect found no session to release and the session kept the closed link. Now
+  sx_session_create_tad takes the record and sets it inside the hook's kernel call. A second fault behind
+  it: the program's end then asked TADADM for a prompt on a TAD with no session, and TADADM stopped by
+  name; prog_end_call now gives nothing once the connection has ended (TadUser.gone, set at
+  DISCONNECTED). Test unit tad_link_end_at_program_start: the disconnect is sent from a test hook
+  (sx_tad_set_prog_start_hook) at that moment, no sleep; it failed before both fixes ("the session still
+  holds the link", then "a prompt on a TAD with no session") and passes with them.
 
 ## Phase H - Monitor calls that stop real programs
 
