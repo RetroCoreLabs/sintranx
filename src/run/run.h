@@ -219,6 +219,16 @@ void sx_session_wait_room(SxSession *s);
 bool sx_session_is_line(const SxSession *s);
 
 /**
+ * @brief Is terminal_no held by a session whose terminal is a network line (sx_session_set_line)?
+ *        false for a terminal window, a terminal no session of this runner holds (a TAD's with no
+ *        program running, or none at all), or r NULL. Walks ndmonlib's session list and waits for
+ *        nothing, so it may be called on the kernel thread (inside sx_kernel_call).
+ * @param r           The runner.
+ * @param terminal_no SINTRAN's logical device number of the terminal.
+ */
+bool sx_runner_terminal_is_line(SxRunner *r, uint16_t terminal_no);
+
+/**
  * @brief Free a session. No program may be running in it.
  * @param r The runner.
  * @param s The session; NULL does nothing.

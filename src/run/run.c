@@ -1088,6 +1088,24 @@ bool sx_session_is_line(const SxSession *s)
     return s != NULL && s->room != NULL;
 }
 
+bool sx_runner_terminal_is_line(SxRunner *r, uint16_t terminal_no)
+{
+    if (r == NULL)
+    {
+        return false;
+    }
+    /* The same walk as sx_runner_terminal_output: the first session on ndmonlib's list with the
+     * number holds the terminal. */
+    for (MonSession *m = mon_system()->sessions; m != NULL; m = m->next)
+    {
+        if (m->terminal_no == terminal_no)
+        {
+            return sx_session_is_line(any_session(m));
+        }
+    }
+    return false;
+}
+
 void sx_session_destroy(SxRunner *r, SxSession *s)
 {
     if (s == NULL)

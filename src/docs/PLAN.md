@@ -740,6 +740,17 @@ Needs: F2, F6.
   segment 34) is not established, so the path that prints the text is not found. The 1.0-1.1 s before
   SINTRAN's SABM is not read either: the only SABM names found are XSABM=77 in the L07 XMSG symbol list
   and "MAX. NUMBER OF SABM'S" in PH-P2-CONFG-TAB.NPL 036455B. Nothing built; no wait made up.
+  Round 14 (2026-12-13), core lane, the BPUN decoded, the 1 s not found. The file: a text bootstrap
+  (`160616/` and its words, then `160616!`), the binary block after the `!` (byte 430): address 0, count
+  116007B words, checksum 000540B (equal to the sum of the words), action 0. Round 13's "not code" came
+  from nd100-dis reading the words little-endian; byte-swapped first, they decode. The path: the routine
+  at 13231B (enters with COPY SL DA) prints the line: 13304B LDA (13430B) = 13205B (the text, which starts
+  with BEL), JPL I (13431B) = 13710B, then the LUN through (13432B) = 21513B and the tail (13433B) =
+  13225B; 13376B loads 13447B = 13166B for `Link stopped` on its other branch. It is called from 4753B
+  (JPL I through 5016B = 13231B) inside a loop from 4725B over the link table (X from (,B -166) word
+  42), which calls it for an entry whose word 1 has bit 15 set and word 2 is 0. Who calls the loop at
+  4725B, and so where the 1.0-1.1 s before SABM comes from, is not read; nothing built, no wait made up.
+  Tools used: scratch Python decoders, nd100-dis on a byte-swapped copy.
 - [ ] **G3** COSMOS file server and client against real SINTRAN on nd100x, HDLC then Ethernet, both
   directions. Repo: sintranx, ndmonlib. Needs: G1. Lane: XMSG. from: PLAN 2026-12-09 phase 2; memory
   "Real SINTRAN partner before RetroServer".

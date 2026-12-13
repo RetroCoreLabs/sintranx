@@ -3277,6 +3277,75 @@ static void test_console_terminal(void)
     remove_tree(dir);
 }
 
+static void line_room(void *ctx, const volatile int *stop)
+{
+    (void)ctx;
+    (void)stop;
+}
+
+typedef struct
+{
+    SxRunner *r;
+    uint16_t terminal;
+} IsLineArg;
+
+static int is_line_call(void *arg)
+{
+    const IsLineArg *a = arg;
+    return sx_runner_terminal_is_line(a->r, a->terminal) ? 1 : 0;
+}
+
+/* sx_runner_terminal_is_line, on the kernel thread as the Terminals window asks it: the first
+ * window (terminal 1) is no line, the second session (terminal 44B), made a network line with
+ * sx_session_set_line, is one; a terminal no session holds and a NULL runner are not. */
+static void test_terminal_is_line(void)
+{
+    char dir[] = "/tmp/sxtilXXXXXX";
+    CHECK(mkdtemp(dir) != NULL);
+    CHECK(write_users(dir) == 0);
+    SxKernel *k = sx_kernel_start();
+    CHECK(sx_core_start(k, dir) == 0);
+    char why[512] = "";
+    SxRunner *r = sx_runner_create(k, dir, why, sizeof why);
+    CHECK(r != NULL);
+    SxConsole *c[2];
+    SxSession *s[2];
+    for (int i = 0; i < 2; i++)
+    {
+        c[i] = sx_console_create();
+        s[i] = sx_session_create(r, c[i], "GUEST", 0);
+        CHECK(s[i] != NULL);
+    }
+    sx_session_set_line(s[1], line_room, NULL);
+    static const struct
+    {
+        uint16_t terminal;
+        int want;
+    } CASES[] = {{1, 0}, {044, 1}, {045, 0}};
+    for (size_t i = 0; i < sizeof CASES / sizeof CASES[0]; i++)
+    {
+        IsLineArg a = {r, CASES[i].terminal};
+        int got = -1;
+        CHECK(sx_session_kernel_call(r, s[0], is_line_call, &a, &got) == 0);
+        CHECK(got == CASES[i].want);
+        if (got != CASES[i].want)
+        {
+            printf("terminal %o: is_line %d, wanted %d\n", (unsigned)CASES[i].terminal, got,
+                   CASES[i].want);
+        }
+    }
+    CHECK(!sx_runner_terminal_is_line(NULL, 044));
+    for (int i = 0; i < 2; i++)
+    {
+        sx_session_destroy(r, s[i]);
+        sx_console_destroy(c[i]);
+    }
+    sx_runner_destroy(r);
+    CHECK(sx_core_stop(k) == 0);
+    sx_kernel_stop(k);
+    remove_tree(dir);
+}
+
 /* The commands of the log-in at the @ prompt go through ndmonlib's command list
  * (mon_command_line.h), with its questions: WHO-IS-ON, ENTER, CHANGE-PASSWORD (its answers not
  * echoed), LOGOUT; a form ndmonlib refuses is printed as it says. */
@@ -4313,6 +4382,7 @@ const TestCase run_tests[] = {
     {"time_used_after_nd100", test_time_used_after_nd100},
     {"shell_session_commands", test_shell_session_commands},
     {"terminal_numbers", test_terminal_numbers},
+    {"terminal_is_line", test_terminal_is_line},
     {"console_terminal", test_console_terminal},
     {"nd100_reads_keyboard", test_nd100_reads_keyboard},
     {"mon_log", test_mon_log},

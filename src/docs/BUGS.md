@@ -1709,6 +1709,44 @@ owns (its index block, or its contiguous run of pages_in_file pages), into the r
   Nothing padded. Left OPEN: F48MAC-1408D ILLEGAL INSTRUCTION; AIM and INST-ENCRYPT-A01 to be run on
   lane 2 from their own pack to see whether SINTRAN loads them.
 
+Round 14 (2026-12-13), core lane.
+- F48MAC-1408D: the program itself (its file), not the CPU and not the loader. Run in nd100x
+  `--shell --trace` from a copy of the root file: the start word 177777B is `JMP I -1` through
+  177776B = 167400B; 167400B..167703B are all 0 on the file, so the CPU runs `STZ 0` words to
+  167704B, falls into a routine there and leaves it by `EXIT` at 167725B with L = 0, runs on from
+  address 0 through the zero and data words, and stops at 144364B on the word 150122B (the line
+  prints the address after it, 144365B). The same bytes with FMAC-1408D (same header, start
+  vector 167400B) hold code there. Words that are 0, per 1K page of Bank 1, F48MAC-1408D against
+  FMAC-1408D: page 65B 514 / 0, 71B 1024 / 19, 72B 964 / 2, 73B 521 / 8. So the root copy (taken off
+  HDD/1325.img in round 13, every page it owns) has whole pages of zeros inside its code: the file on
+  that image is damaged. Not run on lane 2. Not a CPU question for the coordinator: the CPU did
+  what the words say. (Seen on the way, not judged: nd100x's disassembler prints 150122B as
+  `TRR LMP` while the instruction table, mask 177760B at 150100B, has no entry for it.)
+- AIM: real SINTRAN refuses it too. Lane 2 (SINTRAN III VSX/500 L on nd100x, nd-lang
+  tools/image/lane2-commands.sh, user LANE2), the root's 10240-byte copy (every page it owns on
+  cv/BD.IMG) put as `AIM:PROG`: typing `AIM` printed `NO SUCH PAGE` and the @ came back. The file
+  owns fewer pages than its Bank 1 needs; it is damaged (short). Closed for AIM. sintranx's text for
+  it is its own ("Could not load the :PROG file ..."), not SINTRAN's `NO SUCH PAGE`: S88.
+- INST-ENCRYPT-A01: real SINTRAN does NOT refuse it. The same run, the 149504-byte copy (73 pages)
+  as `INST-ENCRYPT-A01:PROG`: SINTRAN printed `WARNING; NO SUCH PAGE IN DATA BANK, PROGRAM STARTS
+  AS 1-BANK` and ran it (no output in 40 s; ESCAPE gave `USER BREAK AT 145B`). Its Bank 2 is cut
+  in the middle (file ends at byte 0x24800, the bank needs 183638 bytes, to 0x2CD56). nd100x load_prog.c gives
+  that warning only for a file that ends before the first Bank 2 page, and refuses a Bank 2 cut in
+  the middle ("not measured" in its comment): now measured, S88.
+
+S85 stays OPEN for the rows of other lanes; the six short files are done here (F48MAC-1408D and AIM
+damaged, INST-ENCRYPT-A01 to S88).
+
+## S88 - A :PROG whose pages end inside a bank: sintranx's answers are not SINTRAN's - OPEN
+
+Measured on lane 2 2026-12-13 (S85 round 14): a file that ends inside Bank 1 (AIM) gives
+`NO SUCH PAGE` and the @; a file that ends inside Bank 2 (INST-ENCRYPT-A01) gives `WARNING; NO SUCH
+PAGE IN DATA BANK, PROGRAM STARTS AS 1-BANK` and runs as a 1-bank program. nd100x src/ndlib/load_prog.c
+(pin ec20c43) refuses both with its own text "... words short ...". The fix is in nd100x (its root
+repository, then the pins), so it goes to the nd100x lane. Not measured: whether SINTRAN loads the
+Bank 2 pages that are there before it gives the warning, and the error number and address SINTRAN
+keeps for the NO SUCH PAGE refusal.
+
 Checked and not faults: `ST-SY`, `RE-SY` and `CO-ST` answer `AMBIGUOUS COMMAND` although one name of the
 252 matches each; the real command table holds STOP-SYSTEM, RESTART-SYSTEM and COLD-START twice
 (analysis-bak-100.md section 1.2). Totals of the round: PLAN B2.
@@ -1725,6 +1763,14 @@ frame. So the test checks a loader path that accepts what SINTRAN refuses.
 For the core agent: find the BPUN form SINTRAN loads (not measured in run tl4), make `write_bpun` write it, or run a program made by the
 real MAC and BRF-LINKER instead (run tl4 made `PTXLOOP:PROG` that way); then check whether sintranx
 should refuse the old form as SINTRAN does.
+
+Round 14 (2026-12-13), core lane: the test now writes TADHI.PROG and TADLOOP.PROG (`write_prog`: the
+512-byte header block, start and Bank 1 at 1000B, no Bank 2, the words, zeros to the end of the 2048-byte
+page). Files of exactly those bytes were put on lane 2 (SINTRAN III VSX/500 L on nd100x, nd-lang
+tools/image/lane2-commands.sh, user LANE2): `TADHI` printed `OK` and gave the @; `TADLOOP` ran until
+ESCAPE, `USER BREAK AT 1000B`. So the test's programs are now a form real SINTRAN runs. Still OPEN: does
+sintranx's loader take a file real SINTRAN refuses (the old block-form BPUN, and how SINTRAN answers when
+its name is typed bare rather than given to LOAD-BINARY, is not measured).
 
 ## S88 - Windows: the ssh server is not built - OPEN
 

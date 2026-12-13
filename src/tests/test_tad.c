@@ -82,10 +82,10 @@ static const uint8_t k_in_tadhi[] = {0x00, 0x00, 0x00, 0x08, 0x01, 0x06, 0xD4,
 /* TADLOOP and CR: a program that never ends by itself. */
 static const uint8_t k_in_tadloop[] = {0x00, 0x00, 0x00, 0x0A, 0x01, 0x08, 0xD4, 0x41,
                                        0x44, 0xCC, 0xCF, 0xCF, 0x50, 0x8D};
-/* TADLOOP.BPUN: JMP * at 1000B, a loop that never ends by itself. */
+/* TADLOOP.PROG: JMP * at 1000B, a loop that never ends by itself. */
 static const uint16_t k_tadloop[] = {0124000};
 
-/* TADHI.BPUN: prints "OK" on its terminal, then leaves; loaded and started at 1000B (the
+/* TADHI.PROG: prints "OK" on its terminal, then leaves; loaded and started at 1000B (the
  * PROGRAM of test_run.c). */
 static const uint16_t k_tadhi[] = {0171001, 0170400 | 'O', 0153002, 0170400,
                                    0170400 | 'K', 0153002, 0170400, 0153000};
@@ -96,27 +96,36 @@ static void put_be16(FILE *f, uint16_t w)
     (void)fputc(w & 0xFF, f);
 }
 
-/* A BPUN file of words at 1000B that starts by itself (test_run.c write_bpun). */
-static int write_bpun(const char *path, const uint16_t *words, uint16_t n)
+/* A 1-bank :PROG file of words at 1000B, started at 1000B: the 512-byte header block (start,
+ * restart, Bank 1 first and last, Bank 2 177777B/0 = none, words 6 and 7 zero; nd100x
+ * src/ndlib/load_prog.c), the words, then zeros to the end of the 2048-byte page. Real SINTRAN
+ * III VSX/500 L (lane 2, 2026-12-13, files of exactly these bytes put with ndtool) ran both:
+ * TADHI printed OK and came back to @, TADLOOP ran until ESCAPE ("USER BREAK AT 1000B"). The
+ * block-form BPUN written here before was refused by LOAD-BINARY with END OF FILE (BUGS S87). */
+static int write_prog(const char *path, const uint16_t *words, uint16_t n)
 {
     FILE *f = fopen(path, "wb");
     if (f == NULL)
     {
         return -1;
     }
-    static const char pre[] = "\r\n001000/000000\r\n000000\r\n000001";
-    (void)fwrite(pre, 1, sizeof pre - 1, f);
-    (void)fputc('!', f);
-    put_be16(f, 01000);
-    put_be16(f, n);
-    uint16_t sum = 0;
+    const uint16_t header[8] = {01000, 01000, 01000, (uint16_t)(01000 + n - 1), 0177777, 0, 0, 0};
+    for (int i = 0; i < 8; i++)
+    {
+        put_be16(f, header[i]);
+    }
+    for (int i = 8; i < 256; i++)
+    {
+        put_be16(f, 0);
+    }
     for (uint16_t i = 0; i < n; i++)
     {
         put_be16(f, words[i]);
-        sum = (uint16_t)(sum + words[i]);
     }
-    put_be16(f, sum);
-    put_be16(f, 0);
+    for (int i = 256 + n; i % 1024 != 0; i++)
+    {
+        put_be16(f, 0);
+    }
     return (fclose(f) == 0) ? 0 : -1;
 }
 
@@ -408,10 +417,10 @@ static void tad_session(bool race)
           0);
     (void)snprintf(path, sizeof path, "%s/SYSTEM", dir);
     CHECK(sx_mkdir(path, 0755) == 0);
-    (void)snprintf(path, sizeof path, "%s/SYSTEM/TADHI.BPUN", dir);
-    CHECK(write_bpun(path, k_tadhi, (uint16_t)(sizeof k_tadhi / sizeof k_tadhi[0])) == 0);
-    (void)snprintf(path, sizeof path, "%s/SYSTEM/TADLOOP.BPUN", dir);
-    CHECK(write_bpun(path, k_tadloop, (uint16_t)(sizeof k_tadloop / sizeof k_tadloop[0])) == 0);
+    (void)snprintf(path, sizeof path, "%s/SYSTEM/TADHI.PROG", dir);
+    CHECK(write_prog(path, k_tadhi, (uint16_t)(sizeof k_tadhi / sizeof k_tadhi[0])) == 0);
+    (void)snprintf(path, sizeof path, "%s/SYSTEM/TADLOOP.PROG", dir);
+    CHECK(write_prog(path, k_tadloop, (uint16_t)(sizeof k_tadloop / sizeof k_tadloop[0])) == 0);
     SxKernel *k = sx_kernel_start();
     CHECK(sx_core_start(k, dir) == 0);
     char why[512] = "";
