@@ -9,11 +9,11 @@
  * the GNU General Public License version 2 as published by the Free Software Foundation.
  * See the LICENSE file in the repository root.
  *
- * Each test makes a SINTRAN root of its own in /tmp and removes the whole folder at the end.
+ * Each test makes a SINTRAN root of its own in the temporary folder and removes the whole
+ * folder at the end.
  */
 #define _XOPEN_SOURCE 700
 
-#include <ftw.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -29,6 +29,7 @@
 #include "notice.h"
 #include "program.h"
 #include "run.h"
+#include "sx_files.h"
 #include "test.h"
 
 #define CTRL_F 006
@@ -45,14 +46,6 @@
             SDL_Delay(5);                                                                      \
         }                                                                                      \
     } while (0)
-
-static int remove_entry(const char *path, const struct stat *st, int flag, struct FTW *ftw)
-{
-    (void)st;
-    (void)flag;
-    (void)ftw;
-    return remove(path);
-}
 
 typedef struct
 {
@@ -89,8 +82,7 @@ static bool host_is(const Desk *d, const char *name, const char *text)
 
 static void desk_up(Desk *d)
 {
-    (void)snprintf(d->dir, sizeof d->dir, "/tmp/sxedtXXXXXX");
-    CHECK(mkdtemp(d->dir) != NULL);
+    CHECK(sx_temp_dir_make(d->dir, sizeof d->dir, "sxedt") == 0);
     put_host(d, "USERS.JSON",
              "{\"users\":[{\"name\":\"SYSTEM\",\"directory_index\":0,\"user_index\":0},"
              "{\"name\":\"GUEST\",\"directory_index\":0,\"user_index\":9}]}\n");
@@ -140,7 +132,7 @@ static void desk_down(Desk *d)
     sx_runner_destroy(d->r);
     CHECK(sx_core_stop(d->k) == 0);
     sx_kernel_stop(d->k);
-    (void)nftw(d->dir, remove_entry, 16, FTW_DEPTH | FTW_PHYS);
+    (void)sx_tree_remove(d->dir);
 }
 
 static int s_shown; /* the desktop's window ids */

@@ -15,7 +15,6 @@
  */
 #define _XOPEN_SOURCE 700
 
-#include <ftw.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -31,6 +30,7 @@
 #include "proc.h"
 #include "run.h"
 #include "tasks.h"
+#include "sx_files.h"
 #include "test.h"
 #include "wincall.h"
 
@@ -47,19 +47,10 @@ typedef struct
     SxSession *s;
 } Snx;
 
-static int remove_entry(const char *path, const struct stat *st, int flag, struct FTW *ftw)
-{
-    (void)st;
-    (void)flag;
-    (void)ftw;
-    return remove(path);
-}
-
 static void up(Snx *x)
 {
     memset(x, 0, sizeof *x);
-    (void)snprintf(x->dir, sizeof x->dir, "/tmp/sxsnxXXXXXX");
-    CHECK(mkdtemp(x->dir) != NULL);
+    CHECK(sx_temp_dir_make(x->dir, sizeof x->dir, "sxsnx") == 0);
     char path[600];
     (void)snprintf(path, sizeof path, "%s/USERS.JSON", x->dir);
     FILE *f = fopen(path, "w");
@@ -99,7 +90,7 @@ static void down(Snx *x)
     sx_win_destroy(x->w);
     CHECK(sx_core_stop(x->k) == 0);
     sx_kernel_stop(x->k);
-    (void)nftw(x->dir, remove_entry, 16, FTW_DEPTH | FTW_PHYS);
+    (void)sx_tree_remove(x->dir);
 }
 
 /* The path of a test data file. */

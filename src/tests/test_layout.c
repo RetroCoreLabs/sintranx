@@ -10,8 +10,6 @@
  * the GNU General Public License version 2 as published by the Free Software Foundation.
  * See the LICENSE file in the repository root.
  */
-#define _XOPEN_SOURCE 700 /* nftw */
-#include <ftw.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -31,6 +29,7 @@
 #include "services.h"
 #include "services_tool.h"
 #include "tasks.h"
+#include "sx_files.h"
 #include "test.h"
 #include "time_tool.h"
 #include "users_tool.h"
@@ -80,19 +79,10 @@ static void svc_stop(void *ctx, const char *text)
     (void)text;
 }
 
-static int remove_entry(const char *path, const struct stat *st, int flag, struct FTW *ftw)
-{
-    (void)st;
-    (void)flag;
-    (void)ftw;
-    return remove(path);
-}
-
 static void desk_up(Desk *d)
 {
     memset(d, 0, sizeof *d);
-    (void)snprintf(d->dir, sizeof d->dir, "/tmp/sxlayXXXXXX");
-    CHECK(mkdtemp(d->dir) != NULL);
+    CHECK(sx_temp_dir_make(d->dir, sizeof d->dir, "sxlay") == 0);
     char path[64];
     (void)snprintf(path, sizeof path, "%s/USERS.JSON", d->dir);
     FILE *f = fopen(path, "w");
@@ -148,7 +138,7 @@ static void desk_down(Desk *d)
     sx_services_destroy(d->services);
     CHECK(sx_core_stop(d->k) == 0);
     sx_kernel_stop(d->k);
-    (void)nftw(d->dir, remove_entry, 16, FTW_DEPTH | FTW_PHYS);
+    (void)sx_tree_remove(d->dir);
 }
 
 /* Start a tool as SYSTEM, wait until its window has all its elements (the count stays the

@@ -8,12 +8,11 @@
  * the GNU General Public License version 2 as published by the Free Software Foundation.
  * See the LICENSE file in the repository root.
  *
- * The browser tests make a SINTRAN root of their own in /tmp (users SYSTEM and GUEST), click
- * where a person would, and read what the browser shows. No window is opened.
+ * The browser tests make a SINTRAN root of their own in the temporary folder (users SYSTEM and
+ * GUEST), click where a person would, and read what the browser shows. No window is opened.
  */
 #define _XOPEN_SOURCE 700
 
-#include <ftw.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -26,6 +25,7 @@
 #include "files.h"
 #include "kernel.h"
 #include "run.h"
+#include "sx_files.h"
 #include "test.h"
 #include "ui.h"
 
@@ -49,14 +49,6 @@ static void test_list_hit(void)
 }
 
 /* ---- the browser ---- */
-
-static int remove_entry(const char *path, const struct stat *st, int flag, struct FTW *ftw)
-{
-    (void)st;
-    (void)flag;
-    (void)ftw;
-    return remove(path);
-}
 
 static int write_users(const char *dir)
 {
@@ -98,8 +90,8 @@ static bool has_line(const char *const *lines, size_t n, const char *text)
  * it does not. */
 static void test_browser(void)
 {
-    char dir[] = "/tmp/sxfilXXXXXX";
-    CHECK(mkdtemp(dir) != NULL);
+    char dir[SX_TEMP_DIR_MAX];
+    CHECK(sx_temp_dir_make(dir, sizeof dir, "sxfil") == 0);
     CHECK(write_users(dir) == 0);
     SxKernel *k = sx_kernel_start();
     CHECK(sx_core_start(k, dir) == 0);
@@ -181,7 +173,7 @@ static void test_browser(void)
     sx_runner_destroy(r);
     CHECK(sx_core_stop(k) == 0);
     sx_kernel_stop(k);
-    (void)nftw(dir, remove_entry, 16, FTW_DEPTH | FTW_PHYS);
+    (void)sx_tree_remove(dir);
 }
 
 /* The mouse wheel scrolls the list it is over: with more files than rows, the files below the
@@ -189,8 +181,8 @@ static void test_browser(void)
  * the first rows could ever be chosen). */
 static void test_wheel(void)
 {
-    char dir[] = "/tmp/sxfilXXXXXX";
-    CHECK(mkdtemp(dir) != NULL);
+    char dir[SX_TEMP_DIR_MAX];
+    CHECK(sx_temp_dir_make(dir, sizeof dir, "sxfil") == 0);
     CHECK(write_users(dir) == 0);
     SxKernel *k = sx_kernel_start();
     CHECK(sx_core_start(k, dir) == 0);
@@ -241,7 +233,7 @@ static void test_wheel(void)
     sx_runner_destroy(r);
     CHECK(sx_core_stop(k) == 0);
     sx_kernel_stop(k);
-    (void)nftw(dir, remove_entry, 16, FTW_DEPTH | FTW_PHYS);
+    (void)sx_tree_remove(dir);
 }
 
 const TestCase files_tests[] = {

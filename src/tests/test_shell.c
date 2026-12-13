@@ -20,6 +20,7 @@
 #include "console.h"
 #include "line_editor.h"
 #include "shell.h"
+#include "sx_files.h"
 #include "test.h"
 
 /* The Users Guide's own example (ND-60.050.06, "The Second Command"): the two commands
@@ -73,8 +74,8 @@ static void touch_file(const char *root, const char *rel)
 
 static void test_program_names(void)
 {
-    char root[] = "/tmp/sx-prognames-XXXXXX";
-    CHECK(mkdtemp(root) != NULL);
+    char root[SX_TEMP_DIR_MAX];
+    CHECK(sx_temp_dir_make(root, sizeof root, "sxprognames") == 0);
     char p[512];
     (void)snprintf(p, sizeof p, "%s/SYSTEM", root);
     CHECK(sx_mkdir(p, 0700) == 0);

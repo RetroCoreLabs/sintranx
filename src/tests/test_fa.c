@@ -19,8 +19,6 @@
  * leaving out what test_fa_service.c leaves out (the last byte after F2 00 FF, and the object entry
  * words of a file-information reply that are still open).
  */
-#define _XOPEN_SOURCE 700 /* nftw, mkdtemp */
-#include <ftw.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -37,6 +35,7 @@
 #include "service_file.h"
 #include "services.h"
 #include "tasks.h"
+#include "sx_files.h"
 #include "test.h"
 #include "vectors/fa_read_d100_d102.h"
 #include "vectors/fa_write_d100_d102.h"
@@ -256,14 +255,6 @@ static bool replay(SxKernel *k, const FaVectorEvent *ev, size_t n)
     return s_head == s_tail && s_overflow == 0;
 }
 
-static int remove_entry(const char *path, const struct stat *st, int flag, struct FTW *ftw)
-{
-    (void)st;
-    (void)flag;
-    (void)ftw;
-    return remove(path);
-}
-
 static int write_file(const char *dir, const char *name, const char *text)
 {
     char path[600];
@@ -348,8 +339,7 @@ typedef struct
 static void world_up(World *w)
 {
     memset(w, 0, sizeof *w);
-    (void)snprintf(w->dir, sizeof w->dir, "/tmp/sxfaXXXXXX");
-    CHECK(mkdtemp(w->dir) != NULL);
+    CHECK(sx_temp_dir_make(w->dir, sizeof w->dir, "sxfa") == 0);
     char path[600];
     (void)snprintf(path, sizeof path, "%s/SINTRANX", w->dir);
     CHECK(sx_mkdir(path, 0755) == 0);
@@ -394,7 +384,7 @@ static void world_down(World *w)
     sx_runner_destroy(w->r);
     CHECK(sx_core_stop(w->k) == 0);
     sx_kernel_stop(w->k);
-    (void)nftw(w->dir, remove_entry, 16, FTW_DEPTH | FTW_PHYS);
+    (void)sx_tree_remove(w->dir);
 }
 
 /* Off (a new record: MANUAL, no settings): nothing is named *FA-SERVER, and a start without the

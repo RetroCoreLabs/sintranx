@@ -8,9 +8,7 @@
  * the GNU General Public License version 2 as published by the Free Software Foundation.
  * See the LICENSE file in the repository root.
  */
-#define _XOPEN_SOURCE 700 /* nftw, mkdtemp */
 #include <errno.h>
-#include <ftw.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -26,6 +24,7 @@
 #include "run.h"
 #include "services.h"
 #include "tasks.h"
+#include "sx_files.h"
 #include "test.h"
 
 /* A fake service: counts its starts and stops, keeps the last text, may refuse to start. */
@@ -616,20 +615,12 @@ static int initial_seen_call(void *arg)
     return 0;
 }
 
-static int initial_remove(const char *path, const struct stat *st, int flag, struct FTW *ftw)
-{
-    (void)st;
-    (void)flag;
-    (void)ftw;
-    return remove(path);
-}
-
 static void test_initial_commands(void)
 {
-    char dir[32] = "/tmp/sxinitXXXXXX";
+    char dir[SX_TEMP_DIR_MAX];
     char path[128];
     char why[512] = "";
-    CHECK(mkdtemp(dir) != NULL);
+    CHECK(sx_temp_dir_make(dir, sizeof dir, "sxinit") == 0);
     (void)snprintf(path, sizeof path, "%s/USERS.JSON", dir);
     FILE *f = fopen(path, "w");
     CHECK(f != NULL &&
@@ -675,7 +666,7 @@ static void test_initial_commands(void)
     sx_runner_destroy(r);
     CHECK(sx_core_stop(k) == 0);
     sx_kernel_stop(k);
-    (void)nftw(dir, initial_remove, 8, FTW_DEPTH | FTW_PHYS);
+    (void)sx_tree_remove(dir);
 }
 
 /* What real SINTRAN III prints on terminal 1 at boot for initial commands, measured on lane 2
@@ -684,10 +675,10 @@ static void test_initial_commands(void)
  * prompt; a SET-ERROR-DEVICE that works prints nothing. The texts go to the console given. */
 static void test_initial_commands_console(void)
 {
-    char dir[32] = "/tmp/sxinicXXXXXX";
+    char dir[SX_TEMP_DIR_MAX];
     char path[128];
     char why[512] = "";
-    CHECK(mkdtemp(dir) != NULL);
+    CHECK(sx_temp_dir_make(dir, sizeof dir, "sxinic") == 0);
     (void)snprintf(path, sizeof path, "%s/USERS.JSON", dir);
     FILE *f = fopen(path, "w");
     CHECK(f != NULL &&
@@ -737,7 +728,7 @@ static void test_initial_commands_console(void)
     sx_runner_destroy(r);
     CHECK(sx_core_stop(k) == 0);
     sx_kernel_stop(k);
-    (void)nftw(dir, initial_remove, 8, FTW_DEPTH | FTW_PHYS);
+    (void)sx_tree_remove(dir);
 }
 
 /* The boot form of each text measured on lane 2 (initial-command-fails-lane2-2026-12-10.md table). */

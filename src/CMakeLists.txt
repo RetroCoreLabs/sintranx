@@ -253,7 +253,7 @@ target_link_libraries(sxnet PUBLIC sxrun sxsession sxsystem sxservices sxservice
 # The desktop's window manager: where windows are, front-to-back order, hit testing. No SDL.
 # The host layer (host/sx_host.h, host/sx_net.h): folders, absolute paths and TCP sockets, the
 # same call on Linux, macOS and Windows (Winsock there). SX_PLATFORM_LIBS: cmake/platform.cmake.
-add_library(sxhost STATIC host/sx_net.c)
+add_library(sxhost STATIC host/sx_net.c host/sx_files.c)
 target_include_directories(sxhost PUBLIC host)
 target_link_libraries(sxhost PUBLIC SDL3::SDL3-static ${SX_PLATFORM_LIBS} PRIVATE house_warnings)
 # The log-in sessions (session/session.h).
@@ -355,8 +355,8 @@ set(SX_TEST_ENV "SX_TEST_SRC=${CMAKE_CURRENT_SOURCE_DIR}"
     "SX_TEST_DOM=${CMAKE_CURRENT_SOURCE_DIR}/tests/data/TRAP2.DOM"
     "SX_TEST_WINDOW_DOM=${CMAKE_CURRENT_SOURCE_DIR}/tests/data/WINDOW.DOM")
 
-list(APPEND SX_SUITES gfx draw admin svcadmin usertool termtool inspect keystool layout pointer snx vm help)
-target_sources(sintranx_unit_tests PRIVATE tests/test_gfx.c tests/test_draw.c tests/test_admin.c tests/test_svcadmin.c tests/test_usertool.c tests/test_termtool.c tests/test_inspect.c tests/test_keystool.c tests/test_layout.c tests/test_pointer.c tests/test_snx.c tests/test_vm.c tests/test_help.c)
+list(APPEND SX_SUITES gfx draw admin svcadmin usertool termtool inspect keystool layout pointer snx vm help host)
+target_sources(sintranx_unit_tests PRIVATE tests/test_gfx.c tests/test_draw.c tests/test_admin.c tests/test_svcadmin.c tests/test_usertool.c tests/test_termtool.c tests/test_inspect.c tests/test_keystool.c tests/test_layout.c tests/test_pointer.c tests/test_snx.c tests/test_vm.c tests/test_help.c tests/test_host.c)
 # test_help.c reads commands.json itself to compare each description with the manual page in it:
 # cJSON.h only (its objects come in through sxhelp once).
 target_include_directories(sintranx_unit_tests PRIVATE

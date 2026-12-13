@@ -11,9 +11,7 @@
  * the GNU General Public License version 2 as published by the Free Software Foundation.
  * See the LICENSE file in the repository root.
  */
-#define _XOPEN_SOURCE 700 /* nftw, mkdtemp */
 
-#include <ftw.h>
 #include <math.h>
 #include <stdarg.h>
 #include <stdio.h>
@@ -31,6 +29,7 @@
 #include "kernel.h"
 #include "proc.h"
 #include "run.h"
+#include "sx_files.h"
 #include "test.h"
 
 #define WIN  0x01020003u /* a window's handle: kind 1, generation 2, slot 3 */
@@ -610,14 +609,6 @@ static void test_native_send(void)
  * linkers and libraries and are not in the repository. They come back when nd-lang's tools can
  * build them (BUGS S55, S56, S57); gfx/nd/build.sh and the sources stay. */
 #ifdef SX_GFX_ND_PROGRAMS
-static int remove_entry(const char *path, const struct stat *st, int flag, struct FTW *ftw)
-{
-    (void)st;
-    (void)flag;
-    (void)ftw;
-    return remove(path);
-}
-
 static int write_users(const char *dir)
 {
     char path[600];
@@ -720,8 +711,8 @@ static void pictures_of(const char *program, SxWinService *w, NdSend *send, int 
 /* Run GFXSEND on its machine in sintranx, count of it at once. */
 static void nd_send(const char *program, int count)
 {
-    char dir[] = "/tmp/sxgfxXXXXXX";
-    CHECK(mkdtemp(dir) != NULL);
+    char dir[SX_TEMP_DIR_MAX];
+    CHECK(sx_temp_dir_make(dir, sizeof dir, "sxgfx") == 0);
     char path[600];
     (void)snprintf(path, sizeof path, "%s/SYSTEM", dir);
     CHECK(sx_mkdir(path, 0755) == 0);
@@ -760,7 +751,7 @@ static void nd_send(const char *program, int count)
     sx_win_destroy(w);
     CHECK(sx_core_stop(k) == 0);
     sx_kernel_stop(k);
-    (void)nftw(dir, remove_entry, 16, FTW_DEPTH | FTW_PHYS);
+    (void)sx_tree_remove(dir);
 }
 
 static void test_nd100_send(void)

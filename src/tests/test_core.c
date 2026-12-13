@@ -8,7 +8,7 @@
  * the GNU General Public License version 2 as published by the Free Software Foundation.
  * See the LICENSE file in the repository root.
  */
-#define _XOPEN_SOURCE 700 /* mkdtemp, setenv */
+#define _XOPEN_SOURCE 700 /* setenv */
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -18,6 +18,7 @@
 #include "mon_config.h"
 #include "mon_session.h"
 #include "mon_xmsg.h"
+#include "sx_files.h"
 #include "test.h"
 
 static char g_root_seen[256];
@@ -42,8 +43,8 @@ static void test_core_start_stop(void)
     CHECK(k != NULL);
     CHECK(sx_core_stop(k) == -1); /* not started */
     /* A root this test makes and removes: never a folder it did not make (BUGS S31). */
-    char dir[] = "/tmp/sxcoreXXXXXX";
-    CHECK(mkdtemp(dir) != NULL);
+    char dir[SX_TEMP_DIR_MAX];
+    CHECK(sx_temp_dir_make(dir, sizeof dir, "sxcore") == 0);
     CHECK(sx_core_start(k, dir) == 0);
     CHECK(sx_core_start(k, "/other") == -1); /* one core only */
     int res = -1;
@@ -53,9 +54,7 @@ static void test_core_start_stop(void)
     CHECK(sx_core_stop(k) == -1);
     sx_kernel_stop(k);
     CHECK(sx_core_start(NULL, NULL) == -1);
-    char cmd[64];
-    (void)snprintf(cmd, sizeof cmd, "rm -rf %s", dir);
-    CHECK(system(cmd) == 0);
+    CHECK(sx_tree_remove(dir) == 0);
 }
 
 /* Runs on the kernel thread: is XMSG started, and how often? */
@@ -71,17 +70,15 @@ static void test_core_starts_xmsg(void)
 {
     SxKernel *k = sx_kernel_start();
     CHECK(k != NULL);
-    char dir[] = "/tmp/sxcoreXXXXXX";
-    CHECK(mkdtemp(dir) != NULL);
+    char dir[SX_TEMP_DIR_MAX];
+    CHECK(sx_temp_dir_make(dir, sizeof dir, "sxcore") == 0);
     CHECK(sx_core_start(k, dir) == 0);
     int res = -1;
     CHECK(sx_kernel_call(k, read_xmsg, NULL, &res) == 0 && res == 1);
     CHECK(sx_core_stop(k) == 0);
     CHECK(sx_kernel_call(k, read_xmsg, NULL, &res) == 0 && res == 0);
     sx_kernel_stop(k);
-    char cmd[64];
-    (void)snprintf(cmd, sizeof cmd, "rm -rf %s", dir);
-    CHECK(system(cmd) == 0);
+    CHECK(sx_tree_remove(dir) == 0);
 }
 
 /* BUGS S31: the root named in SX_FORBIDDEN_ROOT (ctest names the make-run root, build/root) is
@@ -89,10 +86,10 @@ static void test_core_starts_xmsg(void)
  * test makes, so nothing outside the test is touched. */
 static void test_core_refuses_forbidden_root(void)
 {
-    char forbidden[] = "/tmp/sxforbidXXXXXX";
-    char other[] = "/tmp/sxotherXXXXXX";
-    CHECK(mkdtemp(forbidden) != NULL);
-    CHECK(mkdtemp(other) != NULL);
+    char forbidden[SX_TEMP_DIR_MAX];
+    char other[SX_TEMP_DIR_MAX];
+    CHECK(sx_temp_dir_make(forbidden, sizeof forbidden, "sxforbid") == 0);
+    CHECK(sx_temp_dir_make(other, sizeof other, "sxother") == 0);
     const char *was = getenv("SX_FORBIDDEN_ROOT");
     char saved[512] = "";
     if (was != NULL)
@@ -100,7 +97,7 @@ static void test_core_refuses_forbidden_root(void)
         (void)snprintf(saved, sizeof saved, "%s", was);
     }
     CHECK(setenv("SX_FORBIDDEN_ROOT", forbidden, 1) == 0);
-    char spelled[64];
+    char spelled[SX_TEMP_DIR_MAX + 8];
     (void)snprintf(spelled, sizeof spelled, "%s/./", forbidden);
     SxKernel *k = sx_kernel_start();
     CHECK(k != NULL);
@@ -123,9 +120,8 @@ static void test_core_refuses_forbidden_root(void)
     {
         CHECK(unsetenv("SX_FORBIDDEN_ROOT") == 0);
     }
-    char cmd[128];
-    (void)snprintf(cmd, sizeof cmd, "rm -rf %s %s", forbidden, other);
-    CHECK(system(cmd) == 0);
+    CHECK(sx_tree_remove(forbidden) == 0);
+    CHECK(sx_tree_remove(other) == 0);
 }
 
 /* Runs on the kernel thread: the XMSG system number ndmonlib holds. */
@@ -164,8 +160,8 @@ static int start_and_read_system(const char *dir)
  * number 1 to 65535 is refused: ndmonlib then has none, and XFP2M stops by name. */
 static void test_core_xmsg_system_number(void)
 {
-    char dir[] = "/tmp/sxcoreXXXXXX";
-    CHECK(mkdtemp(dir) != NULL);
+    char dir[SX_TEMP_DIR_MAX];
+    CHECK(sx_temp_dir_make(dir, sizeof dir, "sxcore") == 0);
     CHECK(start_and_read_system(dir) == 900);
     char path[128];
     (void)snprintf(path, sizeof path, "%s/SINTRANX/settings/XMSG.json", dir);
@@ -186,9 +182,7 @@ static void test_core_xmsg_system_number(void)
     CHECK(start_and_read_system(dir) == 0);
     write_text(path, "{ \"system_number\": 70000 }\n");
     CHECK(start_and_read_system(dir) == 0);
-    char cmd[64];
-    (void)snprintf(cmd, sizeof cmd, "rm -rf %s", dir);
-    CHECK(system(cmd) == 0);
+    CHECK(sx_tree_remove(dir) == 0);
 }
 
 const TestCase core_tests[] = {

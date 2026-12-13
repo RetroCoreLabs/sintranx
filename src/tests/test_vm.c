@@ -18,6 +18,7 @@
 
 #include "sx_net.h"
 #include "mcp.h"
+#include "sx_files.h"
 #include "test.h"
 #include "vm_file.h"
 #include "vm_manager.h"
@@ -274,18 +275,15 @@ static void test_vm_form(void)
     CHECK(sx_vm_form_text(few, text, sizeof text) == -1);
 }
 
-/* A fresh root in /tmp; the caller removes it with root_down. */
+/* A fresh root in the temporary folder (host/sx_files.h); the caller removes it with root_down. */
 static void root_up(char *dir, size_t n)
 {
-    (void)snprintf(dir, n, "/tmp/sxvmXXXXXX");
-    CHECK(mkdtemp(dir) != NULL);
+    CHECK(sx_temp_dir_make(dir, n, "sxvm") == 0);
 }
 
 static void root_down(const char *dir)
 {
-    char cmd[128];
-    (void)snprintf(cmd, sizeof cmd, "rm -rf '%s'", dir);
-    CHECK(system(cmd) == 0);
+    CHECK(sx_tree_remove(dir) == 0);
 }
 
 static void write_file(const char *path, const char *text)

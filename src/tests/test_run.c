@@ -16,9 +16,7 @@
  * byte in A to device T (1 = the terminal) and skips the next word on success
  * (ndmonlib src/handlers/mon_2B_OutByte.c); MON 0B ends the program.
  */
-#define _XOPEN_SOURCE 700 /* nftw */
 #include <dirent.h>
-#include <ftw.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -45,6 +43,7 @@
 #include "reaper.h"
 #include "run.h"
 #include "shell.h"
+#include "sx_files.h"
 #include "test.h"
 
 /* The program: prints "OK" on the terminal, then leaves. Loaded and started at 1000B. */
@@ -192,24 +191,16 @@ static int write_bpun(const char *path, const uint16_t *words, uint16_t n)
     return (fclose(f) == 0) ? 0 : -1;
 }
 
-static int remove_entry(const char *path, const struct stat *st, int flag, struct FTW *ftw)
-{
-    (void)st;
-    (void)flag;
-    (void)ftw;
-    return remove(path);
-}
-
 /* Removes a test's root folder with everything ndmonlib put in it (the terminal's scratch
  * file SCRATCH/SCRATCHnn:DATA stays after a session, as in SINTRAN III), and the dump folder
  * ndmonlib makes beside the root for a program a fault ended (<root>-DUMPS, ndmonlib 590a44b,
  * docs/dump-files.md). Deepest first, no symbolic links followed. */
 static void remove_tree(const char *dir)
 {
-    (void)nftw(dir, remove_entry, 16, FTW_DEPTH | FTW_PHYS);
+    (void)sx_tree_remove(dir);
     char dumps[600];
     (void)snprintf(dumps, sizeof dumps, "%s-DUMPS", dir);
-    (void)nftw(dumps, remove_entry, 16, FTW_DEPTH | FTW_PHYS);
+    (void)sx_tree_remove(dumps);
 }
 
 /* The root's user list (ndmonlib docs/users-json.md): commands and program lookup refuse for a
@@ -362,8 +353,8 @@ typedef enum
 static char run_window_program(const char *dom, const uint16_t *words, WinDo what,
                                const char *title, int *rc)
 {
-    char dir[] = "/tmp/sxwinXXXXXX";
-    CHECK(mkdtemp(dir) != NULL);
+    char dir[SX_TEMP_DIR_MAX];
+    CHECK(sx_temp_dir_make(dir, sizeof dir, "sxwin") == 0);
     char path[600];
     (void)snprintf(path, sizeof path, "%s/SYSTEM", dir);
     CHECK(sx_mkdir(path, 0755) == 0);
@@ -530,8 +521,7 @@ static void many_up(Many *m, bool nd100)
     const char *src = getenv("SX_TEST_SRC");
     CHECK(src != NULL);
     (void)snprintf(m->key, sizeof m->key, "%s/tests/data/KEY.DOM", src);
-    (void)snprintf(m->dir, sizeof m->dir, "/tmp/sxmanyXXXXXX");
-    CHECK(mkdtemp(m->dir) != NULL);
+    CHECK(sx_temp_dir_make(m->dir, sizeof m->dir, "sxmany") == 0);
     CHECK(write_users(m->dir) == 0);
     char path[600];
     (void)snprintf(path, sizeof path, "%s/SYSTEM", m->dir);
@@ -973,8 +963,8 @@ static void text_of_run(SxRunner *r, SxSession *s, const char *path,
 /* The texts of runs that do not end by themselves. */
 static void test_run_texts(void)
 {
-    char dir[] = "/tmp/sxtxtXXXXXX";
-    CHECK(mkdtemp(dir) != NULL);
+    char dir[SX_TEMP_DIR_MAX];
+    CHECK(sx_temp_dir_make(dir, sizeof dir, "sxtxt") == 0);
     CHECK(write_users(dir) == 0);
     SxKernel *k = sx_kernel_start();
     CHECK(sx_core_start(k, dir) == 0);
@@ -1064,8 +1054,8 @@ static int SDLCALL shell_thread(void *arg)
  * print here the run is good and the output empty. */
 static void test_prog_bank2_not_on_file(void)
 {
-    char dir[] = "/tmp/sxrunXXXXXX";
-    CHECK(mkdtemp(dir) != NULL);
+    char dir[SX_TEMP_DIR_MAX];
+    CHECK(sx_temp_dir_make(dir, sizeof dir, "sxrun") == 0);
     char path[600];
     (void)snprintf(path, sizeof path, "%s/SYSTEM", dir);
     CHECK(sx_mkdir(path, 0755) == 0);
@@ -1138,8 +1128,8 @@ static void test_prog_bank2_not_on_file(void)
  * same program again, typed by name at the shell. */
 static void test_run_nd100_program(void)
 {
-    char dir[] = "/tmp/sxrunXXXXXX";
-    CHECK(mkdtemp(dir) != NULL);
+    char dir[SX_TEMP_DIR_MAX];
+    CHECK(sx_temp_dir_make(dir, sizeof dir, "sxrun") == 0);
     /* In SYSTEM's folder, where SINTRAN III's lookup finds it for any user (ndmonlib
      * mon_command_program); the user list names the logged-in GUEST. */
     char path[600];
@@ -1261,8 +1251,8 @@ static void test_run_nd100_program(void)
  * SEGMENTS.JSON and SEGMENTS/132.SEG keep them. */
 static void test_reentrant_subsystem(void)
 {
-    char dir[] = "/tmp/sxrunXXXXXX";
-    CHECK(mkdtemp(dir) != NULL);
+    char dir[SX_TEMP_DIR_MAX];
+    CHECK(sx_temp_dir_make(dir, sizeof dir, "sxrun") == 0);
     char path[600];
     (void)snprintf(path, sizeof path, "%s/SYSTEM", dir);
     CHECK(sx_mkdir(path, 0755) == 0);
@@ -1348,8 +1338,8 @@ static void test_run_nd500_program(void)
     {
         return;
     }
-    char dir[] = "/tmp/sxdomXXXXXX";
-    CHECK(mkdtemp(dir) != NULL);
+    char dir[SX_TEMP_DIR_MAX];
+    CHECK(sx_temp_dir_make(dir, sizeof dir, "sxdom") == 0);
     CHECK(write_users(dir) == 0);
     SxKernel *k = sx_kernel_start();
     CHECK(sx_core_start(k, dir) == 0);
@@ -1433,8 +1423,8 @@ static void shell_line(SxConsole *c, SxSession *s, const char *line)
  * SINTRAN III's FILE ALREADY EXISTS. A command ndmonlib does not have still says so. */
 static void test_shell_file_commands(void)
 {
-    char dir[] = "/tmp/sxcmdXXXXXX";
-    CHECK(mkdtemp(dir) != NULL);
+    char dir[SX_TEMP_DIR_MAX];
+    CHECK(sx_temp_dir_make(dir, sizeof dir, "sxcmd") == 0);
     CHECK(write_users(dir) == 0);
     SxKernel *k = sx_kernel_start();
     CHECK(k != NULL);
@@ -1563,8 +1553,8 @@ static void test_shell_bare_name_dom(void)
     {
         return;
     }
-    char dir[] = "/tmp/sxbareXXXXXX";
-    CHECK(mkdtemp(dir) != NULL);
+    char dir[SX_TEMP_DIR_MAX];
+    CHECK(sx_temp_dir_make(dir, sizeof dir, "sxbare") == 0);
     CHECK(write_users(dir) == 0);
     char path[600];
     (void)snprintf(path, sizeof path, "%s/SYSTEM", dir);
@@ -1623,8 +1613,8 @@ static void privileged_bpun(bool console)
 
 static void fault_bpun(bool console, const FaultCase *f)
 {
-    char dir[] = "/tmp/sxprvXXXXXX";
-    CHECK(mkdtemp(dir) != NULL);
+    char dir[SX_TEMP_DIR_MAX];
+    CHECK(sx_temp_dir_make(dir, sizeof dir, "sxprv") == 0);
     CHECK(write_users(dir) == 0);
     char path[600];
     (void)snprintf(path, sizeof path, "%s/SYSTEM", dir);
@@ -1777,8 +1767,8 @@ static bool console_output_has(SxConsole *c, const char *needle, int times, char
  * "OK", and the session is terminal 1 as GUEST. A closed console ends the wait with NULL. */
 static void test_console_login(void)
 {
-    char dir[] = "/tmp/sxcliXXXXXX";
-    CHECK(mkdtemp(dir) != NULL);
+    char dir[SX_TEMP_DIR_MAX];
+    CHECK(sx_temp_dir_make(dir, sizeof dir, "sxcli") == 0);
     CHECK(write_users(dir) == 0);
     char path[600];
     (void)snprintf(path, sizeof path, "%s/GUEST", dir);
@@ -1912,8 +1902,8 @@ static int write_probe_bpun(const char *path, uint16_t address, char letter, uin
  * one has no GOTO-USER address of its own, and ndmonlib stops the empty answer by name. */
 static void test_shell_binary_commands(void)
 {
-    char dir[] = "/tmp/sxbinXXXXXX";
-    CHECK(mkdtemp(dir) != NULL);
+    char dir[SX_TEMP_DIR_MAX];
+    CHECK(sx_temp_dir_make(dir, sizeof dir, "sxbin") == 0);
     CHECK(write_users(dir) == 0);
     char path[600];
     (void)snprintf(path, sizeof path, "%s/SYSTEM", dir);
@@ -2031,8 +2021,8 @@ static const char *users_text(const char *dir, char *buf, size_t n)
  * user with no pages takes the entry and the empty folder away. */
 static void test_shell_user_commands(void)
 {
-    char dir[] = "/tmp/sxuscXXXXXX";
-    CHECK(mkdtemp(dir) != NULL);
+    char dir[SX_TEMP_DIR_MAX];
+    CHECK(sx_temp_dir_make(dir, sizeof dir, "sxusc") == 0);
     CHECK(write_users(dir) == 0);
     SxKernel *k = sx_kernel_start();
     CHECK(k != NULL);
@@ -2186,8 +2176,8 @@ static void restart_round_process(const char *dir, const char *round, char *text
 
 static void test_settings_after_restart(void)
 {
-    char dir[] = "/tmp/sxrstXXXXXX";
-    CHECK(mkdtemp(dir) != NULL);
+    char dir[SX_TEMP_DIR_MAX];
+    CHECK(sx_temp_dir_make(dir, sizeof dir, "sxrst") == 0);
     CHECK(write_users(dir) == 0);
     char text[SX_CONSOLE_ROWS * (SX_CONSOLE_COLS + 1) + 1];
     restart_round_process(dir, "1", text, sizeof text);
@@ -2215,8 +2205,8 @@ static void test_settings_after_restart(void)
 
 static void test_session_users(void)
 {
-    char dir[] = "/tmp/sxusrXXXXXX";
-    CHECK(mkdtemp(dir) != NULL);
+    char dir[SX_TEMP_DIR_MAX];
+    CHECK(sx_temp_dir_make(dir, sizeof dir, "sxusr") == 0);
     CHECK(write_users(dir) == 0);
     SxKernel *k = sx_kernel_start();
     CHECK(sx_core_start(k, dir) == 0);
@@ -2297,8 +2287,8 @@ static void end_nothing(void *arg)
  * over later ends before it, and its place in the log-in session is given back only then. */
 static void test_reaper(void)
 {
-    char dir[] = "/tmp/sxrepXXXXXX";
-    CHECK(mkdtemp(dir) != NULL);
+    char dir[SX_TEMP_DIR_MAX];
+    CHECK(sx_temp_dir_make(dir, sizeof dir, "sxrep") == 0);
     CHECK(write_users(dir) == 0);
     SxKernel *k = sx_kernel_start();
     CHECK(sx_core_start(k, dir) == 0);
@@ -2406,8 +2396,8 @@ static bool device_reserved(SxKernel *k, uint32_t device)
  * program's end gives nothing back (ND-60.132.03: a reservation is kept until log-out). */
 static void test_logout_reservations(void)
 {
-    char dir[] = "/tmp/sxresXXXXXX";
-    CHECK(mkdtemp(dir) != NULL);
+    char dir[SX_TEMP_DIR_MAX];
+    CHECK(sx_temp_dir_make(dir, sizeof dir, "sxres") == 0);
     CHECK(write_users(dir) == 0);
     char path[2][600];
     for (int i = 0; i < 2; i++)
@@ -2469,8 +2459,8 @@ static void test_logout_reservations(void)
  * (BUGS S11: it stopped with "this shell has no terminal input" before nd100x 0342132). */
 static void test_nd100_reads_keyboard(void)
 {
-    char dir[] = "/tmp/sxrunXXXXXX";
-    CHECK(mkdtemp(dir) != NULL);
+    char dir[SX_TEMP_DIR_MAX];
+    CHECK(sx_temp_dir_make(dir, sizeof dir, "sxrun") == 0);
     char path[600];
     (void)snprintf(path, sizeof path, "%s/SYSTEM", dir);
     CHECK(sx_mkdir(path, 0755) == 0);
@@ -2575,8 +2565,8 @@ static long read_small_file(const char *path, char *buf, size_t n)
  * MON-LOG <program>, only that run is logged. Off, no file. */
 static void test_mon_log(void)
 {
-    char dir[] = "/tmp/sxrunXXXXXX";
-    CHECK(mkdtemp(dir) != NULL);
+    char dir[SX_TEMP_DIR_MAX];
+    CHECK(sx_temp_dir_make(dir, sizeof dir, "sxrun") == 0);
     char path[600];
     (void)snprintf(path, sizeof path, "%s/SYSTEM", dir);
     CHECK(sx_mkdir(path, 0755) == 0);
@@ -2656,8 +2646,8 @@ static void test_mon_log(void)
  * the console wait is woken (sx_console_wake), the run library sees the stop flag. */
 static void test_nd100_abort_while_waiting(void)
 {
-    char dir[] = "/tmp/sxrunXXXXXX";
-    CHECK(mkdtemp(dir) != NULL);
+    char dir[SX_TEMP_DIR_MAX];
+    CHECK(sx_temp_dir_make(dir, sizeof dir, "sxrun") == 0);
     char path[600];
     (void)snprintf(path, sizeof path, "%s/SYSTEM", dir);
     CHECK(sx_mkdir(path, 0755) == 0);
@@ -2749,8 +2739,8 @@ static void test_nd100_abort_while_waiting(void)
  * 2026-12-11). Here the JMP to itself is at 1000B. Before: the shell printed "aborted". */
 static void test_nd100_user_break_running(void)
 {
-    char dir[] = "/tmp/sxrunXXXXXX";
-    CHECK(mkdtemp(dir) != NULL);
+    char dir[SX_TEMP_DIR_MAX];
+    CHECK(sx_temp_dir_make(dir, sizeof dir, "sxrun") == 0);
     char path[600];
     (void)snprintf(path, sizeof path, "%s/SYSTEM", dir);
     CHECK(sx_mkdir(path, 0755) == 0);
@@ -2836,8 +2826,8 @@ static void test_nd100_user_break_running(void)
  * written to the card in the run). Here: MON 2 with A 0, then with A 130B (X), then MON 0. */
 static void test_nd100_nul_not_written(void)
 {
-    char dir[] = "/tmp/sxrunXXXXXX";
-    CHECK(mkdtemp(dir) != NULL);
+    char dir[SX_TEMP_DIR_MAX];
+    CHECK(sx_temp_dir_make(dir, sizeof dir, "sxrun") == 0);
     char path[600];
     (void)snprintf(path, sizeof path, "%s/SYSTEM", dir);
     CHECK(sx_mkdir(path, 0755) == 0);
@@ -2918,8 +2908,8 @@ static void test_nd100_nul_not_written(void)
  * gave "USER BREAK AT      12B"). ECHO_PROGRAM's MON 1 is at 001005B. */
 static void test_nd100_user_break(void)
 {
-    char dir[] = "/tmp/sxrunXXXXXX";
-    CHECK(mkdtemp(dir) != NULL);
+    char dir[SX_TEMP_DIR_MAX];
+    CHECK(sx_temp_dir_make(dir, sizeof dir, "sxrun") == 0);
     char path[600];
     (void)snprintf(path, sizeof path, "%s/SYSTEM", dir);
     CHECK(sx_mkdir(path, 0755) == 0);
@@ -3032,8 +3022,8 @@ static int capitals_off_call(void *arg)
  * the one a later read gets (converts_when_typed: ndmonlib does not turn it again). */
 static void test_capital_when_typed(void)
 {
-    char dir[] = "/tmp/sxcapXXXXXX";
-    CHECK(mkdtemp(dir) != NULL);
+    char dir[SX_TEMP_DIR_MAX];
+    CHECK(sx_temp_dir_make(dir, sizeof dir, "sxcap") == 0);
     CHECK(write_users(dir) == 0);
     SxKernel *k = sx_kernel_start();
     CHECK(sx_core_start(k, dir) == 0);
@@ -3066,8 +3056,8 @@ static void test_capital_when_typed(void)
 /* BUGS S12: the byte a program reads has even parity in bit 7 ('C' 103B -> 303B, lane 2). */
 static void test_nd100_key_parity(void)
 {
-    char dir[] = "/tmp/sxrunXXXXXX";
-    CHECK(mkdtemp(dir) != NULL);
+    char dir[SX_TEMP_DIR_MAX];
+    CHECK(sx_temp_dir_make(dir, sizeof dir, "sxrun") == 0);
     char path[600];
     (void)snprintf(path, sizeof path, "%s/SYSTEM", dir);
     CHECK(sx_mkdir(path, 0755) == 0);
@@ -3165,8 +3155,8 @@ static int terminal_type_call(void *arg)
  * a terminal with no window drops it. */
 static void test_terminal_numbers(void)
 {
-    char dir[] = "/tmp/sxtnoXXXXXX";
-    CHECK(mkdtemp(dir) != NULL);
+    char dir[SX_TEMP_DIR_MAX];
+    CHECK(sx_temp_dir_make(dir, sizeof dir, "sxtno") == 0);
     CHECK(write_users(dir) == 0);
     SxKernel *k = sx_kernel_start();
     CHECK(sx_core_start(k, dir) == 0);
@@ -3221,8 +3211,8 @@ static void test_terminal_numbers(void)
  * bytes go to the kept console while no session has terminal 1. */
 static void test_console_terminal(void)
 {
-    char dir[] = "/tmp/sxconXXXXXX";
-    CHECK(mkdtemp(dir) != NULL);
+    char dir[SX_TEMP_DIR_MAX];
+    CHECK(sx_temp_dir_make(dir, sizeof dir, "sxcon") == 0);
     CHECK(write_users(dir) == 0);
     SxKernel *k = sx_kernel_start();
     CHECK(sx_core_start(k, dir) == 0);
@@ -3300,8 +3290,8 @@ static int is_line_call(void *arg)
  * sx_session_set_line, is one; a terminal no session holds and a NULL runner are not. */
 static void test_terminal_is_line(void)
 {
-    char dir[] = "/tmp/sxtilXXXXXX";
-    CHECK(mkdtemp(dir) != NULL);
+    char dir[SX_TEMP_DIR_MAX];
+    CHECK(sx_temp_dir_make(dir, sizeof dir, "sxtil") == 0);
     CHECK(write_users(dir) == 0);
     SxKernel *k = sx_kernel_start();
     CHECK(sx_core_start(k, dir) == 0);
@@ -3351,8 +3341,8 @@ static void test_terminal_is_line(void)
  * echoed), LOGOUT; a form ndmonlib refuses is printed as it says. */
 static void test_shell_session_commands(void)
 {
-    char dir[] = "/tmp/sxsesXXXXXX";
-    CHECK(mkdtemp(dir) != NULL);
+    char dir[SX_TEMP_DIR_MAX];
+    CHECK(sx_temp_dir_make(dir, sizeof dir, "sxses") == 0);
     CHECK(write_users(dir) == 0);
     SxKernel *k = sx_kernel_start();
     CHECK(sx_core_start(k, dir) == 0);
@@ -3412,8 +3402,8 @@ static void test_shell_session_commands(void)
  * not run an ND-500 program (mon_command.c mon_command_time_used). */
 static void test_time_used_after_nd100(void)
 {
-    char dir[] = "/tmp/sxtimXXXXXX";
-    CHECK(mkdtemp(dir) != NULL);
+    char dir[SX_TEMP_DIR_MAX];
+    CHECK(sx_temp_dir_make(dir, sizeof dir, "sxtim") == 0);
     char path[600];
     (void)snprintf(path, sizeof path, "%s/SYSTEM", dir);
     CHECK(sx_mkdir(path, 0755) == 0);
@@ -3481,8 +3471,8 @@ static int write_text(const char *dir, const char *name, const char *text)
  * window again. Before this, the shell printed "MODE: not in sintranx yet". */
 static void test_shell_mode_job(void)
 {
-    char dir[] = "/tmp/sxmodXXXXXX";
-    CHECK(mkdtemp(dir) != NULL);
+    char dir[SX_TEMP_DIR_MAX];
+    CHECK(sx_temp_dir_make(dir, sizeof dir, "sxmod") == 0);
     char path[600];
     (void)snprintf(path, sizeof path, "%s/SYSTEM", dir);
     CHECK(sx_mkdir(path, 0755) == 0);
@@ -3556,8 +3546,8 @@ static void test_shell_rt_loader(void)
     const unsigned sum = 017u + 001u + 1u + 001u + 2u + 014u + 0x1441u + 0x23C7u + 001u + 3u + 021u;
     file[sizeof file - 3] = (uint8_t)(((0u - sum) >> 8) & 0xFFu);
     file[sizeof file - 2] = (uint8_t)((0u - sum) & 0xFFu);
-    char dir[] = "/tmp/sxrtlXXXXXX";
-    CHECK(mkdtemp(dir) != NULL);
+    char dir[SX_TEMP_DIR_MAX];
+    CHECK(sx_temp_dir_make(dir, sizeof dir, "sxrtl") == 0);
     char path[600];
     (void)snprintf(path, sizeof path, "%s/SYSTEM", dir);
     CHECK(sx_mkdir(path, 0755) == 0);
@@ -3663,8 +3653,8 @@ static long read_text7(const char *dir, const char *name, char *out, size_t cap)
  * output file, as ndmonlib's own texts do, not onto the window (owner, 2026-12-03). */
 static void test_shell_mode_own_texts(void)
 {
-    char dir[] = "/tmp/sxmotXXXXXX";
-    CHECK(mkdtemp(dir) != NULL);
+    char dir[SX_TEMP_DIR_MAX];
+    CHECK(sx_temp_dir_make(dir, sizeof dir, "sxmot") == 0);
     char path[600];
     (void)snprintf(path, sizeof path, "%s/SYSTEM", dir);
     CHECK(sx_mkdir(path, 0755) == 0);
@@ -3819,8 +3809,8 @@ static void test_rt_programs(void)
 {
     const char *src = getenv("SX_TEST_SRC");
     CHECK(src != NULL);
-    char dir[] = "/tmp/sxrtpXXXXXX";
-    CHECK(mkdtemp(dir) != NULL);
+    char dir[SX_TEMP_DIR_MAX];
+    CHECK(sx_temp_dir_make(dir, sizeof dir, "sxrtp") == 0);
     char path[600];
     (void)snprintf(path, sizeof path, "%s/SYSTEM", dir);
     CHECK(sx_mkdir(path, 0755) == 0);
@@ -4026,8 +4016,8 @@ static void test_rt_repeat(void)
     brf[n++] = (uint8_t)(((0u - sum) >> 8) & 0xFFu);
     brf[n++] = (uint8_t)((0u - sum) & 0xFFu);
     brf[n++] = 023;                                   /* EOF */
-    char dir[] = "/tmp/sxrtrXXXXXX";
-    CHECK(mkdtemp(dir) != NULL);
+    char dir[SX_TEMP_DIR_MAX];
+    CHECK(sx_temp_dir_make(dir, sizeof dir, "sxrtr") == 0);
     char path[600];
     (void)snprintf(path, sizeof path, "%s/SYSTEM", dir);
     CHECK(sx_mkdir(path, 0755) == 0);
@@ -4166,8 +4156,8 @@ static void test_rt_repeat_ports(void)
     brf[n++] = (uint8_t)(((0u - sum) >> 8) & 0xFFu);
     brf[n++] = (uint8_t)((0u - sum) & 0xFFu);
     brf[n++] = 023;                                   /* EOF */
-    char dir[] = "/tmp/sxrtpXXXXXX";
-    CHECK(mkdtemp(dir) != NULL);
+    char dir[SX_TEMP_DIR_MAX];
+    CHECK(sx_temp_dir_make(dir, sizeof dir, "sxrtp") == 0);
     char path[600];
     (void)snprintf(path, sizeof path, "%s/SYSTEM", dir);
     CHECK(sx_mkdir(path, 0755) == 0);
@@ -4249,8 +4239,8 @@ static void test_rt_repeat_ports(void)
  * or ambiguous name gets an answer that says so. DE stays SINTRAN III's AMBIGUOUS COMMAND. */
 static void test_shell_explain(void)
 {
-    char dir[] = "/tmp/sxexplXXXXXX";
-    CHECK(mkdtemp(dir) != NULL);
+    char dir[SX_TEMP_DIR_MAX];
+    CHECK(sx_temp_dir_make(dir, sizeof dir, "sxexpl") == 0);
     CHECK(write_users(dir) == 0);
     SxKernel *k = sx_kernel_start();
     CHECK(sx_core_start(k, dir) == 0);
@@ -4315,8 +4305,8 @@ static void test_shell_explain(void)
  * command, no real command's resolution changes. */
 static void test_shell_own_forms(void)
 {
-    char dir[] = "/tmp/sxownXXXXXX";
-    CHECK(mkdtemp(dir) != NULL);
+    char dir[SX_TEMP_DIR_MAX];
+    CHECK(sx_temp_dir_make(dir, sizeof dir, "sxown") == 0);
     CHECK(write_users(dir) == 0);
     SxKernel *k = sx_kernel_start();
     CHECK(sx_core_start(k, dir) == 0);

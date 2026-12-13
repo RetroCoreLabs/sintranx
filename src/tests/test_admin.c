@@ -8,8 +8,6 @@
  * the GNU General Public License version 2 as published by the Free Software Foundation.
  * See the LICENSE file in the repository root.
  */
-#define _XOPEN_SOURCE 700 /* nftw */
-#include <ftw.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -25,6 +23,7 @@
 #include "keyboard_setting.h"
 #include "mon_file_table.h"
 #include "run.h"
+#include "sx_files.h"
 #include "test.h"
 
 typedef struct
@@ -47,8 +46,7 @@ static void world_up(World *w)
 {
     char path[64];
     char why[512] = "";
-    (void)snprintf(w->dir, sizeof w->dir, "/tmp/sxadmXXXXXX");
-    CHECK(mkdtemp(w->dir) != NULL);
+    CHECK(sx_temp_dir_make(w->dir, sizeof w->dir, "sxadm") == 0);
     put(w, "USERS.JSON",
         "{\"users\":[{\"name\":\"SYSTEM\",\"directory_index\":0,\"user_index\":0,"
         "\"ndfs.friends\":\"PAL=RWA\"},"
@@ -66,20 +64,12 @@ static void world_up(World *w)
     CHECK(w->r != NULL);
 }
 
-static int remove_entry(const char *path, const struct stat *st, int flag, struct FTW *ftw)
-{
-    (void)st;
-    (void)flag;
-    (void)ftw;
-    return remove(path);
-}
-
 static void world_down(World *w)
 {
     sx_runner_destroy(w->r);
     CHECK(sx_core_stop(w->k) == 0);
     sx_kernel_stop(w->k);
-    (void)nftw(w->dir, remove_entry, 8, FTW_DEPTH | FTW_PHYS);
+    (void)sx_tree_remove(w->dir);
 }
 
 /* SYSTEM is in the group; is GUEST? */

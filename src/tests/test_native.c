@@ -8,12 +8,11 @@
  * the GNU General Public License version 2 as published by the Free Software Foundation.
  * See the LICENSE file in the repository root.
  *
- * Each test makes a SINTRAN root of its own in /tmp with the user list of the lane-2 pack
- * (SYSTEM, GUEST), runs the kernel on it and removes the whole folder at the end.
+ * Each test makes a SINTRAN root of its own in the temporary folder with the user list of the
+ * lane-2 pack (SYSTEM, GUEST), runs the kernel on it and removes the whole folder at the end.
  */
 #define _XOPEN_SOURCE 700
 
-#include <ftw.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -28,15 +27,8 @@
 #include "native.h"
 #include "nativetext.h"
 #include "run.h"
+#include "sx_files.h"
 #include "test.h"
-
-static int remove_entry(const char *path, const struct stat *st, int flag, struct FTW *ftw)
-{
-    (void)st;
-    (void)flag;
-    (void)ftw;
-    return remove(path);
-}
 
 static int write_users(const char *dir)
 {
@@ -65,8 +57,7 @@ typedef struct
 /* A kernel on a fresh root, and one session as user. */
 static void world_up(World *w, const char *user)
 {
-    (void)snprintf(w->dir, sizeof w->dir, "/tmp/sxnatXXXXXX");
-    CHECK(mkdtemp(w->dir) != NULL);
+    CHECK(sx_temp_dir_make(w->dir, sizeof w->dir, "sxnat") == 0);
     CHECK(write_users(w->dir) == 0);
     w->k = sx_kernel_start();
     CHECK(w->k != NULL);
@@ -88,7 +79,7 @@ static void world_down(World *w)
     sx_runner_destroy(w->r);
     CHECK(sx_core_stop(w->k) == 0);
     sx_kernel_stop(w->k);
-    (void)nftw(w->dir, remove_entry, 16, FTW_DEPTH | FTW_PHYS);
+    (void)sx_tree_remove(w->dir);
 }
 
 /* The users come in the order of the root's user list. */

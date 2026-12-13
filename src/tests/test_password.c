@@ -8,8 +8,6 @@
  * the GNU General Public License version 2 as published by the Free Software Foundation.
  * See the LICENSE file in the repository root.
  */
-#define _XOPEN_SOURCE 700 /* nftw, mkdtemp */
-#include <ftw.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -22,6 +20,7 @@
 #include "mon_password.h"
 #include "password.h"
 #include "run.h"
+#include "sx_files.h"
 #include "test.h"
 
 typedef struct
@@ -37,8 +36,7 @@ typedef struct
  * WORD has the word of AF (1116B) only; BARE no password; BAD a value of the wrong form. */
 static void world_up(World *w)
 {
-    (void)snprintf(w->dir, sizeof w->dir, "/tmp/sxpwXXXXXX");
-    CHECK(mkdtemp(w->dir) != NULL);
+    CHECK(sx_temp_dir_make(w->dir, sizeof w->dir, "sxpw") == 0);
     char path[64];
     (void)snprintf(path, sizeof path, "%s/USERS.JSON", w->dir);
     FILE *f = fopen(path, "w");
@@ -71,20 +69,12 @@ static void world_up(World *w)
     CHECK(w->r != NULL);
 }
 
-static int remove_entry(const char *path, const struct stat *st, int flag, struct FTW *ftw)
-{
-    (void)st;
-    (void)flag;
-    (void)ftw;
-    return remove(path);
-}
-
 static void world_down(World *w)
 {
     sx_runner_destroy(w->r);
     CHECK(sx_core_stop(w->k) == 0);
     sx_kernel_stop(w->k);
-    (void)nftw(w->dir, remove_entry, 8, FTW_DEPTH | FTW_PHYS);
+    (void)sx_tree_remove(w->dir);
 }
 
 static int change(World *w, const char *user, const char *old, const char *text)

@@ -9,9 +9,7 @@
  * the GNU General Public License version 2 as published by the Free Software Foundation.
  * See the LICENSE file in the repository root.
  */
-#define _XOPEN_SOURCE 700 /* nftw */
 #include <arpa/inet.h>
-#include <ftw.h>
 #include <netinet/in.h>
 #include <sys/socket.h>
 #include <stdbool.h>
@@ -38,6 +36,7 @@
 #include "ssh_guard.h"
 #include "ssh_key.h"
 #include "ssh_setting.h"
+#include "sx_files.h"
 #include "test.h"
 #include "xterm_keys.h"
 
@@ -228,26 +227,20 @@ static void test_options_record(void)
 
 /* ---- the host key ---- */
 
-static int remove_entry(const char *path, const struct stat *st, int type, struct FTW *f)
-{
-    (void)st, (void)type, (void)f;
-    return remove(path);
-}
-
 /* The root and the dump folder ndmonlib makes beside it (<root>-DUMPS, ndmonlib 590a44b). */
 static void remove_tree(const char *dir)
 {
-    (void)nftw(dir, remove_entry, 16, FTW_DEPTH | FTW_PHYS);
+    (void)sx_tree_remove(dir);
     char dumps[600];
     (void)snprintf(dumps, sizeof dumps, "%s-DUMPS", dir);
-    (void)nftw(dumps, remove_entry, 16, FTW_DEPTH | FTW_PHYS);
+    (void)sx_tree_remove(dumps);
 }
 
 static void test_host_key(void)
 {
-    char dir[] = "/tmp/sxsshkXXXXXX";
-    CHECK(mkdtemp(dir) != NULL);
-    char conf[64];
+    char dir[SX_TEMP_DIR_MAX];
+    CHECK(sx_temp_dir_make(dir, sizeof dir, "sxsshk") == 0);
+    char conf[SX_TEMP_DIR_MAX + 8];
     (void)snprintf(conf, sizeof conf, "%s/conf", dir);
     char path[1100];
     char print[128] = "";
@@ -416,8 +409,7 @@ typedef struct
 static void sys_up(Sys *y)
 {
     char why[256] = "";
-    (void)snprintf(y->dir, sizeof y->dir, "/tmp/sxsshXXXXXX");
-    CHECK(mkdtemp(y->dir) != NULL);
+    CHECK(sx_temp_dir_make(y->dir, sizeof y->dir, "sxssh") == 0);
     fill_root(y->dir);
     y->k = sx_kernel_start();
     CHECK(sx_core_start(y->k, y->dir) == 0);
@@ -707,8 +699,8 @@ static void test_server(void)
     }
     Sys y;
     sys_up(&y);
-    char dir[] = "/tmp/sxsshcXXXXXX";
-    CHECK(mkdtemp(dir) != NULL);
+    char dir[SX_TEMP_DIR_MAX];
+    CHECK(sx_temp_dir_make(dir, sizeof dir, "sxsshc") == 0);
     char why[256] = "";
     const SxSshHost host = {y.r, y.tasks, y.logins, test_check, NULL, dir};
     SxSshOptions o = {.on = true, .port = 0, .address = "127.0.0.1"};
@@ -736,8 +728,8 @@ static void test_no_check(void)
     }
     Sys y;
     sys_up(&y);
-    char dir[] = "/tmp/sxsshcXXXXXX";
-    CHECK(mkdtemp(dir) != NULL);
+    char dir[SX_TEMP_DIR_MAX];
+    CHECK(sx_temp_dir_make(dir, sizeof dir, "sxsshc") == 0);
     char why[256] = "";
     const SxSshHost host = {y.r, y.tasks, y.logins, NULL, NULL, dir};
     const SxSshOptions o = {.on = true, .port = 0, .address = "127.0.0.1"};

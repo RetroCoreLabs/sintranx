@@ -17,8 +17,6 @@
  * are compared byte for byte where they hold no date. A partner on another system is not used:
  * ndmonlib stops TADADM's 28-byte answer to it by name (its BUGS.md M80 item 2).
  */
-#define _XOPEN_SOURCE 700 /* nftw, mkdtemp */
-#include <ftw.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -37,6 +35,7 @@
 #include "run.h"
 #include "tad.h"
 #include "tasks.h"
+#include "sx_files.h"
 #include "test.h"
 #include "wincall.h"
 
@@ -344,14 +343,6 @@ static int other_output_call(void *arg)
     return 0;
 }
 
-static int remove_entry(const char *path, const struct stat *st, int flag, struct FTW *ftw)
-{
-    (void)st;
-    (void)flag;
-    (void)ftw;
-    return remove(path);
-}
-
 static int write_file(const char *dir, const char *name, const char *text)
 {
     char path[600];
@@ -403,8 +394,8 @@ static void race_hook(void *ctx, SxSession *s)
  * after WHO-IS-ON the link ends while a program is being started (race_hook) and the run ends. */
 static void tad_session(bool race)
 {
-    char dir[] = "/tmp/sxtadXXXXXX";
-    CHECK(mkdtemp(dir) != NULL);
+    char dir[SX_TEMP_DIR_MAX];
+    CHECK(sx_temp_dir_make(dir, sizeof dir, "sxtad") == 0);
     char path[600];
     (void)snprintf(path, sizeof path, "%s/SINTRANX", dir);
     CHECK(sx_mkdir(path, 0755) == 0);
@@ -554,7 +545,7 @@ static void tad_session(bool race)
         sx_win_destroy(win);
         CHECK(sx_core_stop(k) == 0);
         sx_kernel_stop(k);
-        (void)nftw(dir, remove_entry, 16, FTW_DEPTH | FTW_PHYS);
+        (void)sx_tree_remove(dir);
         return;
     }
 
@@ -708,7 +699,7 @@ static void tad_session(bool race)
     sx_win_destroy(win);
     CHECK(sx_core_stop(k) == 0);
     sx_kernel_stop(k);
-    (void)nftw(dir, remove_entry, 16, FTW_DEPTH | FTW_PHYS);
+    (void)sx_tree_remove(dir);
 }
 
 static void test_tad_connect_to_session(void)
@@ -738,8 +729,8 @@ static uint64_t fake_clock(void *ctx)
  * system is checked on the wire (test_link_real_app.py); here the wiring and the clock. */
 static void test_tad_hold_loop_clock(void)
 {
-    char dir[] = "/tmp/sxtadXXXXXX";
-    CHECK(mkdtemp(dir) != NULL);
+    char dir[SX_TEMP_DIR_MAX];
+    CHECK(sx_temp_dir_make(dir, sizeof dir, "sxtad") == 0);
     char path[600];
     (void)snprintf(path, sizeof path, "%s/SINTRANX", dir);
     CHECK(sx_mkdir(path, 0755) == 0);
@@ -806,7 +797,7 @@ static void test_tad_hold_loop_clock(void)
     sx_runner_destroy(r);
     CHECK(sx_core_stop(k) == 0);
     sx_kernel_stop(k);
-    (void)nftw(dir, remove_entry, 16, FTW_DEPTH | FTW_PHYS);
+    (void)sx_tree_remove(dir);
 }
 
 const TestCase tad_tests[] = {
