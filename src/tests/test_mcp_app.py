@@ -1832,7 +1832,7 @@ def desktop_settings():
         sx.menu_open("Desktop settings")
         check(wait_window(sx, "Desktop settings"), "no Desktop settings window")
         check(wait_read(sx, "Desktop settings", "Keys at @:") is not None, "no keys field")
-        check(wait_read(sx, "Desktop settings", "Backdrop") is None, "a colour field is back")
+        check("Backdrop" not in sx.read_window("Desktop settings"), "a colour field is back")
         check(fill(sx, 0, "windows"), "no keys field")
         check(click_element(sx, "Desktop settings", "button", "Save"), "no Save button")
         check(wait_read(sx, "Desktop settings", "type sintran or pc") is not None,
