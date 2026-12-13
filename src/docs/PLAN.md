@@ -617,6 +617,13 @@ Needs: A1. Others build on it: G, K, L, M.
   A row's key (words 3-4) is written once; XSDRN without parameter 2 takes a name away: with no parameter
   at all ndmonlib answers status 6 (XRMMP), with an unknown name status 2 (XRUNN); a defined name still
   stops by name (BUGS M124). Not pinned in sintranx.
+  Round 12 (2026-12-13, ndmonlib d758338; NDInsight 2694e1ff; nd-lang
+  docs/measurements/xsdrn-take-away-lane2-2026-12-13.md): XSDRN is privileged. Lane 2 answered XRPRV 10
+  to a program without XFPRV (XROUT's XFM2P of its port gave T 1) and took the name away after XFPRV
+  (T 2). Built: XFPRV keeps the task privileged, XFM2P answers T 2 for its ports, XSDRN answers XRPRV to a
+  local sender that is not privileged and takes a defined name away when there is no link, route or
+  friend system; with any of those, and from another system, it still stops by name. Remote name keys
+  are kept in the row, so taking one away renumbers nothing. Not pinned in sintranx.
 - [ ] **F3** XROUT XSCRS as a client without parameter 2 (parameter 3 = 1): stops WP-PRINT-N09 (lane 2, installed, prints
   `SPRINT not started.`), VISI-SERVER-A04/-A05 and OEC-MAIN-A00 (*VISSERVER).
   Repo: ndmonlib. Needs: F2. Lane: XMSG. from: not-implemented-stops.md row 7; nd-lang
@@ -732,6 +739,13 @@ Needs: F2, F6.
   and S). Still stops by name: a give-up while other letters wait, a cut-back letter to its last resend or
   meeting a 19h, a forwarded letter, the line back 19.9 s or more after a letter (nd-lang
   docs/measurements/xmsg-repeat-resend-2026-12-07.md sections 3 and 4). Not pinned in sintranx.
+  Round 12 XMSG (2026-12-13, ndmonlib 7e7eaa5, 2e0fead; nd-lang
+  docs/measurements/xsdrn-take-away-lane2-2026-12-13.md sections 5 and 6): two letters resent together are
+  both given back XERNA at their end and on the other side's 19h; a letter of a cut line given back ends
+  the same way after its last resend and on a 19h. Built. Still stops by name: a give-up while another
+  letter is on an earlier copy, a forwarded letter, the line back 19.9 s or more after a letter (run E:
+  the letter was not resent and came back XERNA, but when is not timed; lane2-innak.sh now notes the
+  answer time, run again). Not pinned in sintranx.
   Round 13 (2026-12-13), core lane, not finished. In XMSG-XROUT-L03.BPUN (NDInsight XMSG
   DOC/COSMOS-RE/ENNS0-Startup-RE-2026-07-23/xmsg-L-binaries; one block, load address 0, 116007B words
   from byte 435), the two texts are at word 13166B (`Link stopped`) and 13205B (`Link restarted`). One word
