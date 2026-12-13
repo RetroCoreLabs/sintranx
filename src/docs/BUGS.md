@@ -1522,6 +1522,18 @@ falls between two calls and breaks, as 2 of 11 did on lane 2. The difference lef
 323B holds the bit, which a host 323B does not take. Not built; OPEN, for the owner to judge whether
 that time should be made.
 
+Round 13 (2026-12-13), the time measured (not asked of the owner). Read in RP-P2-SEGADM.NPL: SPLRE sets
+5IESC at 071072B, after GET6 and before the XCSEGS level switch, and ESPLRE (071043B, the last step
+before RETSTUPR) clears it, so the bit is held for nearly all of a call. The one early exit, 071111B
+(the NSEGB check), goes to RETSTUPR without passing ESPLRE (read, not run). Lane 2, probe nd-lang
+tools/image/nd100-probes/EST.MAC (lane2-nd100.sh): MON 11B before and after 4000 calls of 323B with
+ESS's list, then 4000 calls of 11B. Printed `S 000000 002431 000000 007723 000000 007724 000000 007734 E`:
+323B 2746 basic units (54.9 s) for 4000 calls, 13.7 ms per call on the emulated clock; 11B 8 units for
+4000, about 40 us per call. So SINTRAN holds the bit for about 13.7 ms per call, and the loop between two
+calls is a few instructions. This does not match 2 breaks out of 11 in round 10. What does is not found.
+GUESS, NOT VALIDATED: most of the 13.7 ms is the shadow-segment write-back WSEGX at 071134B (D0=0 and
+CORSEGM=0). Handed to the MON-calls lane (ndmonlib's 323B). Nothing in sintranx changed. OPEN.
+
 ## S78 - The text editor cannot open the file it has open: FILE ALREADY OPEN - FIXED 2026-12-11
 
 Seen 2026-12-11 with the MCP tool `editor_open` (PLAN O2): a text file opened in the editor by a double
@@ -1648,6 +1660,31 @@ src/tools/fill-run-root.sh). The fix is in the root, not in the loader: take the
 images with their whole last page, or more pages where the bank needs them (whether SINTRAN reads pages
 past the last page of the file for AIM, LIST-RANKING and INST-ENCRYPT-A01 is not known). Padding the files
 in the loader would invent words; not done. OPEN.
+
+Round 13 (2026-12-13), core lane. Where the copies came from: the test root ~/sintranx-test/root was
+filled from the ND archive images with ndtool, taken by length (guide page 07-test-system.md); the files
+carry no .xat and no fill script names them. Each root copy was matched, byte for byte over its length, to
+an image file: F48MAC-1408D to (SYSTEM) on HDD/1325.img, FMAC-1408D to (SYSTEM) on
+Frode2/Studio-54/adventure/nd100x/SMD0.IMG, FMAC-1920C to (SYSTEM) on HDD/1325.img, AIM to (EMULATOR) on
+cv/BD.IMG, INST-ENCRYPT-A01 to (IMAGES) on cv/BD.IMG, LIST-RANKING to (NO-GA) on HDD/BIGDISK0-L.IMG
+(432 images of the archive opened as NDFS; 1454 files refused). Taken off again with every page the file
+owns (its index block, or its contiguous run of pages_in_file pages), into the root:
+- F48MAC-1408D, FMAC-1408D, FMAC-1920C: 15 pages, 30720 bytes; the bank's last word is now there.
+  FMAC-1408D runs (`- MACF -`, `IMAGE-FILE :`); FMAC-1920C runs (prints nothing, waits for input, broken
+  by ESCAPE at 16205B). F48MAC-1408D now loads and stops with `ERROR 24 AT 144365; ILLEGAL INSTRUCTION`:
+  a new fault. Which instruction is at 144365B is not read.
+- LIST-RANKING: the BIGDISK0-L copy owns only 2 pages (4096 bytes), so whole pages do not help. The
+  copy of (GAMES) on S/ND-GAMES.image is the same file (its first 4096 bytes are equal), with 3072
+  bytes in the file but 6 data pages in its index (12288 bytes); the bank needs 12112. Put in the
+  root from there, it runs (`File name:`). So SINTRAN III's loader reads the pages the file owns,
+  not only its byte count.
+- AIM (5 pages, contiguous) and INST-ENCRYPT-A01 (73 pages, contiguous): the file owns fewer pages
+  than its banks need (AIM 10240 of 22370 bytes, INST-ENCRYPT-A01 149504 of 183638), and no other
+  copy is on any image opened. The loader still refuses them with the same text. Not tested: whether
+  real SINTRAN loads these files, and from which pages. A contiguous file is followed on the disc by
+  the next pages, so reading on past its end would give whatever is there (GUESS, NOT VALIDATED).
+  Nothing padded. Left OPEN: F48MAC-1408D ILLEGAL INSTRUCTION; AIM and INST-ENCRYPT-A01 to be run on
+  lane 2 from their own pack to see whether SINTRAN loads them.
 
 Checked and not faults: `ST-SY`, `RE-SY` and `CO-ST` answer `AMBIGUOUS COMMAND` although one name of the
 252 matches each; the real command table holds STOP-SYSTEM, RESTART-SYSTEM and COLD-START twice

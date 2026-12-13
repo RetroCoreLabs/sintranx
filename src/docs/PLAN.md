@@ -720,6 +720,14 @@ Needs: F2, F6.
   the cut (nd-lang 60a39bc5, boot S): both resent every 19.9 s, same order, same bytes; waits for the
   libxmsg resend list. Reachability (nd-lang 8ba93e4a, xmsg-innak-lane2-2026-12-12.md): 20 requests 19h in
   six boots all got 13h, no INNAK seen, nothing built.
+  Round 13 (2026-12-13), core lane, not finished. In XMSG-XROUT-L03.BPUN (NDInsight XMSG
+  DOC/COSMOS-RE/ENNS0-Startup-RE-2026-07-23/xmsg-L-binaries; one block, load address 0, 116007B words
+  from byte 435), the two texts are at word 13166B (`Link stopped`) and 13205B (`Link restarted`). One word
+  holds each address: 13447B and 13430B. The words around them do not decode as ND-100 code (nd100-dis);
+  how this BPUN is laid out (where its code starts, whether it is relocated when RT-LOADER puts it on
+  segment 34) is not established, so the path that prints the text is not found. The 1.0-1.1 s before
+  SINTRAN's SABM is not read either: the only SABM names found are XSABM=77 in the L07 XMSG symbol list
+  and "MAX. NUMBER OF SABM'S" in PH-P2-CONFG-TAB.NPL 036455B. Nothing built; no wait made up.
 - [ ] **G3** COSMOS file server and client against real SINTRAN on nd100x, HDLC then Ethernet, both
   directions. Repo: sintranx, ndmonlib. Needs: G1. Lane: XMSG. from: PLAN 2026-12-09 phase 2; memory
   "Real SINTRAN partner before RetroServer".
