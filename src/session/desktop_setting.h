@@ -15,8 +15,8 @@
  * (mon_file_create_private).
  *
  * The one line it may have:
- *   keys = sintran | pc  who gets TAB and BACKSPACE at the user's @ prompt (shell.c): sintran is
- *                        SINTRAN III's meaning, pc is completion and delete-left; without the
+ *   keys = sintran | pc  who gets TAB at the user's @ prompt (shell.c): sintran is
+ *                        SINTRAN III's meaning, pc is completion; without the
  *                        line the system's SINTRANX/settings/LINE-EDITOR.json decides
  * The name is upper or lower case, the key words too.
  */

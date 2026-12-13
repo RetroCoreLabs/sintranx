@@ -221,7 +221,7 @@ static SxEditResult complete_word(SxEditor *ed, bool second_tab)
     return second_tab ? SX_EDIT_LIST : SX_EDIT_MORE;
 }
 
-/* The PC keys: cursor, history; and with SX_SHARED_PC, TAB, BACKSPACE and DEL. True when key
+/* The PC keys: cursor, history, BACKSPACE and DEL; and with SX_SHARED_PC, TAB. True when key
  * was one of them. */
 static bool pc_key(SxEditor *ed, int key, bool second_tab, SxEditResult *res)
 {
@@ -236,12 +236,8 @@ static bool pc_key(SxEditor *ed, int key, bool second_tab, SxEditResult *res)
         }
         *res = complete_word(ed, second_tab);
         return true;
-    case KEY_BS:
-    case KEY_DEL:
-        if (!pc_shared)
-        {
-            return false;
-        }
+    case KEY_BS:  /* a VT100's BACKSPACE */
+    case KEY_DEL: /* a TDV 2200's and an xterm's */
         if (ed->e->pos > 0)
         {
             ed->e->pos--;

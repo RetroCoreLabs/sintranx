@@ -174,8 +174,29 @@ static void test_editor_cursor_keys(void)
     CHECK(type_text(&g_ed, "\r") == SX_EDIT_DONE);
 }
 
-/* The setting "pc": BACKSPACE and DEL delete left of the cursor, TAB completes; the SINTRAN
- * control keys stay. */
+/* With the default setting BACKSPACE (010 and 177) deletes left of the cursor, inside the line and
+ * at its end, also when there is an old line CTRL-H would copy from (owner, 2026-12-13). */
+static void test_editor_backspace_default(void)
+{
+    sx_editor_init(&g_ed, NULL, NULL);
+    CHECK(g_ed.shared == SX_SHARED_SINTRAN);
+    sx_editor_begin(&g_ed);
+    (void)type_text(&g_ed, "OLD-LINE\r");
+    sx_editor_begin(&g_ed);
+    (void)type_text(&g_ed, "ABCDEF\b");
+    CHECK(strcmp(g_ed.e->text, "ABCDE") == 0 && g_ed.e->pos == 5);
+    const int inside[] = {(int)SX_KEY_LEFT, (int)SX_KEY_LEFT, 010, 0177};
+    (void)type_keys(&g_ed, inside, 4);
+    CHECK(strcmp(g_ed.e->text, "ADE") == 0 && g_ed.e->pos == 1);
+    const int del = (int)SX_KEY_DELETE;
+    (void)type_keys(&g_ed, &del, 1);
+    CHECK(strcmp(g_ed.e->text, "AE") == 0 && g_ed.e->pos == 1);
+    const int start[] = {010, 010, 0177};
+    (void)type_keys(&g_ed, start, 3);
+    CHECK(strcmp(g_ed.e->text, "E") == 0 && g_ed.e->pos == 0); /* nothing left of the start */
+}
+
+/* The setting "pc": TAB completes; the SINTRAN control keys stay. */
 static void test_editor_pc_shared_keys(void)
 {
     sx_editor_init(&g_ed, NULL, NULL);
@@ -345,14 +366,16 @@ static const char *shell_bytes(const char *keys)
 }
 
 /* S32: a key typed at the end of the line is echoed once, as lane 2 shows (bak-corpus
- * second.expected/01.out: the typed line, then the line end). BACKSPACE (010) is SINTRAN's
- * CTRL-H (026237) by default: with no old line it rings the BELL and takes nothing off. */
+ * second.expected/01.out: the typed line, then the line end). BACKSPACE (010 from a VT100, 177
+ * from a TDV 2200) takes the last character off the line and the screen. */
 static void test_shell_echo_once(void)
 {
     const char *got = shell_bytes("LI\r");
     CHECK(strcmp(got, "@LI\nAMBIGUOUS COMMAND\n@") == 0);
     got = shell_bytes("FOX\bO\r");
-    CHECK(strcmp(got, "@FOX\aO\nFOXO: no such command or program\n@") == 0);
+    CHECK(strcmp(got, "@FOX\b \bO\nFOO: no such command or program\n@") == 0);
+    got = shell_bytes("FOX\177O\r");
+    CHECK(strcmp(got, "@FOX\b \bO\nFOO: no such command or program\n@") == 0);
 }
 
 /* True when got begins with want. */
@@ -599,6 +622,7 @@ const TestCase shell_tests[] = {
     {"shell_bare_return", test_shell_bare_return},
     {"shell_leading_blank", test_shell_leading_blank},
     {"editor_pc_shared_keys", test_editor_pc_shared_keys},
+    {"editor_backspace_default", test_editor_backspace_default},
     {"shell_vector_v2_ctrl_a", test_shell_vector_v2_ctrl_a},
     {"shell_vector_v3_ctrl_q", test_shell_vector_v3_ctrl_q},
     {"shell_vector_v4_lower_case", test_shell_vector_v4_lower_case},

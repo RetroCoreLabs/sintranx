@@ -13,12 +13,12 @@ type them (the screen shows what you typed). A line holds at most 103 characters
 
 | Key | What it does |
 |---|---|
-| CTRL-A, DEL | take the last character off (shows `^`) |
+| CTRL-A | take the last character off (shows `^`) |
 | CTRL-Q | throw the whole line away (shows `_` and starts a new row) |
 | CTRL-W | take the last word off (shows `\`) |
 | CTRL-C | copy one character of the old line |
 | CTRL-B | skip one character of the old line (shows `%`) |
-| CTRL-H (BACKSPACE) | copy the rest of the old line; the line goes on |
+| CTRL-H, BACKSPACE, DEL | delete the character left of the cursor (not SINTRAN's CTRL-H) |
 | CTRL-D | copy the rest of the old line and run it |
 | CTRL-F | the same, without showing it |
 | CTRL-O *x* / CTRL-Z *x* | copy the old line up to the next *x* (without / with *x*) |
@@ -33,14 +33,14 @@ type them (the screen shows what you typed). A line holds at most 103 characters
 | CTRL-L | end the line with a form feed |
 
 So, to run the last command again, press CTRL-D. To fix a typing error early in a long command,
-type the line up to the error again and press CTRL-H for the rest.
+press arrow up, move to the error with arrow left and correct it.
 
 The PC keys SINTRAN does not use work as well: arrow up and down walk the history, left and
-right, Home, End and Delete move and edit inside the line.
+right, Home, End, Backspace and Delete move and edit inside the line. They work the same way when a
+command asks a question (`OUTPUT FILE:`); arrow up and down then walk the earlier answers.
 
-TAB and BACKSPACE are wanted by both. By default they do what SINTRAN does (above). To give them
-the PC meaning instead (TAB completes a command name, BACKSPACE takes off the character left of
-the cursor), set `"line_editor_shared_keys": "pc"` in `SINTRANX/settings/LINE-EDITOR.json` in the
+TAB is wanted by both. By default it does what SINTRAN does (above). To give it the PC meaning
+instead (TAB completes a command name), set `"line_editor_shared_keys": "pc"` in `SINTRANX/settings/LINE-EDITOR.json` in the
 SINTRAN root and open a new console. The file is made with `"sintran"` the first time a console
 starts.
 
@@ -80,7 +80,7 @@ own programs; they all belong to the same log-in session.
 ## Keys
 
 The console is a Tandberg TDV 2200 terminal. ALT with one of 24 PC keys sends a TDV key (Alt+H
-HJELP, Alt+S SLUTT, ...). See [Desktop tools](04-desktop-tools.md#keyboard-keys-and-key-list) for
+HJELP, Alt+X SLUTT, ...). See [Desktop tools](04-desktop-tools.md#keyboard-keys-and-key-list) for
 the two keyboard windows.
 
 ## Terminal type: TDV 2200 or VT100

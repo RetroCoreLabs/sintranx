@@ -87,10 +87,18 @@ static void test_help_rows(void)
     CHECK(n == (size_t)rt_keys_count());
     const int slutt = rt_keys_find_name("SLUTT");
     CHECK(slutt >= 0 && strstr(s_rows[slutt], "SLUTT") != NULL);
-    CHECK(strstr(s_rows[slutt], "Alt+S") != NULL);
-    map.key[1] = RT_KEYMAP_NONE; /* Alt+S */
+    CHECK(strstr(s_rows[slutt], "Alt+X") != NULL);
+    int count = 0;
+    const RtKeymapSlot *slots = rt_keymap_slots(&count);
+    for (int i = 0; i < count; i++)
+    {
+        if (strcmp(slots[i].name, "Alt+X") == 0)
+        {
+            map.key[i] = RT_KEYMAP_NONE;
+        }
+    }
     (void)sx_keys_help_rows(&map, RT_LANG_NORWEGIAN, s_rows, 512);
-    CHECK(strstr(s_rows[slutt], "Alt+S") == NULL);
+    CHECK(strstr(s_rows[slutt], "Alt+X") == NULL);
     CHECK(sx_keys_help_rows(&map, RT_LANG_NORWEGIAN, s_rows, 2) == 2);
 }
 

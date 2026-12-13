@@ -141,9 +141,8 @@ twice. XMSG-COMMAND (`SYSTEM/XMSG-COMMAND.PROG`) must be in the root for the job
 Start menu **Desktop settings**, or the Desktop button in the Control Panel. Any user sets the
 meaning of two keys at his own @ prompt:
 
-- **Keys at @**: who gets TAB and BACKSPACE at the @ prompt. `sintran` is SINTRAN III's meaning
-  (TAB fills with spaces to the next tab stop, BACKSPACE copies the rest of the previous line);
-  `pc` makes TAB complete a command name and BACKSPACE delete the character left of the cursor.
+- **Keys at @**: who gets TAB at the @ prompt. `sintran` is SINTRAN III's meaning (TAB fills with
+  spaces to the next tab stop); `pc` makes TAB complete a command name.
   Empty: the system's choice counts (`SINTRANX/settings/LINE-EDITOR.json` in the root,
   `sintran` when nobody changed it).
 

@@ -158,7 +158,7 @@ build folder when done.
 
 ## Console windows: keys and mouse
 
-- **ALT keys.** ALT with one of 24 PC keys sends a TDV 2200 key (Alt+H HJELP, Alt+S SLUTT, ...).
+- **ALT keys.** ALT with one of 24 PC keys sends a TDV 2200 key (Alt+H HJELP, Alt+X SLUTT, ...).
   Each user can give these keys another TDV key, or none, in the start menu row
   "Keyboard keys". The choice is kept in the user's own file `(USER)KEYBOARD:SXCF`, beside
   `LANGUAGE=`, and only the keys that differ from the standard table are written, as

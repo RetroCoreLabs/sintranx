@@ -1,6 +1,6 @@
 /*
- * desktop_tool.h - the "Desktop settings" window (PLAN J5): any user sets who gets TAB and
- * BACKSPACE at the own @ prompt (SINTRAN's meaning or the PC's), kept in the user's DESKTOP:SXCF
+ * desktop_tool.h - the "Desktop settings" window (PLAN J5): any user sets who gets TAB
+ * at the own @ prompt (SINTRAN's meaning or the PC's), kept in the user's DESKTOP:SXCF
  * (session/desktop_setting.h) and used from the next terminal window and at every later log-in.
  *
  * SPDX-License-Identifier: GPL-2.0-only

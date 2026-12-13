@@ -285,7 +285,7 @@ static void test_console_put_bytes(void)
 }
 
 /* Keys of the host: at the shell the editing code, while a program runs the bytes the
- * TDV 2200 sends (rt_keys_tdv_host): ESCAPE is 033, F1 a sequence. */
+ * TDV 2200 sends (rt_keys_tdv_host): ESCAPE is 033, F9 (HJELP) a sequence. */
 static void test_console_host_keys(void)
 {
     SxConsole *c = sx_console_create();
@@ -297,13 +297,13 @@ static void test_console_host_keys(void)
     CHECK(sx_console_host_key(c, RT_HOST_ESCAPE, 0, 033) == 0);
     CHECK(sx_console_peek_keys(c, keys, 16) == 1 && keys[0] == 033);
     (void)sx_console_poll_key(c);
-    CHECK(sx_console_host_key(c, RT_HOST_F1, 0, -1) == 0);
+    CHECK(sx_console_host_key(c, RT_HOST_F1 + 8, 0, -1) == 0);
     uint8_t want[RT_KEYS_MAX];
     RtState st;
     RtTerm *ref = reference_term(RT_MODEL_TDV2200, "", 0);
     rt_term_state(ref, &st);
     const RtKeyModes modes = rt_keys_modes(&st, RT_LANG_NORWEGIAN);
-    const RtKeyPress p = rt_keys_tdv_host(RT_HOST_F1, 0, &modes, want, sizeof want);
+    const RtKeyPress p = rt_keys_tdv_host(RT_HOST_F1 + 8, 0, &modes, want, sizeof want);
     CHECK(p.bytes >= 1);
     const size_t n = sx_console_peek_keys(c, keys, 16);
     CHECK(p.bytes >= 1 && n == (size_t)p.bytes);
@@ -313,6 +313,50 @@ static void test_console_host_keys(void)
     }
     CHECK(sx_console_host_key(c, 'A', 0, -1) == 1); /* a letter: its text comes */
     rt_term_destroy(ref);
+    sx_console_destroy(c);
+}
+
+/* Press a host key while a program runs and compare the bytes it reads. */
+static bool program_reads(SxConsole *c, int host, int shell_key, const char *want, size_t len)
+{
+    uint16_t keys[16];
+    const bool took = sx_console_host_key(c, host, 0, shell_key) == 0;
+    const size_t n = sx_console_peek_keys(c, keys, 16);
+    bool same = took && n == len;
+    for (size_t i = 0; i < n && i < 16; i++)
+    {
+        same = same && i < len && keys[i] == (uint8_t)want[i];
+        (void)sx_console_poll_key(c);
+    }
+    return same;
+}
+#define READS(host, shell, want) program_reads(c, host, (int)(shell), want, sizeof want - 1)
+
+/* The arrows, Backspace and Delete: editing keys at the @ prompt, and while a program runs the
+ * terminal's own bytes (TDV 2200: RetroTermWeb spec/tdv2200/pc-keymap.json 1.1.0 and keys.json;
+ * Backspace and the PC's Delete are both E14, DEL, 177). */
+static void test_console_edit_keys_by_owner(void)
+{
+    SxConsole *c = sx_console_create();
+    uint16_t keys[16];
+    CHECK(sx_console_host_key(c, RT_HOST_BACKSPACE, 0, 010) == 0);
+    CHECK(sx_console_host_key(c, RT_HOST_DELETE, 0, (int)SX_KEY_DELETE) == 0);
+    CHECK(sx_console_peek_keys(c, keys, 16) == 2 && keys[0] == 010 && keys[1] == SX_KEY_DELETE);
+    (void)sx_console_poll_key(c);
+    (void)sx_console_poll_key(c);
+    sx_console_set_bytes_only(c, true);
+    CHECK(READS(RT_HOST_UP, SX_KEY_UP, "\034"));
+    CHECK(READS(RT_HOST_DOWN, SX_KEY_DOWN, "\013"));
+    CHECK(READS(RT_HOST_LEFT, SX_KEY_LEFT, "\010"));
+    CHECK(READS(RT_HOST_RIGHT, SX_KEY_RIGHT, "\030"));
+    CHECK(READS(RT_HOST_BACKSPACE, 010, "\177"));
+    CHECK(READS(RT_HOST_DELETE, SX_KEY_DELETE, "\177"));
+    sx_console_destroy(c);
+    c = sx_console_create_as(RT_MODEL_VT100, true);
+    sx_console_set_bytes_only(c, true);
+    CHECK(READS(RT_HOST_UP, SX_KEY_UP, "\033[A"));
+    CHECK(READS(RT_HOST_LEFT, SX_KEY_LEFT, "\033[D"));
+    CHECK(READS(RT_HOST_BACKSPACE, 010, "\010"));
     sx_console_destroy(c);
 }
 
@@ -339,6 +383,13 @@ static void test_console_tdv_key(void)
 {
     SxConsole *c = sx_console_create();
     uint16_t keys[16];
+    CHECK(sx_console_tdv_key(c, rt_keys_find_name("UP"), 0) == 0);
+    CHECK(sx_console_tdv_key(c, rt_keys_find_name("RETURN"), 0) == 0);
+    CHECK(sx_console_tdv_key(c, rt_keys_find_name("DEL"), 0) == 0);
+    CHECK(sx_console_peek_keys(c, keys, 16) == 3 && keys[2] == 0177); /* erases to the left */
+    (void)sx_console_poll_key(c);
+    (void)sx_console_poll_key(c);
+    (void)sx_console_poll_key(c);
     CHECK(sx_console_tdv_key(c, rt_keys_find_name("UP"), 0) == 0);
     CHECK(sx_console_tdv_key(c, rt_keys_find_name("RETURN"), 0) == 0);
     CHECK(sx_console_tdv_key(c, rt_keys_find_name("MERK"), 0) == 1);
@@ -615,7 +666,7 @@ static int tdv_press_bytes(int key, uint8_t *out, size_t cap)
 }
 
 /* The plain slots of the user's map (rt_keymap_plain): Home set to SLUTT sends SLUTT's bytes,
- * Shift+F1 set to none sends nothing, an unchanged Home sends what the library gives it. */
+ * Shift+F9 set to none sends nothing, an unchanged Home sends what the library gives it. */
 static void test_console_plain_keymap(void)
 {
     SxConsole *c = sx_console_create();
@@ -628,15 +679,15 @@ static void test_console_plain_keymap(void)
     rt_term_state(ref, &st);
     const RtKeyModes modes = rt_keys_modes(&st, RT_LANG_NORWEGIAN);
     const RtKeyPress home = rt_keys_tdv_host(RT_HOST_HOME, 0u, &modes, lib, sizeof lib);
-    const RtKeyPress f1 = rt_keys_tdv_host(RT_HOST_F1, RT_MOD_SHIFT, &modes, want, sizeof want);
+    const RtKeyPress f9 = rt_keys_tdv_host(RT_HOST_F1 + 8, RT_MOD_SHIFT, &modes, want, sizeof want);
     rt_term_destroy(ref);
     CHECK(home.bytes > 0 && plain_bytes(c, RT_HOST_HOME, 0u, keys, 16) == (size_t)home.bytes);
-    CHECK(f1.bytes > 0 && plain_bytes(c, RT_HOST_F1, RT_MOD_SHIFT, keys, 16) == (size_t)f1.bytes);
+    CHECK(f9.bytes > 0 && plain_bytes(c, RT_HOST_F1 + 8, RT_MOD_SHIFT, keys, 16) == (size_t)f9.bytes);
     RtKeymap map;
     rt_keymap_defaults(&map);
     const int slutt = rt_keys_find_name("SLUTT");
     CHECK(rt_keymap_take(&map, "key.Home", "SLUTT") == 0);
-    CHECK(rt_keymap_take(&map, "key.Shift+F1", "none") == 0);
+    CHECK(rt_keymap_take(&map, "key.Shift+F9", "none") == 0);
     sx_console_set_keymap(c, &map);
     const int n = tdv_press_bytes(slutt, want, sizeof want);
     const size_t got = plain_bytes(c, RT_HOST_HOME, 0u, keys, 16);
@@ -645,7 +696,7 @@ static void test_console_plain_keymap(void)
     {
         CHECK(keys[i] == want[i]);
     }
-    CHECK(plain_bytes(c, RT_HOST_F1, RT_MOD_SHIFT, keys, 16) == 0);
+    CHECK(plain_bytes(c, RT_HOST_F1 + 8, RT_MOD_SHIFT, keys, 16) == 0);
     sx_console_set_keymap(c, NULL);
     CHECK(plain_bytes(c, RT_HOST_HOME, 0u, keys, 16) == (size_t)home.bytes);
     sx_console_destroy(c);
@@ -878,6 +929,7 @@ const TestCase console_tests[] = {
     {"console_set_model", test_console_set_model},
     {"console_put_bytes", test_console_put_bytes},
     {"console_host_keys", test_console_host_keys},
+    {"console_edit_keys_by_owner", test_console_edit_keys_by_owner},
     {"console_tdv_key", test_console_tdv_key},
     {"console_vk_at_prompt", test_console_vk_at_prompt},
     {"console_language", test_console_language},

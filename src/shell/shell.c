@@ -17,8 +17,8 @@
  * the cursor. BS moves the console cursor left without erasing (console.h). A line is drawn on
  * one row; past column 80 the console overwrites the last column (TDV EOL STOP, console.h).
  *
- * Who gets TAB and BACKSPACE (SINTRAN's tab stops and CTRL-H, or the PC's completion and
- * delete) is the setting SINTRANX/settings/LINE-EDITOR.json, read when the shell starts.
+ * Who gets TAB (SINTRAN's tab stops or the PC's completion) is the setting
+ * SINTRANX/settings/LINE-EDITOR.json, read when the shell starts.
  *
  * Texts that are sintranx's own, not SINTRAN III's, and are to be replaced by what lane 2
  * prints (src/docs/BUGS.md S4): the answer for a command not built yet, and the answer for a
@@ -81,8 +81,9 @@ static void put_n(SxConsole *con, char ch, size_t n)
     }
 }
 
-/* Draw the line; drawn_len is how long the line drawn last time was, and is updated. */
-static void redraw(SxConsole *con, const SxEditor *ed, size_t *drawn_len)
+/* Draw the line after its prompt; drawn_len is how long the line drawn last time was, and is
+ * updated. */
+static void redraw(SxConsole *con, const char *prompt, const SxEditor *ed, size_t *drawn_len)
 {
     /* SINTRAN III prints the @ at the start of the line with no CR before it (lane 2: CR LF then
      * @ after a program); the CR is only for drawing the line again over itself. */
@@ -90,7 +91,7 @@ static void redraw(SxConsole *con, const SxEditor *ed, size_t *drawn_len)
     {
         put_text(con, "\r");
     }
-    put_text(con, PROMPT);
+    put_text(con, prompt);
     (void)sx_console_write(con, ed->e->text, ed->e->len);
     size_t blanks = (*drawn_len > ed->e->len) ? *drawn_len - ed->e->len : 0;
     put_n(con, ' ', blanks);
@@ -101,9 +102,9 @@ static void redraw(SxConsole *con, const SxEditor *ed, size_t *drawn_len)
 static void show_candidates(SxConsole *con, const SxEditor *ed);
 
 /* Show what one key did to the line (S32). before, before_len and before_pos are the line and
- * cursor before the key; drawn_len is as for redraw. */
-static void echo_key(SxConsole *con, const SxEditor *ed, SxEditResult res, const char *before,
-                     size_t before_len, size_t before_pos, size_t *drawn_len)
+ * cursor before the key; prompt and drawn_len are as for redraw. */
+static void echo_key(SxConsole *con, const char *prompt, const SxEditor *ed, SxEditResult res,
+                     const char *before, size_t before_len, size_t before_pos, size_t *drawn_len)
 {
     if (ed->e->echoed)
     {
@@ -148,7 +149,7 @@ static void echo_key(SxConsole *con, const SxEditor *ed, SxEditResult res, const
     {
         show_candidates(con, ed);
         *drawn_len = 0;
-        redraw(con, ed, drawn_len);
+        redraw(con, prompt, ed, drawn_len);
     }
     else if (ed->e->len == before_len && ed->e->pos == before_pos && same_start)
     {
@@ -166,7 +167,7 @@ static void echo_key(SxConsole *con, const SxEditor *ed, SxEditResult res, const
     }
     else
     {
-        redraw(con, ed, drawn_len);
+        redraw(con, prompt, ed, drawn_len);
     }
 }
 
@@ -440,10 +441,10 @@ static void program_said(SxConsole *con, SxRunner *runner, SxSession *session, i
     }
 }
 
-/* Reads the answer to a question a command asks: printable keys are echoed (not when secret: a
- * password), BS removes the last one, CR (or LF) ends it, other keys are ignored. Returns 0, or
- * -1 when the window closed. */
-static int read_answer(SxConsole *con, char *out, size_t size, bool secret)
+/* Reads a password: nothing is shown and nothing is kept in a history; BACKSPACE takes the last
+ * character off, CR (or LF) ends it, other keys are ignored. Returns 0, or -1 when the window
+ * closed. */
+static int read_secret(SxConsole *con, char *out, size_t size)
 {
     size_t n = 0;
     out[0] = '\0';
@@ -463,21 +464,60 @@ static int read_answer(SxConsole *con, char *out, size_t size, bool secret)
         {
             n--;
             out[n] = '\0';
-            if (!secret)
-            {
-                put_text(con, "\b \b");
-            }
         }
         else if (key >= 040 && key < 0177 && n + 1 < size)
         {
             out[n++] = (char)key;
             out[n] = '\0';
-            if (!secret)
-            {
-                const char c[2] = {(char)key, '\0'};
-                put_text(con, c);
-            }
         }
+    }
+}
+
+/* The line editor of the questions of this thread's terminal: the PC keys of the @ prompt, with
+ * the earlier answers as its history. It is not the session's editor, so an answer never becomes
+ * the old line of the next command. sx_shell_run makes it anew. */
+static _Thread_local SxEditor s_answer;
+
+/* Reads the answer to a question a command asks, edited with the same PC keys as the @ prompt:
+ * arrows, Home, End, BACKSPACE, Delete, and up and down for the earlier answers. CR (or LF) ends
+ * it; other control keys are ignored. prompt is the question as printed, NULL none: its last row
+ * is drawn again with the line. Letters keep their case. Returns 0, or -1 when the window closed. */
+static int read_answer(SxConsole *con, const char *prompt, char *out, size_t size)
+{
+    const char *shown = (prompt != NULL) ? prompt : "";
+    const char *nl = strrchr(shown, '\n');
+    shown = (nl != NULL) ? nl + 1 : shown;
+    SxEditor *ed = &s_answer;
+    sx_editor_begin(ed);
+    size_t drawn = 0;
+    out[0] = '\0';
+    for (;;)
+    {
+        int key = sx_console_read_key(con);
+        if (key < 0)
+        {
+            return -1;
+        }
+        key = (key == '\n') ? '\r' : key;
+        const bool printing = (key >= 040 && key < 0177);
+        const bool room = (ed->e->len + 1 < size && ed->e->len < SX_EDIT_MAX);
+        const bool editing = (key > 0377 || key == 010 || key == 0177 || key == '\r');
+        if (!(printing && room) && !editing)
+        {
+            continue;
+        }
+        char before[SX_EDIT_TEXT];
+        const size_t before_len = ed->e->len;
+        const size_t before_pos = ed->e->pos;
+        memcpy(before, ed->e->text, before_len + 1);
+        const SxEditResult res = sx_editor_key(ed, key);
+        if (res == SX_EDIT_DONE)
+        {
+            (void)snprintf(out, size, "%s", ed->e->text);
+            put_text(con, "\r\n");
+            return 0;
+        }
+        echo_key(con, shown, ed, res, before, before_len, before_pos, &drawn);
     }
 }
 
@@ -507,8 +547,9 @@ static int ask_questions(SxConsole *con, SxRunner *runner, SxSession *session, i
     while (rc == MON_COMMAND_ASK)
     {
         put_text(con, step->prompt);
-        const bool secret = step->secret;
-        if (read_answer(con, answer, sizeof answer, secret) != 0)
+        const int got = step->secret ? read_secret(con, answer, sizeof answer)
+                                     : read_answer(con, step->prompt, answer, sizeof answer);
+        if (got != 0)
         {
             (void)sx_session_line_answer(runner, session, NULL, step);
             return ANSWER_GONE;
@@ -942,7 +983,7 @@ static void run_loader(SxConsole *con, SxRunner *runner, SxSession *session)
             continue;
         }
         sx_session_line_done(session); /* the line before (RT-LOADER, or the last loader line) */
-        if (read_answer(con, line, sizeof line, false) != 0)
+        if (read_answer(con, NULL, line, sizeof line) != 0)
         {
             sx_session_loader_end(runner, session); /* the window closed */
             return;
@@ -970,10 +1011,9 @@ static void run_loader(SxConsole *con, SxRunner *runner, SxSession *session)
 #define LINE_EDITOR_SETTING_TEXT                                                                \
     "{\n"                                                                                       \
     "  \"line_editor_shared_keys\": \"sintran\",\n"                                             \
-    "  \"comment\": \"Who gets TAB and BACKSPACE at the @ prompt. sintran: SINTRAN III's "      \
-    "meaning (TAB fills with spaces to the tab stops 8, 14, 30, 40, 50, 60, 70, 80; BACKSPACE " \
-    "is CTRL-H, which copies the rest of the previous line; DEL takes the last character "     \
-    "off). pc: TAB completes command names and BACKSPACE and DEL delete left of the cursor. "  \
+    "  \"comment\": \"Who gets TAB at the @ prompt. sintran: SINTRAN III's meaning (TAB fills "    \
+    "with spaces to the tab stops 8, 14, 30, 40, 50, 60, 70, 80). pc: TAB completes command "  \
+    "names. BACKSPACE and DEL delete left of the cursor with both. "                           \
     "Read when a terminal window's shell starts.\"\n"                                          \
     "}\n"
 
@@ -1064,6 +1104,8 @@ int sx_shell_run(SxConsole *con, SxRunner *runner, SxSession *session)
     complete_ctx.runner = runner;
     complete_ctx.session = session;
     sx_editor_init(&ed, complete_commands, &complete_ctx);
+    sx_editor_init(&s_answer, NULL, NULL);
+    s_answer.e->keep_lower = true; /* a question's answer goes on as typed */
     if (runner != NULL)
     {
         ed.shared = shared_keys_setting(sx_runner_root(runner));
@@ -1097,7 +1139,7 @@ int sx_shell_run(SxConsole *con, SxRunner *runner, SxSession *session)
             sx_editor_set_display_type(&ed, (int)type); /* VDUTT: the own terminal's type word */
         }
         size_t drawn = 0;
-        redraw(con, &ed, &drawn);
+        redraw(con, PROMPT, &ed, &drawn);
         if (error_report[0] != '\0')
         {
             /* Lane 2: the report comes after the @ and no @ follows it; the next line is typed on
@@ -1128,7 +1170,7 @@ int sx_shell_run(SxConsole *con, SxRunner *runner, SxSession *session)
             {
                 break;
             }
-            echo_key(con, &ed, res, before, before_len, before_pos, &drawn);
+            echo_key(con, PROMPT, &ed, res, before, before_len, before_pos, &drawn);
         }
         if (res == SX_EDIT_STOP)
         {

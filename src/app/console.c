@@ -481,10 +481,8 @@ static int prompt_key(int key, const uint8_t *bytes, size_t n)
         return (int)SX_KEY_HOME;
     case RT_HOST_END:
         return (int)SX_KEY_END;
-    case RT_HOST_DELETE:
-        return (int)SX_KEY_DELETE;
     default:
-        break;
+        break; /* E14, DEL, is the TDV's only erase key: its byte, 177, deletes to the left */
     }
     return (n == 1) ? bytes[0] : -1;
 }

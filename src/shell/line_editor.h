@@ -15,10 +15,11 @@
  * re/segments-ref/041-S3IMED/041-S3IMED.asm). The new line is edited against the OLD line, the
  * line typed before it, with the 32 control keys of the table at 026016. The PC keys that
  * SINTRAN does not use stay: arrow left and right, Home, End and Delete move and edit inside
- * the line; arrow up and down walk the history. Where both want the same key (TAB and
- * BACKSPACE), the setting shared decides: SX_SHARED_SINTRAN (the default) gives TAB the tab
- * stops and BACKSPACE (010, CTRL-H) the copy of the rest of the old line; SX_SHARED_PC gives TAB
- * the completion and BACKSPACE (and DEL) the PC delete. The setting is
+ * the line; arrow up and down walk the history. BACKSPACE (010, CTRL-H, as a VT100 sends it; or
+ * DEL, 177) always deletes the character left of the cursor (owner, 2026-12-13): SINTRAN's
+ * CTRL-H, the copy of the rest of the old line, is not reached from here, CTRL-D and CTRL-Y still
+ * copy it. Both want TAB, and the setting shared decides: SX_SHARED_SINTRAN (the default) gives
+ * it the tab stops, SX_SHARED_PC the completion. The setting is
  * SINTRANX/settings/LINE-EDITOR.json, key "line_editor_shared_keys" (shell.c).
  *
  * The SINTRAN part is ndmonlib's (mon_line_edit.c, moved there from this file with the owner's
@@ -69,11 +70,11 @@
 typedef size_t (*SxCompleteFn)(void *ctx, const char *word, bool first, const char **out,
                                size_t max);
 
-/** Who gets the keys both SINTRAN and the PC want: TAB (011) and BACKSPACE (010). */
+/** Who gets the key both SINTRAN and the PC want, TAB (011). */
 typedef enum
 {
-    SX_SHARED_SINTRAN = 0, /* TAB = tab stops (026255), BACKSPACE = CTRL-H (026237), DEL = CTRL-A */
-    SX_SHARED_PC           /* TAB = completion, BACKSPACE and DEL = delete left of the cursor */
+    SX_SHARED_SINTRAN = 0, /* TAB = tab stops (026255) */
+    SX_SHARED_PC           /* TAB = completion */
 } SxSharedKeys;
 
 typedef enum
@@ -149,8 +150,8 @@ void sx_editor_set_display_type(SxEditor *ed, int type);
  * @brief Take one key.
  *
  * Bytes 0..255 are SINTRAN's (bit 7 dropped, ETCI 027157): 040..176 are stored, a-} as A-]
- * unless keep_lower; DEL (177) is CTRL-A (026126); 000..037 go through EDIT's control table
- * (026016) unless the shared-key setting gives TAB, BACKSPACE and DEL to the PC.
+ * unless keep_lower; BACKSPACE (010) and DEL (177) delete left of the cursor; the rest of
+ * 000..037 goes through EDIT's control table (026016), TAB only with SX_SHARED_SINTRAN.
  * SX_KEY_LEFT/RIGHT/HOME/END move the cursor; SX_KEY_DELETE removes the character under it;
  * SX_KEY_UP/DOWN show the previous/next history line. A line that ends goes into the history
  * (not when empty or the same as the newest history line).
