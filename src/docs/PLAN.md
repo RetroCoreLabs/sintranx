@@ -313,6 +313,11 @@ Needs: A1. Others build on it: D, E, H (device-0 reads), O (terminal emulation).
   [44B, 0] ("other than [1, 0] on the console was not measured"); a stop, not a loop. Left: 336B
   function 12B on a terminal other than the console is not measured on lane 2, so LINKER-B01 does not
   run in a desktop window (ndmonlib BUGS M127).
+  2026-12-13 (CORE round 12): checked in sintranx with the pins nd100x 0c64765 (nd500x 9c9e1d0 inside), ndmonlib bdb4943 (the one nd100x carries): headless,
+  own root copy (of ~/sintranx-b1/root), MCP port 0, ndmonlib log level 4. In a desktop terminal window
+  (terminal 2) LINKER-B01 gives 336B function 12B with [44, 0] and ndmonlib answers 356B ("own line 7-bit");
+  the linker goes on, runs LINKER:INIT and SET-ADVANCED-MODE and shows `NDL(ADV): `; EXIT gives the @. The
+  same on the console (336B [1, 0], 356B). So the claim in nd500x ae0183e / nd100x 6594016 holds now.
   2026-12-12 (MON round 11): DFLAG and BRECH moved into the record (ndmonlib c74b5f7): 71B/72B, 323B,
   DISABLE/ENABLE-ESCAPE-FUNCTION of another terminal and the driver's break/echo bits work on the terminal's
   word; the log-out clears 5IESC (CPRLOGOUT, RP-P2-1.NPL 072177B). 111B days 29-31 built from MNTH1 of the
@@ -699,6 +704,14 @@ Needs: F2, F6.
   `** XROUT: Link restarted, LUN 1360B **` console line (what makes it is not known from the run); the SABM
   about 1 s after the TCP connection (link_back's moment against lane 2's is not compared); the
   RetroServer faults this todo started from (the idle link poll) not run again.
+  Round 12 (2026-12-13), read, not changed: (1) the console line is XROUT's own text. The XROUT programs on
+  the B1 root hold it next to its pair: `* XROUT: Link stopped, LUN '` / `** XROUT: Link restarted, LUN '`
+  (XMSG-XROUT-K, -L03, XMSG-XROU-NX/CX-J00 and -L03, XMSG-XR-S-NX/CX-J00 .BPUN; the L03 ones end ` **`).
+  Which XROUT path prints it is not read (needs the disassembly). Nothing in ndmonlib or libxmsg prints it.
+  (2) our SABM: net/xlink.c calls mon_xmsg_net_link_back as soon as the new TCP connection is there, and
+  that calls xmsg_node_link_start, which queues SABM (lapb_connect) and sends it at once (node_pump). So
+  sintranx sends SABM about 0 s after the connection, lane 2 1.0 s and 1.1 s. What makes SINTRAN wait 1 s
+  is not read; not changed, so no wait is made up.
   Round 10 XMSG (2026-12-12/13, ndmonlib): a letter on the line when it is cut goes back to its sender with
   XERNA (-25) 25 s after it was sent and is not sent again (ndmonlib 1b35c19, b643dd7; nd-lang
   docs/measurements/xmsg-link-cut-with-letter-lane2-2026-12-12.md). A line back before that letter is
@@ -849,6 +862,15 @@ Needs: F2, F6.
      Done: ctest connect_to_commands_app passes with SX_COS_CONN_TO_PROG set (CT16 included), and
      connect_to_app, link_app, fa_link_app, link_cut_app pass; ctest unit_* 38 of 38.
   Order: 1 and 2 can go in parallel; 3 needs 2; a program that reads its terminal needs 1; 5 needs 2 and 3.
+  Round 12 (2026-12-13), the two leftovers of step 2 fixed: (a) while a program runs on a TAD, the TAD's
+  console is the runner session's io over the link's console (src/run tad_hook_call; put back at the
+  program's end and, before ndmonlib closes the link, at the disconnect: sx_session_tad_release), so the
+  slicer finds the session (any_session): a running ND-100 program is READY on the CPU with its P, a read of
+  its terminal is IO-WAIT, the @ prompt IO-WAIT. (b) bytes another terminal writes to a TAD's terminal
+  (sx_runner_terminal_output) go to the TAD's console instead of being dropped; they leave with the TAD's
+  next letter, as a running program's own text does (when SINTRAN sends them is not measured). unit_tad:
+  the slicer check on TADLOOP and the QZ7 check both failed with the fix disabled, pass with it; memcheck
+  passes.
 
 ## Phase H - Monitor calls that stop real programs
 

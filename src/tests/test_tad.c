@@ -29,6 +29,7 @@
 #include "core.h"
 #include "kernel.h"
 #include "mon_session.h"
+#include "ndmon/mon_slicer.h"
 #include "mon_tad.h"
 #include "mon_xmsg.h"
 #include "proc.h"
@@ -296,6 +297,43 @@ static bool letter_has(const Peer *p, const char *s)
     return false;
 }
 
+/* What the slicer is told about the TAD's session (terminal `lu`), on the kernel thread. */
+typedef struct
+{
+    uint16_t lu;
+    int found;
+    MonSlicerNow now;
+} SlicerJob;
+
+static int slicer_call(void *arg)
+{
+    SlicerJob *j = arg;
+    for (MonSession *m = mon_system()->sessions; m != NULL; m = m->next)
+    {
+        if (m->terminal_no == j->lu)
+        {
+            j->found = (sx_runner_slicer_now(m, &j->now) == 0);
+            return 0;
+        }
+    }
+    return 0;
+}
+
+/* Bytes from another terminal to the TAD's terminal (the runner's terminal-output hook, as
+ * ndmonlib's mon_terminal_put_other calls it), on the kernel thread. */
+typedef struct
+{
+    uint16_t lu;
+    const char *text;
+} OtherJob;
+
+static int other_output_call(void *arg)
+{
+    const OtherJob *j = arg;
+    sx_runner_terminal_output(NULL, j->lu, (const uint8_t *)j->text, strlen(j->text));
+    return 0;
+}
+
 static int remove_entry(const char *path, const struct stat *st, int flag, struct FTW *ftw)
 {
     (void)st;
@@ -488,6 +526,25 @@ static void test_tad_connect_to_session(void)
         (void)nanosleep(&ts, NULL);
     }
     CHECK(running);
+    /* The slicer follows the TAD's program (PLAN G14 leftover): it runs, an ND-100 program on the
+     * CPU, not a terminal waiting for input. */
+    SlicerJob sj;
+    memset(&sj, 0, sizeof sj);
+    sj.lu = lu;
+    bool on_cpu = false;
+    for (int i = 0; i < 200 && !on_cpu; i++)
+    {
+        CHECK(sx_kernel_call(k, slicer_call, &sj, NULL) == 0);
+        on_cpu = sj.found && sj.now.state == MON_SLICER_READY && sj.now.on_cpu;
+        const struct timespec ts = {0, 10000000L};
+        (void)nanosleep(&ts, NULL);
+    }
+    if (!on_cpu)
+    {
+        printf("  slicer on the TAD's program: found %d, state %d, on cpu %d\n", sj.found,
+               (int)sj.now.state, (int)sj.now.on_cpu);
+    }
+    CHECK(on_cpu);
     CHECK(put(&p, k_esca, sizeof k_esca) == 1);
     bool esrs = false;
     bool rese = false;
@@ -516,6 +573,32 @@ static void test_tad_connect_to_session(void)
                prompted, stop);
     }
     CHECK(esrs && rese && prompted);
+
+    /* At the prompt the slicer sees the TAD waiting for its line. */
+    memset(&sj.now, 0, sizeof sj.now);
+    CHECK(sx_kernel_call(k, slicer_call, &sj, NULL) == 0);
+    CHECK(sj.found && sj.now.state == MON_SLICER_IO_WAIT);
+
+    /* Bytes another terminal writes to the TAD's terminal reach the partner (PLAN G14 leftover:
+     * they were dropped): written at the prompt, they leave with the TAD's next letter. */
+    OtherJob oj = {lu, "QZ7"};
+    CHECK(sx_kernel_call(k, other_output_call, &oj, NULL) == 0);
+    CHECK(put(&p, k_in_who, sizeof k_in_who) == 1);
+    bool other_seen = false;
+    for (int i = 0; i < 6 && take(&p) > 0; i++)
+    {
+        other_seen = other_seen || letter_has(&p, "QZ7");
+        if (p.got_n > 6u && memcmp(&p.got[p.got_n - 4u], (const uint8_t[]){'R', '@', 0x02, 0x00},
+                                   4u) == 0)
+        {
+            break; /* the prompt came */
+        }
+        if (p.got_n >= 3u && p.got[p.got_n - 3u] == 0x0Eu && p.got[p.got_n - 1u] == 0x01u)
+        {
+            CHECK(put(&p, k_cers, sizeof k_cers) == 1);
+        }
+    }
+    CHECK(other_seen);
 
     /* LOGOUT (section 5): the first letter (its bytes worked out from a 34-byte length, NOT
      * MEASURED) ends 7CESC 00; then the measured ones. */

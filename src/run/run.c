@@ -55,6 +55,8 @@ struct SxSession
     MonSession own;      /* ndmonlib's record of a session the runner made; kernel thread only */
     MonSession *mon;     /* the record used: &own, or a TAD's (sx_session_create_tad) */
     bool tad;            /* mon is a TAD's: the TAD made it, ends it and owns its console */
+    const ConsoleIO *link_io; /* a TAD's: the link's console, under io while the program runs;
+                               * NULL once the link is gone. Atomic access only (tad_link) */
     ConsoleIO io;        /* the window as ndmonlib's console */
     SxConsole *con;
     SxRunner *runner;    /* the runner that made it */
@@ -235,6 +237,69 @@ static bool io_is_typed(void *ctx)
     return true; /* keys a person presses in the window */
 }
 
+/* ---- a TAD's console while a program of the runner runs on it (PLAN G14) ----
+ *
+ * While a program runs on a TAD, the TAD's MonSession has the runner session's io as its console,
+ * and each call goes on to the link's own console (ndmonlib mon_tad_driver.c, l->console). That
+ * way the runner session is found from the MonSession (any_session), as a window's is, and the
+ * program's waits for its terminal set `reading` as wait_keys does for a window. The link's console
+ * is put back when the program's session ends (tad_release_call) or the connection goes
+ * (sx_session_tad_release, before ndmonlib closes the link). link_io NULL: the link is gone, a read
+ * gives no byte and a write is dropped. Reads and writes come on the kernel thread, the waits on
+ * the program's thread. */
+
+static const ConsoleIO *tad_link(const SxSession *s)
+{
+    return SDL_GetAtomicPointer((void **)&s->link_io);
+}
+
+static void tad_write_char(void *ctx, int ch)
+{
+    const ConsoleIO *l = tad_link(ctx);
+    if (l != NULL && l->write_char != NULL)
+    {
+        l->write_char(l->context, ch);
+    }
+}
+
+static int tad_read_char(void *ctx)
+{
+    const ConsoleIO *l = tad_link(ctx);
+    return (l != NULL && l->read_char != NULL) ? l->read_char(l->context) : -1;
+}
+
+static bool tad_char_available(void *ctx)
+{
+    const ConsoleIO *l = tad_link(ctx);
+    return l != NULL && l->char_available != NULL && l->char_available(l->context);
+}
+
+/* A wait for the partner's bytes: the program waits for its terminal, as wait_keys. */
+static int tad_wait_for_input(void *ctx)
+{
+    SxSession *s = ctx;
+    const ConsoleIO *l = tad_link(s);
+    if (l == NULL || l->wait_for_input == NULL)
+    {
+        return 0; /* no byte can come */
+    }
+    SDL_SetAtomicInt(&s->reading, 1);
+    const int rc = l->wait_for_input(l->context);
+    SDL_SetAtomicInt(&s->reading, 0);
+    return rc;
+}
+
+/* A wait for time that a byte ends (104B): not a read, as io_wait_for_input_until. */
+static int tad_wait_for_input_until(void *ctx, size_t seen, int64_t timeout_ms)
+{
+    const ConsoleIO *l = tad_link(ctx);
+    if (l == NULL || l->wait_for_input_until == NULL)
+    {
+        return -1; /* no byte can come */
+    }
+    return l->wait_for_input_until(l->context, seen, timeout_ms);
+}
+
 /* ---- runner and sessions ---- */
 
 /* The runner session whose own record m is (create() below: mon is &own, the console is the
@@ -248,6 +313,24 @@ static SxSession *own_session(const struct MonSession *m)
         return NULL;
     }
     SxSession *s = io->context;
+    return (s->mon == m) ? s : NULL;
+}
+
+/* own_session, and also a TAD's session while a program of the runner runs on it (its console is
+ * then the runner session's io, with tad_read_char). */
+static SxSession *any_session(const struct MonSession *m)
+{
+    SxSession *s = own_session(m);
+    if (s != NULL)
+    {
+        return s;
+    }
+    const ConsoleIO *io = (m != NULL) ? m->console : NULL;
+    if (io == NULL || io->read_char != tad_read_char)
+    {
+        return NULL;
+    }
+    s = io->context;
     return (s->mon == m) ? s : NULL;
 }
 
@@ -284,6 +367,18 @@ void sx_runner_terminal_output(void *host, uint16_t terminal_no, const uint8_t *
             {
                 (void)sx_console_write(s->con, (const char *)bytes, count); /* takes a lock only */
             }
+            else if (m->console != NULL && m->console->write_char != NULL)
+            {
+                /* A TAD's session (tad/tad.c): the bytes go to its console, the link's (or the
+                 * runner session's io over it while a program runs), on this thread as every
+                 * other byte to that console. They leave in the TAD's next letter, as a running
+                 * program's own text does (ndmonlib mon_tad_driver.c; when SINTRAN sends text
+                 * written from another terminal is not measured). */
+                for (size_t i = 0; i < count; i++)
+                {
+                    m->console->write_char(m->console->context, bytes[i]);
+                }
+            }
             return;
         }
     }
@@ -304,10 +399,10 @@ void sx_session_note_p(struct MonSession *m, uint16_t p)
     {
         return;
     }
-    SxSession *s = own_session(m);
+    SxSession *s = any_session(m);
     if (s == NULL)
     {
-        return; /* a TAD's program: its P is not kept (the slicer sees it as not known) */
+        return; /* not a session of the runner's: its P is not kept */
     }
     SDL_SetAtomicInt(&s->nd100_p, (int)p + 1);
 }
@@ -328,10 +423,10 @@ static void slicer_now(void *ctx, MonSession *m, MonSlicerNow *out)
         out->state = (m == mon_session()) ? MON_SLICER_READY : MON_SLICER_IO_WAIT;
         return;
     }
-    SxSession *s = own_session(m);
+    SxSession *s = any_session(m);
     if (s == NULL)
     {
-        return; /* a TAD's session: IO-WAIT, what it does is not followed (PLAN G14) */
+        return; /* a TAD's session with no program running: its @ prompt waits for the line */
     }
     SDL_LockMutex(s->result_lock);
     const bool running = s->caller.owner != 0;
@@ -624,6 +719,70 @@ SxSession *sx_session_create(SxRunner *r, SxConsole *con, const char *user, uint
     return create(r, con, user, login, true, 0u);
 }
 
+/* Kernel thread: the TAD's console becomes the session's io over the link's console. */
+static int tad_hook_call(void *arg)
+{
+    SxSession *s = arg;
+    const ConsoleIO *l = s->mon->console;
+    if (l == NULL)
+    {
+        return 0; /* the link went before the program started: reads give no byte */
+    }
+    s->io = *l; /* the flags (even_parity, converts_when_typed) as the link has them */
+    s->io.context = s;
+    s->io.write_char = (l->write_char != NULL) ? tad_write_char : NULL;
+    s->io.read_char = tad_read_char; /* also the mark any_session looks for */
+    s->io.char_available = (l->char_available != NULL) ? tad_char_available : NULL;
+    s->io.wait_for_input = (l->wait_for_input != NULL) ? tad_wait_for_input : NULL;
+    s->io.wait_for_input_until = (l->wait_for_input_until != NULL) ? tad_wait_for_input_until : NULL;
+    /* The link's console gives no other call (mon_tad_link_open); one it gave would have the
+     * link's context, not ours, so none is taken over. */
+    s->io.peek_char = NULL;
+    s->io.discard_typeahead = NULL;
+    s->io.peek_waiting = NULL;
+    s->io.wait_for_new_input = NULL;
+    s->io.is_typed = NULL;
+    s->io.line_gone = NULL;
+    s->io.write_echo = NULL;
+    s->io.capitals_changed = NULL;
+    SDL_SetAtomicPointer((void **)&s->link_io, (void *)l);
+    s->mon->console = &s->io;
+    return 0;
+}
+
+/* Kernel thread: the TAD's console is the link's again (when the session's io is still there). */
+static int tad_release_call(void *arg)
+{
+    SxSession *s = arg;
+    const ConsoleIO *l = tad_link(s);
+    SDL_SetAtomicPointer((void **)&s->link_io, NULL);
+    if (s->mon->console == &s->io)
+    {
+        s->mon->console = (ConsoleIO *)l;
+    }
+    mon_wait_wake(); /* a wait of the program on the old link looks again and ends */
+    return 0;
+}
+
+void sx_session_tad_release(SxSession *s)
+{
+    if (s != NULL && s->tad)
+    {
+        (void)tad_release_call(s);
+    }
+}
+
+int sx_runner_slicer_now(struct MonSession *m, MonSlicerNow *out)
+{
+    if (m == NULL || out == NULL)
+    {
+        return -1;
+    }
+    memset(out, 0, sizeof *out);
+    slicer_now(NULL, m, out);
+    return 0;
+}
+
 SxSession *sx_session_create_tad(SxRunner *r, MonSession *mon, uint32_t login)
 {
     if (r == NULL || mon == NULL || mon->console == NULL)
@@ -648,6 +807,7 @@ SxSession *sx_session_create_tad(SxRunner *r, MonSession *mon, uint32_t login)
         SDL_free(s);
         return NULL;
     }
+    (void)sx_kernel_call(r->kernel, tad_hook_call, s, NULL);
     return s;
 }
 
@@ -915,7 +1075,9 @@ void sx_session_destroy(SxRunner *r, SxSession *s)
     }
     if (s->tad)
     {
-        /* The TAD's record stays: the TAD ends it at its own log-out (tad/tad.c). */
+        /* The TAD's record stays: the TAD ends it at its own log-out (tad/tad.c). Its console
+         * is the link's again first. */
+        (void)sx_kernel_call(r->kernel, tad_release_call, s, NULL);
         SDL_DestroyMutex(s->result_lock);
         SDL_free(s);
         return;

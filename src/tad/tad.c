@@ -163,7 +163,10 @@ static int host_fn(void *host, MonTadLink *l, int event, MonSession **session, M
         {
             /* The session is over: what it holds is given back and it leaves WHO-IS-ON. The
              * record is freed on the host's own thread through a kernel call, after the service
-             * has closed the link (mon_tad_link_close runs after this returns). */
+             * has closed the link (mon_tad_link_close runs after this returns). A running
+             * program's session lets go of the link first, so the close finds the link's own
+             * console on the record and the program's later calls touch no closed link. */
+            sx_session_tad_release((*slot)->prog_s);
             mon_session_end(&(*slot)->mon);
             mon_session_remove(&(*slot)->mon);
         }

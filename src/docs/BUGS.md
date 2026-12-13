@@ -1513,6 +1513,15 @@ calls and breaks, as the 2 breaking ESCAPEs did on lane 2; FM-SIN-EN-C01 breakin
 run is the same race, not a different rule. The terminal driver's own routine is still not read (GUESS, NOT
 VALIDATED: the 2 breaks came between two 323B calls). OPEN until ndmonlib classifies at typing time.
 
+Round 12 (2026-12-13): ndmonlib now decides at typing time (fa45731, 16aaaf7: an ESCAPE typed while 5IESC
+is set is a byte 33B, also after 323B has enabled escape again; one typed while escape was on stays a
+break), and both are in the pin bdb4943 that sintranx carries since this round. Nothing in sintranx
+changes with it: the bit is set only while ndmonlib's 323B runs on the kernel thread, and a key typed in
+a window comes in on the typing thread, so in practice every ESCAPE typed during a loop of 323B calls
+falls between two calls and breaks, as 2 of 11 did on lane 2. The difference left is the time SINTRAN's
+323B holds the bit, which a host 323B does not take. Not built; OPEN, for the owner to judge whether
+that time should be made.
+
 ## S78 - The text editor cannot open the file it has open: FILE ALREADY OPEN - FIXED 2026-12-11
 
 Seen 2026-12-11 with the MCP tool `editor_open` (PLAN O2): a text file opened in the editor by a double
@@ -1627,6 +1636,18 @@ and what the sweep read as the stop. None is in sintranx's own folders: each goe
 | DOC-IN-S5-C05 | `[STOP] a directory part (DIR:USER) (not measured)` | ndmonlib (file layer) |
 | F48MAC-1408D, LIST-RANKING, AIM, FMAC-1408D, FMAC-1920C | `Could not load the :PROG file - not running. Bank1 needs words 144304B to 177777B; the file ends at word 177777B, 1 words short. ...` | the root's files (copied by length, the text says so); core lane to judge |
 | INST-ENCRYPT-A01 | `Could not load Bank 2 of the :PROG file - not running. Bank2 needs words 000000B to 062652B; the file ends at word 020152B, 17729 words short. ...` | as the row above |
+
+Round 12 (2026-12-13), the last two rows judged by the core lane: the loader's text is right and the
+files are short. Header words read from the files (big-endian): F48MAC-1408D, FMAC-1408D, FMAC-1920C:
+Bank 1 144304B..177777B = 14140 words, so 512 + 28280 = 28792 bytes are needed and each file has 28791
+(the last word has 1 byte of 2). AIM: Bank 1 0..025260B = 10929 words, the file 8320 bytes (3904 words of
+data, 7025 short). LIST-RANKING: Bank 1 0..013247B = 5800 words, 4096 bytes, 4008 words short. INST-ENCRYPT-A01: Bank 2 0..062652B = 26027 words from
+byte 0x20200, so 183638 bytes needed, the file 148180. The files were copied off their discs by their
+length; SINTRAN III loads whole pages. Where these copies came from is not known (they are not in
+src/tools/fill-run-root.sh). The fix is in the root, not in the loader: take the files off their disc
+images with their whole last page, or more pages where the bank needs them (whether SINTRAN reads pages
+past the last page of the file for AIM, LIST-RANKING and INST-ENCRYPT-A01 is not known). Padding the files
+in the loader would invent words; not done. OPEN.
 
 Checked and not faults: `ST-SY`, `RE-SY` and `CO-ST` answer `AMBIGUOUS COMMAND` although one name of the
 252 matches each; the real command table holds STOP-SYSTEM, RESTART-SYSTEM and COLD-START twice

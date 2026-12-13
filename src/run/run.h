@@ -155,6 +155,24 @@ SxConsole *sx_runner_console(const SxRunner *r);
  */
 SxSession *sx_session_create_tad(SxRunner *r, struct MonSession *mon, uint32_t login);
 
+/**
+ * @brief While a program runs on a TAD, the TAD's console is the runner session's own over the
+ *        link's console (so the slicer and the P of the program follow it). This puts the link's
+ *        console back at once and drops the link from the session: for the connection's end, on
+ *        the kernel thread, before ndmonlib closes the link (mon_tad_link_close). Later reads of
+ *        the program give no byte and its writes are dropped. sx_session_destroy does the same.
+ * @param s A session from sx_session_create_tad; any other or NULL: nothing happens.
+ */
+void sx_session_tad_release(SxSession *s);
+
+struct MonSlicerNow;
+/**
+ * @brief What the time slicer is told about a session now (ndmonlib mon_slicer.h): state, on the
+ *        CPU, P. On the kernel thread. For tests.
+ * @return 0; -1 when an argument is NULL.
+ */
+int sx_runner_slicer_now(struct MonSession *m, struct MonSlicerNow *out);
+
 SxSession *sx_session_create_console(SxRunner *r, const char *user, uint32_t login);
 
 /**
