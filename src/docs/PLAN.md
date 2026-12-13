@@ -613,6 +613,10 @@ Needs: A1. Others build on it: G, K, L, M.
   dispatch carved from L07 077-S3XROU, a code 1-15 is code + 77B (a3d639e); XSDLO with parameter 1 = 0
   answers 0 (395f225). Left (ndmonlib BUGS M124): which rows XSGNI's list holds, routines 020246, 021216,
   017663, 021111, 021150 and row bit 2.
+  Round 11 (2026-12-13, ndmonlib 345ee20; NDInsight 96da0e39, XSGNI page section 5): those routines carved.
+  A row's key (words 3-4) is written once; XSDRN without parameter 2 takes a name away: with no parameter
+  at all ndmonlib answers status 6 (XRMMP), with an unknown name status 2 (XRUNN); a defined name still
+  stops by name (BUGS M124). Not pinned in sintranx.
 - [ ] **F3** XROUT XSCRS as a client without parameter 2 (parameter 3 = 1): stops WP-PRINT-N09 (lane 2, installed, prints
   `SPRINT not started.`), VISI-SERVER-A04/-A05 and OEC-MAIN-A00 (*VISSERVER).
   Repo: ndmonlib. Needs: F2. Lane: XMSG. from: not-implemented-stops.md row 7; nd-lang
@@ -720,6 +724,14 @@ Needs: F2, F6.
   the cut (nd-lang 60a39bc5, boot S): both resent every 19.9 s, same order, same bytes; waits for the
   libxmsg resend list. Reachability (nd-lang 8ba93e4a, xmsg-innak-lane2-2026-12-12.md): 20 requests 19h in
   six boots all got 13h, no INNAK seen, nothing built.
+  Round 11 XMSG (2026-12-13, ndmonlib 5648d75), the resend timer on a line that stays up: a letter without
+  its acknowledgement is sent again 19.9 s after its last copy, the same bytes at the same Flags1, first send
+  plus 3 resends; 19.9 s after the last it goes back to its port as XMTRE with XERNA, nothing on the wire,
+  and the next letter to that system begins with a 19h again. The other side's 19h while a letter waits
+  gives it back at once the same way. The letters of a cut line given back go on the same timer (boots R
+  and S). Still stops by name: a give-up while other letters wait, a cut-back letter to its last resend or
+  meeting a 19h, a forwarded letter, the line back 19.9 s or more after a letter (nd-lang
+  docs/measurements/xmsg-repeat-resend-2026-12-07.md sections 3 and 4). Not pinned in sintranx.
   Round 13 (2026-12-13), core lane, not finished. In XMSG-XROUT-L03.BPUN (NDInsight XMSG
   DOC/COSMOS-RE/ENNS0-Startup-RE-2026-07-23/xmsg-L-binaries; one block, load address 0, 116007B words
   from byte 435), the two texts are at word 13166B (`Link stopped`) and 13205B (`Link restarted`). One word
@@ -876,6 +888,11 @@ Needs: F2, F6.
   slicer finds the session (any_session): a running ND-100 program is READY on the CPU with its P, a read of
   its terminal is IO-WAIT, the @ prompt IO-WAIT. (b) bytes another terminal writes to a TAD's terminal
   (sx_runner_terminal_output) go to the TAD's console instead of being dropped; they leave with the TAD's
+     Round 11 (2026-12-13, ndmonlib 922392f), measured on lane 2 (nd-lang
+     docs/measurements/tad-output-loop-lane2-2026-12-13.md): SINTRAN sends a running program's text in a
+     letter when it is full at 7FBSI, 264 bytes, or when its 7BDAT is full at FFh (261 bytes), 1.6-1.9 s
+     apart; at an ESCAPE the text not sent yet goes with 7RESE at the end of its letter, after the 7ESRS.
+     Built in ndmonlib's TAD driver (test tad_driver). Not pinned in sintranx.
   next letter, as a running program's own text does (when SINTRAN sends them is not measured). unit_tad:
   the slicer check on TADLOOP and the QZ7 check both failed with the fix disabled, pass with it; memcheck
   passes.
