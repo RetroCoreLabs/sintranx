@@ -1796,7 +1796,7 @@ load_bpun.c); the test's form starts with CR LF and puts two zero words at 1000B
 SINTRAN's LOAD-BINARY trips on is a guess (NOT VALIDATED): the routine behind LOAD-BINARY must be read in the
 carve first. A refusal keyed on this one form would be a hand rule; not made.
 
-## S93 - XMSG-COMMAND LIST-SYSTEMS and LIST-PORTS stop at 200B XFSIN - OPEN
+## S93 - XMSG-COMMAND LIST-SYSTEMS and LIST-PORTS stop at 200B XFSIN (fixed)
 
 Seen 2026-12-13 by the owner (XMSG-COMMAND-J00, then LIST-SYSTEMS) and again by the owner-style test
 (nd-lang docs/measurements/owner-style-test-2026-12-13.md, build of cfce808 with ndmonlib 1edacad, nd100x
@@ -1807,12 +1807,20 @@ LIST-PORTS stops this way in all three. With the owner's D100 link, L03 and M LI
 list while XROUT held D100. Not fixed here: 200B XFSIN belongs to ndmonlib's XMSG lane. Test:
 tests/test_owner_session_app.py (XFAIL).
 
+Fixed with ndmonlib 902071b (20afbfb: XFSIN and XFABR, libxmsg 315fbb6), pinned in core round 18 with
+nd100x 7fc5ea0. tests/test_owner_session_app.py on a Debug build: all six LIST-SYSTEMS and LIST-PORTS
+cases pass and their XFAIL marks are off (4 of them were XPASS before). The L03 and M LIST-SYSTEMS cases
+typed no answer to `XROUT system?` and `System?` and looked for `List-Systems`, a text lane 2 does not
+print; they now answer RETURN at both and look for `System table status:`, as lane 2 printed (nd-lang
+docs/measurements/xfabr-lane2-2026-12-13.md). 17 of 17 as expected (TERMINAL-STATUS stays XFAIL, S94).
+A remote system with a started link still stops by name in ndmonlib (M131).
+
 ## S94 - TERMINAL-STATUS at @ is not built - OPEN
 
 Seen 2026-12-13 by the owner-style test: `TERMINAL-STATUS` at @ answers `TERMINAL-STATUS: not in sintranx
 yet`. TERMINAL-STATUS is a SINTRAN III command. Test: tests/test_owner_session_app.py (XFAIL).
 
-## S92 - unit_tad fails on Linux: TADADM stops with `7BDAT from the partner with no 7RFI out` - OPEN
+## S92 - unit_tad fails on Linux: TADADM stops with `7BDAT from the partner with no 7RFI out` (fixed)
 
 Seen 2026-12-13 by the release agent (fresh Linux build of d04721c) and by the core lane (fresh Debug
 build /tmp/sxc15/build of d2d32a2, both with pins nd100x ec20c43 / ndmonlib 6cdec23 and with nd100x 2ce260f /
@@ -1836,6 +1844,20 @@ the ESCAPE got 7ESRS and no 7RESE. Whether the process and slicer checks saw TAD
 TADLOOP, is NOT VALIDATED. rfi_out is only cleared by partner_text, partner_escape and the memset of a new
 link (mon_tad_link_open); TADADM also printed `a letter on a TAD port with no link`. Next step: a trace of
 the link's rfi_out and every letter on the kernel thread, in order. Stays red.
+
+Core round 18 (2026-12-13, Debug build with ndmonlib 902071b / nd100x 7fc5ea0): the trace was taken with
+gdb dprintf at every place rfi_out is set or cleared, at text_byte, pump, link open and close, and at the
+test's every letter in and out (no source change). Read in order: rfi_out is set and cleared on one thread
+only, so there is no race. TADHI and TADLOOP are both taken with 7RFI out. After the TADLOOP line the
+shell writes CR LF to the link; TADLOOP writes nothing more, so that CR LF waits in the letter. At the
+ESCAPE the driver sends 7ESRS, then the waiting CR LF with 7RESE at its end in one letter
+`00 00 00 06 01 02 0D 0A 16 00`. That is SINTRAN's behaviour, measured on lane 2 (nd-lang
+docs/measurements/tad-output-loop-lane2-2026-12-13.md, run tl4: a program's first letter starts with
+`01 02 0D 0A`, and at an ESCAPE the text not yet sent goes with 7RESE). The test looked only for a bare
+6-byte 7RESE, never answered 7RECO, so no prompt came; its next line (WHO-IS-ON) was then a 7BDAT with no
+7RFI out, and that is the stop the earlier rounds saw. So the 7BDAT refused was WHO-IS-ON, not TADLOOP, and
+the fault was in the test, not in the driver. Fixed in tests/test_tad.c: the ESCAPE part looks for that
+letter (k_rese_crlf) and prints any other letter it gets.
 
 ## S90 - Windows: the ssh server is not built - OPEN
 
@@ -1876,11 +1898,24 @@ tools/image/lane2-commands.sh, the same file put as LANE2/ACCOUN-SERV-PROG:PROG)
 INSTRUCTION`, then the @ and the error-log entry `BAK01.67402B Privileged instruction`. Not measured: what real
 SINTRAN does when SYSTEM runs it, or as an RT program (lane 2 ran it as LANE2).
 
+Core round 18 (Debug build, ndmonlib 902071b / nd100x 7fc5ea0, a copy of root-backup-20261213-1147 as
+SYSTEM): sintranx now prints `  ERROR 24 AT  67402; PRIVILEGED INSTRUCTION` and comes back to @, the same
+line as lane 2. Not checked: the error-log entry `BAK01.67402B Privileged instruction`. Left OPEN until
+that is checked.
+
 ## S96 - ENNS0-LNK prints nothing; real SINTRAN ends it with ILLEGAL MONITOR CALL 124 - OPEN
 
 Same round and lanes as S95. sintranx: nothing in 25 s. Lane 2 (as LANE2): `ENNS0-POSU UE-library routineerror: 46`,
 `ERROR 00 AT 30677; ILLEGAL MONITOR CALL`, `124`, then @. SINTRAN L refuses MON 124B there and the program says
 so; sintranx gives no output at all.
+
+Core round 18 (same build and root as S95, as SYSTEM): sintranx prints the program's banner
+`ENNS0-COSMOS Ethernet II Option : B01 - 1987-02-27`, then stops by name: `ForceReserve (124B) from a
+program that is not an RT program: not measured` at P=030676 (lane 2's ERROR 00 is AT 30677, the word
+after it). ndmonlib has the measured end for an illegal call (mon_nd100_illegal_monitor_call), but 124B
+from a background program is measured only as LANE2, and lane 2 printed `ENNS0-POSU UE-library
+routineerror: 46` first, where sintranx prints the banner, so the two runs part before the call. Needs:
+the same program on lane 2 as SYSTEM, then 124B in ndmonlib (its MON lane).
 
 ## S97 - FILE-MAN-NO-C00 says "Errorcode: 46 Error in texts"; real SINTRAN asks the terminal type - OPEN
 
@@ -1888,6 +1923,9 @@ Same round. sintranx, `(ND-OPERATIONS)FILE-MAN-NO-C00:PROG` as SYSTEM: screen co
 texts`, then @. Lane 2 (put as LANE2/FILE-MAN-NO-C00:PROG, typed by bare name): the list of terminal types and
 `What is your terminal type?`. Error 46 is NO SUCH FILE NAME; which file it opens is not read yet (the next step is
 the run's MON log).
+
+Core round 18 (same build and root as S95): the text is now `Errorcode:   39` and `Error in texts`, after the
+same screen codes, then @. Which call gives 39 is not read yet. Still OPEN.
 
 ## S98 - :BPUN files that LOAD-BINARY starts on SINTRAN are refused by sintranx - OPEN
 

@@ -55,6 +55,11 @@ static const uint8_t k_dumm[] = {0x00, 0x00, 0x00, 0x02, 0x18, 0x00};
 static const uint8_t k_esca[] = {0x00, 0x00, 0x00, 0x02, 0x08, 0x00};
 static const uint8_t k_esrs[] = {0x00, 0x00, 0x00, 0x02, 0x20, 0x00};
 static const uint8_t k_rese[] = {0x00, 0x00, 0x00, 0x02, 0x16, 0x00};
+/* 7RESE at an ESCAPE in a program that has written nothing yet: the CR LF after its command line has not
+ * gone (a program's first letter starts 01 02 0D 0A and goes only when full), so it goes in one letter
+ * with 7RESE at its end (nd-lang docs/measurements/tad-output-loop-lane2-2026-12-13.md sections 2 and 3,
+ * run tl4: `00 00 00 4E | 01 4A + 74 X | 16 00`). */
+static const uint8_t k_rese_crlf[] = {0x00, 0x00, 0x00, 0x06, 0x01, 0x02, 0x0D, 0x0A, 0x16, 0x00};
 static const uint8_t k_reco[] = {0x00, 0x00, 0x00, 0x02, 0x17, 0x00};
 static const uint8_t k_cers[] = {0x00, 0x00, 0x00, 0x02, 0x21, 0x00};
 static const uint8_t k_dcon[] = {0x00, 0x00, 0x00, 0x02, 0x09, 0x00};
@@ -580,8 +585,9 @@ static void tad_session(bool race)
      * nd-lang docs/measurements/tad-driver-wire-2026-12-07.md section 4, 08 -> 20, one 16 -> 17,
      * then CR LF and the prompt. */
     CHECK(put(&p, k_in_tadloop, sizeof k_in_tadloop) == 1);
-    /* The program writes nothing (when ndmonlib's TAD console sends a running program's text is
-     * not measured: it goes at the next flush or read); it runs when the run's record is there. */
+    /* The program writes nothing; the CR LF after its command line waits in the letter, which goes
+     * when it is full or at a read (tad-output-loop-lane2-2026-12-13.md section 2), so at the ESCAPE
+     * it goes with the 7RESE (k_rese_crlf). The program runs when the run's record is there. */
     bool running = false;
     for (int i = 0; i < 2000 && !running; i++)
     {
@@ -619,7 +625,7 @@ static void tad_session(bool race)
         {
             esrs = true;
         }
-        else if (p.got_n == sizeof k_rese && memcmp(p.got, k_rese, sizeof k_rese) == 0)
+        else if (p.got_n == sizeof k_rese_crlf && memcmp(p.got, k_rese_crlf, sizeof k_rese_crlf) == 0)
         {
             rese = true;
             CHECK(put(&p, k_reco, sizeof k_reco) == 1);
@@ -628,6 +634,10 @@ static void tad_session(bool race)
                  memcmp(&p.got[p.got_n - 4u], (const uint8_t[]){'R', '@', 0x02, 0x00}, 4u) == 0)
         {
             prompted = true;
+        }
+        else
+        {
+            dump("ESCAPE: a letter not looked for", p.got, p.got_n);
         }
     }
     sx_tad_stop_text(tad, stop, sizeof stop);

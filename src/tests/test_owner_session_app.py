@@ -47,15 +47,16 @@ CR = chr(13)
 # Every case also fails on "[STOP]" and on "not in sintranx yet".
 CASES = [
     ("XMSG-COMMAND-J00 starts", ["XMSG-COMMAND-J00"], "X-C:", [], None),
-    ("XMSG-COMMAND-J00 LIST-SYSTEMS", ["XMSG-COMMAND-J00", "LIST-SYSTEMS"], "X-C:", [],
-     "sintranx BUGS S93"),
-    ("XMSG-COMMAND-J00 LIST-PORTS", ["XMSG-COMMAND-J00", "LIST-PORTS"], "X-C:", [], "sintranx BUGS S93"),
-    ("XMSG-COMMAND-L03 LIST-SYSTEMS", ["XMSG-COMMAND-L03", "LIST-SYSTEMS"], "List-Systems", [],
-     "sintranx BUGS S93"),
-    ("XMSG-COMMAND-L03 LIST-PORTS", ["XMSG-COMMAND-L03", "LIST-PORTS"], "X-C:", [], "sintranx BUGS S93"),
-    ("XMSG-COMMAND LIST-SYSTEMS", ["XMSG-COMMAND", "LIST-SYSTEMS"], "List-Systems", [],
-     "sintranx BUGS S93"),
-    ("XMSG-COMMAND LIST-PORTS", ["XMSG-COMMAND", "LIST-PORTS"], "X-C:", [], "sintranx BUGS S93"),
+    ("XMSG-COMMAND-J00 LIST-SYSTEMS", ["XMSG-COMMAND-J00", "LIST-SYSTEMS"], "X-C:", [], None),
+    ("XMSG-COMMAND-J00 LIST-PORTS", ["XMSG-COMMAND-J00", "LIST-PORTS"], "X-C:", [], None),
+    # LIST-SYSTEMS of the L03 program asks "XROUT system?" and "System?"; RETURN at both, then the
+    # system table (nd-lang docs/measurements/xfabr-lane2-2026-12-13.md, lane 2).
+    ("XMSG-COMMAND-L03 LIST-SYSTEMS", ["XMSG-COMMAND-L03", "LIST-SYSTEMS", "", ""], "System table status:", [],
+     None),
+    ("XMSG-COMMAND-L03 LIST-PORTS", ["XMSG-COMMAND-L03", "LIST-PORTS"], "X-C:", [], None),
+    ("XMSG-COMMAND LIST-SYSTEMS", ["XMSG-COMMAND", "LIST-SYSTEMS", "", ""], "System table status:", [],
+     None),
+    ("XMSG-COMMAND LIST-PORTS", ["XMSG-COMMAND", "LIST-PORTS"], "X-C:", [], None),
     ("XMSG-COMMAND ? and EXIT", ["XMSG-COMMAND", "?", "EXIT"], "List-Version", [], None),
     ("CONNECT-TO with no name", ["CONNECT-TO"], "C-T:", [], None),
     ("CONNECT-TO an unknown name", ["CONNECT-TO NOSUCH"], "Unknown remote system name NOSUCH", [], None),
