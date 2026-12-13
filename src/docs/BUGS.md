@@ -1846,3 +1846,37 @@ build: `subsys/program.c` lines 74 and 80 (a `%s` of up to 1023 bytes into a 256
 Debug and passes with the same GCC; the Windows and macOS jobs build Release
 and can meet the same errors. Needs: a look at each field's real largest value, then a field that
 fits or a cut that is checked (the snprintf result tested).
+
+## S95 - ACCOUN-SERV-PROG prints nothing; real SINTRAN stops it with ERROR 24 PRIVILEGED INSTRUCTION - OPEN
+
+Test install round 2, 2026-12-13 (nd-lang docs/measurements/test-system-layout-2026-12-13.md, phase 1). sintranx
+(~/sintranx-test/build-20261213-1130, headless copy of the test root, no XMSG link): `ACCOUN-SERV-PROG` as SYSTEM
+prints nothing in 25 s, and HELP gets no answer. Lane 2 (SINTRAN III VSX/500 L on nd100x, nd-lang
+tools/image/lane2-commands.sh, the same file put as LANE2/ACCOUN-SERV-PROG:PROG): `ERROR 24 AT 67402; PRIVILEGED
+INSTRUCTION`, then the @ and the error-log entry `BAK01.67402B Privileged instruction`. Not measured: what real
+SINTRAN does when SYSTEM runs it, or as an RT program (lane 2 ran it as LANE2).
+
+## S96 - ENNS0-LNK prints nothing; real SINTRAN ends it with ILLEGAL MONITOR CALL 124 - OPEN
+
+Same round and lanes as S95. sintranx: nothing in 25 s. Lane 2 (as LANE2): `ENNS0-POSU UE-library routineerror: 46`,
+`ERROR 00 AT 30677; ILLEGAL MONITOR CALL`, `124`, then @. SINTRAN L refuses MON 124B there and the program says
+so; sintranx gives no output at all.
+
+## S97 - FILE-MAN-NO-C00 says "Errorcode: 46 Error in texts"; real SINTRAN asks the terminal type - OPEN
+
+Same round. sintranx, `(ND-OPERATIONS)FILE-MAN-NO-C00:PROG` as SYSTEM: screen codes, then `Errorcode: 46 Error in
+texts`, then @. Lane 2 (put as LANE2/FILE-MAN-NO-C00:PROG, typed by bare name): the list of terminal types and
+`What is your terminal type?`. Error 46 is NO SUCH FILE NAME; which file it opens is not read yet (the next step is
+the run's MON log).
+
+## S98 - :BPUN files that LOAD-BINARY starts on SINTRAN are refused by sintranx - OPEN
+
+Same round. sintranx, run by full name `(BPUN-FILES)NAME:BPUN`: ACCOUNTS-2183A `Could not load the :BPUN file - not
+running.`; DUMPFL-2327A and F32-EXTR-2232B `a :BPUN that does not start by itself (action ...)`. Lane 2, `LOAD-BINARY
+NAME:BPUN` as LANE2: ACCOUNTS-2183A prints `SINTRAN III ACCOUNTING PROGRAM SUT-2183A` and asks; DUMPFL-2327A prints
+`-- DUMPFL V0.0 --` and then its own open error for MEMTOF:BPUN; F32-EXTR-2232B prints `- NORD FILE EXTRACT UTILITY
+COMMAND` and `INPUT FILE:`. Also measured: the bare name of a :BPUN with no :PROG beside it gives `NO SUCH FILE NAME`
+on SINTRAN L, so these are started with LOAD-BINARY there. Refused the same way in sintranx and NOT yet run on lane 2
+(the lane-2 run stopped at FILSYS-INV-2135H, which did not leave with ESCAPE): PED-ENG-J, COS-COSP-VSX-E02,
+COS-FAU-VSX-E03, DIR-BACKUP-D01, TCP-SER-B0/B1, XMSG-XROUT-L03 ("does not start by itself") and BACKUP-SYSTEM-B,
+COS-TADADM, ENCOSE0-DUMP, TCP-SER-B2/B3, ENCOS-SER-B0..B3 ("gives no start address").
