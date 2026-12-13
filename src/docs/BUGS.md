@@ -1737,6 +1737,16 @@ Round 14 (2026-12-13), core lane.
 S85 stays OPEN for the rows of other lanes; the six short files are done here (F48MAC-1408D and AIM
 damaged, INST-ENCRYPT-A01 to S88).
 
+Round 15 (2026-12-13), core lane: the six files are closed here. F48MAC-1408D: the file is damaged (whole
+pages of zero words inside its code, round 14 trace); AIM: damaged (short), real SINTRAN says `NO SUCH
+PAGE` too (round 14, lane 2); FMAC-1408D, FMAC-1920C, LIST-RANKING: run from their whole pages (round 13);
+INST-ENCRYPT-A01: now runs as SINTRAN runs it (S88, nd100x d0cc36f). FMAC-1920C off cv/BIGDISK0-L.IMG
+((SYSTEM)FMAC-1920C:PROG, 28791 bytes, 15 pages, read with ndtool -x, image not changed) is byte-equal over
+its 28791 bytes to the root's FMAC-1920C.PROG (from HDD/1325.img): the same file. Run from a private copy of
+~/sintranx-b1/root (test_console_sweep.py programs --only FMAC-1920C, sintranx d2d32a2 with pins nd100x
+2ce260f, ndmonlib 1edacad, fresh build): FMAC-1920C, F32-FMAC-1920C and F32-FMAC-1920C:BPUN each print
+`- MACF -` and `IMAGE-FILE :` and wait for input; ESCAPE ends them. The rows of other lanes stay OPEN.
+
 ## S88 - A :PROG whose pages end inside a bank: sintranx's answers are not SINTRAN's - OPEN
 
 Measured on lane 2 2026-12-13 (S85 round 14): a file that ends inside Bank 1 (AIM) gives
@@ -1746,6 +1756,13 @@ PAGE IN DATA BANK, PROGRAM STARTS AS 1-BANK` and runs as a 1-bank program. nd100
 repository, then the pins), so it goes to the nd100x lane. Not measured: whether SINTRAN loads the
 Bank 2 pages that are there before it gives the warning, and the error number and address SINTRAN
 keeps for the NO SUCH PAGE refusal.
+
+Round 15 (2026-12-13), the Bank 2 half fixed: nd100x d0cc36f (its commit text calls this entry S89, the
+number it had before the release agent's renumbering; it is S88). prog_load_bank2 gives warning 310B and
+starts the program as a 1-bank program when a page Bank 2 needs lies past the file's last page (2048-byte
+pages); a file that ends inside its own last page is still refused. Test test_load_prog (failed first:
+2 checks). Pinned here with nd100x 2ce260f. Still OPEN: a file that ends inside Bank 1 (AIM) gets
+sintranx's own text, not `NO SUCH PAGE`; the error number and address SINTRAN keeps for it are not measured.
 
 Checked and not faults: `ST-SY`, `RE-SY` and `CO-ST` answer `AMBIGUOUS COMMAND` although one name of the
 252 matches each; the real command table holds STOP-SYSTEM, RESTART-SYSTEM and COLD-START twice
@@ -1771,6 +1788,26 @@ tools/image/lane2-commands.sh, user LANE2): `TADHI` printed `OK` and gave the @;
 ESCAPE, `USER BREAK AT 1000B`. So the test's programs are now a form real SINTRAN runs. Still OPEN: does
 sintranx's loader take a file real SINTRAN refuses (the old block-form BPUN, and how SINTRAN answers when
 its name is typed bare rather than given to LOAD-BINARY, is not measured).
+
+Round 15 (2026-12-13), core lane, not built. To copy SINTRAN the reason it says END OF FILE is needed, and it
+is not read. Seen: real BPUN files on cv/BIGDISK0-L.IMG (FMAC-1408D, QED-1644L, DITAP-1880D:BPUN) start with
+at least 48 zero bytes, and their text part deposits a bootstrap (`<addr>/` words, `<addr>!`, nd100x
+load_bpun.c); the test's form starts with CR LF and puts two zero words at 1000B and `000001!`. Which of these
+SINTRAN's LOAD-BINARY trips on is a guess (NOT VALIDATED): the routine behind LOAD-BINARY must be read in the
+carve first. A refusal keyed on this one form would be a hand rule; not made.
+
+## S92 - unit_tad fails on Linux: TADADM stops with `7BDAT from the partner with no 7RFI out` - OPEN
+
+Seen 2026-12-13 by the release agent (fresh Linux build of d04721c) and by the core lane (fresh Debug
+build /tmp/sxc15/build of d2d32a2, both with pins nd100x ec20c43 / ndmonlib 6cdec23 and with nd100x 2ce260f /
+ndmonlib 1edacad). tad_connect_to_session: after TADHI the TADLOOP line is refused by TADADM (`TAD 768 driver:
+7BDAT from the partner with no 7RFI out: not measured`), so the ESCAPE part gets 7ESRS and no 7RESE, and the
+later tests of the suite fail after it. The test before round 14 (4c65300^ test_tad.c) fails the same way, and
+no TAD file changed since 4c65300, whose run passed unit_tad with the same pins. The machine was busy (load
+about 14 on 20 cores). In ndmonlib src/tadadm/mon_tad_driver.c mon_tad_link_want_input sends the 7RFI letter
+(end_letter) and only then sets rfi_out; whether the partner's next letter can be handled before that, on
+another thread, is a GUESS, NOT VALIDATED (the threads of the TAD driver are not read). Not fixed: ndmonlib's
+TAD driver, to its lane. Stays red.
 
 ## S90 - Windows: the ssh server is not built - OPEN
 

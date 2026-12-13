@@ -767,6 +767,18 @@ Needs: F2, F6.
   42), which calls it for an entry whose word 1 has bit 15 set and word 2 is 0. Who calls the loop at
   4725B, and so where the 1.0-1.1 s before SABM comes from, is not read; nothing built, no wait made up.
   Tools used: scratch Python decoders, nd100-dis on a byte-swapped copy.
+  Round 15 (2026-12-13), core lane, the caller found, the 1 s not. XMSG-XROUT-L03.BPUN read big-endian from
+  the byte after the `!` (address 0, 116007B words, checksum 540B equal to the sum): 4725B is a routine
+  (COPY 0 DA; a second entry at 4727B with A = 1; return word 4724B). One word holds 4725B: 4703B, in an
+  address table 4677B..4720B. 4574B `JPL I (4703B)` calls it, in XROUT's loop 4534B..4575B: 4543B..4566B
+  go over the link table (from (,B -166) word 42, 76B words a step, to the end in word 43); for an entry with
+  word 1 bit 15 set they clear bit 2 of word 1, put 5 in word 2 and call (4701B) = 137273B (outside this
+  program: another segment, not read); if one was found, 4571B..4573B `LDA (4702B)` = 4471B, `MON 104`
+  (HOLD) with the list 4471B: (4666B) = 10B units of type (4667B) = 1, so 8/50 s = 160 ms; then 4574B calls
+  the 4725B loop, which prints `Link restarted` for an entry whose word 2 is back at 0. So 160 ms is one turn
+  of the loop; how many turns make the 1.0-1.1 s, and who sends SABM (137273B?), is not read. Not built:
+  the 1 s seen on lane 2 has no mechanism found yet, and lane 2 is itself an emulator, so a fixed wait would
+  copy an answer, not SINTRAN's way. Tools: scratch Python, nd100-dis on a byte-swapped copy (deleted).
 - [ ] **G3** COSMOS file server and client against real SINTRAN on nd100x, HDLC then Ethernet, both
   directions. Repo: sintranx, ndmonlib. Needs: G1. Lane: XMSG. from: PLAN 2026-12-09 phase 2; memory
   "Real SINTRAN partner before RetroServer".
