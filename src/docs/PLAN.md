@@ -571,6 +571,12 @@ Needs: C1 (the line editor), A1.
   ABORT-JOB, LIST-BATCH-QUEUE, DELETE-BATCH-QUEUE-ENTRY, CLEAR-BATCH-QUEUE, APPEND-REMOTE,
   LIST-REMOTE-QUEUE, DELETE-REMOTE-QUEUE-ENTRY; partly done: BATCH, ABORT-BATCH, LIST-BATCH-PROCESS.
   Repo: ndmonlib. Needs: D2. Lane: CMD. from: plan-sintran-commands.md summary.
+  Round 10 XMSG (2026-12-12), measured only (nd-lang 5de398ef, d47e7917,
+  docs/measurements/append-remote-batch-lane2-2026-12-12.md): APPEND-REMOTE-BATCH between two lane-2
+  SINTRANs is a COSMOS File Transfer command; the job ran on B only after B's XFTRAD had its remote batch
+  device (LOOK S XFTRAD 61465/1241, as COS-XFTRA-E02:MODE does); without it B answered status 25h `No
+  remote batch service available here`; @LOGOUT inside the job gave ILLEGAL COMMAND and the job aborted.
+  Nothing built yet.
 - [_] **E12** Operator commands partly done (ndmonlib M98): OPERATOR, SET-AVAILABLE, SET-UNAVAILABLE, SCHEDULE;
   SET-PERIPHERAL-FILE and SINTRAN-SERVICE-PROGRAM open. Repo: ndmonlib. Needs: E2. Lane: CMD.
   from: ndmonlib M98; plan-sintran-commands.md.
@@ -597,6 +603,11 @@ Needs: A1. Others build on it: G, K, L, M.
   with a failing test first; and the not-built functions that stop programs: XFSND (COS-XFTRA-D00,
   -E02), XFDMM (FTP-SERVER-B05, TELNET-CLIEN-B05), XFGET (IDB-XREF), XFCLS of port 0. Repo: ndmonlib.
   Needs: A1. Lane: XMSG. from: ndmonlib M59; not-implemented-stops.md row 7; memory "XMSG complete first".
+  Round 10 XMSG (2026-12-12/13), XROUT in ndmonlib: XSGNI with no parameter answers the own system row when
+  the own system has a name (8f0bc23, BUGS S82; nd-lang xsgni-own-name-lane2-2026-12-12.md); the XROUT
+  dispatch carved from L07 077-S3XROU, a code 1-15 is code + 77B (a3d639e); XSDLO with parameter 1 = 0
+  answers 0 (395f225). Left (ndmonlib BUGS M124): which rows XSGNI's list holds, routines 020246, 021216,
+  017663, 021111, 021150 and row bit 2.
 - [ ] **F3** XROUT XSCRS as a client without parameter 2 (parameter 3 = 1): stops WP-PRINT-N09 (lane 2, installed, prints
   `SPRINT not started.`), VISI-SERVER-A04/-A05 and OEC-MAIN-A00 (*VISSERVER).
   Repo: ndmonlib. Needs: F2. Lane: XMSG. from: not-implemented-stops.md row 7; nd-lang
@@ -688,6 +699,14 @@ Needs: F2, F6.
   `** XROUT: Link restarted, LUN 1360B **` console line (what makes it is not known from the run); the SABM
   about 1 s after the TCP connection (link_back's moment against lane 2's is not compared); the
   RetroServer faults this todo started from (the idle link poll) not run again.
+  Round 10 XMSG (2026-12-12/13, ndmonlib): a letter on the line when it is cut goes back to its sender with
+  XERNA (-25) 25 s after it was sent and is not sent again (ndmonlib 1b35c19, b643dd7; nd-lang
+  docs/measurements/xmsg-link-cut-with-letter-lane2-2026-12-12.md). A line back before that letter is
+  returned: SINTRAN sends the same bytes again 19.9 s after the first send and prints no error (boot R);
+  ndmonlib f509595 keeps that a stop by name, as libxmsg drops its resend queue at the cut. Two letters at
+  the cut (nd-lang 60a39bc5, boot S): both resent every 19.9 s, same order, same bytes; waits for the
+  libxmsg resend list. Reachability (nd-lang 8ba93e4a, xmsg-innak-lane2-2026-12-12.md): 20 requests 19h in
+  six boots all got 13h, no INNAK seen, nothing built.
 - [ ] **G3** COSMOS file server and client against real SINTRAN on nd100x, HDLC then Ethernet, both
   directions. Repo: sintranx, ndmonlib. Needs: G1. Lane: XMSG. from: PLAN 2026-12-09 phase 2; memory
   "Real SINTRAN partner before RetroServer".
