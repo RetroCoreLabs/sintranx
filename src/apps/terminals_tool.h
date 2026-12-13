@@ -1,7 +1,8 @@
 /*
  * terminals_tool.h - "Terminals", the Control Panel's window on the terminals of this SINTRAN
  * (PLAN J5): a native program whose window is made through MON 175B (window-call-design.md), as
- * the Users tool's is (users_tool.h). Read-only: it shows, it changes nothing.
+ * the Users tool's is (users_tool.h). It shows the terminals and sets a terminal's type through
+ * ndmonlib's SET-TERMINAL-TYPE (sx_terminals_set_type), nothing else.
  *
  * SPDX-License-Identifier: GPL-2.0-only
  * Copyright (C) 2026 RetroCore Labs
@@ -36,6 +37,7 @@
 
 #include "native_programs.h"
 #include "run.h"
+#include "users_tool.h"
 
 #define SX_TERMINALS_ROW_MAX 96 /* one row of the list */
 
@@ -54,6 +56,23 @@ void sx_terminals_heading(char *out, size_t n);
  * @return How many rows; 0 when r is NULL or the kernel did not run the read.
  */
 size_t sx_terminals_rows(SxRunner *r, char rows[][SX_TERMINALS_ROW_MAX], size_t max);
+
+/**
+ * @brief Set a terminal's type: the line SET-TERMINAL-TYPE <number>,<type> typed in the door's
+ *        session through ndmonlib's command list, as at the @ prompt. What it prints and refuses is
+ *        ndmonlib's, as measured on lane 2 (nd-lang docs/measurements/set-terminal-type-other-2026-12-09.md):
+ *        SYSTEM sets any terminal of the list; another user gets YOU ARE NOT AUTHORIZED TO DO THIS
+ *        (the door's session is on no terminal, so every number names another terminal); a number
+ *        that is no terminal, or a type that is not a decimal number, ILLEGAL PARAMETER.
+ * @param d The door (users_tool.h), a session as the tool's user.
+ * @param terminal The number as the list shows it (octal with a B) or decimal.
+ * @param type The type, as typed; passed on as one parameter.
+ * @param why Gets "Terminal <terminal>: type <type> set.", ndmonlib's text, or what to type.
+ * @param whyn Room in why.
+ * @return 0 set; -1 refused or not typed right.
+ */
+int sx_terminals_set_type(SxUsersDoor *d, const char *terminal, const char *type, char *why,
+                          size_t whyn);
 
 /**
  * @brief The tool as a row of the native subsystem, started by its name "Terminals"; the host

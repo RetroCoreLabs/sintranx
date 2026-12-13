@@ -36,8 +36,8 @@ and who may open it. The other areas have no window yet, and the line says so, f
 
 Start menu **Terminals**, or the Terminals button of the Control Panel. One row for each terminal
 this SINTRAN has, in SINTRAN's order, as the monitor-call library has it; the list follows log-ins
-and new terminal windows every two seconds. Any user may open it; it only shows, nothing is
-changed here yet.
+and new terminal windows every two seconds. Any user may open it; SYSTEM can set a terminal's
+type there (below).
 
 - **Number**: the terminal's number, octal with a B, as SINTRAN prints it (1B is the console).
 - **User**: who is logged in there; empty when nobody is.
@@ -51,6 +51,13 @@ changed here yet.
 - **Bkgnd**: the terminal's background program, BAKnn.
 - **Mode**: the terminal mode word (TERMINAL-MODE, monitor call 52B), octal. It belongs to the
   terminal too; a log-in clears only its bit 4B (stop on a full page).
+
+**Setting the type.** Click a row (its number goes into **Terminal:**) or type the number, octal
+with a B as the list shows it or decimal; type the new type number in **Type:** and press
+**Set type** or Return. This is SINTRAN's own `SET-TERMINAL-TYPE <terminal>,<type>`, as typed at
+the @ prompt, and it answers as SINTRAN III does: SYSTEM sets the type of any terminal, logged in
+or not; any other user gets YOU ARE NOT AUTHORIZED TO DO THIS; a number that is no terminal, or a
+type that is not a number, gives ILLEGAL PARAMETER. The line at the bottom says what happened.
 
 The menu bar: File, Close closes the window.
 

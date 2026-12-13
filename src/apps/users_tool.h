@@ -78,6 +78,18 @@ SxUsersDoor *sx_users_door_open(SxRunner *r, const char *user, uint32_t login);
 void sx_users_door_close(SxUsersDoor *d);
 
 /**
+ * @brief Type one command line through ndmonlib's command list in the door's session, as at the
+ *        @ prompt (sx_session_line_begin), for another tool that has the same kind of door.
+ * @param d The door.
+ * @param line The whole line, every parameter given.
+ * @param why Gets what ndmonlib printed, on one line; or why the line was not carried out (it
+ *            asked a question, a form ndmonlib has not built).
+ * @param whyn Room in why.
+ * @return 0 carried out and printed nothing but line ends; -1 otherwise.
+ */
+int sx_users_door_line(SxUsersDoor *d, const char *line, char *why, size_t whyn);
+
+/**
  * @brief Carry out a button's action through ndmonlib's command, as typed at the @ prompt.
  * @param d The door.
  * @param a The action.

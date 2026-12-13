@@ -1,5 +1,5 @@
 /*
- * terminals_tool.c - "Terminals", the read-only window on the terminals (terminals_tool.h).
+ * terminals_tool.c - "Terminals", the window on the terminals (terminals_tool.h).
  *
  * SPDX-License-Identifier: GPL-2.0-only
  * Copyright (C) 2026 RetroCore Labs
@@ -10,7 +10,9 @@
  */
 #include "terminals_tool.h"
 
+#include <stdbool.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 #include <SDL3/SDL.h>
@@ -19,6 +21,7 @@
 #include "mon_device_records.h"
 #include "mon_session.h"
 #include "mon_terminal_types.h"
+#include "users_tool.h"
 #include "wincalls.h"
 
 /* A row and the heading: number, user, type, where, background program, mode. */
@@ -148,6 +151,73 @@ size_t sx_terminals_rows(SxRunner *r, char rows[][SX_TERMINALS_ROW_MAX], size_t 
     return j.n;
 }
 
+/* ---- the type: SET-TERMINAL-TYPE ---- */
+
+/* The terminal's number as the command takes it, decimal (ndmonlib mon_command_line.c terminal_of;
+ * lane 2 took 36 and 880, nd-lang docs/measurements/set-terminal-type-other-2026-12-09.md), from
+ * the text the list shows (octal with a B, as SINTRAN prints it) or typed in decimal. */
+static bool terminal_number(const char *text, unsigned long *no)
+{
+    const size_t len = strlen(text);
+    if (len == 0 || len > 8)
+    {
+        return false;
+    }
+    const bool octal = text[len - 1] == 'B' || text[len - 1] == 'b';
+    const size_t digits = octal ? len - 1 : len;
+    if (digits == 0 || strspn(text, octal ? "01234567" : "0123456789") != digits)
+    {
+        return false;
+    }
+    *no = strtoul(text, NULL, octal ? 8 : 10);
+    return true;
+}
+
+/* The type field may become one parameter: not empty, no separator, no control character. */
+static bool one_parameter(const char *text)
+{
+    if (text[0] == 0)
+    {
+        return false;
+    }
+    for (const char *p = text; *p != 0; p++)
+    {
+        if (*p == ',' || *p == ' ' || (unsigned char)*p < 040u || *p == 0177)
+        {
+            return false;
+        }
+    }
+    return true;
+}
+
+int sx_terminals_set_type(SxUsersDoor *d, const char *terminal, const char *type, char *why,
+                          size_t whyn)
+{
+    if (why == NULL || whyn == 0)
+    {
+        return -1;
+    }
+    unsigned long no = 0;
+    if (terminal == NULL || !terminal_number(terminal, &no))
+    {
+        (void)snprintf(why, whyn, "Choose a terminal in the list, or type its number.");
+        return -1;
+    }
+    if (type == NULL || !one_parameter(type))
+    {
+        (void)snprintf(why, whyn, "Type the terminal type: a number.");
+        return -1;
+    }
+    char line[64];
+    (void)snprintf(line, sizeof line, "SET-TERMINAL-TYPE %lu,%s", no, type);
+    if (sx_users_door_line(d, line, why, whyn) != 0)
+    {
+        return -1; /* ndmonlib's text, as SINTRAN printed it */
+    }
+    (void)snprintf(why, whyn, "Terminal %s: type %s set.", terminal, type);
+    return 0;
+}
+
 /* ---- the window ---- */
 
 // clang-format off
@@ -168,7 +238,11 @@ typedef struct
     uint32_t bar;        /* the menu bar: File */
     uint32_t close_item; /* File, Close: as the close box */
     uint32_t list;
+    uint32_t terminal; /* the terminal field: a chosen row's number */
+    uint32_t type;     /* the type field */
+    uint32_t set;      /* the Set type button */
     uint32_t note;
+    SxUsersDoor *door; /* the session SET-TERMINAL-TYPE runs in, as the tool's user */
     char rows[ROWS_MAX][SX_TERMINALS_ROW_MAX];
     size_t row_count;
 } Tool;
@@ -191,6 +265,35 @@ static void refresh(Tool *t)
     }
 }
 
+/* A row was chosen: its number into the terminal field. */
+static void choose(Tool *t, uint32_t row)
+{
+    if (row < t->row_count)
+    {
+        /* the row starts with the number, then a space (ROW_FORMAT, at most 7 characters) */
+        char number[16];
+        size_t len = strcspn(t->rows[row], " ");
+        len = (len < sizeof number) ? len : sizeof number - 1;
+        memcpy(number, t->rows[row], len);
+        number[len] = 0;
+        sx_calls_set_text(&t->c, t->terminal, number);
+    }
+}
+
+/* Set type: the fields through SET-TERMINAL-TYPE; the list first, then the note (users_tool.c
+ * act: whoever waits on the note finds the list already new). */
+static void set_type(Tool *t)
+{
+    char terminal[16] = "";
+    char type[16] = "";
+    char why[256] = "";
+    sx_calls_get_text(&t->c, t->terminal, terminal, sizeof terminal);
+    sx_calls_get_text(&t->c, t->type, type, sizeof type);
+    (void)sx_terminals_set_type(t->door, terminal, type, why, sizeof why);
+    refresh(t);
+    sx_calls_set_text(&t->c, t->note, why);
+}
+
 static bool make_window(Tool *t)
 {
     static const SxRect NONE = {0, 0, 0, 0};
@@ -202,7 +305,17 @@ static bool make_window(Tool *t)
     const int head_y = rh + m;
     const int list_y = head_y + rh;
     const int list_h = (LIST_ROWS * rh) + 2;
-    const int note_y = list_y + list_h + SX_CALLS_GAP;
+    static const char TERMINAL_TEXT[] = "Terminal:";
+    static const char TYPE_TEXT[] = "Type:";
+    static const char SET_TEXT[] = "Set type";
+    const int gap = SX_CALLS_GAP;
+    const int fields_y = list_y + list_h + gap;
+    const int field_w = sx_calls_list_w(8);
+    const int terminal_x = m + sx_calls_label_w(TERMINAL_TEXT) + gap;
+    const int type_lx = terminal_x + field_w + (2 * gap);
+    const int type_x = type_lx + sx_calls_label_w(TYPE_TEXT) + gap;
+    const int set_x = type_x + field_w + (2 * gap);
+    const int note_y = fields_y + SX_CALLS_LINE + 4;
     const int win_h = note_y + rh + m;
     t->window = sx_calls_open(&t->c, win_w, win_h, SX_WIN_FLAG_MINIMISE, "Terminals");
     if (t->window == 0)
@@ -220,8 +333,19 @@ static bool make_window(Tool *t)
                               "");
     t->note = sx_calls_create(&t->c, SX_WIN_LABEL, t->window,
                               (SxRect){m, note_y, win_w - (2 * m), rh},
-                              "The terminals of this SINTRAN, as ndmonlib has them. Read only.");
-    return t->bar != 0 && file != 0 && t->close_item != 0 && head != 0 && t->list != 0 &&
+                              "Choose a terminal, type its type, Set type (SYSTEM sets any terminal).");
+    const uint32_t terminal_label = sx_calls_create(&t->c, SX_WIN_LABEL, t->window,
+                                                    (SxRect){m, fields_y + 4, 0, 0}, TERMINAL_TEXT);
+    t->terminal = sx_calls_create(&t->c, SX_WIN_TEXT_FIELD, t->window,
+                                  (SxRect){terminal_x, fields_y, field_w, 0}, "");
+    const uint32_t type_label = sx_calls_create(&t->c, SX_WIN_LABEL, t->window,
+                                                (SxRect){type_lx, fields_y + 4, 0, 0}, TYPE_TEXT);
+    t->type = sx_calls_create(&t->c, SX_WIN_TEXT_FIELD, t->window,
+                              (SxRect){type_x, fields_y, field_w, 0}, "");
+    t->set = sx_calls_create(&t->c, SX_WIN_BUTTON, t->window, (SxRect){set_x, fields_y, 0, 0},
+                             SET_TEXT);
+    return terminal_label != 0 && t->terminal != 0 && type_label != 0 && t->type != 0 &&
+           t->set != 0 && t->bar != 0 && file != 0 && t->close_item != 0 && head != 0 && t->list != 0 &&
            t->note != 0;
 }
 
@@ -250,23 +374,43 @@ static void tool_loop(Tool *t)
         {
             refresh(t);
         }
+        else if ((ev.kind == SX_WIN_EV_VALUE || ev.kind == SX_WIN_EV_ROW) && ev.element == t->list)
+        {
+            choose(t, ev.value);
+        }
+        else if ((ev.kind == SX_WIN_EV_CLICK && ev.element == t->set) ||
+                 (ev.kind == SX_WIN_EV_ENTER && ev.element == t->type))
+        {
+            set_type(t);
+        }
     }
     sx_calls_close(&t->c, t->window);
 }
 
 static void tool_destroy(void *program)
 {
-    SDL_free(program);
+    Tool *t = program;
+    if (t != NULL)
+    {
+        sx_users_door_close(t->door);
+        SDL_free(t);
+    }
 }
 
 static void *tool_create(SxProgram *p, void *host)
 {
-    (void)p;
     SxRunner *r = host;
     Tool *t = (r != NULL) ? SDL_calloc(1, sizeof *t) : NULL;
-    if (t != NULL)
+    if (t == NULL)
     {
-        t->runner = r;
+        return NULL;
+    }
+    t->runner = r;
+    t->door = sx_users_door_open(r, p->user, p->session);
+    if (t->door == NULL)
+    {
+        tool_destroy(t);
+        return NULL;
     }
     return t;
 }

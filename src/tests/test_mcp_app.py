@@ -1547,6 +1547,24 @@ def terminals_window():
             check(any("SYSTEM" in r and " 103" in r and " window " in r and "BAK" in r
                       for r in rows), "no row for the window's terminal:\n" + got)
             check(any("1400B" in r and "TAD" in r for r in rows), "no TAD row:\n" + got)
+        # SYSTEM sets a free terminal's type from the window: SET-TERMINAL-TYPE 37,53 through
+        # ndmonlib (45B is 37 decimal), as lane 2 printed it: an empty line, GET gives it back
+        # (nd-lang docs/measurements/set-terminal-type-other-2026-12-09.md).
+        text = sx.read_window("Terminals")
+        fields = [l for l in text.split("\n") if l.startswith("field ")]
+        check(len(fields) == 2, "Terminals: not two fields:\n" + text)
+        if len(fields) == 2:
+            for f, typed in zip(fields, ("45B", "53")):
+                fx, fy, fw, fh = (int(v) for v in f.split(" ")[1].split(","))
+                sx.click("Terminals", fx + 4, fy + fh // 2)
+                sx.type_into("Terminals", typed)
+            check(click_element(sx, "Terminals", "button", "Set type"),
+                  "Terminals: no Set type button")
+            said = wait_read(sx, "Terminals", "Terminal 45B: type 53 set.")
+            check(said is not None, "Terminals: not set:\n" + sx.read_window("Terminals"))
+            if said is not None:
+                check(any(re.search(r"\b45B .* 53\b", r) for r in said.split("\n")),
+                      "Terminals: 45B does not show 53:\n" + said)
         sx.quit()
         check(ends(proc) == 0, f"exit code {proc.returncode}")
     finally:

@@ -170,6 +170,21 @@ static int run_line(SxUsersDoor *d, const char *line, char *why, size_t whyn)
     return (why[0] == '\0') ? 0 : -1;
 }
 
+int sx_users_door_line(SxUsersDoor *d, const char *line, char *why, size_t whyn)
+{
+    if (why == NULL || whyn == 0)
+    {
+        return -1;
+    }
+    why[0] = '\0';
+    if (d == NULL || line == NULL)
+    {
+        (void)snprintf(why, whyn, "no session for the commands");
+        return -1;
+    }
+    return run_line(d, line, why, whyn);
+}
+
 int sx_users_act(SxUsersDoor *d, SxUsersAction a, const char *name, const char *pages,
                  bool asked, char *why, size_t whyn)
 {
