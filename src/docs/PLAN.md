@@ -1293,6 +1293,11 @@ Needs: O1 (form controls), I1 (directories).
   path has no test yet). Tests unit inspect network (the line with no service manager) and ui_app
   network_file_server (GUEST: the line, no buttons; SYSTEM: Start, running in service_list, Stop;
   failed on the old binary: no line, no buttons). Left: Ethernet; remote log-in.
+  Done (round 14): the stop that would end other services has its test: ui_app network_file_server
+  makes SSH depend on FASERV and runs both; Stop file server stops nothing, the note says "Not
+  stopped: ... Stop it in the Services window." and both still run; with SSH stopped first, Stop
+  file server stops it. It is a test of a path already built, so it passed at once; with the stop
+  forced (network_tool.c file_server, by hand and put back) it failed.
 - [X] **J3** Users window: create/delete, password, page quota per directory; password reset by SYSTEM (asks
   first; through ndmonlib; if ndmonlib has no reset command, measure SINTRAN's way on lane 2 first);
   TAKE-USER-SPACE in the window; S69 (the Pages field ignored by Create: owner's choice). Repo: sintranx,

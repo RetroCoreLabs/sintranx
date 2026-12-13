@@ -1709,6 +1709,30 @@ def network_file_server():
         states = sx.call("service_list")
         check(re.search(r"^FASERV\s+running", states, re.M) is not None,
               "service_list:\n" + states)
+        # SSH depends on FASERV and runs: Stop file server stops nothing, the note says why and
+        # points at the Services window (network_tool.c file_server, SX_SVC_ASK), both still run.
+        sx.call("service_depends", name="SSH", after="FASERV")
+        import socket
+        with socket.socket() as so:
+            so.bind(("127.0.0.1", 0))
+            free = so.getsockname()[1]
+        sx.call("service_set_settings", name="SSH", settings=f"port={free} address=127.0.0.1")
+        sx.call("service_start", name="SSH")
+        states = sx.call("service_list")
+        check(re.search(r"^SSH\s+running", states, re.M) is not None,
+              "SSH not running:\n" + states)
+        check(click_element(sx, "Network", "button", "Stop file server"), "no Stop button")
+        got = wait_read(sx, "Network", "Not stopped:")
+        check(got is not None and "Services window" in got,
+              "dependant: no Not stopped note:\n" + sx.read_window("Network"))
+        states = sx.call("service_list")
+        check(re.search(r"^FASERV\s+running", states, re.M) is not None and
+              re.search(r"^SSH\s+running", states, re.M) is not None,
+              "dependant: a service was stopped:\n" + states)
+        check("COSMOS file server: running" in sx.read_window("Network"),
+              "dependant: line not running:\n" + sx.read_window("Network"))
+        # SSH stopped first: now Stop file server stops it.
+        sx.call("service_stop", name="SSH")
         check(click_element(sx, "Network", "button", "Stop file server"), "no Stop button")
         check(wait_read(sx, "Network", "COSMOS file server: stopped") is not None,
               "not stopped after Stop:\n" + sx.read_window("Network"))
