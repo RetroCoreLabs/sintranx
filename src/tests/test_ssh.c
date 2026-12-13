@@ -287,7 +287,11 @@ static SxSshAnswer test_check(void *ctx, const char *user, const char *text)
 static int write_text(const char *dir, const char *name, const char *text)
 {
     char path[600];
-    (void)snprintf(path, sizeof path, "%s/%s", dir, name);
+    const int k = snprintf(path, sizeof path, "%s/%s", dir, name);
+    if (k < 0 || (size_t)k >= sizeof path)
+    {
+        return -1;
+    }
     FILE *f = fopen(path, "w");
     if (f == NULL)
     {
@@ -307,7 +311,11 @@ static void put_be16(FILE *f, uint16_t v)
 static int write_bpun(const char *dir, const char *name, const uint16_t *words, uint16_t n)
 {
     char path[600];
-    (void)snprintf(path, sizeof path, "%s/%s", dir, name);
+    const int k = snprintf(path, sizeof path, "%s/%s", dir, name);
+    if (k < 0 || (size_t)k >= sizeof path)
+    {
+        return -1;
+    }
     FILE *f = fopen(path, "wb");
     if (f == NULL)
     {
@@ -330,7 +338,11 @@ static int write_bpun(const char *dir, const char *name, const uint16_t *words, 
 static int copy_file(const char *from, const char *dir, const char *name)
 {
     char path[600];
-    (void)snprintf(path, sizeof path, "%s/%s", dir, name);
+    const int k = snprintf(path, sizeof path, "%s/%s", dir, name);
+    if (k < 0 || (size_t)k >= sizeof path)
+    {
+        return -1;
+    }
     FILE *in = (from != NULL) ? fopen(from, "rb") : NULL;
     FILE *out = fopen(path, "wb");
     if (in == NULL || out == NULL)

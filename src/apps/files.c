@@ -69,7 +69,12 @@ static void info_line(SxFiles *f, const char *text)
 {
     if (f->info_count < SX_FILES_INFO_LINES)
     {
-        (void)snprintf(f->info[f->info_count], sizeof f->info[0], "%s", text);
+        /* Cut to the line's width on purpose: the browser shows what fits. */
+        const size_t room = sizeof f->info[0] - 1u;
+        const size_t len = strlen(text);
+        const size_t keep = (len < room) ? len : room;
+        memcpy(f->info[f->info_count], text, keep);
+        f->info[f->info_count][keep] = '\0';
         f->info_count++;
     }
 }

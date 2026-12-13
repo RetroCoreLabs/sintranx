@@ -552,7 +552,7 @@ static void test_shell_cut_at_105(void)
     char want[256];
     /* A4: 105 X; Y; Z; RETURN: the 105th is not kept, YZ is the line, the message before
      * RETURN's CR LF. */
-    (void)snprintf(want, sizeof want, "@%sYZ\nTOO LONG STRING\n\nYZ: ", x_times(105, ""));
+    CHECK(snprintf(want, sizeof want, "@%sYZ\nTOO LONG STRING\n\nYZ: ", x_times(105, "")) < (int)sizeof want);
     const char *got = shell_bytes(x_times(105, "YZ\r"));
     CHECK(starts_with(got, want));
     if (!starts_with(got, want))
@@ -560,7 +560,7 @@ static void test_shell_cut_at_105(void)
         printf("    got [%s]\n", got);
     }
     /* A3: 104 X; RETURN as the 105th byte: CR LF, the message, the empty line (CR LF, @). */
-    (void)snprintf(want, sizeof want, "@%s\n\nTOO LONG STRING\n\n@", x_times(104, ""));
+    CHECK(snprintf(want, sizeof want, "@%s\n\nTOO LONG STRING\n\n@", x_times(104, "")) < (int)sizeof want);
     got = shell_bytes(x_times(104, "\r"));
     CHECK(strcmp(got, want) == 0);
     if (strcmp(got, want) != 0)
@@ -568,7 +568,7 @@ static void test_shell_cut_at_105(void)
         printf("    got [%s]\n", got);
     }
     /* C1: 105 X; Y; CTRL-A: the message first, then CTRL-A's ^. */
-    (void)snprintf(want, sizeof want, "@%sY\nTOO LONG STRING\n^", x_times(105, ""));
+    CHECK(snprintf(want, sizeof want, "@%sY\nTOO LONG STRING\n^", x_times(105, "")) < (int)sizeof want);
     CHECK(starts_with(shell_bytes(x_times(105, "Y\001\r")), want));
 }
 
@@ -577,7 +577,7 @@ static void test_shell_cut_at_105(void)
 static void test_shell_cut_not_measured_stops(void)
 {
     char want[256];
-    (void)snprintf(want, sizeof want, "@%s\nEDIT: a control key other than CTRL-A", x_times(105, ""));
+    CHECK(snprintf(want, sizeof want, "@%s\nEDIT: a control key other than CTRL-A", x_times(105, "")) < (int)sizeof want);
     const char *got = shell_bytes(x_times(105, "\027ECHO\r"));
     CHECK(starts_with(got, want));
     if (!starts_with(got, want))

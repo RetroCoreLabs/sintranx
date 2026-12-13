@@ -506,7 +506,10 @@ static int read_answer(SxConsole *con, const char *prompt, char *out, size_t siz
         const SxEditResult res = sx_editor_key(ed, key);
         if (res == SX_EDIT_DONE)
         {
-            (void)snprintf(out, size, "%s", ed->e->text);
+            /* Whole: a printing key is only taken while len + 1 < size (room above). */
+            const size_t len = (ed->e->len < size) ? ed->e->len : size - 1u;
+            memcpy(out, ed->e->text, len);
+            out[len] = '\0';
             put_text(con, "\r\n");
             return 0;
         }

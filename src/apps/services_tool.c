@@ -57,8 +57,13 @@ static bool stop_question(SxServices *s, const char *name, char *text, size_t n)
         const size_t used = strlen(users);
         if (sx_services_users(s, one, more, sizeof more) > 0)
         {
-            (void)snprintf(users + used, sizeof users - used, "%s%s", (used > 0) ? ", " : "",
-                           more);
+            /* Cut when the list is full, on purpose: the question shows what fits. */
+            const int k = snprintf(users + used, sizeof users - used, "%s%s",
+                                   (used > 0) ? ", " : "", more);
+            if (k < 0)
+            {
+                users[used] = '\0';
+            }
             nu++;
         }
         p += len;
