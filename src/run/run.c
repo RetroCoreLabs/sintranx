@@ -30,6 +30,7 @@
 #include "mon_command.h"
 #include "mon_command_line.h"
 #include "mon_config.h"
+#include "mon_errors.h"
 #include "mon_file_table.h"
 #include "mon_login.h"
 #include "mon_mode.h"
@@ -102,6 +103,13 @@ struct SxSession
     uint16_t binary_start;
     char binary_why[300];      /* the words were not placed: why */
     bool binary_run;
+
+    /* The program a running ND-100 program started through 70B (start_program_hook): written
+     * on the kernel thread during the run, under result_lock; run_one starts it on the same
+     * terminal's thread once the caller has ended, with next_args as its command line. */
+    bool next_pending;
+    char next_path[1024];
+    char next_args[MON_COMMAND_BUFFER];
 };
 
 struct SxRunner
@@ -617,11 +625,50 @@ SxSubsystems *sx_runner_subsystems(SxRunner *r)
     return (r != NULL) ? r->subsystems : NULL;
 }
 
+/* ndmonlib's program starter for this session (MonSessionHooks.start_program; kernel thread, the
+ * session served): 70B from an ND-100 program with a line that is no command (mon_command.h,
+ * mon_command_line_nd100). The name is found as at the @ prompt (mon_file_find_program: the
+ * user's files, then SYSTEM's, a (DIR:USER) part as given); found: noted, and run_one starts
+ * it once the caller has ended (0). NO SUCH FILE NAME: 1, ndmonlib prints SINTRAN III's text.
+ * Anything else: -1, the caller stops by name with ndmonlib's reason. */
+static int start_program_hook(void *host, const char *name, const char *args)
+{
+    SxSession *s = host;
+    char path[sizeof s->next_path];
+    char why[256];
+    const int r = mon_file_find_program(name, path, sizeof path, why, sizeof why);
+    if (r == MON_ERR_NO_SUCH_FILE_NAME)
+    {
+        return 1;
+    }
+    if (r != 0)
+    {
+        return -1;
+    }
+    /* Counted as an open for read, as mon_command_program counts a load from the @ prompt. */
+    const char *dot = strrchr(path, '.');
+    if (dot != NULL && (SDL_strcasecmp(dot, ".PROG") == 0 || SDL_strcasecmp(dot, ".BPUN") == 0) &&
+        mon_file_program_loaded(path, why, sizeof why) != 0)
+    {
+        return -1;
+    }
+    SDL_LockMutex(s->result_lock);
+    (void)snprintf(s->next_path, sizeof s->next_path, "%s", path);
+    (void)snprintf(s->next_args, sizeof s->next_args, "%s", (args != NULL) ? args : "");
+    s->next_pending = true;
+    SDL_UnlockMutex(s->result_lock);
+    return 0;
+}
+
 static int session_init_call(void *arg)
 {
     SxSession *s = arg;
     mon_session_init(s->mon);
     s->mon->console = &s->io;
+    /* A program this session's programs start through 70B is run by run_one; the other hooks
+     * stay the process-wide ones (NULL). */
+    const MonSessionHooks hooks = {.host = s, .start_program = start_program_hook};
+    mon_session_set_hooks(s->mon, &hooks);
     /* BACKSPACE (010, CTRL-H, as a VT100 sends it) rubs out the last character in every line a
      * program reads through SINTRAN's editor, as at the @ prompt (owner, 2026-12-13); SINTRAN's
      * own CTRL-H, the copy of the rest of the old line, is not reached (mon_line_edit.h). */
@@ -1755,7 +1802,31 @@ static int run_one(SxRunner *r, SxSession *s, const char *path, const char *args
 int sx_run_program(SxRunner *r, SxSession *s, const char *path, const char *args, char *msg,
                    size_t msgn)
 {
-    return run_one(r, s, path, args, NULL, msg, msgn);
+    int rc = run_one(r, s, path, args, NULL, msg, msgn);
+    /* A program that started another through 70B has ended (ndmonlib mon_end_program, rc 0):
+     * the other runs now on this terminal, as SINTRAN III ran CC-COM-100 after CC-100-A
+     * (mon_command_line_nd100). What the terminal shows between the two was not measured;
+     * nothing is printed. */
+    for (;;)
+    {
+        char next[sizeof s->next_path];
+        char next_args[sizeof s->next_args];
+        bool pending = false;
+        if (s != NULL)
+        {
+            SDL_LockMutex(s->result_lock);
+            pending = s->next_pending;
+            s->next_pending = false;
+            (void)snprintf(next, sizeof next, "%s", s->next_path);
+            (void)snprintf(next_args, sizeof next_args, "%s", s->next_args);
+            SDL_UnlockMutex(s->result_lock);
+        }
+        if (!pending || rc != 0)
+        {
+            return rc;
+        }
+        rc = run_one(r, s, next, next_args, NULL, msg, msgn);
+    }
 }
 
 int sx_run_subsystem(SxRunner *r, SxSession *s, const char *args, char *msg, size_t msgn)

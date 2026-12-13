@@ -41,7 +41,7 @@ static void world_up(World *w)
     char why[512] = "";
     CHECK(sx_temp_dir_make(w->dir, sizeof w->dir, "sxins") == 0);
     (void)snprintf(path, sizeof path, "%s/USERS.JSON", w->dir);
-    FILE *f = fopen(path, "w");
+    FILE *f = fopen(path, "wb");
     CHECK(f != NULL);
     if (f != NULL)
     {
@@ -265,7 +265,7 @@ static void test_network_startup(void)
     (void)snprintf(path, sizeof path, "%s/SINTRANX", w.dir);
     (void)sx_mkdir(path, 0700); /* the core may have made it */
     (void)snprintf(path, sizeof path, "%s/SINTRANX/initial-commands.txt", w.dir);
-    FILE *f = fopen(path, "w");
+    FILE *f = fopen(path, "wb");
     CHECK(f != NULL);
     if (f != NULL)
     {
@@ -305,7 +305,7 @@ static void test_network_startup(void)
                  "SET-AVAILABLE\nBATCH\nSET-ERROR-DEVICE 1\n" SX_NETWORK_STARTUP_APPEND "\n") == 0);
     /* a mode file with no EXIT line is not changed */
     (void)snprintf(path, sizeof path, "%s/%s", w.dir, SX_NETWORK_STARTUP_MODE);
-    f = fopen(path, "w");
+    f = fopen(path, "wb");
     CHECK(f != NULL);
     if (f != NULL)
     {

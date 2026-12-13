@@ -44,4 +44,12 @@ int sx_temp_dir_make(char *out, size_t n, const char *prefix);
  */
 int sx_tree_remove(const char *path);
 
+/**
+ * @brief Give the file at from the name to, in place of a file of that name if there is one
+ *        (rename() on POSIX). Windows' rename() refuses with EEXIST when to is there, so there
+ *        it is MoveFileExA with MOVEFILE_REPLACE_EXISTING, which replaces it in one step.
+ * @return 0, or -1 with errno set.
+ */
+int sx_file_replace(const char *from, const char *to);
+
 #endif /* SX_FILES_H */

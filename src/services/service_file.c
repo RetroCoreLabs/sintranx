@@ -9,6 +9,7 @@
  * See the LICENSE file in the repository root.
  */
 #include "sx_host.h"
+#include "sx_files.h"
 #include "service_file.h"
 
 #include <dirent.h>
@@ -521,7 +522,7 @@ static int write_host(const char *path, const char *text, size_t n)
     }
     const size_t put = fwrite(text, 1, n, fp);
     const int closed = fclose(fp);
-    if (put != n || closed != 0 || rename(tmp, path) != 0)
+    if (put != n || closed != 0 || sx_file_replace(tmp, path) != 0)
     {
         (void)remove(tmp);
         return -1;

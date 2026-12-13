@@ -110,6 +110,28 @@ int sx_temp_dir_make(char *out, size_t n, const char *prefix)
 #endif
 }
 
+int sx_file_replace(const char *from, const char *to)
+{
+    if (from == NULL || to == NULL)
+    {
+        errno = EINVAL;
+        return -1;
+    }
+#ifdef _WIN32
+    if (MoveFileExA(from, to, MOVEFILE_REPLACE_EXISTING) != 0)
+    {
+        return 0;
+    }
+    const DWORD e = GetLastError();
+    errno = (e == ERROR_FILE_NOT_FOUND || e == ERROR_PATH_NOT_FOUND) ? ENOENT
+            : (e == ERROR_ACCESS_DENIED || e == ERROR_SHARING_VIOLATION) ? EACCES
+                                                                           : EIO;
+    return -1;
+#else
+    return rename(from, to);
+#endif
+}
+
 /* stat of the entry itself, not of what a link points at (Windows: no links to follow here). */
 static int entry_stat(const char *path, struct stat *st)
 {

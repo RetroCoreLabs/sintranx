@@ -505,6 +505,7 @@ typedef struct
     WinRun run[MANY_MAX];
     SDL_Thread *t[MANY_MAX];
     int count;
+    uint32_t started_by_programs; /* runs a program started through 70B (each takes a number) */
 } Many;
 
 /* Write an ND-100 program; its path. */
@@ -605,7 +606,7 @@ static void many_down(Many *m)
         sx_console_destroy(m->c[i]);
     }
     sx_runner_destroy(m->r);
-    procs_check_and_free(&m->procs, (uint32_t)m->count);
+    procs_check_and_free(&m->procs, (uint32_t)m->count + m->started_by_programs);
     CHECK(sx_core_stop(m->k) == 0);
     sx_kernel_stop(m->k);
     remove_tree(m->dir);
@@ -838,6 +839,55 @@ static void test_nd500_fault(void)
     static Many m;
     many_up(&m, false);
     fault(&m, m.key, "[STOP] ", NULL, "KEY-001.DUMP");
+    many_down(&m);
+}
+
+static char *screen_text(SxConsole *c, char *buf, size_t size);
+
+/* Gives 70B with A the address of the text after it (two bytes a word, high byte first, ending
+ * at the apostrophe: ndmonlib mon_70B_CallCommand.c), then leaves. Loaded at 1000B. */
+static const uint16_t CALLER_PROGRAM[] = {
+    0044003,              /* 1000 LDA *+3    A = 1004B, the text */
+    0153070,              /* 1001 MON 70     CallCommand; back at P+1 when it starts nothing */
+    0153000,              /* 1002 MON 0      leave */
+    0001004,              /* 1003 the text's address */
+    ('O' << 8) | 'K',     /* 1004 "OK'" */
+    ('\'' << 8),          /* 1005 */
+};
+
+static const uint16_t CALLER_NONE_PROGRAM[] = {
+    0044003,              /* 1000 LDA *+3 */
+    0153070,              /* 1001 MON 70 */
+    0153000,              /* 1002 MON 0 */
+    0001004,              /* 1003 */
+    ('N' << 8) | 'O',     /* 1004 "NONE'" */
+    ('N' << 8) | 'E',     /* 1005 */
+    ('\'' << 8),          /* 1006 */
+};
+
+/* A program that names another through 70B ends, and the other then runs on the same terminal
+ * (ndmonlib mon_command_line_nd100: the frontend's starter; the caller does not come back). A
+ * name no file has: "NONE" and NO SUCH FILE NAME, and the caller goes on (lane 2, MONPU 01). */
+static void test_nd100_70b_starts_program(void)
+{
+    static Many m;
+    many_up(&m, true);
+    (void)many_bpun(&m, "OK.BPUN", PROGRAM, SDL_arraysize(PROGRAM));
+    char caller[600];
+    (void)snprintf(caller, sizeof caller, "%s",
+                   many_bpun(&m, "CALLER.BPUN", CALLER_PROGRAM, SDL_arraysize(CALLER_PROGRAM)));
+    const int i = many_start(&m, caller);
+    CHECK(many_done(&m, i) && m.run[i].rc == 0);
+    CHECK(first_row_is(m.c[i], "OK"));
+    char none[600];
+    (void)snprintf(none, sizeof none, "%s",
+                   many_bpun(&m, "CALNONE.BPUN", CALLER_NONE_PROGRAM,
+                             SDL_arraysize(CALLER_NONE_PROGRAM)));
+    const int j = many_start(&m, none);
+    CHECK(many_done(&m, j) && m.run[j].rc == 0);
+    char text[4096];
+    CHECK(strstr(screen_text(m.c[j], text, sizeof text), "NO SUCH FILE NAME") != NULL);
+    m.started_by_programs = 1u; /* OK, started by CALLER */
     many_down(&m);
 }
 
@@ -4471,6 +4521,7 @@ const TestCase run_tests[] = {
     {"nd100_endless", test_nd100_endless},
     {"nd100_stop_in_hold", test_nd100_stop_in_hold},
     {"nd100_stop_in_timeout", test_nd100_stop_in_timeout},
+    {"nd100_70b_starts_program", test_nd100_70b_starts_program},
     {"nd100_fault", test_nd100_fault},
     {"nd100_two_windows", test_nd100_two_windows},
     {"nd100_limit", test_nd100_limit},

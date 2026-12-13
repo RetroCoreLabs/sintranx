@@ -13,7 +13,8 @@
  *     the folder it is in, so the mode is not used;
  *   - there is no realpath(): _fullpath() makes the path absolute and takes "." and ".." away,
  *     but does not look at the disk, so the path is also checked to exist (realpath fails with
- *     ENOENT on a missing one). Its back slashes are turned into forward slashes, the form every
+ *     ENOENT on a missing one), after a slash at its end is taken off. Its back slashes are
+ *     turned into forward slashes, the form every
  *     path sintranx builds uses ("%s/%s"). Windows links (junctions, symbolic links) are not
  *     resolved, which realpath does on POSIX.
  */
@@ -108,22 +109,30 @@ static inline int sx_mkdir(const char *path, unsigned mode)
 static inline char *sx_realpath(const char *path, char *out)
 {
 #ifdef _WIN32
-    struct stat st;
-    if (stat(path, &st) != 0)
-    {
-        return NULL; /* errno from stat: ENOENT for a path that is not there */
-    }
     if (_fullpath(out, path, PATH_MAX) == NULL)
     {
         errno = ENAMETOOLONG;
         return NULL;
     }
-    for (char *p = out; *p != '\0'; p++)
+    size_t n = 0;
+    for (char *p = out; *p != '\0'; p++, n++)
     {
         if (*p == '\\')
         {
             *p = '/';
         }
+    }
+    /* _fullpath keeps a slash at the end ("x/./" gives "x/"), which realpath never gives; and
+     * msvcrt's stat() fails with ENOENT on a folder named with a slash at the end. Taken off,
+     * except after a drive ("C:/"). */
+    while (n > 3u && out[n - 1u] == '/')
+    {
+        out[--n] = '\0';
+    }
+    struct stat st;
+    if (stat(out, &st) != 0)
+    {
+        return NULL; /* errno from stat: ENOENT for a path that is not there */
     }
     return out;
 #else

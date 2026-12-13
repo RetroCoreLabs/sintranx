@@ -1957,7 +1957,16 @@ fed03ca: `src/support/mon_command_line.c` carries LOAD-REENTRANT-SEGMENT, DUMP-P
 - SEGMENTS.JSON in the test root names all 54 segments' files `(SYSTEM)...`; the discs keep those files under
   NOTIS, UTILITY or ND-OPERATIONS (FIRMAI: `(UTILITY)OEB-FIRE1-A00` in UTILITY/DUMP-FIRE-EN-A00:MODE of SMD0.IMG).
 
-## S100 - macOS: unit_run finds no dump in <root>-DUMPS after a program fault - OPEN
+## S100 - macOS: unit_run finds no dump in <root>-DUMPS after a program fault - FIXED (ndmonlib 0ccae16)
+
+Cause: ndmonlib kept the program's name (the host path the loader gives) in a 64-byte field
+(MonProgram.name). On macOS the test root alone is some 50 characters, so the path was cut
+inside "SYSTEM/" and the dump was named after that piece: S-001 and SY-001 in the runner's log
+instead of FAULT-001 and the program's own name. The file was in the right folder under the wrong
+name. ndmonlib fe072da makes the field 640 bytes (the root, at most 512, and the user folder and
+file after it); its dump test test_long_path failed first.
+
+Found first:
 
 Found 2026-12-13 in the macOS CI job (build run 49119307931, sintranx dafbcc4); Linux passes the same
 tests. Four tests fail at the check that the dump is in `<root>-DUMPS/SYSTEM/`: `nd100_fault`
@@ -1968,3 +1977,21 @@ path the test builds from the root it made. On macOS the root is in `$TMPDIR` (/
 where /var is a link to /private/var). The cause is not found: where ndmonlib's
 `mon_dump_host_folder` (src/support/mon_file_table.c) puts the folder on macOS has not been looked
 at on a Mac. Needs: the dump path printed by the failing test on the macOS runner, then the fix.
+
+## S101 - Windows: unit_run has 3 failing tests and runs past ctest's 300 seconds - OPEN
+
+Found 2026-12-13 when the Windows CI job ran the unit tests for the first time (build run
+49120881929). Fixed the same day, each measured with a native Windows build (w64devkit GCC) of
+the unit tests: core, termtool (ndmonlib 0ccae16: the console session kept SCRATCH01.DATA open
+after mon_shutdown, so the test root could not be deleted, errno 13), svcadmin, fa, vm
+(rename() refuses to replace a file on Windows: host/sx_files.c sx_file_replace), inspect (the
+test wrote its files in text mode, "w", which on Windows writes CR LF for LF), core's forbidden
+root (sx_realpath: _fullpath keeps an end slash and msvcrt stat() refuses it), and root_hash_after
+(the msys job had no diff: diffutils added).
+
+Still red in the local Windows run of `--suite run` (58 tests, about 150 s alone; with -j4 beside
+the other suites it went past 300 s): rt_programs, mon_log (line 2755: no call-log path for the
+second session), nd100_abort_while_waiting (line 2834: the process record's name is not
+ECHOPROG.BPUN). nd500_window and nd500_two_at_once failed only because the local run had no
+SX_TEST_WINDOW_DOM (ctest sets it). Causes not looked for yet; the same tests pass on
+Linux and macOS.

@@ -12,6 +12,7 @@
  * Writing is done here, so the file keeps one fixed layout (vm_file.h).
  */
 #include "sx_host.h"
+#include "sx_files.h"
 #include "vm_file.h"
 
 #include <ctype.h>
@@ -932,7 +933,7 @@ int sx_vm_save(const char *root, const SxVmDef *d, char *why, size_t whyn)
     const size_t put_n = (fp != NULL) ? fwrite(text, 1, (size_t)n, fp) : 0;
     const int closed = (fp != NULL) ? fclose(fp) : -1;
     free(text);
-    if (fp == NULL || put_n != (size_t)n || closed != 0 || rename(tmp, path) != 0)
+    if (fp == NULL || put_n != (size_t)n || closed != 0 || sx_file_replace(tmp, path) != 0)
     {
         (void)remove(tmp);
         (void)snprintf(why, whyn, "%s.%s cannot be written", d->name, SX_VM_FILE_TYPE);
