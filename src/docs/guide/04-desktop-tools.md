@@ -5,6 +5,24 @@
 These are programs built into sintranx. Each is a row of the start menu, and each draws its
 window through the same window call (MON 175B) an ND program uses.
 
+## About sintranx
+
+Start menu **About sintranx**, for any user. It says what this sintranx is, in plain text:
+
+- **sintranx**: the version (the latest git tag, or the commit id when there is none, with
+  `-dirty` when the tree had changes), the commit, dirty or clean, when it was built, the build
+  type, the compiler and the machine it was built on. The version and the build time are also
+  at the far right of the task bar, so the release in use is seen at once.
+- **Submodules (git commit)**: every library sintranx is built from (ndmonlib, nd100x, nd500x,
+  libxmsg, libdap and the others), each with the git commit it was at.
+- **Program**: the program file and its MD5, worked out when sintranx started.
+- **Now**: the host system and CPU, the number of cores, the memory, the SDL version, how long
+  sintranx has run, the SINTRAN root folder, the XMSG system number and name, the terminals and
+  how many are logged in, the windows, and the task list's entries by group.
+
+**Copy** puts all of it on the clipboard as text; **Refresh** reads it again. The same text
+comes from the MCP tool `system_info`.
+
 ## Task manager
 
 Lists what runs: the console windows and their programs, the kernel thread every monitor call

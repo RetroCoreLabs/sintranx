@@ -34,6 +34,8 @@
 #include "service_file.h"
 #include "services_tool.h"
 #include "terminals_tool.h"
+#include "about_tool.h"
+#include "sysinfo.h"
 #include "inspector.h"
 #include "network_tool.h"
 #include "time_tool.h"
@@ -1294,11 +1296,23 @@ static void draw_popup(SDL_Renderer *r, const SxWm *wm)
     }
 }
 
+/* The windows on the desktop, for the About text (sysinfo.h), which is made on other threads:
+ * set by draw_taskbar from the window manager, read with SDL_GetAtomicInt. */
+static SDL_AtomicInt s_window_count;
+
 static void draw_taskbar(SDL_Renderer *r, SxWm *wm)
 {
     const uint32_t bar = DESKTOP_TASKBAR;
-    fill(r, sx_wm_taskbar_rect(wm), (Uint8)((bar >> 16) & 0xFFu), (Uint8)((bar >> 8) & 0xFFu),
+    const SxRect bar_rect = sx_wm_taskbar_rect(wm);
+    fill(r, bar_rect, (Uint8)((bar >> 16) & 0xFFu), (Uint8)((bar >> 8) & 0xFFu),
          (Uint8)(bar & 0xFFu));
+    (void)SDL_SetAtomicInt(&s_window_count, (int)wm->count);
+    /* The version and the build time at the far right (build_info.h), 8 pixels a character
+     * (SDL_RenderDebugText); the task buttons are drawn after it. */
+    char version[160];
+    sx_sysinfo_short(version, sizeof version);
+    text(r, bar_rect.x + bar_rect.w - 8 - ((int)strlen(version) * 8),
+         bar_rect.y + ((bar_rect.h - 8) / 2), version);
     SxRect nb = sx_wm_new_button_rect(wm);
     fill(r, nb, 60, 110, 60);
     text(r, nb.x + 8, nb.y + ((nb.h - 8) / 2), "Start");
@@ -4630,7 +4644,24 @@ static bool subsystems_up(void)
            sx_native_add(s_subsystems, sx_keyboard_tool_program(), &s_keys_host) == 0 &&
            sx_native_add(s_subsystems, sx_desktop_tool_program(), &s_desk_host) == 0 &&
            sx_native_add(s_subsystems, sx_keys_tool_program(), &s_keys_host) == 0 &&
-           sx_native_add(s_subsystems, sx_key_list_program(), &s_keys_host) == 0;
+           sx_native_add(s_subsystems, sx_key_list_program(), &s_keys_host) == 0 &&
+           sx_native_add(s_subsystems, sx_about_tool_program(), NULL) == 0;
+}
+
+/* The About text's filler (sysinfo.h sx_sysinfo_set_live), on the asking thread. */
+static void sysinfo_fill(void *ctx, SxSysinfoLive *live)
+{
+    (void)ctx;
+    if (sx_about_live(s_runner, live) != 0)
+    {
+        return;
+    }
+    live->windows = (size_t)SDL_GetAtomicInt(&s_window_count);
+    for (int g = 0; g < SX_TASK_GROUPS; g++)
+    {
+        live->tasks[g] = sx_tasks_count(s_tasks, (SxTaskGroup)g);
+    }
+    live->filled = 1;
 }
 
 /* The task lines of the machines: one a subsystem that has any. */
@@ -4719,7 +4750,15 @@ static void menu_users(SxWm *wm, int *next_number)
     (void)start_native(sx_users_tool_program(), "");
 }
 
-/* Terminals, any user's read-only window on the terminals (terminals_tool.h, PLAN J5). */
+/* About sintranx, any user's window on what this sintranx is (about_tool.h, PLAN J7). */
+static void menu_about(SxWm *wm, int *next_number)
+{
+    (void)wm;
+    (void)next_number;
+    (void)start_native(sx_about_tool_program(), "");
+}
+
+/* Terminals, any user's window on the terminals (terminals_tool.h, PLAN J5). */
 static void menu_terminals(SxWm *wm, int *next_number)
 {
     (void)wm;
@@ -4877,6 +4916,7 @@ static const MenuEntry MENU[] = {
     {"Keyboard keys", menu_keyboard_keys, false, false},
     {"Key list", menu_key_list, false, false},
     {"SINTRAN help", menu_sintran_help, false, false},
+    {"About sintranx", menu_about, false, false},
     {"System tools", NULL, true, false}, /* a heading: no action (wm has no sub-menus) */
     {"Console", menu_console, false, false},
     {"Change password", menu_change_password, true, false},
@@ -5813,6 +5853,9 @@ int main(int argc, char *argv[])
     /* The machines programs run on, set up as `nd100x --shell` has them. */
     char why[512] = "";
     s_runner = core_up ? sx_runner_create(kernel, root, why, sizeof why) : NULL;
+    /* The About text (sysinfo.h): the program file's MD5 once, at start, and the live part. */
+    sx_sysinfo_program_md5();
+    sx_sysinfo_set_live(sysinfo_fill, NULL);
     /* Terminal 1, the console, before any session: the windows get the other terminals. */
     s_console1 = (s_runner != NULL) ? sx_console_create() : NULL;
     sx_runner_set_console(s_runner, s_console1);

@@ -25,6 +25,7 @@
 #include <SDL3/SDL.h>
 
 #include "sx_net.h"
+#include "sysinfo.h"
 
 #include "cJSON.h"
 #include "command_lookup.h"
@@ -265,6 +266,9 @@ static const ToolInfo TOOLS[] = {
      "\"text\":{\"type\":\"string\"},\"timeout_ms\":{\"type\":\"integer\"}},"
      "\"required\":[\"terminal\",\"text\"]}"},
     {"tasks_list", "The task manager's list: what runs in sintranx.",
+     "{\"type\":\"object\",\"properties\":{}}"},
+    {"system_info", "What this sintranx is and how things stand: the About window's text "
+     "(version, commit, build, submodule commits, program MD5, host, SINTRAN now).",
      "{\"type\":\"object\",\"properties\":{}}"},
     {"terminal_open", "Open a new terminal window; returns its number.",
      "{\"type\":\"object\",\"properties\":{}}"},
@@ -944,6 +948,14 @@ static cJSON *tool_mon_log(SxSession *session, const cJSON *args)
     return r;
 }
 
+/* system_info: the About window's text (sysinfo.h), made on this thread. */
+static cJSON *tool_system_info(void)
+{
+    static char text[SX_SYSINFO_TEXT_MAX]; /* calls run one at a time (call_lock) */
+    (void)sx_sysinfo_text(text, sizeof text);
+    return text_result(text, false);
+}
+
 static cJSON *tool_tasks(SxMcp *m)
 {
     enum
@@ -1367,6 +1379,10 @@ static cJSON *call_tool(SxMcp *m, const cJSON *params)
     else if (strcmp(n, "tasks_list") == 0)
     {
         res = tool_tasks(m);
+    }
+    else if (strcmp(n, "system_info") == 0)
+    {
+        res = tool_system_info();
     }
     else if (strcmp(n, "terminal_open") == 0 || strcmp(n, "terminal_close") == 0 ||
              strcmp(n, "terminal_emulation") == 0 || strcmp(n, "console_login") == 0 ||

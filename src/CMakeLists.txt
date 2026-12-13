@@ -217,9 +217,9 @@ target_link_libraries(sxgfx PUBLIC sxwin PRIVATE house_warnings)
 add_library(sxproc STATIC proc/proc.c)
 target_include_directories(sxproc PUBLIC proc)
 target_link_libraries(sxproc PUBLIC sxwin sxsystem SDL3::SDL3-static PRIVATE house_warnings)
-add_library(sxapps STATIC apps/files.c apps/windemo.c apps/drawdemo.c apps/wincalls.c apps/editdialogs.c apps/editor.c apps/notice.c apps/services_tool.c apps/users_tool.c apps/keys_tool.c apps/vm_tool.c apps/help_tool.c apps/control_panel.c apps/control_icons.c apps/terminals_tool.c apps/inspector.c apps/network_tool.c apps/time_tool.c apps/desktop_tool.c)
+add_library(sxapps STATIC apps/files.c apps/windemo.c apps/drawdemo.c apps/wincalls.c apps/editdialogs.c apps/editor.c apps/notice.c apps/services_tool.c apps/users_tool.c apps/keys_tool.c apps/vm_tool.c apps/help_tool.c apps/control_panel.c apps/control_icons.c apps/terminals_tool.c apps/inspector.c apps/network_tool.c apps/time_tool.c apps/desktop_tool.c apps/about_tool.c)
 target_include_directories(sxapps PUBLIC apps)
-target_link_libraries(sxapps PUBLIC sxnativesub sxproc sxwin sxgfx sxui sxnative sxrun sxconsole sxservices sxvm sxhelp PRIVATE mon house_warnings)
+target_link_libraries(sxapps PUBLIC sxnativesub sxproc sxwin sxgfx sxui sxnative sxrun sxconsole sxservices sxvm sxhelp sxsysinfo PRIVATE mon house_warnings)
 
 # The log-in page (login/page.h).
 add_library(sxlogin STATIC login/page.c login/logout.c)
@@ -233,7 +233,7 @@ target_link_libraries(sxvm PRIVATE cjson_objects house_warnings)
 
 add_library(sxmcp STATIC mcp/mcp.c mcp/mcp_steps.c)
 target_include_directories(sxmcp PUBLIC mcp)
-target_link_libraries(sxmcp PUBLIC sxconsole sxsystem sxrun PRIVATE sxhelp cjson_objects house_warnings)
+target_link_libraries(sxmcp PUBLIC sxconsole sxsystem sxrun PRIVATE sxhelp sxsysinfo cjson_objects house_warnings)
 
 add_library(sxshell STATIC shell/line_editor.c shell/shell.c shell/batch.c)
 target_include_directories(sxshell PUBLIC shell)
@@ -253,7 +253,7 @@ target_link_libraries(sxnet PUBLIC sxrun sxsession sxsystem sxservices sxservice
 # The desktop's window manager: where windows are, front-to-back order, hit testing. No SDL.
 # The host layer (host/sx_host.h, host/sx_net.h): folders, absolute paths and TCP sockets, the
 # same call on Linux, macOS and Windows (Winsock there). SX_PLATFORM_LIBS: cmake/platform.cmake.
-add_library(sxhost STATIC host/sx_net.c host/sx_files.c)
+add_library(sxhost STATIC host/sx_net.c host/sx_files.c host/sx_md5.c)
 target_include_directories(sxhost PUBLIC host)
 target_link_libraries(sxhost PUBLIC SDL3::SDL3-static ${SX_PLATFORM_LIBS} PRIVATE house_warnings)
 # The log-in sessions (session/session.h).
@@ -272,6 +272,25 @@ target_link_libraries(sxservices PUBLIC sxsystem SDL3::SDL3-static PRIVATE house
 add_library(sxsystem STATIC system/tasks.c)
 target_include_directories(sxsystem PUBLIC system)
 target_link_libraries(sxsystem PUBLIC sxsession SDL3::SDL3-static PRIVATE house_warnings)
+
+# What this sintranx is (system/build_info.h): tools/build_info.cmake writes sx_build_info.c at
+# every build (the target sx_build_info has no outputs CMake could call up to date), so the
+# version and the build time on the task bar and in About are always this build's.
+set(SX_BUILD_INFO_C ${CMAKE_CURRENT_BINARY_DIR}/sx_build_info.c)
+add_custom_target(sx_build_info
+    COMMAND ${CMAKE_COMMAND} -DREPO=${CMAKE_CURRENT_SOURCE_DIR}/.. -DOUT=${SX_BUILD_INFO_C}
+            "-DTYPE=${CMAKE_BUILD_TYPE}"
+            "-DCOMPILER=${CMAKE_C_COMPILER_ID} ${CMAKE_C_COMPILER_VERSION}"
+            "-DHOST=${CMAKE_HOST_SYSTEM_NAME} ${CMAKE_HOST_SYSTEM_VERSION} ${CMAKE_HOST_SYSTEM_PROCESSOR}"
+            -P ${CMAKE_CURRENT_SOURCE_DIR}/tools/build_info.cmake
+    BYPRODUCTS ${SX_BUILD_INFO_C}
+    COMMENT "sintranx build info"
+    VERBATIM)
+# The About text (system/sysinfo.h) with the build info.
+add_library(sxsysinfo STATIC system/sysinfo.c ${SX_BUILD_INFO_C})
+add_dependencies(sxsysinfo sx_build_info)
+target_include_directories(sxsysinfo PUBLIC system)
+target_link_libraries(sxsysinfo PUBLIC sxsystem sxhost SDL3::SDL3-static PRIVATE house_warnings)
 
 add_library(sxkernel STATIC kernel/kernel.c)
 target_include_directories(sxkernel PUBLIC kernel)
@@ -293,7 +312,7 @@ target_link_libraries(sxpointer PUBLIC SDL3::SDL3-static PRIVATE house_warnings)
 add_executable(sintranx app/main.c)
 target_link_libraries(sintranx PRIVATE sxnet sxproc sxwin sxapps sxui sxnative sxmcp sxcore sxkernel sxsystem sxdesktop sxshell sxconsole
                       SDL3::SDL3-static ${SX_PLATFORM_LIBS} house_warnings)
-target_link_libraries(sintranx PRIVATE sxlogin sxservices sxservicefile sxpointer sxvm)
+target_link_libraries(sintranx PRIVATE sxlogin sxservices sxservicefile sxpointer sxvm sxsysinfo)
 if(TARGET mon_xmsg_net AND TARGET xmsg::tcp)
     add_library(sxxlink STATIC net/xlink.c)
     target_include_directories(sxxlink PUBLIC net)
@@ -355,13 +374,13 @@ set(SX_TEST_ENV "SX_TEST_SRC=${CMAKE_CURRENT_SOURCE_DIR}"
     "SX_TEST_DOM=${CMAKE_CURRENT_SOURCE_DIR}/tests/data/TRAP2.DOM"
     "SX_TEST_WINDOW_DOM=${CMAKE_CURRENT_SOURCE_DIR}/tests/data/WINDOW.DOM")
 
-list(APPEND SX_SUITES gfx draw admin svcadmin usertool termtool inspect keystool layout pointer snx vm help host)
-target_sources(sintranx_unit_tests PRIVATE tests/test_gfx.c tests/test_draw.c tests/test_admin.c tests/test_svcadmin.c tests/test_usertool.c tests/test_termtool.c tests/test_inspect.c tests/test_keystool.c tests/test_layout.c tests/test_pointer.c tests/test_snx.c tests/test_vm.c tests/test_help.c tests/test_host.c)
+list(APPEND SX_SUITES gfx draw admin svcadmin usertool termtool inspect keystool layout pointer snx vm help host about)
+target_sources(sintranx_unit_tests PRIVATE tests/test_gfx.c tests/test_draw.c tests/test_admin.c tests/test_svcadmin.c tests/test_usertool.c tests/test_termtool.c tests/test_inspect.c tests/test_keystool.c tests/test_layout.c tests/test_pointer.c tests/test_snx.c tests/test_vm.c tests/test_help.c tests/test_host.c tests/test_about.c)
 # test_help.c reads commands.json itself to compare each description with the manual page in it:
 # cJSON.h only (its objects come in through sxhelp once).
 target_include_directories(sintranx_unit_tests PRIVATE
     $<TARGET_PROPERTY:cjson_objects,INTERFACE_INCLUDE_DIRECTORIES>)
-target_link_libraries(sintranx_unit_tests PRIVATE sxgfx sxpointer sxvm sxhelp sxlookup)
+target_link_libraries(sintranx_unit_tests PRIVATE sxgfx sxpointer sxvm sxhelp sxlookup sxsysinfo)
 
 foreach(suite IN LISTS SX_SUITES)
     add_test(NAME unit_${suite} COMMAND sintranx_unit_tests --suite ${suite})

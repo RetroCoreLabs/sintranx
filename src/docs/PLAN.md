@@ -1451,6 +1451,20 @@ Needs: O1 (form controls), I1 (directories).
   title bar: 20 pixels, the system band's colour (wm.h SX_WM_BAND_*, shared with main.c), small white
   text (owner 2026-12-11); test unit_page page_password_form (failed first on the old 70-pixel brown
   heading). Left: programs have no icons of their own.
+- [X] **J7** Version on the task bar and an About / System info window (owner 2026-12-13: "a build date time
+  and version showing to the far right on the bottom status bar ... and an About window or system info with
+  information about sintranx, all its sub repos"). Repo: sintranx. Needs: -. Lane: SX. from: owner 2026-12-13.
+  Done: `tools/build_info.cmake`, run by the target sx_build_info at every build, writes sx_build_info.c
+  (system/build_info.h): `git describe --tags --always --dirty`, the commit, dirty or clean, build time,
+  build type, compiler, host at configure time, and every submodule of `git submodule status --recursive`
+  (path, commit, describe, not the pinned commit). The task bar shows "sintranx <version>  <build time>"
+  at the far right. Start menu "About sintranx" (apps/about_tool.c): that, the MD5 of the program file
+  (host/sx_md5.c, RFC 1321, worked out at start), and now: host OS and CPU, cores, memory, SDL version,
+  up time, SINTRAN root, XMSG system number and name, terminals and log-ins, windows, tasks by group;
+  Copy puts the text on the clipboard, Refresh reads it again. MCP tool system_info gives the same text.
+  Tests: unit about (build_info, modules_match_gitmodules, md5 with the RFC 1321 A.5 cases, text) and
+  ui_app about_window (failed on the old binary: unknown tool). Not done: a Control Panel button (the
+  panel's areas are its own list, J1); the Windows OS version (SDL gives only the platform name there).
 
 ## Phase K - Printing over XMSG/COSMOS
 
@@ -2315,6 +2329,7 @@ flowchart TD
         tJ4["[_] J4 Services window every service on/off"]:::started
         tJ5["[_] J5 Terminals window number, type for VTM"]:::started
         tJ6["[_] J6 Question boxes the lock and password"]:::started
+        tJ7["[X] J7 Version on the task bar and About"]:::done
     end
     tO1 --> tJ1
     tJ1 --> tJ2

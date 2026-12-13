@@ -1575,6 +1575,43 @@ def terminals_window():
     return len(bad)
 
 
+def about_window():
+    """PLAN J7 (owner 2026-12-13): the start menu row "About sintranx" opens the About window,
+    which shows the version (system_info's text, the same as the window's); system_info names
+    the submodules and the program's MD5, with the SINTRAN part filled in."""
+    bad = []
+
+    def check(ok, what):
+        if not ok:
+            bad.append(what)
+
+    proc, sx = start(make_root(), "--user", "SYSTEM")
+    try:
+        info = sx.call("system_info")
+        version = next((l.split(":", 1)[1].strip() for l in info.split("\n")
+                        if l.startswith("  Version:")), None)
+        check(version, "system_info: no Version line:\n" + info)
+        check("Submodules (git commit)" in info and "src/external/ndmonlib" in info,
+              "system_info: no submodules:\n" + info)
+        check(re.search(r"  MD5: +[0-9a-f]{32}", info) is not None, "system_info: no MD5:\n" + info)
+        check("SINTRAN root:" in info and "Terminals:" in info,
+              "system_info: no SINTRAN part:\n" + info)
+        sx.menu_open("About sintranx")
+        check(wait_window(sx, "About sintranx"), "no About sintranx window")
+        if version:
+            got = wait_read(sx, "About sintranx", "Version:      " + version)
+            check(got is not None, "About: no version:\n" + sx.read_window("About sintranx"))
+        check(click_element(sx, "About sintranx", "button", "Copy"), "About: no Copy button")
+        sx.quit()
+        check(ends(proc) == 0, f"exit code {proc.returncode}")
+    finally:
+        proc.kill()
+        proc.wait()
+    for what in bad:
+        print("about_window: " + what)
+    return len(bad)
+
+
 def inspector_window():
     """PLAN O10: the Inspector, SYSTEM's read-only window on ndmonlib's records. Its start menu
     row is SYSTEM's only; each group button shows that group's heading and rows; the MCP tool
@@ -2372,6 +2409,7 @@ def ui_tests():
     failures += question_boxes()
     failures += control_panel()
     failures += terminals_window()
+    failures += about_window()
     failures += inspector_window()
     failures += keyboard_window()
     failures += network_window()
@@ -2549,6 +2587,9 @@ if __name__ == "__main__":
     # "keyboard": only onscreen_keyboard.
     if len(sys.argv) > 3 and sys.argv[3] == "keyboard":
         sys.exit(onscreen_keyboard())
+    # "about": only about_window.
+    if len(sys.argv) > 3 and sys.argv[3] == "about":
+        sys.exit(about_window())
     # "terminals": only terminals_window.
     if len(sys.argv) > 3 and sys.argv[3] == "terminals":
         sys.exit(terminals_window())

@@ -98,7 +98,7 @@ static int rows_call(void *arg)
         const MonSession *m = session_of(sys, no);
         char number[16];
         char type[48];
-        char back[8] = "";
+        char back[16] = ""; /* BAK and up to 10 digits: no cut a compiler can warn of */
         char mode[16];
         (void)snprintf(number, sizeof number, "%oB", (unsigned)no);
         /* the type and the mode belong to the terminal, not to who is logged in there: its
