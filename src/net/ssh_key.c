@@ -129,7 +129,7 @@ static int make_key(const char *path, char *why, size_t whyn)
     }
     if (text != NULL)
     {
-        explicit_bzero(text, strlen(text));
+        sx_zero_secret(text, strlen(text));
         ssh_string_free_char(text);
     }
     ssh_key_free(key);

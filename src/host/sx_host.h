@@ -22,6 +22,7 @@
 
 #include <errno.h>
 #include <limits.h>
+#include <stdint.h>
 #include <stdlib.h>
 #include <sys/stat.h>
 #include <sys/types.h>
@@ -46,6 +47,19 @@
 #else
 #define SX_PRINTF_FUNC(f, a)
 #endif
+
+/* Overwrite a secret (a key, a password) with zeros before its memory is given back. Writes
+ * through a volatile pointer, which the compiler may not drop as a dead store. The same on every
+ * host: explicit_bzero is glibc and BSD only (macOS has none), memset_s is Annex K, which the
+ * house C standard does not use (rule 1.2). */
+static inline void sx_zero_secret(void *p, size_t n)
+{
+    volatile uint8_t *b = (volatile uint8_t *)p;
+    for (size_t i = 0; i < n; i++)
+    {
+        b[i] = 0u;
+    }
+}
 
 /* Make one folder (its parent must be there). 0, or -1 with errno (EEXIST: it is there). */
 static inline int sx_mkdir(const char *path, unsigned mode)
