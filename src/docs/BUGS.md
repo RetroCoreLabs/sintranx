@@ -1993,5 +1993,13 @@ Still red in the local Windows run of `--suite run` (58 tests, about 150 s alone
 the other suites it went past 300 s): rt_programs, mon_log (line 2755: no call-log path for the
 second session), nd100_abort_while_waiting (line 2834: the process record's name is not
 ECHOPROG.BPUN). nd500_window and nd500_two_at_once failed only because the local run had no
-SX_TEST_WINDOW_DOM (ctest sets it). Causes not looked for yet; the same tests pass on
+SX_TEST_WINDOW_DOM (ctest sets it).
+
+## S102 - Linux CI: mcp_app and ui_app run past 120 seconds in the sanitizer job - OPEN
+
+Found 2026-12-13 in the Linux job "Unit tests and real run with sanitizers" (build runs 49120881929
+on e8c84fc and 49144767355 on 6ba82cc): both tests time out at 120 s, every other test passes. On
+WSL both pass in a plain Debug and a Release build (6ba82cc: ui_app 47 s in Release). Not run
+locally with the sanitizers yet, so whether the sanitizers only make them slower or a wait in them
+never ends is not known. Causes not looked for yet; the same tests pass on
 Linux and macOS.
