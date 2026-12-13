@@ -103,11 +103,17 @@ static int take_line(const char *line, SxServiceRecord *r, unsigned *seen, char 
     bool ok = bit != 0 && (*seen & bit) == 0u;
     if (ok && bit == KEY_NAME)
     {
-        ok = strlen(v) <= SX_SERVICE_NAME_MAX && v[0] != '\0';
-        for (size_t i = 0; ok && v[i] != '\0'; i++)
+        const size_t len = strlen(v);
+        ok = len <= SX_SERVICE_NAME_MAX && len > 0u;
+        if (ok)
         {
-            r->name[i] = (char)SDL_toupper(v[i]);
-            r->name[i + 1] = '\0';
+            /* The end is written once, at len (at most SX_SERVICE_NAME_MAX), so the compiler
+             * can see it stays inside name (GCC 16 -Wstringop-overflow could not, per byte). */
+            for (size_t i = 0; i < len; i++)
+            {
+                r->name[i] = (char)SDL_toupper(v[i]);
+            }
+            r->name[len] = '\0';
         }
     }
     else if (ok && bit == KEY_PROGRAM)
