@@ -743,9 +743,11 @@ Needs: F2, F6.
   docs/measurements/xsdrn-take-away-lane2-2026-12-13.md sections 5 and 6): two letters resent together are
   both given back XERNA at their end and on the other side's 19h; a letter of a cut line given back ends
   the same way after its last resend and on a 19h. Built. Still stops by name: a give-up while another
-  letter is on an earlier copy, a forwarded letter, the line back 19.9 s or more after a letter (run E:
-  the letter was not resent and came back XERNA, but when is not timed; lane2-innak.sh now notes the
-  answer time, run again). Not pinned in sintranx.
+  letter is on an earlier copy, a forwarded letter. Not pinned in sintranx.
+  Round 13 XMSG (2026-12-13, ndmonlib 3ffe40f; nd-lang xsdrn-take-away-lane2-2026-12-13.md section 7,
+  runs E2 and F2): the line back after a cut letter's resend time, before its 25 s return, gives the
+  letter back XERNA as the line returns, never resent; the 25 s return measured at 24.87-24.97 s. Built.
+  More than one such letter stops by name. Not pinned in sintranx.
   Round 13 (2026-12-13), core lane, not finished. In XMSG-XROUT-L03.BPUN (NDInsight XMSG
   DOC/COSMOS-RE/ENNS0-Startup-RE-2026-07-23/xmsg-L-binaries; one block, load address 0, 116007B words
   from byte 435), the two texts are at word 13166B (`Link stopped`) and 13205B (`Link restarted`). One word
