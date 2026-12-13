@@ -9,6 +9,7 @@
  * See the LICENSE file in the repository root.
  */
 #include "menubar.h"
+#include "sx_host.h"
 
 #include <stdarg.h>
 #include <stdio.h>
@@ -148,7 +149,7 @@ void sx_menubar_draw(SDL_Renderer *r, const SxMenuBar *b, SxRect bar)
 
 /* Add a formatted line part to out at *at; out stays NUL ended, a part that does not fit is
  * cut. */
-static void put(char *out, size_t n, size_t *at, const char *fmt, ...) SDL_PRINTF_VARARG_FUNC(4);
+static void put(char *out, size_t n, size_t *at, const char *fmt, ...) SX_PRINTF_FUNC(4, 5);
 
 static void put(char *out, size_t n, size_t *at, const char *fmt, ...)
 {

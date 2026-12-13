@@ -18,6 +18,7 @@
 #include "drawing.h"
 #include "picture.h"
 #include "rowlist.h"
+#include "sx_host.h"
 #include "textedit.h"
 #include "ui.h"
 
@@ -3712,8 +3713,8 @@ size_t sx_win_cut_texts(SxWinService *w, uint32_t window, char *out, size_t n)
 
 /* Append to out at *at: printf-style; stops quietly when out is full. The format attribute lets
  * the compiler check every call's arguments (clang's -Wformat-nonliteral asks for it). */
-static void read_put(char *out, size_t n, size_t *at, SDL_PRINTF_FORMAT_STRING const char *fmt, ...)
-    SDL_PRINTF_VARARG_FUNC(4);
+static void read_put(char *out, size_t n, size_t *at, const char *fmt, ...)
+    SX_PRINTF_FUNC(4, 5);
 static void read_put(char *out, size_t n, size_t *at, const char *fmt, ...)
 {
     if (*at + 1u >= n)

@@ -631,6 +631,6 @@ foreach(t IN LISTS sx_every_test)
 endforeach()
 
 # Every target that uses the host layer (host/), once all of them are defined.
-foreach(t sxcore sxrun sxvm sxnd100 sxshell sxservicefile sxmcp sxnet sintranx_unit_tests)
+foreach(t sxcore sxrun sxvm sxnd100 sxshell sxservicefile sxmcp sxnet sxwin sxsnx sintranx_unit_tests)
     target_link_libraries(${t} PRIVATE sxhost)
 endforeach()

@@ -48,6 +48,10 @@ elseif(PLATFORM_WINDOWS)
     # makes the MinGW headers declare WSAPoll and WSAPOLLFD, which sx_net.c, nd100x and nd500x use.
     set(SX_PLATFORM_LIBS ws2_32)
     add_compile_definitions(_WIN32_WINNT=0x0601)
+    # printf, snprintf, vsnprintf ... are MinGW's own C99 ones, not msvcrt.dll's, which knows no
+    # %zu, %lld or %hhu. Set here, before every add_subdirectory, so it reaches every target,
+    # the externals' included. host/sx_host.h SX_PRINTF_FUNC checks formats against this printf.
+    add_compile_definitions(__USE_MINGW_ANSI_STDIO=1)
     # One sintranx.exe with nothing beside it: libgcc and winpthread are linked in, not loaded from
     # libgcc_s_seh-1.dll and libwinpthread-1.dll (SDL3 is static already, SDL_STATIC in
     # CMakeLists.txt).

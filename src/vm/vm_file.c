@@ -122,7 +122,7 @@ typedef struct
 } Judge;
 
 /* Refuse: "<path>: <what>". The first refusal is kept. */
-static void say(Judge *j, const char *path, const char *fmt, ...) __attribute__((format(printf, 3, 4)));
+static void say(Judge *j, const char *path, const char *fmt, ...) SX_PRINTF_FUNC(3, 4);
 static void say(Judge *j, const char *path, const char *fmt, ...)
 {
     if (j->failed)
@@ -656,7 +656,7 @@ typedef struct
     bool ok;
 } Out;
 
-static void put(Out *o, const char *fmt, ...) __attribute__((format(printf, 2, 3)));
+static void put(Out *o, const char *fmt, ...) SX_PRINTF_FUNC(2, 3);
 static void put(Out *o, const char *fmt, ...)
 {
     if (!o->ok)
@@ -1017,7 +1017,7 @@ const char *sx_vm_field_key(SxVmField f)
 }
 
 /* Add printf text to a form field at *used. */
-static void add(char *field, size_t *used, const char *fmt, ...) __attribute__((format(printf, 3, 4)));
+static void add(char *field, size_t *used, const char *fmt, ...) SX_PRINTF_FUNC(3, 4);
 static void add(char *field, size_t *used, const char *fmt, ...)
 {
     va_list ap;

@@ -33,6 +33,20 @@
 #endif
 #endif
 
+/* SX_PRINTF_FUNC(f, a): the function's argument f is a printf format and the values start at
+ * argument a (a = 0 for a va_list function), so the compiler checks every call. The function must
+ * hand the format to the C library (vsnprintf, vfprintf), not to SDL_vsnprintf.
+ * On MinGW GCC the plain "printf" check is the one for Microsoft's msvcrt printf, which has no
+ * %zu. sintranx is built there with __USE_MINGW_ANSI_STDIO=1 (cmake/platform.cmake), so the C
+ * library printf is MinGW's own C99 one, and "gnu_printf" is the check that matches it. */
+#if defined(__GNUC__) && defined(_WIN32) && !defined(__clang__)
+#define SX_PRINTF_FUNC(f, a) __attribute__((format(gnu_printf, f, a)))
+#elif defined(__GNUC__)
+#define SX_PRINTF_FUNC(f, a) __attribute__((format(printf, f, a)))
+#else
+#define SX_PRINTF_FUNC(f, a)
+#endif
+
 /* Make one folder (its parent must be there). 0, or -1 with errno (EEXIST: it is there). */
 static inline int sx_mkdir(const char *path, unsigned mode)
 {

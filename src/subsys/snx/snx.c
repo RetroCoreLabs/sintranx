@@ -35,6 +35,7 @@
 #include "mon_session.h"
 #include "mon_wait.h"
 #include "program.h"
+#include "sx_host.h"
 #include "wasmvm/wasmvm_engine.h"
 #include "wasmvm/wasmvm_module.h"
 #include "wasmvm/wasmvm_snx.h"
@@ -308,7 +309,7 @@ static int step_feed(void *arg)
     return f;
 }
 
-static void stop_text(SnxRun *r, const char *fmt, ...) __attribute__((format(printf, 2, 3)));
+static void stop_text(SnxRun *r, const char *fmt, ...) SX_PRINTF_FUNC(2, 3);
 
 static void stop_text(SnxRun *r, const char *fmt, ...)
 {
