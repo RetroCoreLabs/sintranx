@@ -87,7 +87,7 @@ Each release on the GitHub release page has one program file per host, with ever
 (Apple silicon). Besides the program it needs a SINTRAN root folder with a `USERS.JSON` in it, made
 as [src/docs/release-notes.md](src/docs/release-notes.md) shows; start it with `--root <folder>`.
 The ND programs it runs (:PROG, :BPUN, :DOM) are Norsk Data files and are not in the release. The
-Windows build has no ssh server (src/docs/BUGS.md S88).
+Windows build has no ssh server (src/docs/BUGS.md S90).
 
 ## Building from source
 

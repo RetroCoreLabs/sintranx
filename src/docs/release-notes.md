@@ -29,5 +29,5 @@ One program file per host, with everything built in (SDL3 and, on Windows, the M
 ## Not in every build
 
 - **Windows: no ssh server.** `--ssh` answers that this sintranx was built without the ssh server
-  (BUGS.md S88).
+  (BUGS.md S90).
 - **macOS:** the program is not signed. The first start needs a right click on the file, Open.

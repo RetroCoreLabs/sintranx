@@ -59,7 +59,7 @@ elseif(PLATFORM_WINDOWS)
     # The ssh server is not built on Windows: its host key check (net/ssh_key.c) refuses a key
     # file that another user may read, by the POSIX owner and mode bits, which Windows files do
     # not have. Without it net/ssh_none.c answers --ssh with "built without the ssh server".
-    # BUGS.md S88.
+    # BUGS.md S90.
     set(SX_SSH OFF CACHE BOOL "Build the ssh server (libssh and Mbed TLS from their submodules)")
 elseif(PLATFORM_MACOS)
     message(STATUS "sintranx: building for macOS")

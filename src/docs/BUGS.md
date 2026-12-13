@@ -1772,7 +1772,7 @@ ESCAPE, `USER BREAK AT 1000B`. So the test's programs are now a form real SINTRA
 sintranx's loader take a file real SINTRAN refuses (the old block-form BPUN, and how SINTRAN answers when
 its name is typed bare rather than given to LOAD-BINARY, is not measured).
 
-## S88 - Windows: the ssh server is not built - OPEN
+## S90 - Windows: the ssh server is not built - OPEN
 
 Found 2026-12-13 when the Windows build was brought up (src/cmake/platform.cmake). `net/ssh_key.c`
 keeps the server's host key safe by POSIX means: it makes the key folder with mode 0700, writes the key
@@ -1783,3 +1783,13 @@ written, a Windows build is made with `SX_SSH` OFF: `net/ssh_none.c` answers `--
 was built without the ssh server", and `unit_ssh` is not built there. Needs: the host key check with
 the Windows access list, then `net/ssh.c` (its wake pipes and `fcntl` too) on Winsock through
 `host/sx_net.h`.
+
+## S91 - Release -O3 -Werror build: format-truncation in program.c and vm_manager.c - OPEN
+
+Found 2026-12-13 with GCC 11.4.0 (Ubuntu 22.04, the same version as the CI Linux job), configured
+`-DCMAKE_BUILD_TYPE=Release -DHOUSE_WERROR=ON`. Three `-Werror=format-truncation=` errors stop the
+build: `subsys/program.c` lines 74 and 80 (a `%s` of up to 1023 bytes into a 256-byte field) and
+`vm/vm_manager.c` line 43 (a `%ld` of up to 19 digits into a 10-byte field). The CI Linux job builds
+Debug and passes with the same GCC; the Windows and macOS jobs build Release
+and can meet the same errors. Needs: a look at each field's real largest value, then a field that
+fits or a cut that is checked (the snprintf result tested).
