@@ -307,7 +307,11 @@ static void put_be16(FILE *f, uint16_t v)
     (void)fputc(v & 0xFFu, f);
 }
 
-/* A :BPUN that starts by itself at 1000B (test_run.c says where the layout is from). */
+/* A :BPUN that starts at 1000B. The preamble gives the start after 125001B, as LOAD-BINARY reads it
+ * (ndmonlib a6d2b59, sintranx BUGS S98, nd-lang docs/measurements/bpun-start-s98-2026-12-13.md):
+ * without 125001B the file gives END OF FILE and does not start, and the tests that wait for this
+ * program's text waited for ever (ctest TIMEOUT). The preamble text is the one of test_run.c's
+ * write_probe_bpun (nd-lang docs/measurements/load-place-goto-2026-12-10.md section 1). */
 static int write_bpun(const char *dir, const char *name, const uint16_t *words, uint16_t n)
 {
     char path[600];
@@ -321,7 +325,7 @@ static int write_bpun(const char *dir, const char *name, const uint16_t *words, 
     {
         return -1;
     }
-    (void)fputs("\r\n001000/000000\r\n000000\r\n000001!", f);
+    (void)fputs("\r\n001000/\r\n000000\r\n125001\r\n001000\r\n001000!", f);
     put_be16(f, 01000);
     put_be16(f, n);
     uint16_t sum = 0;

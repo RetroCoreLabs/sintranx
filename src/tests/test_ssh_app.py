@@ -34,9 +34,10 @@ def password_value(text):
 
 
 def bpun(words):
-    """A :BPUN that starts by itself at 1000B (test_ssh.c write_bpun)."""
+    """A :BPUN that starts at 1000B, its start given after 125001B in the preamble as LOAD-BINARY
+    reads it (test_ssh.c write_bpun; without 125001B the file gives END OF FILE, sintranx BUGS S98)."""
     data = b"".join(w.to_bytes(2, "big") for w in words)
-    return (b"\r\n001000/000000\r\n000000\r\n000001!" + (0o1000).to_bytes(2, "big")
+    return (b"\r\n001000/\r\n000000\r\n125001\r\n001000\r\n001000!" + (0o1000).to_bytes(2, "big")
             + len(words).to_bytes(2, "big") + data + (sum(words) & 0xFFFF).to_bytes(2, "big")
             + b"\0\0")
 
