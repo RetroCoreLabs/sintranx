@@ -25,7 +25,7 @@
 
 typedef struct
 {
-    char dir[32];
+    char dir[SX_TEMP_DIR_MAX];
     SxKernel *k;
     SxRunner *r;
 } World;
@@ -37,7 +37,7 @@ typedef struct
 static void world_up(World *w)
 {
     CHECK(sx_temp_dir_make(w->dir, sizeof w->dir, "sxpw") == 0);
-    char path[64];
+    char path[SX_TEMP_DIR_MAX + 64];
     (void)snprintf(path, sizeof path, "%s/USERS.JSON", w->dir);
     FILE *f = fopen(path, "w");
     CHECK(f != NULL);

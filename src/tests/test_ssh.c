@@ -409,7 +409,7 @@ static void fill_root(const char *dir)
 /* A SINTRAN system to log in to. */
 typedef struct
 {
-    char dir[32];
+    char dir[SX_TEMP_DIR_MAX];
     SxKernel *k;
     SxRunner *r;
     SxWinService *w;

@@ -30,14 +30,14 @@
 
 typedef struct
 {
-    char dir[32];
+    char dir[SX_TEMP_DIR_MAX];
     SxKernel *k;
     SxRunner *r;
 } World;
 
 static void world_up(World *w)
 {
-    char path[96];
+    char path[SX_TEMP_DIR_MAX + 64];
     char why[512] = "";
     CHECK(sx_temp_dir_make(w->dir, sizeof w->dir, "sxins") == 0);
     (void)snprintf(path, sizeof path, "%s/USERS.JSON", w->dir);

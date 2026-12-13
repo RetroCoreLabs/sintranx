@@ -78,7 +78,7 @@ static void test_record_text(void)
 
 typedef struct
 {
-    char dir[32];
+    char dir[SX_TEMP_DIR_MAX];
     SxKernel *k;
     SxRunner *r;
 } World;
@@ -108,7 +108,7 @@ static void get(const World *w, const char *name, char *out, size_t n)
 
 static void world_up(World *w)
 {
-    char path[64];
+    char path[SX_TEMP_DIR_MAX + 64];
     char why[512] = "";
     CHECK(sx_temp_dir_make(w->dir, sizeof w->dir, "sxsvc") == 0);
     put(w, "USERS.JSON",

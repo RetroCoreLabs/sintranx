@@ -328,7 +328,7 @@ static bool written_right(const char *dir)
 
 typedef struct
 {
-    char dir[32];
+    char dir[SX_TEMP_DIR_MAX];
     SxKernel *k;
     SxRunner *r;
     SxTasks *tasks;

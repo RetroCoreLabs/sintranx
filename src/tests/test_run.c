@@ -495,7 +495,7 @@ static bool first_row_is(SxConsole *c, const char *text)
 /* A system with a terminal for each program. */
 typedef struct
 {
-    char dir[32];
+    char dir[SX_TEMP_DIR_MAX];
     char key[600]; /* asks with ?, reads a byte and prints it: ECHO_PROGRAM, or tests/data/KEY.DOM */
     char path[600]; /* many_bpun's */
     SxKernel *k;

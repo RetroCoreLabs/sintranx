@@ -52,7 +52,7 @@
 
 typedef struct
 {
-    char dir[32];
+    char dir[SX_TEMP_DIR_MAX];
     SxKernel *k;
     SxRunner *r;
     SxWinService *w;
@@ -83,7 +83,7 @@ static void desk_up(Desk *d)
 {
     memset(d, 0, sizeof *d);
     CHECK(sx_temp_dir_make(d->dir, sizeof d->dir, "sxlay") == 0);
-    char path[64];
+    char path[SX_TEMP_DIR_MAX + 64];
     (void)snprintf(path, sizeof path, "%s/USERS.JSON", d->dir);
     FILE *f = fopen(path, "w");
     CHECK(f != NULL);

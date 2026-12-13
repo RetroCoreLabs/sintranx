@@ -49,7 +49,7 @@
 
 typedef struct
 {
-    char dir[32];
+    char dir[SX_TEMP_DIR_MAX];
     SxKernel *k;
     SxRunner *r;
     SxWinService *w;
@@ -86,7 +86,7 @@ static void desk_up(Desk *d)
     put_host(d, "USERS.JSON",
              "{\"users\":[{\"name\":\"SYSTEM\",\"directory_index\":0,\"user_index\":0},"
              "{\"name\":\"GUEST\",\"directory_index\":0,\"user_index\":9}]}\n");
-    char path[60];
+    char path[SX_TEMP_DIR_MAX + 64];
     (void)snprintf(path, sizeof path, "%s/GUEST", d->dir);
     CHECK(sx_mkdir(path, 0777) == 0);
     put_host(d, "GUEST/A.SYMB", "ONE\r\nTWO\r\n");

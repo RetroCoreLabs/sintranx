@@ -47,7 +47,7 @@ static int write_users(const char *dir)
 
 typedef struct
 {
-    char dir[32];
+    char dir[SX_TEMP_DIR_MAX];
     SxKernel *k;
     SxRunner *r;
     SxConsole *c;

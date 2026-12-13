@@ -37,7 +37,7 @@
 /* A SINTRAN root, a runner and one terminal session for SYSTEM. */
 typedef struct
 {
-    char dir[32];
+    char dir[SX_TEMP_DIR_MAX];
     SxKernel *k;
     SxRunner *r;
     SxWinService *w;

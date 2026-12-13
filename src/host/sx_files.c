@@ -94,7 +94,13 @@ int sx_temp_dir_make(char *out, size_t n, const char *prefix)
     {
         base = "/tmp";
     }
-    const int k = snprintf(out, n, "%s/%sXXXXXX", base, prefix);
+    /* macOS sets TMPDIR with a slash at the end (/var/folders/../T/): not doubled. */
+    size_t blen = strlen(base);
+    while (blen > 1u && base[blen - 1u] == '/')
+    {
+        blen--;
+    }
+    const int k = snprintf(out, n, "%.*s/%sXXXXXX", (int)blen, base, prefix);
     if (k < 0 || (size_t)k >= n)
     {
         errno = ENAMETOOLONG;

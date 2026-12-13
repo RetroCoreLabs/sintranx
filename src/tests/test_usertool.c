@@ -26,7 +26,7 @@
 
 typedef struct
 {
-    char dir[32];
+    char dir[SX_TEMP_DIR_MAX];
     SxKernel *k;
     SxRunner *r;
 } World;
@@ -35,7 +35,7 @@ typedef struct
  * and 500 pages not yet given to any user. */
 static void world_up(World *w)
 {
-    char path[96];
+    char path[SX_TEMP_DIR_MAX + 64];
     char why[512] = "";
     CHECK(sx_temp_dir_make(w->dir, sizeof w->dir, "sxusr") == 0);
     (void)snprintf(path, sizeof path, "%s/USERS.JSON", w->dir);
@@ -88,7 +88,7 @@ static const char *row_of(char rows[][SX_USERS_ROW_MAX], size_t n, const char *n
 
 static void users_file(const World *w, char *out, size_t n)
 {
-    char path[96];
+    char path[SX_TEMP_DIR_MAX + 64];
     (void)snprintf(path, sizeof path, "%s/USERS.JSON", w->dir);
     out[0] = '\0';
     FILE *f = fopen(path, "r");
@@ -133,7 +133,7 @@ static void test_actions(void)
     char rows[8][SX_USERS_ROW_MAX];
     char text[4096];
     struct stat st;
-    char folder[96];
+    char folder[SX_TEMP_DIR_MAX + 64];
     (void)snprintf(folder, sizeof folder, "%s/SXNEW", w.dir);
 
     /* CREATE-USER: the entry and the folder; lower case typed is taken as capitals. */

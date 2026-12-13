@@ -299,7 +299,7 @@ static void write_file(const char *path, const char *text)
 
 static void test_vm_files(void)
 {
-    char root[32];
+    char root[SX_TEMP_DIR_MAX];
     root_up(root, sizeof root);
     char names[4][SX_VM_NAME_MAX + 1];
     CHECK(sx_vm_names(root, names, 4) == 0); /* no folder yet */
@@ -311,7 +311,7 @@ static void test_vm_files(void)
     CHECK(sx_vm_save(root, &d, why, sizeof why) == 0);
     CHECK(parse("{\"name\":\"AAA\",\"kind\":\"NDIX-ND500\"}", &d, why, sizeof why) == 0);
     CHECK(sx_vm_save(root, &d, why, sizeof why) == 0);
-    char path[96];
+    char path[SX_TEMP_DIR_MAX + 64];
     (void)snprintf(path, sizeof path, "%s/SINTRANX/vms/LAB1.json", root);
     struct stat st;
     CHECK(stat(path, &st) == 0 && (size_t)st.st_size == strlen(FULL_WRITTEN));
@@ -345,7 +345,7 @@ static const char LAB1[] =
 
 static void test_vm_actions(void)
 {
-    char root[32];
+    char root[SX_TEMP_DIR_MAX];
     root_up(root, sizeof root);
     static char out[8192];
     CHECK(sx_vm_act(root, "GUEST", "list", "", "", out, sizeof out) == -1);
@@ -472,7 +472,7 @@ static void call(SxSock fd, const char *tool, const char *args, char *out, size_
 
 static void test_vm_mcp_tools(void)
 {
-    char root[32];
+    char root[SX_TEMP_DIR_MAX];
     root_up(root, sizeof root);
     char why[256] = "";
     SxMcp *m = sx_mcp_start(0, NULL, why, sizeof why);

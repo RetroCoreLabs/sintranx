@@ -47,6 +47,14 @@ set(SDL_EXAMPLES OFF CACHE BOOL "" FORCE)
 # WSL Ubuntu 22.04 machine has no libxtst-dev, so SDL would refuse to configure without this.
 set(SDL_X11_XTEST OFF CACHE BOOL "" FORCE)
 add_subdirectory(external/SDL EXCLUDE_FROM_ALL)
+# SDL's headers are someone else's code: included as system headers (-isystem), so the house
+# warnings are not applied to them. SDL_main_impl.h defines WinMain in app/main.c on Windows,
+# with no prototype before it (-Wmissing-prototypes stopped the Windows -Werror build).
+# add_subdirectory(... SYSTEM) needs CMake 3.25; this property works from 3.16.
+# The include folders are on SDL3_Headers, which SDL3-static links.
+get_target_property(SX_SDL_INCLUDES SDL3_Headers INTERFACE_INCLUDE_DIRECTORIES)
+set_target_properties(SDL3_Headers PROPERTIES INTERFACE_SYSTEM_INCLUDE_DIRECTORIES
+                                              "${SX_SDL_INCLUDES}")
 
 # ndmonlib: the SINTRAN III monitor calls and the state they keep (src/external/ndmonlib,
 # changed only in its own repository). One copy in the program: the one SINTRAN core
