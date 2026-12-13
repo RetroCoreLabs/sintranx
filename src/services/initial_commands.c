@@ -106,7 +106,9 @@ static int read_file(const char *root, ListJob *j)
     return 0;
 }
 
-/* One line carried out; true when it was. A line not carried out is said in the log by name. */
+/* One line carried out; true when it was. A line not carried out is said in the log by name.
+ * SDL_Log numbers go as SDL_PRIu64: SDL checks its formats as printf, which on MinGW GCC is
+ * msvcrt printf and has no %zu. */
 static bool run_line(SxRunner *r, SxSession *s, size_t number, const char *line)
 {
     MonCommandStep step;
@@ -119,16 +121,18 @@ static bool run_line(SxRunner *r, SxSession *s, size_t number, const char *line)
         return true;
     case MON_COMMAND_ASK:
         (void)sx_session_line_answer(r, s, NULL, &step); /* the question dropped */
-        SDL_Log("initial command %zu not carried out: %s asks \"%s\"; no one answers an initial "
-                "command in sintranx (BUGS S41)",
-                number, name, (step.prompt != NULL) ? step.prompt : "");
+        SDL_Log("initial command %" SDL_PRIu64 " not carried out: %s asks \"%s\"; no one "
+                "answers an initial command in sintranx (BUGS S41)",
+                (Uint64)number, name, (step.prompt != NULL) ? step.prompt : "");
         return false;
     case MON_COMMAND_NOT_SUPPORTED:
-        SDL_Log("initial command %zu not carried out: %s: %s (BUGS S41)", number, name, step.why);
+        SDL_Log("initial command %" SDL_PRIu64 " not carried out: %s: %s (BUGS S41)",
+                (Uint64)number, name, step.why);
         return false;
     case MON_COMMAND_NO_ROW:
-        SDL_Log("initial command %zu not carried out: %s is not in sintranx yet (BUGS S41)",
-                number, name);
+        SDL_Log("initial command %" SDL_PRIu64 " not carried out: %s is not in sintranx yet "
+                "(BUGS S41)",
+                (Uint64)number, name);
         return false;
     case MON_COMMAND_NO_SUCH:
     {
@@ -142,14 +146,15 @@ static bool run_line(SxRunner *r, SxSession *s, size_t number, const char *line)
         {
             return false; /* refused; the text is printed */
         }
-        SDL_Log("initial command %zu not carried out: %s: %s (BUGS S41)", number, name,
+        SDL_Log("initial command %" SDL_PRIu64 " not carried out: %s: %s (BUGS S41)",
+                (Uint64)number, name,
                 (found < 0) ? why : "a program as an initial command is not built");
         return false;
     }
     default:
-        SDL_Log("initial command %zu not carried out: %s: ndmonlib answered %d, not built as an "
-                "initial command (BUGS S41)",
-                number, name, rc);
+        SDL_Log("initial command %" SDL_PRIu64 " not carried out: %s: ndmonlib answered %d, "
+                "not built as an initial command (BUGS S41)",
+                (Uint64)number, name, rc);
         return false;
     }
 }
@@ -235,7 +240,8 @@ int sx_initial_commands_run(SxRunner *r, SxConsole *console, size_t *done, size_
             (void)sx_console_write(console, text, sx_initial_commands_boot_text(text, n));
         }
     }
-    SDL_Log("initial commands: %zu of %zu carried out as SYSTEM", ok, job.n);
+    SDL_Log("initial commands: %" SDL_PRIu64 " of %" SDL_PRIu64 " carried out as SYSTEM",
+            (Uint64)ok, (Uint64)job.n);
     sx_console_close(own);
     sx_session_destroy(r, s);
     sx_console_destroy(own);

@@ -52,6 +52,10 @@ elseif(PLATFORM_WINDOWS)
     # %zu, %lld or %hhu. Set here, before every add_subdirectory, so it reaches every target,
     # the externals' included. host/sx_host.h SX_PRINTF_FUNC checks formats against this printf.
     add_compile_definitions(__USE_MINGW_ANSI_STDIO=1)
+    # MinGW's <time.h> declares the POSIX localtime_r and gmtime_r (over its localtime_s and
+    # gmtime_s) only when _POSIX_THREAD_SAFE_FUNCTIONS is defined; the code calls the POSIX names
+    # on every host (run.c, subsys/nd100/nd100.c, apps/time_tool.c).
+    add_compile_definitions(_POSIX_THREAD_SAFE_FUNCTIONS=200112L)
     # One sintranx.exe with nothing beside it: libgcc and winpthread are linked in, not loaded from
     # libgcc_s_seh-1.dll and libwinpthread-1.dll (SDL3 is static already, SDL_STATIC in
     # CMakeLists.txt).

@@ -8,7 +8,6 @@
  * the GNU General Public License version 2 as published by the Free Software Foundation.
  * See the LICENSE file in the repository root.
  */
-#define _XOPEN_SOURCE 700 /* setenv */
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -19,6 +18,7 @@
 #include "mon_session.h"
 #include "mon_xmsg.h"
 #include "sx_files.h"
+#include "sx_host.h"
 #include "test.h"
 
 static char g_root_seen[256];
@@ -96,7 +96,7 @@ static void test_core_refuses_forbidden_root(void)
     {
         (void)snprintf(saved, sizeof saved, "%s", was);
     }
-    CHECK(setenv("SX_FORBIDDEN_ROOT", forbidden, 1) == 0);
+    CHECK(sx_setenv("SX_FORBIDDEN_ROOT", forbidden) == 0);
     char spelled[SX_TEMP_DIR_MAX + 8];
     (void)snprintf(spelled, sizeof spelled, "%s/./", forbidden);
     SxKernel *k = sx_kernel_start();
@@ -114,11 +114,11 @@ static void test_core_refuses_forbidden_root(void)
     sx_kernel_stop(k);
     if (was != NULL)
     {
-        CHECK(setenv("SX_FORBIDDEN_ROOT", saved, 1) == 0);
+        CHECK(sx_setenv("SX_FORBIDDEN_ROOT", saved) == 0);
     }
     else
     {
-        CHECK(unsetenv("SX_FORBIDDEN_ROOT") == 0);
+        CHECK(sx_unsetenv("SX_FORBIDDEN_ROOT") == 0);
     }
     CHECK(sx_tree_remove(forbidden) == 0);
     CHECK(sx_tree_remove(other) == 0);

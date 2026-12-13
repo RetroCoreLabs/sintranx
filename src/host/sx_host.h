@@ -23,7 +23,9 @@
 #include <errno.h>
 #include <limits.h>
 #include <stdint.h>
+#include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 #include <sys/stat.h>
 #include <sys/types.h>
 
@@ -59,6 +61,36 @@ static inline void sx_zero_secret(void *p, size_t n)
     {
         b[i] = 0u;
     }
+}
+
+/* setenv(name, value, 1) / unsetenv(name): 0, or -1 with errno. MinGW has neither; there the
+ * C library's _putenv("NAME=value") sets the variable and _putenv("NAME=") takes it away, so
+ * getenv() sees the change. Whether _putenv keeps the string or a copy of it is not checked
+ * here, so the string is allocated and never freed (a few bytes per call). */
+static inline int sx_setenv(const char *name, const char *value)
+{
+#ifdef _WIN32
+    const size_t n = strlen(name) + strlen(value) + 2u;
+    char *kv = (char *)malloc(n);
+    if (kv == NULL)
+    {
+        errno = ENOMEM;
+        return -1;
+    }
+    (void)snprintf(kv, n, "%s=%s", name, value);
+    return (_putenv(kv) == 0) ? 0 : -1;
+#else
+    return setenv(name, value, 1);
+#endif
+}
+
+static inline int sx_unsetenv(const char *name)
+{
+#ifdef _WIN32
+    return sx_setenv(name, "");
+#else
+    return unsetenv(name);
+#endif
 }
 
 /* Make one folder (its parent must be there). 0, or -1 with errno (EEXIST: it is there). */
