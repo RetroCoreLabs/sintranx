@@ -1247,8 +1247,8 @@ Needs: O1 (form controls), I1 (directories).
   ND program (sx_svc_detail); test unit svcadmin. Left: choosing the program (services.h has no call
   that changes it) and records of other programs, both after V3 of plan-rt-services.md.
 - [_] **J5** Terminals window (number, type for VTM, window/line/port, background program, modes, the 80x25
-  console, keyboard, font); Desktop window (backdrop, theme, fonts, start menu, task bar, console scale);
-  Time & date window (SINTRAN clock, the 30-year date shift stored at first open, zone, host clock or by
+  console, keyboard); Desktop window (backdrop, task bar, console scale);
+  Time & date window (SINTRAN clock, the 30-year date shift stored at first open, host clock or by
   hand); Keyboard window (layout, national variant, host keys to ND function keys through VTM's tables per
   terminal type, never hard-coded; the SINTRAN-or-PC key setting, line_editor_shared_keys in the shell); Sound window. Repo: sintranx.
   Needs: J1. Lane: SX. from: PLAN 2026-12-09 phase 4; memory "Use VTM, never hard-coded keys",
@@ -1264,7 +1264,7 @@ Needs: O1 (form controls), I1 (directories).
   Done (round 6): the Time & date window, read only (`src/apps/time_tool.c`): start menu row and Control
   Panel button; SINTRAN's date and time, the host's with its zone, the 30-year rule, pinned or host
   clock, time since the start, from ndmonlib's clock on the kernel thread; tests unit inspect time and
-  ui_app control_panel. Left: setting the clock or zone from the window (not built); the Desktop and
+  ui_app control_panel. Left: setting the clock from the window (not built); the Desktop and
   Keyboard windows, not built (the Control Panel's Keyboard opens Keyboard keys); Sound waits on Q5.
   Done (round 7): the Keyboard window (`src/apps/keys_tool.c` sx_keyboard_tool_program): start menu row
   and the Control Panel's Keyboard button; any user picks the layout (national variant) of the own
@@ -1280,8 +1280,7 @@ Needs: O1 (form controls), I1 (directories).
   thread, time_tool.h sx_time_set) and Use host clock (mon_clock_set_offset_zero, sx_time_use_host);
   each answer of the call is a sentence (a day after 28 and hour 24: "can't be set yet", BUGS M126);
   the Clock row says "set by hand" with the seconds added; tests unit inspect time_set (did not compile
-  before) and mcp_app time_set (9 checks failed on the old binary: no field or buttons). Left: the time
-  zone; the SINTRAN-or-PC key setting in the Keyboard window; the Desktop window; Sound waits on Q5.
+  before) and mcp_app time_set (9 checks failed on the old binary: no field or buttons). Left: the SINTRAN-or-PC key setting in the Keyboard window; the Desktop window; Sound waits on Q5.
   Done (round 10): the Desktop settings window (`src/apps/desktop_tool.c`): start menu row and the
   Control Panel's Desktop button; any user sets the backdrop and task bar colours (#RRGGBB, empty for
   the built-in one), saved in the user's (USER)DESKTOP:SXCF as KEYBOARD:SXCF is
@@ -1289,9 +1288,8 @@ Needs: O1 (form controls), I1 (directories).
   change it), drawn at once and at every log-in; tests unit admin desktop_user_text, desktop_tool_take,
   desktop_user_file and ui_app desktop_settings (three starts on one root: the picture's colours after
   Save, after a restart, and built-in again after Built-in colours and a restart; failed on the old
-  binary: no row "Desktop settings"). Left: the SINTRAN-or-PC key setting; window
-  placement, theme, fonts and console scale (no place for them in sintranx yet: new windows cascade,
-  the rest is fixed in main.c); Sound waits on Q5.
+  binary: no row "Desktop settings"). Left: the SINTRAN-or-PC key setting; console
+  scale (no place for it in sintranx yet: it is fixed in main.c); Sound waits on Q5.
   Done (round 11): the SINTRAN-or-PC key setting per user: the Desktop settings window's field
   "Keys at @" (sintran, pc, or empty for the system's LINE-EDITOR.json), kept as the line
   `keys = sintran|pc` in (USER)DESKTOP:SXCF; a terminal window's shell takes the user's line over
@@ -1299,10 +1297,7 @@ Needs: O1 (form controls), I1 (directories).
   admin desktop_user_text and desktop_tool_take (did not compile before: no keys field) and ui_app
   desktop_settings (after a restart GUEST's TAB completes WHO-I to WHO-IS-ON; fails with the shell
   part taken out). Time zone setting: owner 2026-12-12: dropped; SINTRAN follows the PC's local time.
-  Left: window placement per user (fits the file's
-  form, but then the desktop and the Desktop settings window both write the file, and the window
-  keeps the file as read at open, so one would undo the other's lines - needs one writer first);
-  theme, fonts and console scale; Sound waits on Q5.
+  Left: console scale; Sound waits on Q5.
 - [_] **J6** Question boxes: the lock and password change on the log-in page have no title band; programs have
   no icons of their own. Repo: sintranx. Needs: -. Lane: SX. from: PLAN 2026-12-09 "Question boxes".
   Done: the log-in, lock, password and shutdown pages (src/login/page.c) wear the system question box's
@@ -1338,8 +1333,8 @@ Needs: G3 (real SINTRAN partner first).
   link_real_app); RetroServer gets more than one peer machine and an HDLC link (sent to its session).
   Repo: sintranx, RetroServer (request). Needs: G3. Lane: XMSG. from: PLAN 2026-12-09 phase 6 and
   "Two sintranx talking XMSG".
-- [ ] **L2** Telnet log-in (MTAD terminals via the TCP/IP card mailbox; check the NDInsight brief first); ssh
-  public keys; size and national characters over ssh. Repo: sintranx. Needs: G3. Lane: SX.
+- [ ] **L2** Telnet log-in (MTAD terminals via the TCP/IP card mailbox; check the NDInsight brief first); national
+  characters over ssh. Repo: sintranx. Needs: G3. Lane: SX.
   from: PLAN 2026-12-09 phase 6, "Desktop" (remote users).
 - [ ] **L3** Ethernet: XMSG over the COSMOS Ethernet hub (libxmsg has no Ethernet transport: request); the
   frame format and how machines find each other read from the COSMOS manuals and hub captures first; how
