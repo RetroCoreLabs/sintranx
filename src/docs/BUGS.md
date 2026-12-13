@@ -1956,6 +1956,19 @@ fed03ca: `src/support/mon_command_line.c` carries LOAD-REENTRANT-SEGMENT, DUMP-P
   DS-BACKUP-SW-D04, NCALC-S1/S2-SW-D03, OEA-AREAS-A00, SSY-MAIN/PSHA/SECO-A05, OWS-MAIN/UTIL-B00, ZX-ALL).
 - SEGMENTS.JSON in the test root names all 54 segments' files `(SYSTEM)...`; the discs keep those files under
   NOTIS, UTILITY or ND-OPERATIONS (FIRMAI: `(UTILITY)OEB-FIRE1-A00` in UTILITY/DUMP-FIRE-EN-A00:MODE of SMD0.IMG).
+  Checked 2026-12-13 (core round 20): the root's SEGMENTS.JSON now has 18 segments (126B-143B, after round 4); all
+  18 still say `(SYSTEM)...`, and none of the 18 files is in the root any more under any user: they are in
+  `ARCHIVE/SYSTEM-2026-12-09/`. So there is no real user in the root to point them at; not changed.
+
+Done in ndmonlib d2cc41a and ad40d8a (measured on lane 2, nd-lang
+docs/measurements/reentrant-other-user-define-lane2-2026-12-13.md): DUMP-PROGRAM-REENTRANT and LOAD-REENTRANT-SEGMENT
+of another user's file (R in its access decides, for SYSTEM too; NOT READ ACCESS otherwise), NAME ALREADY USED ON
+REENTRANT SUBSYSTEM, DEFINE-REENTRANT-PROGRAM, DELETE-REENTRANT of a listed name, and in the RT LOADER
+DELETE-SEGMENT-NAME, CLEAR-SEGMENT of a subsystem's segment and RT-LOADER with text after it. Still open from that
+page: DUMP-REENTRANT (its start and restart were measured, the segment pages it makes from a :BPUN were not read),
+DEFINE-REENTRANT-PROGRAM's questions, LOAD-REENTRANT-SEGMENT onto a name that is there (SEGMENT NAME ALREADY DEFINED,
+ERROR DETECTED BY RT-LOADER IN BUILDING SEGMENT), the start of a subsystem whose segment name was deleted (ERROR 16
+SEGMENT NOT LOADED).
 
 ## S100 - macOS: unit_run finds no dump in <root>-DUMPS after a program fault - FIXED (ndmonlib 0ccae16)
 
