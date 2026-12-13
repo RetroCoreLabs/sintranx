@@ -135,6 +135,26 @@ size_t sx_network_rows(const SxNetworkHost *h, char rows[][SX_NETWORK_ROW_MAX], 
         (void)snprintf(line, sizeof line, "%s", t);
         add(&j, line);
     }
+    /* the COSMOS file server, as the service manager has it */
+    add(&j, "");
+    {
+        char line[SX_NETWORK_ROW_MAX];
+        SxServiceState st;
+        if (h->svc == NULL || h->svc->services == NULL || h->fa_service == NULL)
+        {
+            (void)snprintf(line, sizeof line, "COSMOS file server: no service manager");
+        }
+        else if (sx_services_state(h->svc->services, h->fa_service, &st) != 0)
+        {
+            (void)snprintf(line, sizeof line, "COSMOS file server: no service %s", h->fa_service);
+        }
+        else
+        {
+            (void)snprintf(line, sizeof line, "COSMOS file server: %s (service %s)",
+                           (st == SX_SERVICE_RUNNING) ? "running" : "stopped", h->fa_service);
+        }
+        add(&j, line);
+    }
     for (size_t i = 0; i < keep; i++)
     {
         add(&j, rest[i]);
@@ -511,6 +531,8 @@ typedef struct
     uint32_t add_route;
     uint32_t remove_system;
     uint32_t remove_route;
+    uint32_t fa_start; /* the COSMOS file server's Start and Stop (SYSTEM, with a service manager) */
+    uint32_t fa_stop;
     uint32_t note;
     char rows[ROWS_MAX][SX_NETWORK_ROW_MAX];
     size_t row_count;
@@ -589,6 +611,29 @@ static void remove_line(Tool *t, bool route)
     sx_calls_set_text(&t->c, t->note, why);
 }
 
+/* Start file server or Stop file server was clicked: the service manager does it, as the Services
+ * window's Start and Stop do; a stop that would end other services asks first there, so here the
+ * question is shown in the note and nothing is stopped. */
+static void file_server(Tool *t, bool start)
+{
+    char why[256] = "";
+    const int r = sx_svc_act(t->host->svc, "SYSTEM", start ? SX_SVC_START : SX_SVC_STOP,
+                             t->host->fa_service, "", false, why, sizeof why);
+    if (r == 0 && why[0] == '\0')
+    {
+        (void)snprintf(why, sizeof why, "COSMOS file server %s.", start ? "started" : "stopped");
+    }
+    else if (r == SX_SVC_ASK)
+    {
+        char q[320];
+        (void)snprintf(q, sizeof q, "Not stopped: %s Stop it in the Services window.", why);
+        sx_calls_set_text(&t->c, t->note, q);
+        return;
+    }
+    sx_calls_set_text(&t->c, t->note, why);
+    refresh(t);
+}
+
 /* Add system or Add route was clicked: the line into the start-up job, the answer into the note. */
 static void add_line(Tool *t, bool route)
 {
@@ -649,7 +694,9 @@ static bool make_window(Tool *t)
     const int list_h = (LIST_ROWS * rh) + 2;
     const int fields_y = list_y + list_h + gap;
     const int buttons_y = fields_y + SX_CALLS_LINE;
-    const int note_y = t->system ? buttons_y + SX_CALLS_LINE + 4 : fields_y;
+    const bool fa = t->system && t->host->svc != NULL && t->host->fa_service != NULL;
+    const int fa_y = buttons_y + SX_CALLS_LINE;
+    const int note_y = t->system ? (fa ? fa_y : buttons_y) + SX_CALLS_LINE + 4 : fields_y;
     const int win_h = note_y + (2 * rh) + m;
     t->window = sx_calls_open(&t->c, win_w, win_h, SX_WIN_FLAG_MINIMISE, "Network");
     if (t->window == 0)
@@ -692,6 +739,16 @@ static bool make_window(Tool *t)
                                           (SxRect){bx, buttons_y, 0, 0}, "Remove route");
         ok = l1 != 0 && l2 != 0 && t->name != 0 && t->number != 0 && t->add_system != 0 &&
              t->add_route != 0 && t->remove_system != 0 && t->remove_route != 0;
+        if (fa)
+        {
+            t->fa_start = sx_calls_create(&t->c, SX_WIN_BUTTON, t->window,
+                                          (SxRect){m, fa_y, 0, 0}, "Start file server");
+            t->fa_stop = sx_calls_create(
+                &t->c, SX_WIN_BUTTON, t->window,
+                (SxRect){m + sx_calls_button_w("Start file server") + gap, fa_y, 0, 0},
+                "Stop file server");
+            ok = ok && t->fa_start != 0 && t->fa_stop != 0;
+        }
     }
     t->note = sx_calls_create(
         &t->c, SX_WIN_LABEL, t->window, (SxRect){m, note_y, win_w - (2 * m), 2 * rh},
@@ -735,6 +792,11 @@ static void tool_loop(Tool *t)
             (ev.element == t->remove_system || ev.element == t->remove_route))
         {
             remove_line(t, ev.element == t->remove_route);
+        }
+        if (t->fa_start != 0 && ev.kind == SX_WIN_EV_CLICK &&
+            (ev.element == t->fa_start || ev.element == t->fa_stop))
+        {
+            file_server(t, ev.element == t->fa_start);
         }
     }
     sx_calls_close(&t->c, t->window);

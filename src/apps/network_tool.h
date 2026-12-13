@@ -19,7 +19,10 @@
  *  - whether XMSG runs (MonSystem.xmsg) and how often it was started (.xmsg_starts);
  *  - the link: what the host says (SxNetworkHost.link_text: the key "link" of the same file and
  *    whether the link runs; net/xlink.h), as the tool itself has no link code;
- *  - the remote systems and the routes XROUT knows (mon_xmsg_xrout_net: DEF-REMOTE, the routes).
+ *  - the remote systems and the routes XROUT knows (mon_xmsg_xrout_net: DEF-REMOTE, the routes);
+ *  - whether the COSMOS file server runs: the service fa_service (SX_FA_SERVICE) of the service
+ *    manager, the same record the Services window shows. SYSTEM starts and stops it from here
+ *    through sx_svc_act, as the Services window's Start and Stop do (PLAN J2).
  * The ndmonlib records are read on the kernel thread.
  *
  * Threads: the program's own thread for the window; the records are read on the kernel thread.
@@ -31,6 +34,7 @@
 
 #include "native_programs.h"
 #include "run.h"
+#include "services_tool.h"
 
 #define SX_NETWORK_ROW_MAX 100 /* one line */
 
@@ -42,6 +46,11 @@ typedef struct
      * build". Called on the tool's thread or the MCP thread. */
     void (*link_text)(void *ctx, char *out, size_t n);
     void *ctx;
+    /* The service manager, for the COSMOS file server's line and its Start and Stop buttons;
+     * NULL: the line says there is no service manager and there are no buttons. */
+    const SxSvcHost *svc;
+    /* The file server's service name, SX_FA_SERVICE of cosmos/fa.h; NULL as svc NULL. */
+    const char *fa_service;
 } SxNetworkHost;
 
 /**

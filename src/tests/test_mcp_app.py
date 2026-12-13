@@ -1673,6 +1673,55 @@ def network_window():
     return len(bad)
 
 
+def network_file_server():
+    """PLAN J2: the Network window shows whether the COSMOS file server (the service FASERV, the
+    same record as the Services window) runs; SYSTEM starts and stops it with two buttons there,
+    through the service manager; GUEST sees the line and has no buttons."""
+    bad = []
+
+    def check(ok, what):
+        if not ok:
+            bad.append(what)
+
+    proc, sx = start(make_root(), "--user", "GUEST")
+    try:
+        sx.menu_open("Network")
+        check(wait_window(sx, "Network"), "GUEST: no Network window")
+        got = wait_read(sx, "Network", "COSMOS file server: stopped")
+        check(got is not None, "GUEST: no file server line:\n" + sx.read_window("Network"))
+        check(got is None or "Start file server" not in got, "GUEST has the Start button")
+        sx.quit()
+        check(ends(proc) == 0, f"GUEST: exit code {proc.returncode}")
+    finally:
+        proc.kill()
+        proc.wait()
+    proc, sx = start(make_root(), "--user", "SYSTEM")
+    try:
+        # the file server needs its settings before it starts, as in the Services part of ui_tests
+        sx.call("service_set_settings", name="FASERV", settings="token=90BB conversation=42")
+        sx.menu_open("Network")
+        check(wait_window(sx, "Network"), "SYSTEM: no Network window")
+        check(wait_read(sx, "Network", "COSMOS file server: stopped") is not None,
+              "SYSTEM: no stopped line:\n" + sx.read_window("Network"))
+        check(click_element(sx, "Network", "button", "Start file server"), "no Start button")
+        got = wait_read(sx, "Network", "COSMOS file server: running")
+        check(got is not None, "not running after Start:\n" + sx.read_window("Network"))
+        states = sx.call("service_list")
+        check(re.search(r"^FASERV\s+running", states, re.M) is not None,
+              "service_list:\n" + states)
+        check(click_element(sx, "Network", "button", "Stop file server"), "no Stop button")
+        check(wait_read(sx, "Network", "COSMOS file server: stopped") is not None,
+              "not stopped after Stop:\n" + sx.read_window("Network"))
+        sx.quit()
+        check(ends(proc) == 0, f"SYSTEM: exit code {proc.returncode}")
+    finally:
+        proc.kill()
+        proc.wait()
+    for what in bad:
+        print("network_file_server: " + what)
+    return len(bad)
+
+
 def network_startup():
     """PLAN J2: SYSTEM's Network window adds a remote system and a route to the start-up job
     (SYSTEM/XMSG-STARTEX:MODE, run by a batch job from the initial commands); nothing changes
@@ -2285,6 +2334,7 @@ def ui_tests():
     failures += keyboard_window()
     failures += network_window()
     failures += network_startup()
+    failures += network_file_server()
     failures += desktop_settings()
     failures += time_set()
     failures += tools_refresh()
@@ -2467,6 +2517,8 @@ if __name__ == "__main__":
         sys.exit(inspector_window())
     if len(sys.argv) > 3 and sys.argv[3] == "network":
         sys.exit(network_window())
+    if len(sys.argv) > 3 and sys.argv[3] == "network_file_server":
+        sys.exit(network_file_server())
     if len(sys.argv) > 3 and sys.argv[3] == "network_startup":
         sys.exit(network_startup())
     if len(sys.argv) > 3 and sys.argv[3] == "desktop_settings":

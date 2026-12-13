@@ -66,10 +66,18 @@ lines, read again every two seconds, show XMSG as it is now:
 - **Link** and **Partner**: the key `"link"` of the same file - listens or connects, the address,
   the port and the logical unit, and the other system's name and number - and **State**: running,
   or why it stopped or did not start. "Link: none" when the file has no link.
+- **COSMOS file server**: running or stopped - the service FASERV, the same one the Services
+  window shows.
 - **Remote systems** and **Routes**: the other systems and the routes XMSG's router knows.
 
 The same text comes from the MCP tool `network`. To change the system number, the name or the
 link, edit `SINTRANX/settings/XMSG.json` and start sintranx again.
+
+**Starting and stopping the COSMOS file server (SYSTEM only).** The buttons **Start file
+server** and **Stop file server** start and stop the service FASERV at once, as Start and Stop in
+the Services window do; the file server keeps its settings, start mode and comment there. When a
+stop would also end services that depend on it, the window stops nothing and says so; stop it in
+the Services window, which asks first.
 
 **Adding remote systems and routes (SYSTEM only).** Under the list are two fields, **Name** and
 **Number, or via**, and four buttons:

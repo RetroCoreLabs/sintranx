@@ -226,17 +226,19 @@ static void test_network(void)
 {
     World w;
     world_up(&w);
-    const SxNetworkHost h = {w.r, link_words, NULL};
+    const SxNetworkHost h = {w.r, link_words, NULL, NULL, NULL};
     static char text[8192];
     CHECK(sx_network_text(&h, text, sizeof text) == 0);
     CHECK(strncmp(text, "System number: 900\nSystem name:   none\nXMSG:          ", 54) == 0);
     const char *link = strstr(text, "\n\nLink: listens on 127.0.0.1 port 1362\nState: running\n");
     const char *remotes = strstr(text, "Remote systems (XROUT):\n  none\nRoutes (XROUT):\n  none\n");
     CHECK(link != NULL && remotes != NULL && link < remotes);
-    const SxNetworkHost bare = {w.r, NULL, NULL};
+    const SxNetworkHost bare = {w.r, NULL, NULL, NULL, NULL};
     CHECK(sx_network_text(&bare, text, sizeof text) == 0);
     CHECK(strstr(text, "No link code in this build.") != NULL);
-    const SxNetworkHost none = {NULL, NULL, NULL};
+    /* no service manager given: the file server's line says so (PLAN J2) */
+    CHECK(strstr(text, "\nCOSMOS file server: no service manager\n") != NULL);
+    const SxNetworkHost none = {NULL, NULL, NULL, NULL, NULL};
     CHECK(sx_network_text(&none, text, sizeof text) == -1);
     const SxNativeProgram *p = sx_network_tool_program();
     CHECK(p != NULL && strcmp(p->name, "Network") == 0);

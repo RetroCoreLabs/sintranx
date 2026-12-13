@@ -1277,6 +1277,13 @@ Needs: O1 (form controls), I1 (directories).
   such call) and mcp_app network_startup (6 checks failed on the old binary: no buttons; now the
   mode file loses LANEB's two lines and a fresh start's XROUT has LANE2 and no LANEB). Left:
   Ethernet; the COSMOS file server on/off; remote log-in.
+  Done (round 13): the COSMOS file server on/off: the window shows "COSMOS file server: running" or
+  "stopped" (the service FASERV, cosmos/fa.h SX_FA_SERVICE, read from the service manager); SYSTEM has
+  the buttons Start file server and Stop file server, which go through sx_svc_act as the Services
+  window's Start and Stop do (a stop that would end other services stops nothing and says so; that
+  path has no test yet). Tests unit inspect network (the line with no service manager) and ui_app
+  network_file_server (GUEST: the line, no buttons; SYSTEM: Start, running in service_list, Stop;
+  failed on the old binary: no line, no buttons). Left: Ethernet; remote log-in.
 - [_] **J3** Users window: create/delete, password, page quota per directory; password reset by SYSTEM (asks
   first; through ndmonlib; if ndmonlib has no reset command, measure SINTRAN's way on lane 2 first);
   TAKE-USER-SPACE in the window; S69 (the Pages field ignored by Create: owner's choice). Repo: sintranx,

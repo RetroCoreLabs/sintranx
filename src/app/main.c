@@ -4602,7 +4602,9 @@ static bool subsystems_up(void)
         sx_subsystems_set_procs(s_subsystems, s_procs);
     }
     s_panel_host = (SxControlPanelHost){.open_row = host_menu_open, .ctx = NULL};
-    s_network_host = (SxNetworkHost){.runner = s_runner, .link_text = network_link_text, .ctx = NULL};
+    s_network_host = (SxNetworkHost){
+        .runner = s_runner, .link_text = network_link_text, .ctx = NULL, .svc = &s_svc_host,
+        .fa_service = SX_FA_SERVICE};
     s_keys_host = (SxKeysHost){.runner = s_runner,
                                .system_language = &s_language,
                                .changed = user_keys_changed,
