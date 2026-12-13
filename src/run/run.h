@@ -202,6 +202,18 @@ SxSession *sx_session_create_console(SxRunner *r, const char *user, uint32_t log
 SxSession *sx_session_console_login(SxRunner *r, uint32_t login);
 
 /**
+ * @brief A terminal window's terminal after LOGOUT, as SINTRAN III leaves it (lane 2: the time
+ *        line and --EXIT--, then nothing until ESCAPE): every key is dropped until ESCAPE, then
+ *        the same log-in as sx_session_console_login, on the same session and terminal number.
+ *        Any user of USERS.JSON may log in. Waits; not on the kernel thread or the UI's.
+ * @param r The runner.
+ * @param s The window's session, logged out by LOGOUT.
+ * @return 0 when a user is logged in on s again; -1 when the console was closed or an argument
+ *         is NULL.
+ */
+int sx_session_terminal_relogin(SxRunner *r, SxSession *s);
+
+/**
  * @brief The session's terminal is at the other end of a network line (net/line.h), not a
  *        window. LOGOUT at @ ends it, programs may not make the window call (MON 175B), and a
  *        program waits in room before each monitor call. Before the first program runs.

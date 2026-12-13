@@ -23,8 +23,8 @@
 #include "run.h"
 
 /**
- * @brief Run the command line on a console until its input ends (the window closes) or EXIT
- *        is typed (sintranx's own command: the window is to be closed).
+ * @brief Run the command line on a console until its input ends (the window closes) or the
+ *        user logs out (LOGOUT). EXIT is looked up as a program name, as SINTRAN III does.
  *
  * A name that is no command is looked for as a program (sx_session_program)
  * and run in the terminal's session, the rest of the line as its command text (MON 12B).
@@ -32,7 +32,7 @@
  * @param con     The console: keys in, text out.
  * @param runner  Runs programs; NULL: programs cannot be run (the unit tests).
  * @param session The terminal's SINTRAN session; NULL when runner is NULL.
- * @return 0 when the input ended; 1 on EXIT; 2 after a LOGOUT; -1 when con is NULL.
+ * @return 0 when the input ended; 2 after a LOGOUT; -1 when con is NULL.
  */
 int sx_shell_run(SxConsole *con, SxRunner *runner, SxSession *session);
 

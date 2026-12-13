@@ -619,7 +619,7 @@ static void test_line_drop_drops_typeahead(void)
     l = sx_line_open(&start, why, sizeof why);
     CHECK(l != NULL);
     static const char KEPT[] = "ECHO:BPUN\r";
-    static const char REST[] = "qCREATE-FILE LATE:DATA,0\rEXIT\r";
+    static const char REST[] = "qCREATE-FILE LATE:DATA,0\rLOGOUT\r"; /* LOGOUT ends the line; EXIT is a program name */
     CHECK(sx_line_put(l, (const uint8_t *)KEPT, sizeof KEPT - 1) == sizeof KEPT - 1);
     CHECK(take_until(l, woken, '?'));
     CHECK(sx_line_put(l, (const uint8_t *)REST, sizeof REST - 1) == sizeof REST - 1);
@@ -652,7 +652,7 @@ static void test_line_drop_drops_typeahead(void)
     /* echoed once, when the @ read it: not when typed during the program */
     CHECK(strstr(seen, "CREATE-FILE") == cf + 1);
     CHECK(cf != NULL && strstr(cf + 2, "CREATE-FILE") == NULL);
-    CHECK(cf != NULL && strstr(cf, "@EXIT") != NULL);
+    CHECK(cf != NULL && strstr(cf, "@LOGOUT") != NULL);
     CHECK(stat(made, &st) == 0);
     SDL_DestroySemaphore(woken);
     sys_down(&y);

@@ -1760,6 +1760,87 @@ static bool console_output_has(SxConsole *c, const char *needle, int times, char
     }
 }
 
+typedef struct
+{
+    SxRunner *r;
+    SxSession *s;
+    int rc;
+} ReloginArgs;
+
+static int SDLCALL relogin_thread(void *arg)
+{
+    ReloginArgs *a = arg;
+    a->rc = sx_session_terminal_relogin(a->r, a->s);
+    return 0;
+}
+
+/* A terminal window's @ prompt as lane 2 answers it (owner decisions 2026-12-13): EXIT is a
+ * name looked up as a program, "EXIT CR LF NO SUCH FILE NAME; a name of 17 characters gives
+ * TOO LONG PARAMETER; BACKSPACE (010) rubs out the last character; LOGOUT ends the shell with 2,
+ * and the same session then waits for ESCAPE and logs in again (sx_session_terminal_relogin). */
+static void test_terminal_logout_relogin(void)
+{
+    char dir[SX_TEMP_DIR_MAX];
+    CHECK(sx_temp_dir_make(dir, sizeof dir, "sxrel") == 0);
+    CHECK(write_users(dir) == 0);
+    char path[600];
+    (void)snprintf(path, sizeof path, "%s/GUEST", dir);
+    CHECK(sx_mkdir(path, 0755) == 0);
+    SxKernel *k = sx_kernel_start();
+    CHECK(sx_core_start(k, dir) == 0);
+    char why[512] = "";
+    SxRunner *r = sx_runner_create(k, dir, why, sizeof why);
+    Procs procs;
+    procs_up(&procs, r);
+    SxConsole *c = sx_console_create();
+    SxSession *s = sx_session_create(r, c, "GUEST", 0);
+    CHECK(s != NULL);
+    CHECK(sx_session_line_edit(s)->backspace_deletes);
+    ShellArgs sa = {c, r, s};
+    SDL_Thread *shell = SDL_CreateThread(shell_thread, "shell", &sa);
+    CHECK(shell != NULL);
+    static char out[8192];
+    shell_line(c, s, "EXIT");
+    CHECK(console_output_has(c, "\"EXIT\"\r\nNO SUCH FILE NAME\r\n\r\n@", 1, out, sizeof out));
+    shell_line(c, s, "LIST-REMOTE-NAMES");
+    CHECK(console_output_has(c, "\"LIST-REMOTE-NAMES\"\r\nTOO LONG PARAMETER\r\n\r\n@", 1, out, sizeof out));
+    shell_line(c, s, "WHO-IS-OX\bN");
+    CHECK(console_output_has(c, "GUEST", 1, out, sizeof out));
+    for (const char *p = "LOGOUT\r"; *p != '\0'; p++)
+    {
+        (void)sx_console_put_key(c, (uint16_t)(unsigned char)*p);
+    }
+    int rc = -9;
+    SDL_WaitThread(shell, &rc);
+    CHECK(rc == 2);
+    CHECK(console_output_has(c, "--EXIT--", 1, out, sizeof out));
+    ReloginArgs ra = {r, s, -9};
+    SDL_Thread *t = SDL_CreateThread(relogin_thread, "relogin", &ra);
+    CHECK(t != NULL);
+    (void)sx_console_put_key(c, 'A'); /* dropped: nothing until ESCAPE */
+    (void)sx_console_put_key(c, 033);
+    CHECK(console_output_has(c, "ENTER ", 1, out, sizeof out));
+    for (const char *p = "GUEST\r\r"; *p != '\0'; p++)
+    {
+        (void)sx_console_put_key(c, (uint16_t)(unsigned char)*p);
+    }
+    SDL_WaitThread(t, NULL);
+    CHECK(ra.rc == 0);
+    shell = SDL_CreateThread(shell_thread, "shell", &sa);
+    CHECK(shell != NULL);
+    shell_line(c, s, "WHO-IS-ON");
+    CHECK(console_output_has(c, "GUEST", 3, out, sizeof out));
+    sx_console_close(c);
+    SDL_WaitThread(shell, NULL);
+    sx_session_destroy(r, s);
+    sx_runner_destroy(r);
+    sx_console_destroy(c);
+    procs_check_and_free(&procs, 0);
+    CHECK(sx_core_stop(k) == 0);
+    sx_kernel_stop(k);
+    (void)sx_tree_remove(dir);
+}
+
 /* Terminal 1's log-in (owner decision 2026-12-11; lane 2: nd-lang
  * docs/measurements/error-device-report-terminal1-lane2-2026-12-11.md section 3): keys before
  * ESCAPE print nothing; ESCAPE gives CR LF, the date line, the version line, CR LF and "ENTER "; a
@@ -4407,6 +4488,7 @@ const TestCase run_tests[] = {
     {"shell_privileged_bpun_console", test_shell_privileged_bpun_console},
     {"shell_illegal_bpun_console", test_shell_illegal_bpun_console},
     {"console_login", test_console_login},
+    {"terminal_logout_relogin", test_terminal_logout_relogin},
     {"shell_user_commands", test_shell_user_commands},
     {"run_nd500_program", test_run_nd500_program},
     {"run_nd100_program", test_run_nd100_program},

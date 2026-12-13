@@ -473,6 +473,35 @@ Needs: C1 for D4-D6; the rest needs A1.
   Done: run.c sx_session_console_login, main.c console window and console_logout, MCP console_login; tests
   run/console_login, console_app (test_mcp_app.py console_window).
 
+- [X] **D17** BACKSPACE deletes, everywhere (owner, 2026-12-13: "ctrl-H IS VT100 backspace").
+  Done: 010 (and 177) delete left of the cursor at the @ prompt and in the answers to a command's
+  questions (shell.c read_answer, line_editor.c); in every line a program reads through SINTRAN's
+  editor (ndmonlib f7fc3d7 backspace_deletes, set for every session in run.c). SINTRAN's own 010 is
+  CTRL-H, the copy of the rest of the old line: the L-VSX-500 carve 041-S3IMED table 026016 word
+  026026 gives 026237, and lane 2 copied the rest with BS (nd-lang tad-del-keys-2026-12-07.md
+  section 6); no other key has that meaning (CTRL-D copies the rest and ends the line), so it is not
+  reached from a PC keyboard now. A running program gets 010 from Backspace in a VT100 window and
+  177 (DEL, the real TDV 2200's E14) in a TDV 2200 window; both delete. Tests: shell
+  editor_backspace_default, shell_echo_once; ndmonlib line_edit backspace_deletes (failed first);
+  run terminal_logout_relogin.
+- [X] **D18** LOGOUT in a terminal window ends the user on that terminal only. Done: lane 2 prints
+  LOGOUT, the time line, --EXIT--, then nothing until ESCAPE; the window stays, keys are dropped until
+  ESCAPE, then the log-in (ENTER) on the same session and terminal number
+  (run.c sx_session_terminal_relogin, main.c shell_thread); no desktop log-out. Test run
+  terminal_logout_relogin.
+- [X] **D19** EXIT at @ as SINTRAN III: lane 2 gave "EXIT", CR LF, NO SUCH FILE NAME. Done: the shell's
+  own EXIT is gone; the word is looked up as a program name (ndmonlib 035cc91 test). Test run
+  terminal_logout_relogin (hung with the old EXIT, passes now).
+- [X] **D20** A name over 16 characters at @ (LIST-REMOTE-NAMES): lane 2 gave "NAME", CR LF, TOO LONG
+  PARAMETER for 17, 21 and 25 characters. Done: ndmonlib 035cc91 (test command_files failed first);
+  sintranx test run terminal_logout_relogin.
+- [_] **D21** TERMINAL-STATUS at @ (BUGS S94). ndmonlib does not have it: lane 2 measured the heading,
+  the own line, ILLEGAL PARAMETER and the interval (nd-lang round19-lane2-2026-12-13.md section 2,
+  "Not built"); the columns of a busy terminal are not measured. To be built in ndmonlib's command
+  line, then wired here.
+- [_] **D22** S92 unit_tad (7BDAT with no 7RFI out): the race idea is not tested yet; needs a hook that
+  forces the order in ndmonlib's TAD driver.
+
 ## Phase E - Command parsing at 100% and every SINTRAN command
 
 Goal: the @ prompt parses exactly as S3CP, and each of the 252 commands matches lane 2.

@@ -517,7 +517,7 @@ static void test_shell_history_and_edit(void)
     sx_console_destroy(c);
 }
 
-/* EXIT, written in full and in any case, ends the shell with 1 while the window is open. */
+/* EXIT, written in full and in any case, does not end the shell (it is looked up as a program). */
 static void test_shell_exit(void)
 {
     static const char *const LINES[] = {"exit\r", "@EXIT\r", "Exit  \r"};
@@ -528,7 +528,10 @@ static void test_shell_exit(void)
         {
             CHECK(sx_console_put_key(c, (uint16_t)(unsigned char)*p) == 0);
         }
-        CHECK(sx_shell_run(c, NULL, NULL) == 1);
+        /* EXIT is no command of the shell (lane 2: a name looked up as a program, "EXIT" NO SUCH
+         * FILE NAME; owner 2026-12-13): the shell goes on until its input ends. */
+        sx_console_close(c);
+        CHECK(sx_shell_run(c, NULL, NULL) == 0);
         sx_console_destroy(c);
     }
 }

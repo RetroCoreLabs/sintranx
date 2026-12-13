@@ -622,6 +622,10 @@ static int session_init_call(void *arg)
     SxSession *s = arg;
     mon_session_init(s->mon);
     s->mon->console = &s->io;
+    /* BACKSPACE (010, CTRL-H, as a VT100 sends it) rubs out the last character in every line a
+     * program reads through SINTRAN's editor, as at the @ prompt (owner, 2026-12-13); SINTRAN's
+     * own CTRL-H, the copy of the rest of the old line, is not reached (mon_line_edit.h). */
+    s->mon->line_edit.backspace_deletes = true;
     mon_console_capitals_now(s->mon); /* the copy key_typed uses */
     /* No user yet: terminal 1 before its log-in (sx_session_console_login); mon_login_done sets it. */
     if (s->user[0] != 0 && mon_session_set_user(s->mon, s->user) != MON_PASSWORD_OK)
@@ -1051,6 +1055,31 @@ SxSession *sx_session_console_login(SxRunner *r, uint32_t login)
             return NULL;
         }
         /* MON_LOGIN_ABORTED: nobody logged in; the terminal is free and waits for ESCAPE again */
+    }
+}
+
+int sx_session_terminal_relogin(SxRunner *r, SxSession *s)
+{
+    if (r == NULL || s == NULL || s->con == NULL)
+    {
+        return -1;
+    }
+    for (;;)
+    {
+        if (!console_wait_escape(s->con))
+        {
+            return -1;
+        }
+        const int rc = console_login_once(r, s->con, s);
+        if (rc == MON_LOGIN_IN)
+        {
+            return 0;
+        }
+        if (rc < 0)
+        {
+            return -1;
+        }
+        /* MON_LOGIN_ABORTED: nobody logged in; the terminal waits for ESCAPE again */
     }
 }
 

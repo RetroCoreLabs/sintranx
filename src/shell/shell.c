@@ -172,9 +172,6 @@ static void echo_key(SxConsole *con, const char *prompt, const SxEditor *ed, SxE
 }
 
 /* The candidates of a double TAB, in columns. */
-/* sintranx's own command, not SINTRAN III's: it closes the terminal's window. Written in full,
- * so it can never be the short form of a SINTRAN command. */
-#define EXIT_WORD "EXIT"
 #define MON_LOG_WORD "MON-LOG" /* before a program: a monitor-call log of that run */
 
 /* SINTRAN III's command that ends a network line's session. */
@@ -309,10 +306,6 @@ static size_t complete_commands(void *ctx, const char *word, bool first, const c
         return 0; /* parameters (file names): not offered */
     }
     size_t n = 0;
-    if (strncasecmp(word, EXIT_WORD, strlen(word)) == 0 && n < max)
-    {
-        out[n++] = EXIT_WORD;
-    }
     for (size_t i = 0; i < g_sx_command_count; i++)
     {
         if (word[0] == '\0' || sx_command_matches(word, g_sx_command_names[i]) != 0)
@@ -1195,11 +1188,8 @@ int sx_shell_run(SxConsole *con, SxRunner *runner, SxSession *session)
         }
         char word[SX_EDIT_MAX + 1];
         command_word(ed.e->text, word, sizeof word);
-        if (strcasecmp(word, EXIT_WORD) == 0)
-        {
-            sx_session_line_done(session); /* NULL session: nothing */
-            return 1;
-        }
+        /* EXIT is no command of its own here: SINTRAN III looks it up as a program name, as
+         * any other word (lane 2 at @: "EXIT", CR LF, NO SUCH FILE NAME; owner 2026-12-13). */
         sx_session_wait_room(session);
         const bool out = run_line(con, runner, session, ed.e->text);
         if (out)

@@ -141,7 +141,8 @@ typedef struct
     int number;  /* TERM <number> in the title */
     int task_id; /* its entry in the task list; -1 when it has none */
     SxSession *session; /* its SINTRAN session (run.h); NULL when programs cannot run */
-    SDL_AtomicInt exited; /* EXIT was typed: the main loop closes the window */
+    SDL_AtomicInt exited; /* not 0: the main loop closes the window (close_exited); no shell
+                           * sets it since EXIT and LOGOUT keep the window (owner, 2026-12-13) */
     bool console; /* the window of terminal 1: its console s_console1 is kept when it closes */
     uint32_t console_login; /* the console window: the desktop log-in session its "Log in on
                              * console" was chosen in; 0 while it is only the log (no log-in) */
@@ -385,13 +386,21 @@ static const char *login_user_name(void)
 static int SDLCALL shell_thread(void *arg)
 {
     Terminal *t = arg;
-    const int rc = sx_shell_run(t->con, s_runner, t->session);
-    if (rc == 1 || rc == 2)
+    for (;;)
     {
-        /* closing joins this thread, so the loop does it; 2: LOGOUT was typed (shell.h) */
-        SDL_SetAtomicInt(&t->exited, rc);
+        const int rc = sx_shell_run(t->con, s_runner, t->session);
+        if (rc != 2)
+        {
+            return rc; /* 0: the window closed */
+        }
+        /* LOGOUT ends the user on this terminal only (owner, 2026-12-13): the window and the
+         * desktop stay, and the terminal waits for ESCAPE and a log-in, as on SINTRAN III (lane 2:
+         * the time line, --EXIT--, then nothing until ESCAPE). */
+        if (sx_session_terminal_relogin(s_runner, t->session) != 0)
+        {
+            return 0; /* the window closed while it waited */
+        }
     }
-    return rc;
 }
 
 /* The console window after "Log in on console" (owner decision 2026-12-11): terminal 1 as on a
@@ -3784,13 +3793,10 @@ static void ui_run_queue(SxWm *wm, int *next_number)
     }
 }
 
-/* Close the terminals EXIT was typed in. A LOGOUT typed at @ (ndmonlib has logged the terminal's
- * SINTRAN session out and printed --EXIT--) logs the desktop session out as the Logout menu does
- * (logout_begin: its programs are told to end, its windows go, the log-in page shows); the window
- * itself closes in any case, since its shell has ended. */
+/* Close the terminal windows whose shell has asked for it (Terminal.exited). A LOGOUT at @ does
+ * not: the window stays and waits for a log-in (shell_thread). */
 static void close_exited(SxWm *wm)
 {
-    bool logout = false;
     for (size_t i = wm->count; i > 0; i--)
     {
         const SxWindow *win = &wm->windows[i - 1];
@@ -3799,13 +3805,8 @@ static void close_exited(SxWm *wm)
                                : 0;
         if (exited != 0)
         {
-            logout = logout || (exited == 2);
             close_window(wm, win->id);
         }
-    }
-    if (logout)
-    {
-        logout_begin(wm);
     }
 }
 
