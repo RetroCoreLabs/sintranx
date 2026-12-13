@@ -190,7 +190,7 @@ Each built on SINTRAN III's own model. Order after the steps above, roughly as l
     directories; mounting needs SYSTEM or the image's owner.
 13. **Limits:** page quotas as now, plus per-user limits on sessions, programs, windows and
     native memory in USERS.JSON; a refusal names the limit.
-14. **Clock:** the core clock follows the host clock, time zone in settings; setting it needs
+14. **Clock:** the core clock follows the host clock (time zone setting: owner 2026-12-12: dropped; SINTRAN follows the PC's local time); setting it needs
     SYSTEM; a VM may run a shifted clock.
 15. **Shutdown:** warn sessions, close programs with a time limit, flush files, save window
     layouts; a restart brings back layouts and settings, not running programs.

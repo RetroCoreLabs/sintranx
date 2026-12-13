@@ -1289,7 +1289,7 @@ Needs: O1 (form controls), I1 (directories).
   change it), drawn at once and at every log-in; tests unit admin desktop_user_text, desktop_tool_take,
   desktop_user_file and ui_app desktop_settings (three starts on one root: the picture's colours after
   Save, after a restart, and built-in again after Built-in colours and a restart; failed on the old
-  binary: no row "Desktop settings"). Left: the time zone; the SINTRAN-or-PC key setting; window
+  binary: no row "Desktop settings"). Left: the SINTRAN-or-PC key setting; window
   placement, theme, fonts and console scale (no place for them in sintranx yet: new windows cascade,
   the rest is fixed in main.c); Sound waits on Q5.
   Done (round 11): the SINTRAN-or-PC key setting per user: the Desktop settings window's field
@@ -1298,8 +1298,8 @@ Needs: O1 (form controls), I1 (directories).
   the system file when it starts (shell.c user_shared_keys); Built-in colours leaves it; tests unit
   admin desktop_user_text and desktop_tool_take (did not compile before: no keys field) and ui_app
   desktop_settings (after a restart GUEST's TAB completes WHO-I to WHO-IS-ON; fails with the shell
-  part taken out). Left: the time zone (the PLAN does not say what a zone changes: the SINTRAN
-  clock, or only what Time & date shows - owner to say); window placement per user (fits the file's
+  part taken out). Time zone setting: owner 2026-12-12: dropped; SINTRAN follows the PC's local time.
+  Left: window placement per user (fits the file's
   form, but then the desktop and the Desktop settings window both write the file, and the window
   keeps the file as read at open, so one would undo the other's lines - needs one writer first);
   theme, fonts and console scale; Sound waits on Q5.
