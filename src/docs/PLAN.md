@@ -1250,7 +1250,7 @@ Needs: O1 (form controls), I1 (directories).
   ND program (sx_svc_detail); test unit svcadmin. Left: choosing the program (services.h has no call
   that changes it) and records of other programs, both after V3 of plan-rt-services.md.
 - [_] **J5** Terminals window (number, type for VTM, window/line/port, background program, modes, the 80x25
-  console, keyboard); Desktop window (backdrop, task bar, console scale);
+  console, keyboard); Desktop window (console scale);
   Time & date window (SINTRAN clock, the 30-year date shift stored at first open, host clock or by
   hand); Keyboard window (layout, national variant, host keys to ND function keys through VTM's tables per
   terminal type, never hard-coded; the SINTRAN-or-PC key setting, line_editor_shared_keys in the shell); Sound window. Repo: sintranx.
@@ -1265,7 +1265,7 @@ Needs: O1 (form controls), I1 (directories).
   (owner decision via the coordinator 2026-12-12: default 93, TDV 2200/9S ND-NOTIS; PLAN C9); the
   Desktop, Time & date, Keyboard and Sound windows.
   Done (round 6): the Time & date window, read only (`src/apps/time_tool.c`): start menu row and Control
-  Panel button; SINTRAN's date and time, the host's with its zone, the 30-year rule, pinned or host
+  Panel button; SINTRAN's date and time, the host's, the 30-year rule, pinned or host
   clock, time since the start, from ndmonlib's clock on the kernel thread; tests unit inspect time and
   ui_app control_panel. Left: setting the clock from the window (not built); the Desktop and
   Keyboard windows, not built (the Control Panel's Keyboard opens Keyboard keys); Sound waits on Q5.
@@ -1300,6 +1300,9 @@ Needs: O1 (form controls), I1 (directories).
   admin desktop_user_text and desktop_tool_take (did not compile before: no keys field) and ui_app
   desktop_settings (after a restart GUEST's TAB completes WHO-I to WHO-IS-ON; fails with the shell
   part taken out). Time zone setting: owner 2026-12-12: dropped; SINTRAN follows the PC's local time.
+  Removed (owner 2026-12-13, not in SINTRAN and not asked for): the host's time zone in Time & date,
+  and the backdrop and task bar colours of the Desktop settings window (the window keeps "Keys at @";
+  DESKTOP:SXCF holds only the keys line).
   Left: console scale; Sound waits on Q5.
 - [_] **J6** Question boxes: the lock and password change on the log-in page have no title band; programs have
   no icons of their own. Repo: sintranx. Needs: -. Lane: SX. from: PLAN 2026-12-09 "Question boxes".

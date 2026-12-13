@@ -13,7 +13,7 @@
  * The lines, each from ndmonlib's clock (mon_clock.h), read on the kernel thread:
  *  - SINTRAN date and time: mon_date_host_to_sintran of mon_clock_now, the date every clock call
  *    and file date of this SINTRAN uses;
- *  - host date and time, with the host's time zone (the clock is the host's local time);
+ *  - host date and time (the clock is the host's local time);
  *  - the date rule: SINTRAN's date is the host's MON_DATE_YEARS_BACK years back, fixed (owner's
  *    decision 2026-12-02);
  *  - the clock: the host's, or pinned to a fixed instant (mon_clock_is_deterministic);

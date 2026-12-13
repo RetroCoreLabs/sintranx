@@ -339,78 +339,51 @@ static void test_keyboard_user_file(void)
     world_down(&w);
 }
 
-/* (USER)DESKTOP:SXCF text: both lines, upper or lower case, blanks; a bad line refuses all;
- * the text written back reads as the same setting. */
+/* (USER)DESKTOP:SXCF text: the keys line, both words in any case, blanks; a bad line refuses
+ * all; the text written back reads as the same setting. A colour line is no line it can have. */
 static void test_desktop_user_text(void)
 {
     char why[256] = "";
-    SxDesktopUser u;
-    sx_desktop_user_defaults(&u);
-    CHECK(u.backdrop == SX_DESKTOP_BACKDROP && u.taskbar == SX_DESKTOP_TASKBAR);
-    const char text[] = "backdrop = #102030\r\n\r\nTASKBAR=#a0b0C0\r\n";
-    CHECK(sx_desktop_user_text(text, sizeof text - 1, &u, why, sizeof why) == 0);
-    CHECK(u.has_backdrop && u.backdrop == 0x102030u && u.has_taskbar && u.taskbar == 0xA0B0C0u);
     char out[128];
-    CHECK(sx_desktop_user_format(&u, out, sizeof out) > 0);
-    CHECK(strcmp(out, "backdrop = #102030\r\ntaskbar = #A0B0C0\r\n") == 0);
     SxDesktopUser back;
     sx_desktop_user_defaults(&back);
-    CHECK(sx_desktop_user_text(out, strlen(out), &back, why, sizeof why) == 0);
-    CHECK(back.backdrop == u.backdrop && back.taskbar == u.taskbar && back.has_backdrop &&
-          back.has_taskbar);
-    const char bad[] = "backdrop = #102030\r\nwallpaper = #000000\r\n";
-    sx_desktop_user_defaults(&back);
-    CHECK(sx_desktop_user_text(bad, sizeof bad - 1, &back, why, sizeof why) == -1);
-    CHECK(strstr(why, "wallpaper") != NULL && !back.has_backdrop);
-    const char short_hex[] = "taskbar = #12345\r\n";
-    CHECK(sx_desktop_user_text(short_hex, sizeof short_hex - 1, &back, why, sizeof why) == -1);
-    sx_desktop_user_defaults(&back);
-    CHECK(sx_desktop_user_format(&back, out, sizeof out) == 0);
-    CHECK(sx_desktop_user_format(&u, out, 10) == -1);
-    /* The keys line: both words in any case, written back in lower case after the colours. */
-    const char keys[] = "KEYS = PC\r\nbackdrop = #000001\r\n";
-    sx_desktop_user_defaults(&back);
     CHECK(back.keys == SX_DESKTOP_KEYS_SYSTEM);
+    CHECK(sx_desktop_user_format(&back, out, sizeof out) == 0);
+    const char keys[] = "\r\nKEYS = PC\r\n";
     CHECK(sx_desktop_user_text(keys, sizeof keys - 1, &back, why, sizeof why) == 0);
-    CHECK(back.keys == SX_DESKTOP_KEYS_PC && back.backdrop == 0x000001u);
+    CHECK(back.keys == SX_DESKTOP_KEYS_PC);
     CHECK(sx_desktop_user_format(&back, out, sizeof out) > 0);
-    CHECK(strcmp(out, "backdrop = #000001\r\nkeys = pc\r\n") == 0);
+    CHECK(strcmp(out, "keys = pc\r\n") == 0);
+    CHECK(sx_desktop_user_format(&back, out, 5) == -1);
     back.keys = SX_DESKTOP_KEYS_SINTRAN;
-    back.has_backdrop = false;
     CHECK(sx_desktop_user_format(&back, out, sizeof out) > 0 &&
           strcmp(out, "keys = sintran\r\n") == 0);
+    SxDesktopUser again;
+    sx_desktop_user_defaults(&again);
+    CHECK(sx_desktop_user_text(out, strlen(out), &again, why, sizeof why) == 0);
+    CHECK(again.keys == SX_DESKTOP_KEYS_SINTRAN);
     const char word[] = "keys = windows\r\n";
     CHECK(sx_desktop_user_text(word, sizeof word - 1, &back, why, sizeof why) == -1);
     CHECK(strstr(why, "windows") != NULL && back.keys == SX_DESKTOP_KEYS_SINTRAN);
+    const char colour[] = "keys = pc\r\nbackdrop = #102030\r\n";
+    CHECK(sx_desktop_user_text(colour, sizeof colour - 1, &back, why, sizeof why) == -1);
+    CHECK(strstr(why, "backdrop") != NULL && back.keys == SX_DESKTOP_KEYS_SINTRAN);
 }
 
-/* The Desktop settings window's fields into a setting: a colour sets the line, empty takes it
- * out, anything else is refused and changes nothing. */
+/* The Desktop settings window's keys field into a setting: a word sets the line, empty takes it
+ * out, another word is refused and changes nothing. */
 static void test_desktop_tool_take(void)
 {
     char why[160] = "";
     SxDesktopUser u;
     sx_desktop_user_defaults(&u);
-    CHECK(sx_desktop_tool_take(&u, "#FF0000", " ", "", why, sizeof why) == 0);
-    CHECK(u.has_backdrop && u.backdrop == 0xFF0000u && !u.has_taskbar &&
-          u.taskbar == SX_DESKTOP_TASKBAR);
-    CHECK(sx_desktop_tool_take(&u, "red", "", "", why, sizeof why) == -1);
-    CHECK(strstr(why, "Backdrop") != NULL && u.backdrop == 0xFF0000u);
-    CHECK(sx_desktop_tool_take(&u, "", "#00ff00", "", why, sizeof why) == 0);
-    CHECK(!u.has_backdrop && u.backdrop == SX_DESKTOP_BACKDROP && u.taskbar == 0x00FF00u);
-    char field[16];
-    sx_desktop_tool_field(true, 0x00FF00u, field, sizeof field);
-    CHECK(strcmp(field, "#00FF00") == 0);
-    sx_desktop_tool_field(false, 0x00FF00u, field, sizeof field);
-    CHECK(field[0] == '\0');
-    /* The keys field: a word sets the line, empty takes it out, another word changes nothing. */
-    CHECK(sx_desktop_tool_take(&u, "", "", " PC ", why, sizeof why) == 0);
+    CHECK(sx_desktop_tool_take(&u, " PC ", why, sizeof why) == 0);
     CHECK(u.keys == SX_DESKTOP_KEYS_PC && strcmp(sx_desktop_tool_keys_field(u.keys), "pc") == 0);
-    CHECK(sx_desktop_tool_take(&u, "", "", "windows", why, sizeof why) == -1);
+    CHECK(sx_desktop_tool_take(&u, "windows", why, sizeof why) == -1);
     CHECK(strstr(why, "sintran or pc") != NULL && u.keys == SX_DESKTOP_KEYS_PC);
-    CHECK(sx_desktop_tool_take(&u, "", "", "sintran", why, sizeof why) == 0);
+    CHECK(sx_desktop_tool_take(&u, "sintran", why, sizeof why) == 0);
     CHECK(u.keys == SX_DESKTOP_KEYS_SINTRAN);
-    CHECK(sx_desktop_tool_take(&u, "", "", "", why, sizeof why) == 0);
+    CHECK(sx_desktop_tool_take(&u, "", why, sizeof why) == 0);
     CHECK(u.keys == SX_DESKTOP_KEYS_SYSTEM && sx_desktop_tool_keys_field(u.keys)[0] == '\0');
 }
 
@@ -424,12 +397,11 @@ static void test_desktop_user_file(void)
     SxDesktopUser u;
     sx_desktop_user_defaults(&u);
     CHECK(sx_desktop_user_load(w.k, "GUEST", &u, why, sizeof why) == 0); /* none */
-    CHECK(!u.has_backdrop && !u.has_taskbar);
+    CHECK(u.keys == SX_DESKTOP_KEYS_SYSTEM);
     SxConsole *con = sx_console_create();
     SxSession *s = sx_session_create_plain(w.r, con, "GUEST", 0);
     CHECK(s != NULL);
-    u.backdrop = 0x112233u;
-    u.has_backdrop = true;
+    u.keys = SX_DESKTOP_KEYS_PC;
     CHECK(sx_desktop_user_save(w.r, s, "GUEST", &u, why, sizeof why) == 0);
     if (why[0] != '\0')
     {
@@ -438,19 +410,16 @@ static void test_desktop_user_file(void)
     SxDesktopUser back;
     sx_desktop_user_defaults(&back);
     CHECK(sx_desktop_user_load(w.k, "GUEST", &back, why, sizeof why) == 0);
-    CHECK(back.has_backdrop && back.backdrop == 0x112233u && !back.has_taskbar);
-    u.has_backdrop = false;
-    u.backdrop = SX_DESKTOP_BACKDROP;
-    u.taskbar = 0x445566u;
-    u.has_taskbar = true;
+    CHECK(back.keys == SX_DESKTOP_KEYS_PC);
+    u.keys = SX_DESKTOP_KEYS_SINTRAN;
     CHECK(sx_desktop_user_save(w.r, s, "GUEST", &u, why, sizeof why) == 0);
     sx_desktop_user_defaults(&back);
     CHECK(sx_desktop_user_load(w.k, "GUEST", &back, why, sizeof why) == 0);
-    CHECK(!back.has_backdrop && back.has_taskbar && back.taskbar == 0x445566u);
+    CHECK(back.keys == SX_DESKTOP_KEYS_SINTRAN);
     put(&w, "GUEST/DESKTOP.SXCF.xat", "{\"rights\": 3103}\n"); /* public write: refused */
     sx_desktop_user_defaults(&back);
     CHECK(sx_desktop_user_load(w.k, "GUEST", &back, why, sizeof why) == -1);
-    CHECK(strstr(why, "may change it") != NULL && !back.has_taskbar);
+    CHECK(strstr(why, "may change it") != NULL && back.keys == SX_DESKTOP_KEYS_SYSTEM);
     sx_desktop_user_defaults(&u);
     CHECK(sx_desktop_user_save(w.r, s, "GUEST", &u, why, sizeof why) == 0); /* nothing: deleted */
     char path[128];

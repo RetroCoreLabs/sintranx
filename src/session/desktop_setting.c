@@ -1,5 +1,5 @@
 /*
- * desktop_setting.c - a user's desktop colours (see desktop_setting.h).
+ * desktop_setting.c - a user's @ prompt keys (see desktop_setting.h).
  *
  * SPDX-License-Identifier: GPL-2.0-only
  * Copyright (C) 2026 RetroCore Labs
@@ -39,68 +39,16 @@ static char *trimmed(char *p)
     return p;
 }
 
-static int hex_digit(char c)
-{
-    if (c >= '0' && c <= '9')
-    {
-        return c - '0';
-    }
-    if (c >= 'a' && c <= 'f')
-    {
-        return c - 'a' + 10;
-    }
-    if (c >= 'A' && c <= 'F')
-    {
-        return c - 'A' + 10;
-    }
-    return -1;
-}
-
 void sx_desktop_user_defaults(SxDesktopUser *u)
 {
     if (u == NULL)
     {
         return;
     }
-    u->backdrop = SX_DESKTOP_BACKDROP;
-    u->has_backdrop = false;
-    u->taskbar = SX_DESKTOP_TASKBAR;
-    u->has_taskbar = false;
     u->keys = SX_DESKTOP_KEYS_SYSTEM;
 }
 
-int sx_desktop_colour_take(const char *text, uint32_t *out)
-{
-    if (text == NULL || out == NULL)
-    {
-        return -1;
-    }
-    char copy[LINE];
-    if (strlen(text) >= sizeof copy)
-    {
-        return -1;
-    }
-    (void)snprintf(copy, sizeof copy, "%s", text);
-    const char *p = trimmed(copy);
-    if (p[0] != '#' || strlen(p) != 7u)
-    {
-        return -1;
-    }
-    uint32_t v = 0;
-    for (int i = 1; i < 7; i++)
-    {
-        const int d = hex_digit(p[i]);
-        if (d < 0)
-        {
-            return -1;
-        }
-        v = (v << 4) | (uint32_t)d;
-    }
-    *out = v;
-    return 0;
-}
-
-/* One line: "backdrop = #RRGGBB" or "taskbar = #RRGGBB". */
+/* One line: "keys = sintran" or "keys = pc". */
 static int take_line(const char *spec, const char *line, SxDesktopUser *u, char *why, size_t whyn)
 {
     char copy[LINE];
@@ -121,22 +69,6 @@ static int take_line(const char *spec, const char *line, SxDesktopUser *u, char 
             if (strcasecmp(word, "pc") == 0)
             {
                 u->keys = SX_DESKTOP_KEYS_PC;
-                return 0;
-            }
-        }
-        uint32_t colour = 0;
-        if (sx_desktop_colour_take(eq + 1, &colour) == 0)
-        {
-            if (strcasecmp(name, "backdrop") == 0)
-            {
-                u->backdrop = colour;
-                u->has_backdrop = true;
-                return 0;
-            }
-            if (strcasecmp(name, "taskbar") == 0)
-            {
-                u->taskbar = colour;
-                u->has_taskbar = true;
                 return 0;
             }
         }
@@ -193,27 +125,6 @@ int sx_desktop_user_format(const SxDesktopUser *u, char *out, size_t cap)
     }
     out[0] = '\0';
     size_t used = 0;
-    const struct
-    {
-        bool set;
-        const char *name;
-        uint32_t colour;
-    } lines[2] = {{u->has_backdrop, "backdrop", u->backdrop}, {u->has_taskbar, "taskbar", u->taskbar}};
-    for (int i = 0; i < 2; i++)
-    {
-        if (!lines[i].set)
-        {
-            continue;
-        }
-        const int w = snprintf(out + used, cap - used, "%s = #%06X\r\n", lines[i].name,
-                               (unsigned)(lines[i].colour & 0xFFFFFFu));
-        if (w < 0 || (size_t)w >= cap - used)
-        {
-            out[0] = '\0';
-            return -1;
-        }
-        used += (size_t)w;
-    }
     if (u->keys != SX_DESKTOP_KEYS_SYSTEM)
     {
         const int w = snprintf(out + used, cap - used, "keys = %s\r\n",
@@ -293,7 +204,7 @@ static int user_save_call(void *arg)
     }
     if (n == 0)
     {
-        /* Nothing to keep: no file is the built-in colours. */
+        /* Nothing to keep: no file is the system's keys. */
         char name[64];
         struct stat st;
         (void)snprintf(name, sizeof name, "(%s)" SETTING_NAME, j->user);

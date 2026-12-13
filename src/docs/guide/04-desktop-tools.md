@@ -105,25 +105,20 @@ twice. XMSG-COMMAND (`SYSTEM/XMSG-COMMAND.PROG`) must be in the root for the job
 
 ## Desktop settings
 
-Start menu **Desktop settings**, or the Desktop button in the Control Panel. Any user sets two
-colours of his own desktop and the meaning of two keys at his own @ prompt:
+Start menu **Desktop settings**, or the Desktop button in the Control Panel. Any user sets the
+meaning of two keys at his own @ prompt:
 
-- **Backdrop**: the desktop behind the windows.
-- **Task bar**: the strip along the bottom.
 - **Keys at @**: who gets TAB and BACKSPACE at the @ prompt. `sintran` is SINTRAN III's meaning
   (TAB fills with spaces to the next tab stop, BACKSPACE copies the rest of the previous line);
   `pc` makes TAB complete a command name and BACKSPACE delete the character left of the cursor.
   Empty: the system's choice counts (`SINTRANX/settings/LINE-EDITOR.json` in the root,
   `sintran` when nobody changed it).
 
-Type a colour as `#RRGGBB` (for example `#804020`), or leave the field empty for the built-in
-colour, and press **Save**. **Built-in colours** puts both colours back and leaves the keys as
-they are. A text that is no colour, or a keys word other than `sintran` or `pc`, is refused and
-the line at the bottom says so. Everything is kept in your file `(USER)DESKTOP:SXCF`, one line
-each (`backdrop = #804020`, `taskbar = #203040`, `keys = pc`); the desktop uses the colours at
-once, a terminal window uses the keys from the next one you open, and both hold at every later
+Type the word and press **Save**. A word other than `sintran` or `pc` is refused and the line at
+the bottom says so. The choice is kept in your file `(USER)DESKTOP:SXCF` as one line
+(`keys = pc`); a terminal window uses it from the next one you open, and it holds at every later
 log-in, also after sintranx is started again. A file that another user may change is not used:
-the built-in colours and the system's keys count, and the log says why.
+the system's keys count, and the log says why.
 
 ## Time & date
 
@@ -131,7 +126,7 @@ Start menu **Time & date**, or its button in the Control Panel. Any user may ope
 shows, read again every second:
 
 - **SINTRAN date**: the date and time every program and every file date of this SINTRAN gets.
-- **Host date**: the PC's own date and time, and its time zone.
+- **Host date**: the PC's own date and time.
 - **Date rule**: SINTRAN's date is the PC's date 30 years back, always.
 - **Clock**: the PC's clock, set by hand (the PC's clock plus how many seconds), or pinned to one
   fixed moment (a test run).

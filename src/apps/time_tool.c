@@ -56,11 +56,8 @@ static int rows_call(void *arg)
     struct tm h;
     if (localtime_r(&now, &h) != NULL)
     {
-        char zone[16];
-        (void)strftime(zone, sizeof zone, "%Z", &h);
-        (void)snprintf(line, sizeof line, "Host date:    %04d-%02d-%02d  time %02d.%02d.%02d  zone %s",
-                       h.tm_year + 1900, h.tm_mon + 1, h.tm_mday, h.tm_hour, h.tm_min, h.tm_sec,
-                       zone);
+        (void)snprintf(line, sizeof line, "Host date:    %04d-%02d-%02d  time %02d.%02d.%02d",
+                       h.tm_year + 1900, h.tm_mon + 1, h.tm_mday, h.tm_hour, h.tm_min, h.tm_sec);
         add(j, line);
     }
     (void)snprintf(line, sizeof line, "Date rule:    the host's date %d years back, fixed",

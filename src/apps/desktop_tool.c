@@ -18,19 +18,6 @@
 #include "console.h"
 #include "wincalls.h"
 
-/* True when the text has nothing but blanks. */
-static bool blank(const char *text)
-{
-    for (; *text != '\0'; text++)
-    {
-        if (*text != ' ')
-        {
-            return false;
-        }
-    }
-    return true;
-}
-
 const char *sx_desktop_tool_keys_field(SxDesktopKeys keys)
 {
     if (keys == SX_DESKTOP_KEYS_PC)
@@ -40,11 +27,9 @@ const char *sx_desktop_tool_keys_field(SxDesktopKeys keys)
     return (keys == SX_DESKTOP_KEYS_SINTRAN) ? "sintran" : "";
 }
 
-int sx_desktop_tool_take(SxDesktopUser *u, const char *backdrop, const char *taskbar,
-                         const char *keys, char *why, size_t whyn)
+int sx_desktop_tool_take(SxDesktopUser *u, const char *keys, char *why, size_t whyn)
 {
-    if (u == NULL || backdrop == NULL || taskbar == NULL || keys == NULL || why == NULL ||
-        whyn == 0)
+    if (u == NULL || keys == NULL || why == NULL || whyn == 0)
     {
         return -1;
     }
@@ -88,52 +73,8 @@ int sx_desktop_tool_take(SxDesktopUser *u, const char *backdrop, const char *tas
         (void)snprintf(why, whyn, "Keys at @: type sintran or pc, or leave it empty.");
         return -1;
     }
-    const struct
-    {
-        const char *text;
-        const char *name;
-        uint32_t *colour;
-        bool *set;
-        uint32_t builtin;
-    } fields[2] = {
-        {backdrop, "Backdrop", &next.backdrop, &next.has_backdrop, SX_DESKTOP_BACKDROP},
-        {taskbar, "Task bar", &next.taskbar, &next.has_taskbar, SX_DESKTOP_TASKBAR}};
-    for (int i = 0; i < 2; i++)
-    {
-        if (blank(fields[i].text))
-        {
-            *fields[i].colour = fields[i].builtin;
-            *fields[i].set = false;
-        }
-        else if (sx_desktop_colour_take(fields[i].text, fields[i].colour) == 0)
-        {
-            *fields[i].set = true;
-        }
-        else
-        {
-            (void)snprintf(why, whyn, "%s: type a colour as #RRGGBB, or leave it empty.",
-                           fields[i].name);
-            return -1;
-        }
-    }
     *u = next;
     return 0;
-}
-
-void sx_desktop_tool_field(bool set, uint32_t colour, char *out, size_t n)
-{
-    if (out == NULL || n == 0)
-    {
-        return;
-    }
-    if (set)
-    {
-        (void)snprintf(out, n, "#%06X", (unsigned)(colour & 0xFFFFFFu));
-    }
-    else
-    {
-        out[0] = '\0';
-    }
 }
 
 typedef struct
@@ -144,11 +85,8 @@ typedef struct
     uint32_t login;
     SxDesktopUser desk; /* the user's file as read or last saved */
     uint32_t window;
-    uint32_t backdrop; /* the fields */
-    uint32_t taskbar;
-    uint32_t keys;
-    uint32_t save;    /* the buttons */
-    uint32_t builtin;
+    uint32_t keys; /* the field */
+    uint32_t save; /* the button */
     uint32_t note;
     uint32_t close_item; /* File, Close: as the close box */
 } Tool;
@@ -156,18 +94,13 @@ typedef struct
 // clang-format off
 enum
 {
-    FIELD_CHARS = 9, /* "#RRGGBB" and room for the cursor */
+    FIELD_CHARS = 9, /* "sintran" and room for the cursor */
     NOTE_ROWS = 3    /* the note wraps over this many rows */
 };
 // clang-format on
 
 static void show_fields(Tool *t)
 {
-    char text[16];
-    sx_desktop_tool_field(t->desk.has_backdrop, t->desk.backdrop, text, sizeof text);
-    sx_calls_set_text(&t->c, t->backdrop, text);
-    sx_desktop_tool_field(t->desk.has_taskbar, t->desk.taskbar, text, sizeof text);
-    sx_calls_set_text(&t->c, t->taskbar, text);
     sx_calls_set_text(&t->c, t->keys, sx_desktop_tool_keys_field(t->desk.keys));
 }
 
@@ -195,7 +128,7 @@ static void save(Tool *t, const SxDesktopUser *in)
     }
     t->desk = *in;
     show_fields(t);
-    sx_calls_set_text(&t->c, t->note, "Saved. The desktop uses it at once.");
+    sx_calls_set_text(&t->c, t->note, "Saved. The next terminal window uses it.");
     if (t->host->changed != NULL)
     {
         t->host->changed(t->host->ctx, t->user);
@@ -204,15 +137,11 @@ static void save(Tool *t, const SxDesktopUser *in)
 
 static void act_save(Tool *t)
 {
-    char backdrop[64] = "";
-    char taskbar[64] = "";
     char keys[64] = "";
     char why[160] = "";
-    sx_calls_get_text(&t->c, t->backdrop, backdrop, sizeof backdrop);
-    sx_calls_get_text(&t->c, t->taskbar, taskbar, sizeof taskbar);
     sx_calls_get_text(&t->c, t->keys, keys, sizeof keys);
     SxDesktopUser next = t->desk;
-    if (sx_desktop_tool_take(&next, backdrop, taskbar, keys, why, sizeof why) != 0)
+    if (sx_desktop_tool_take(&next, keys, why, sizeof why) != 0)
     {
         sx_calls_set_text(&t->c, t->note, why);
         return;
@@ -226,22 +155,16 @@ static bool make_window(Tool *t, const char *note)
     const int m = SX_CALLS_MARGIN;
     const int gap = SX_CALLS_GAP;
     const int rh = sx_calls_row_h();
-    static const char BACKDROP[] = "Backdrop:";
-    static const char TASKBAR[] = "Task bar:";
     static const char KEYS[] = "Keys at @:";
     static const char SAVE[] = "Save";
-    static const char BUILTIN[] = "Built-in colours";
-    const int label_w = SDL_max(SDL_max(sx_calls_label_w(BACKDROP), sx_calls_label_w(TASKBAR)),
-                                sx_calls_label_w(KEYS));
+    const int label_w = sx_calls_label_w(KEYS);
     const int field_w = sx_calls_list_w(FIELD_CHARS);
     const int fields_w = label_w + gap + field_w;
-    const int buttons_w = sx_calls_button_w(SAVE) + gap + sx_calls_button_w(BUILTIN);
+    const int buttons_w = sx_calls_button_w(SAVE);
     const int inner_w = SDL_max(SDL_max(fields_w, buttons_w), sx_calls_list_w(36));
     const int win_w = inner_w + (2 * m);
     const int top = rh + m; /* below the menu bar */
-    const int row2 = top + SX_CALLS_LINE;
-    const int row3 = row2 + SX_CALLS_LINE;
-    const int button_y = row3 + SX_CALLS_LINE + 4;
+    const int button_y = top + SX_CALLS_LINE + 4;
     const int note_y = button_y + SX_CALLS_LINE + 4;
     t->window = sx_calls_open(&t->c, win_w, note_y + (NOTE_ROWS * rh) + m, SX_WIN_FLAG_MINIMISE,
                               "Desktop settings");
@@ -252,26 +175,15 @@ static bool make_window(Tool *t, const char *note)
     const uint32_t bar = sx_calls_create(&t->c, SX_WIN_MENU_BAR, t->window, NONE, "");
     const uint32_t file = sx_calls_create(&t->c, SX_WIN_MENU, bar, NONE, "File");
     t->close_item = sx_calls_create(&t->c, SX_WIN_MENU_ITEM, file, NONE, "Close");
-    const uint32_t l1 = sx_calls_create(&t->c, SX_WIN_LABEL, t->window, (SxRect){m, top + 4, 0, 0},
-                                        BACKDROP);
-    t->backdrop = sx_calls_create(&t->c, SX_WIN_TEXT_FIELD, t->window,
-                                  (SxRect){m + label_w + gap, top, field_w, 0}, "");
-    const uint32_t l2 = sx_calls_create(&t->c, SX_WIN_LABEL, t->window,
-                                        (SxRect){m, row2 + 4, 0, 0}, TASKBAR);
-    t->taskbar = sx_calls_create(&t->c, SX_WIN_TEXT_FIELD, t->window,
-                                 (SxRect){m + label_w + gap, row2, field_w, 0}, "");
     const uint32_t l3 = sx_calls_create(&t->c, SX_WIN_LABEL, t->window,
-                                        (SxRect){m, row3 + 4, 0, 0}, KEYS);
+                                        (SxRect){m, top + 4, 0, 0}, KEYS);
     t->keys = sx_calls_create(&t->c, SX_WIN_TEXT_FIELD, t->window,
-                              (SxRect){m + label_w + gap, row3, field_w, 0}, "");
+                              (SxRect){m + label_w + gap, top, field_w, 0}, "");
     t->save = sx_calls_create(&t->c, SX_WIN_BUTTON, t->window, (SxRect){m, button_y, 0, 0}, SAVE);
-    t->builtin = sx_calls_create(&t->c, SX_WIN_BUTTON, t->window,
-                                 (SxRect){m + sx_calls_button_w(SAVE) + gap, button_y, 0, 0},
-                                 BUILTIN);
     t->note = sx_calls_create(&t->c, SX_WIN_LABEL, t->window,
                               (SxRect){m, note_y, inner_w, NOTE_ROWS * rh}, note);
-    return bar != 0 && file != 0 && t->close_item != 0 && l1 != 0 && l2 != 0 && l3 != 0 &&
-           t->backdrop != 0 && t->taskbar != 0 && t->keys != 0 && t->save != 0 && t->builtin != 0 && t->note != 0;
+    return bar != 0 && file != 0 && t->close_item != 0 && l3 != 0 && t->keys != 0 &&
+           t->save != 0 && t->note != 0;
 }
 
 static void tool_run(void *program, SxProgram *p)
@@ -286,11 +198,10 @@ static void tool_run(void *program, SxProgram *p)
     if (sx_desktop_user_load(sx_runner_kernel(t->host->runner), t->user, &t->desk, why,
                              sizeof why) != 0)
     {
-        sx_desktop_user_defaults(&t->desk); /* refused: the built-in colours are shown */
+        sx_desktop_user_defaults(&t->desk); /* refused: the system's keys are shown */
     }
     if (!make_window(t, (why[0] != '\0') ? why
-                                         : "Colours as #RRGGBB; empty is the built-in colour. "
-                                           "Keys at @: sintran or pc, empty is the system's. "
+                                         : "Keys at @: sintran or pc, empty is the system's. "
                                            "Kept in your DESKTOP:SXCF."))
     {
         return; /* refused; what was made is released with the program */
@@ -311,13 +222,6 @@ static void tool_run(void *program, SxProgram *p)
         if (ev.kind == SX_WIN_EV_CLICK && ev.element == t->save)
         {
             act_save(t);
-        }
-        else if (ev.kind == SX_WIN_EV_CLICK && ev.element == t->builtin)
-        {
-            SxDesktopUser next;
-            sx_desktop_user_defaults(&next);
-            next.keys = t->desk.keys; /* the colours only; the keys line stays */
-            save(t, &next);
         }
     }
     sx_calls_close(&t->c, t->window);

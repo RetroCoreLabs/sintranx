@@ -212,13 +212,11 @@ static RtLanguage s_language = SX_KEYBOARD_DEFAULT;
 static SxKeyboardUser s_user_keys;
 static SDL_AtomicInt s_keys_changed;
 static SxKeysHost s_keys_host;
-/* The desktop user's own desktop colours, (USER)DESKTOP:SXCF (session/desktop_setting.h): the
- * backdrop and the task bar. Read at log-in and again when the Desktop settings window saved it
- * (s_desk_changed, set on that window's thread). */
-static SxDesktopUser s_user_desk = {SX_DESKTOP_BACKDROP, false, SX_DESKTOP_TASKBAR, false,
-                                     SX_DESKTOP_KEYS_SYSTEM};
-static SDL_AtomicInt s_desk_changed;
+/* The Desktop settings window's host: the user's @ prompt keys, read by shell.c when a terminal
+ * opens; the desktop has nothing to read again. */
 static SxDesktopHost s_desk_host;
+#define DESKTOP_BACKDROP 0x143C5Au /* the desktop's colour: 20, 60, 90 */
+#define DESKTOP_TASKBAR  0x282830u /* the taskbar's colour: 40, 40, 48 */
 static SxControlPanelHost s_panel_host; /* the Control Panel opens start menu rows */
 static SxNetworkHost s_network_host;    /* the Network window (network_tool.h) */
 
@@ -1298,7 +1296,7 @@ static void draw_popup(SDL_Renderer *r, const SxWm *wm)
 
 static void draw_taskbar(SDL_Renderer *r, SxWm *wm)
 {
-    const uint32_t bar = s_user_desk.taskbar; /* SX_DESKTOP_TASKBAR, or the user's DESKTOP:SXCF */
+    const uint32_t bar = DESKTOP_TASKBAR;
     fill(r, sx_wm_taskbar_rect(wm), (Uint8)((bar >> 16) & 0xFFu), (Uint8)((bar >> 8) & 0xFFu),
          (Uint8)(bar & 0xFFu));
     SxRect nb = sx_wm_new_button_rect(wm);
@@ -1372,8 +1370,7 @@ static void draw_frame(SDL_Renderer *r, SxWm *wm, bool blink, bool pointer)
         }
         return;
     }
-    /* desktop: SX_DESKTOP_BACKDROP, or the user's DESKTOP:SXCF */
-    const uint32_t back = s_user_desk.backdrop;
+    const uint32_t back = DESKTOP_BACKDROP;
     SDL_SetRenderDrawColor(r, (Uint8)((back >> 16) & 0xFFu), (Uint8)((back >> 8) & 0xFFu),
                            (Uint8)(back & 0xFFu), 255);
     SDL_RenderClear(r);
@@ -1698,30 +1695,6 @@ static void user_keys_changed(void *ctx, const char *user)
     SDL_SetAtomicInt(&s_keys_changed, 1);
 }
 
-/* The desktop user's DESKTOP:SXCF into s_user_desk (draw_frame, draw_taskbar take it). A
- * refused file is named in the log; the built-in colours are used. */
-static void user_desk_read(void)
-{
-    char why[256] = "";
-    sx_desktop_user_defaults(&s_user_desk);
-    if (s_runner != NULL && s_login != 0 &&
-        sx_desktop_user_load(sx_runner_kernel(s_runner), login_user_name(), &s_user_desk, why,
-                             sizeof why) != 0)
-    {
-        SDL_Log("desktop colours of %s: the built-in ones: %s", login_user_name(), why);
-        sx_desktop_user_defaults(&s_user_desk);
-    }
-}
-
-/* SxDesktopHost.changed, on the Desktop settings window's thread: the UI thread reads the file
- * again at its next frame (win_sync). */
-static void user_desk_changed(void *ctx, const char *user)
-{
-    (void)ctx;
-    (void)user;
-    SDL_SetAtomicInt(&s_desk_changed, 1);
-}
-
 static int desktop_enter(SxWm *wm, int *next_number, const char *user, char *why, size_t whyn)
 {
     if (s_shutdown.phase >= SHUTDOWN_ENDING)
@@ -1761,7 +1734,6 @@ static int desktop_enter(SxWm *wm, int *next_number, const char *user, char *why
     s_page_mode = PAGE_LOGIN;
     page_wipe();
     user_keys_read(wm);
-    user_desk_read();
     sx_wm_show_session(wm, s_login);
     menu_up(wm); /* SYSTEM has rows the others do not */
     if (locked == 0 && terminal_open(wm, *next_number) != NULL)
@@ -3035,7 +3007,7 @@ static int screenshot_from_mcp(SxWm *wm, const UiRequest *r)
     {
         /* That window alone on the desktop's colour: drawn whole even where other windows, the
          * taskbar or the page cover it on the screen. */
-        const uint32_t back = s_user_desk.backdrop;
+        const uint32_t back = DESKTOP_BACKDROP;
         SDL_SetRenderDrawColor(s_ren, (Uint8)((back >> 16) & 0xFFu), (Uint8)((back >> 8) & 0xFFu),
                                (Uint8)(back & 0xFFu), 255);
         SDL_RenderClear(s_ren);
@@ -4635,7 +4607,7 @@ static bool subsystems_up(void)
                                .system_language = &s_language,
                                .changed = user_keys_changed,
                                .ctx = NULL};
-    s_desk_host = (SxDesktopHost){.runner = s_runner, .changed = user_desk_changed, .ctx = NULL};
+    s_desk_host = (SxDesktopHost){.runner = s_runner, .changed = NULL, .ctx = NULL};
     return sx_native_add(s_subsystems, sx_files_program(), s_runner) == 0 &&
            sx_native_add(s_subsystems, sx_editor_program(), s_runner) == 0 &&
            sx_native_add(s_subsystems, sx_windemo_program(), NULL) == 0 &&
@@ -5395,10 +5367,6 @@ static void win_sync(SxWm *wm)
     if (SDL_CompareAndSwapAtomicInt(&s_keys_changed, 1, 0))
     {
         user_keys_read(wm);
-    }
-    if (SDL_CompareAndSwapAtomicInt(&s_desk_changed, 1, 0))
-    {
-        user_desk_read();
     }
     SxWinNew n;
     while (sx_win_next_new(s_win, &n))

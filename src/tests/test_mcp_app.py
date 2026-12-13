@@ -1804,12 +1804,10 @@ def network_startup():
 
 
 def desktop_settings():
-    """PLAN J5: GUEST's Desktop settings window sets the backdrop and the task bar colour, kept in
-    (GUEST)DESKTOP:SXCF; the desktop's picture has them at once, and again after sintranx is
-    started anew on the same root; a text that is no colour is refused in words; Built-in
-    colours takes the file away. The keys field (pc) is kept in the same file and, after the
-    restart, GUEST's @ prompt completes a command name on TAB (SINTRAN's meaning would fill
-    with spaces); Built-in colours leaves the keys line in place."""
+    """PLAN J5: GUEST's Desktop settings window sets who gets TAB and BACKSPACE at the @ prompt,
+    kept in (GUEST)DESKTOP:SXCF; a word other than sintran or pc is refused in words. After
+    sintranx is started anew on the same root, GUEST's @ prompt completes a command name on TAB
+    (SINTRAN's meaning would fill with spaces); an empty field takes the file away."""
     bad = []
 
     def check(ok, what):
@@ -1827,44 +1825,24 @@ def desktop_settings():
         sx.type_into("Desktop settings", text)
         return True
 
-    def colours(sx, root, name):
-        """(backdrop, task bar) pixels: the top right corner, the bottom right corner."""
-        path = os.path.join(root, name)
-        sx.screenshot(path)
-        rows = png_rows(path)
-        return rows[2][len(rows[2]) - 3], rows[len(rows) - 3][len(rows[0]) - 3]
-
     root = make_root()
     path = os.path.join(root, "GUEST", "DESKTOP.SXCF")
     proc, sx = start(root, "--user", "GUEST")
     try:
-        check(colours(sx, root, "before.png") == ((20, 60, 90), (40, 40, 48)),
-              "the built-in colours are not the ones drawn: " + str(colours(sx, root, "b.png")))
         sx.menu_open("Desktop settings")
         check(wait_window(sx, "Desktop settings"), "no Desktop settings window")
-        check(wait_read(sx, "Desktop settings", "Backdrop:") is not None, "no Backdrop field")
-        check(fill(sx, 0, "green"), "no backdrop field")
-        check(click_element(sx, "Desktop settings", "button", "Save"), "no Save button")
-        check(wait_read(sx, "Desktop settings", "Backdrop: type a colour as #RRGGBB") is not None,
-              "a bad colour is not refused:\n" + sx.read_window("Desktop settings"))
-        check(fill(sx, 2, "windows"), "no keys field")
+        check(wait_read(sx, "Desktop settings", "Keys at @:") is not None, "no keys field")
+        check(wait_read(sx, "Desktop settings", "Backdrop") is None, "a colour field is back")
+        check(fill(sx, 0, "windows"), "no keys field")
         check(click_element(sx, "Desktop settings", "button", "Save"), "no Save button")
         check(wait_read(sx, "Desktop settings", "type sintran or pc") is not None,
               "a bad keys word is not refused:\n" + sx.read_window("Desktop settings"))
-        check(fill(sx, 0, "#804020") and fill(sx, 1, "#203040") and fill(sx, 2, "pc"),
-              "no fields")
+        check(fill(sx, 0, "pc"), "no keys field")
         check(click_element(sx, "Desktop settings", "button", "Save"), "no Save button")
         check(wait_read(sx, "Desktop settings", "Saved.") is not None,
               "not saved:\n" + sx.read_window("Desktop settings"))
         saved = open(path, "rb").read() if os.path.exists(path) else b""
-        check(saved == b"backdrop = #804020\r\ntaskbar = #203040\r\nkeys = pc\r\n",
-              f"DESKTOP.SXCF: {saved!r}")
-        end = time.monotonic() + 10
-        while colours(sx, root, "now.png") != ((128, 64, 32), (32, 48, 64)) and \
-                time.monotonic() < end:
-            time.sleep(0.05)
-        check(colours(sx, root, "now.png") == ((128, 64, 32), (32, 48, 64)),
-              "not drawn at once: " + str(colours(sx, root, "now.png")))
+        check(saved == b"keys = pc\r\n", f"DESKTOP.SXCF: {saved!r}")
         sx.quit()
         check(ends(proc) == 0, f"exit code {proc.returncode}")
     finally:
@@ -1872,8 +1850,6 @@ def desktop_settings():
         proc.wait()
     proc, sx = start(root, "--user", "GUEST")
     try:
-        check(colours(sx, root, "again.png") == ((128, 64, 32), (32, 48, 64)),
-              "not kept over a restart: " + str(colours(sx, root, "again.png")))
         term = sx.open_terminal()
         try:
             sx.waitfor(term, "@", 30000)
@@ -1883,22 +1859,14 @@ def desktop_settings():
             check(False, "TAB did not complete WHO-I after the restart: " + str(e))
         sx.close_terminal(term)
         sx.menu_open("Desktop settings")
-        check(wait_window(sx, "Desktop settings") and wait_read(sx, "Desktop settings", "Built-in colours") is not None, "no window after the restart: " + str(sx.window_rows()))
-        check(click_element(sx, "Desktop settings", "button", "Built-in colours"),
-              "no Built-in colours button")
+        check(wait_window(sx, "Desktop settings") and
+              wait_read(sx, "Desktop settings", "Keys at @:") is not None,
+              "no window after the restart: " + str(sx.window_rows()))
+        check(fill(sx, 0, ""), "no keys field")
+        check(click_element(sx, "Desktop settings", "button", "Save"), "no Save button")
         check(wait_read(sx, "Desktop settings", "Saved.") is not None,
-              "built-in not saved:\n" + sx.read_window("Desktop settings"))
-        saved = open(path, "rb").read() if os.path.exists(path) else b""
-        check(saved == b"keys = pc\r\n", f"Built-in colours left DESKTOP.SXCF as {saved!r}")
-        sx.quit()
-        check(ends(proc) == 0, f"exit code {proc.returncode}")
-    finally:
-        proc.kill()
-        proc.wait()
-    proc, sx = start(root, "--user", "GUEST")
-    try:
-        check(colours(sx, root, "last.png") == ((20, 60, 90), (40, 40, 48)),
-              "built-in colours not back after a restart: " + str(colours(sx, root, "last.png")))
+              "empty not saved:\n" + sx.read_window("Desktop settings"))
+        check(not os.path.exists(path), "an empty keys field left DESKTOP.SXCF in place")
         sx.quit()
         check(ends(proc) == 0, f"exit code {proc.returncode}")
     finally:

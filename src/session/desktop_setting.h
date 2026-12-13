@@ -1,5 +1,5 @@
 /*
- * desktop_setting.h - a user's desktop colours: the SINTRAN file (USER)DESKTOP:SXCF.
+ * desktop_setting.h - a user's @ prompt keys: the SINTRAN file (USER)DESKTOP:SXCF.
  *
  * SPDX-License-Identifier: GPL-2.0-only
  * Copyright (C) 2026 RetroCore Labs
@@ -14,13 +14,11 @@
  * owner and SYSTEM may change it (sx_user_file_load); it is written private to its owner
  * (mon_file_create_private).
  *
- * The lines are the two colours the desktop draws (main.c draw_frame, draw_taskbar):
- *   backdrop = #RRGGBB   the desktop behind the windows (without the line: SX_DESKTOP_BACKDROP)
- *   taskbar = #RRGGBB    the strip along the bottom      (without the line: SX_DESKTOP_TASKBAR)
+ * The one line it may have:
  *   keys = sintran | pc  who gets TAB and BACKSPACE at the user's @ prompt (shell.c): sintran is
  *                        SINTRAN III's meaning, pc is completion and delete-left; without the
  *                        line the system's SINTRANX/settings/LINE-EDITOR.json decides
- * The names are upper or lower case, the hex digits and the key words too.
+ * The name is upper or lower case, the key words too.
  */
 #ifndef SX_DESKTOP_SETTING_H
 #define SX_DESKTOP_SETTING_H
@@ -32,9 +30,7 @@
 #include "kernel.h"
 #include "run.h"
 
-#define SX_DESKTOP_SETTING_MAX 512      /* a longer file is refused */
-#define SX_DESKTOP_BACKDROP    0x143C5Au /* main.c's desktop colour: 20, 60, 90 */
-#define SX_DESKTOP_TASKBAR     0x282830u /* main.c's taskbar colour: 40, 40, 48 */
+#define SX_DESKTOP_SETTING_MAX 512 /* a longer file is refused */
 
 /** The keys line of a user's desktop file. */
 typedef enum
@@ -47,23 +43,11 @@ typedef enum
 /** A user's desktop file. */
 typedef struct
 {
-    uint32_t backdrop;  /* 0xRRGGBB; SX_DESKTOP_BACKDROP when !has_backdrop */
-    bool has_backdrop;  /* the file has a backdrop line */
-    uint32_t taskbar;   /* 0xRRGGBB; SX_DESKTOP_TASKBAR when !has_taskbar */
-    bool has_taskbar;   /* the file has a taskbar line */
     SxDesktopKeys keys; /* the keys line; SX_DESKTOP_KEYS_SYSTEM without one */
 } SxDesktopUser;
 
-/** @brief No lines: the built-in colours. NULL does nothing. */
+/** @brief No lines: the system's keys. NULL does nothing. */
 void sx_desktop_user_defaults(SxDesktopUser *u);
-
-/**
- * @brief "#RRGGBB" (upper or lower case hex, blanks around it allowed) as 0xRRGGBB.
- * @param text The text.
- * @param out  Gets the colour; unchanged when -1 is returned.
- * @return 0, or -1 for anything else.
- */
-int sx_desktop_colour_take(const char *text, uint32_t *out);
 
 /**
  * @brief Read the text of a user's file, all or nothing.
@@ -77,8 +61,8 @@ int sx_desktop_colour_take(const char *text, uint32_t *out);
 int sx_desktop_user_text(const char *text, size_t n, SxDesktopUser *out, char *why, size_t whyn);
 
 /**
- * @brief The text of a user's file: "backdrop = #RRGGBB" when set, then "taskbar = #RRGGBB"
- *        when set, then "keys = sintran" or "keys = pc" when set, lines ended with CR LF.
+ * @brief The text of a user's file: "keys = sintran" or "keys = pc" when set, ended with
+ *        CR LF.
  * @param u   The setting.
  * @param out Gets the text, ended with NUL.
  * @param cap Room in out.
