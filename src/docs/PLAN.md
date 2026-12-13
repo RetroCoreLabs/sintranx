@@ -534,10 +534,15 @@ Needs: C1 (the line editor), A1.
   BUGS M121; when SINTRAN looks at a typed ESCAPE is not read, needs a carve), and ESCAPE to a running
   ND-500 program (` *** N500 USER BREAK AT: ...`, H20 (2); needs nd500x to give the kind of end and P). Both
   outside sintranx; nothing left to build here until they come.
-- [ ] **E6** SET-LOCAL-MODE: measure on lane 2 and build; it stops the most real programs that give it with
+- [_] **E6** SET-LOCAL-MODE: measure on lane 2 and build; it stops the most real programs that give it with
   70B (ADA-INST-DD-A00, INSTALL-ADA-A00). Then the other 70B commands of not-implemented-stops.md row 6:
   TERMINAL-MODE 2, COPY-FILE, PRLS, HOLD, ENABLE-TERMINATION-HANDLING, LOGOUT, DATCL, TERMINAL-STATUS,
   RELEASE-DIRECTORY, a name that would start a program, an empty or long name. Repo: ndmonlib.
+  Done (ndmonlib 0b60516, 6aff29f; nd-lang docs/measurements/round19-lane2-2026-12-13.md): SET-LOCAL-MODE,
+  ENABLE- and DISABLE-TERMINATION-HANDLING and RELEASE-DIRECTORY of the main directory at the @ prompt;
+  ENABLE-TERMINATION-HANDLING B,,U through 70B; COPY-FILE (DIRECTORY:USER) names. Left: SET-LOCAL-MODE through
+  70B (not measured), LIST-FILES through 70B with no output file (it asks OUTPUT FILE: at the terminal; the 70B
+  door cannot read a line yet), SET-TEMPORARY-FILE of a file that is there through 70B, TERMINAL-STATUS, the rest.
   Needs: E2. Lane: CMD. from: plan-sintran-commands.md "Next"; not-implemented-stops.md row 6, row 20.
 - [_] **E7** The partly-done commands, each to "Done: matches real SINTRAN III" by its section in nd-lang
   `docs/plan-sintran-commands.md`: GOTO-USER, LOAD-BINARY, PLACE-BINARY, LOGOUT, DATCL, MODE, HELP, CC,
@@ -1158,8 +1163,10 @@ Needs: A1. Rows that need terminals, XMSG or RT name it.
   refused by name on both CPUs, the text naming the reason (an ND disc image is needed), as the owner
   decided; ndmonlib 0a0dbc2 (NDInsight 116eca14, nd500x c6b401a, nd100x 9c958fd). The image part is I8.
   The sintranx pin was not moved.
-- [ ] **H12** 321B function 7 after a program that ended by a stop (21 programs): goes away as the rows above
+- [_] **H12** 321B function 7 after a program that ended by a stop (21 programs): goes away as the rows above
   are built; check after each round. Repo: ndmonlib. Needs: H1-H11. Lane: MON.
+  Done (ndmonlib 0b60516, M42): after ILLEGAL MONITOR CALL, 104B ERROR 12 and 134B, as lane 2. Left: after a
+  stop by name (no SINTRAN III end to copy), 400B, faults; the last error lane 2 gives back after a restart.
   from: not-implemented-stops.md row 1; ndmonlib M42.
 - [_] **H13** The loader refusals L1-L5 (33 :BPUN with no start of their own, 29 that could not load, 17 with no
   start address, 15 "could not load Bank 2", 10 :PROG): run each on lane 2 first; some may be SINTRAN's own
@@ -2113,7 +2120,7 @@ flowchart TD
         tE3["[ ] E3 ndmonlib M99 and M100 the open parts of"]:::open
         tE4["[X] E4 Bare name runs DOM too, after the real"]:::done
         tE5["[_] E5 TAB completion of programs in the"]:::started
-        tE6["[ ] E6 SET-LOCAL-MODE measure on lane 2 and"]:::open
+        tE6["[_] E6 SET-LOCAL-MODE measure on lane 2 and"]:::started
         tE7["[_] E7 The partly-done commands, each to Done"]:::started
         tE8["[_] E8 File and user commands, partly done"]:::started
         tE9["[ ] E9 File and user commands not built"]:::open
@@ -2242,7 +2249,7 @@ flowchart TD
         tH9["[X] H9 50B OpenFile with the name read from"]:::done
         tH10["[X] H10 104B SuspendProgram unit type 0 from an"]:::done
         tH11["[_] H11 244B GetDirEntry for directory index 1"]:::started
-        tH12["[ ] H12 321B function 7 after a program that"]:::open
+        tH12["[_] H12 321B function 7 after a program that"]:::started
         tH13["[_] H13 The loader refusals L1-L5 33 BPUN with"]:::started
         tH14["[_] H14 The ND-100 forms of the measured"]:::started
         tH15["[ ] H15 File layer leftovers ndmonlib M48 and"]:::open
