@@ -2063,6 +2063,67 @@ int sx_run_binary(SxRunner *r, SxSession *s, const char *name, uint16_t address,
     return rc;
 }
 
+typedef struct
+{
+    SxSession *s;
+    const char *path;
+    char *why;
+    size_t whyn;
+} FoundBpunJob;
+
+/* On the kernel thread: LOAD-BINARY's reading of the found file, and the words into the session's
+ * memory in the same call, as line_call does for LOAD-BINARY itself. */
+static int found_bpun_call(void *arg)
+{
+    FoundBpunJob *j = arg;
+    MonSession *before = mon_session_serve(j->s->mon);
+    j->s->binary_done = false;
+    const int rc = mon_command_load_binary_path(j->path, j->why, j->whyn);
+    if (rc == MON_COMMAND_BINARY)
+    {
+        binary_take(j->s);
+    }
+    (void)mon_session_serve(before);
+    return rc;
+}
+
+int sx_session_found_bpun(SxRunner *r, SxSession *s, const char *path, char *why, size_t whyn)
+{
+    if (why == NULL || whyn == 0)
+    {
+        return -1;
+    }
+    why[0] = '\0';
+    if (r == NULL || s == NULL || path == NULL)
+    {
+        (void)snprintf(why, whyn, "no SINTRAN session for this terminal");
+        return -1;
+    }
+    FoundBpunJob j = {s, path, why, whyn};
+    int rc = -1;
+    if (sx_kernel_call(r->kernel, found_bpun_call, &j, &rc) != 0)
+    {
+        (void)snprintf(why, whyn, "the kernel thread did not take the call");
+        return -1;
+    }
+    if (rc == MON_COMMAND_BINARY)
+    {
+        return 1;
+    }
+    if (rc == MON_COMMAND_DONE)
+    {
+        return 0;
+    }
+    /* Not started, stopped by name (a FIFO named as a :BPUN, a form not measured): the line's result
+     * says so, as for a program whose load was refused (run_one), so the MCP run tool reports it. */
+    SDL_LockMutex(s->result_lock);
+    s->pending.ran_program = true;
+    s->pending.program_ok = false;
+    (void)snprintf(s->pending.text, sizeof s->pending.text, "%s", why);
+    SDL_UnlockMutex(s->result_lock);
+    return -1;
+}
+
 /* A password check runs here too: ndmonlib's records are the kernel thread's, and the check is
  * one step of the same command (mon_command_line.h). */
 static int line_call(void *arg)

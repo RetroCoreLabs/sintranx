@@ -167,7 +167,10 @@ static void put_be16(FILE *f, uint16_t v)
     (void)fputc(v & 0xFFu, f);
 }
 
-/* Write the program as a :BPUN that starts by itself at 1000B. Returns 0 on success. */
+/* Write the program as a :BPUN that starts at 1000B, the start given after 125001B in the preamble as
+ * LOAD-BINARY reads it (S3CP 071026B-071033B; nd-lang docs/measurements/load-place-goto-2026-12-10.md
+ * section 1). Without 125001B the file gives END OF FILE at the @ prompt, as on lane 2 (BUGS S98).
+ * Returns 0 on success. */
 static int write_bpun(const char *path, const uint16_t *words, uint16_t n)
 {
     FILE *f = fopen(path, "wb");
@@ -175,7 +178,7 @@ static int write_bpun(const char *path, const uint16_t *words, uint16_t n)
     {
         return -1;
     }
-    static const char pre[] = "\r\n001000/000000\r\n000000\r\n000001";
+    static const char pre[] = "\r\n001000/\r\n000000\r\n125001\r\n001000\r\n001000";
     (void)fwrite(pre, 1, sizeof pre - 1, f);
     (void)fputc('!', f);
     put_be16(f, 01000);
@@ -2122,6 +2125,68 @@ static void test_shell_binary_commands(void)
 
     sx_runner_destroy(r);
     procs_check_and_free(&procs, 8); /* the eight starts above */
+    CHECK(sx_core_stop(k) == 0);
+    sx_kernel_stop(k);
+    remove_tree(dir);
+}
+
+/* A :BPUN started by name at the @ prompt is read and started as LOAD-BINARY does it (BUGS S98;
+ * ndmonlib mon_command_load_binary_path). On lane 2 LOAD-BINARY never reads the action word after
+ * the checksum: ACCOUNTS-2183A, DUMPFL-2327A (action 46114B) and F32-EXTR-2232B (40100B) started;
+ * TCP-SER-B0-D02, whose preamble has no 125001B, gave END OF FILE (nd-lang
+ * docs/measurements/bpun-start-s98-2026-12-13.md). A bare name finding a :BPUN at all is sintranx's
+ * extension (ndmonlib mon_file_set_program_bpun), not SINTRAN III's behaviour. */
+static void test_shell_bpun_by_name(void)
+{
+    char dir[SX_TEMP_DIR_MAX];
+    CHECK(sx_temp_dir_make(dir, sizeof dir, "sxbpn") == 0);
+    CHECK(write_users(dir) == 0);
+    char path[600];
+    (void)snprintf(path, sizeof path, "%s/SYSTEM", dir);
+    CHECK(sx_mkdir(path, 0755) == 0);
+    (void)snprintf(path, sizeof path, "%s/SYSTEM/LBA.BPUN", dir);
+    CHECK(write_probe_bpun(path, 0100u, 'A', 0100u, false) == 0);
+    FILE *f = fopen(path, "r+b"); /* the action word, the file's last word: DUMPFL-2327A's */
+    CHECK(f != NULL && fseek(f, -2L, SEEK_END) == 0 && fputc(046114 >> 8, f) != EOF &&
+          fputc(046114 & 0377, f) != EOF && fclose(f) == 0);
+    (void)snprintf(path, sizeof path, "%s/SYSTEM/LBN.BPUN", dir);
+    CHECK(write_probe_bpun(path, 0100u, 'N', 0u, false) == 0); /* no preamble: no 125001B */
+    SxKernel *k = sx_kernel_start();
+    CHECK(k != NULL);
+    CHECK(sx_core_start(k, dir) == 0);
+    char why[512] = "";
+    SxRunner *r = sx_runner_create(k, dir, why, sizeof why);
+    CHECK(r != NULL);
+    Procs procs;
+    procs_up(&procs, r);
+    SxConsole *c = sx_console_create();
+    SxSession *s = sx_session_create(r, c, "SYSTEM", 0);
+    CHECK(s != NULL);
+    ShellArgs a = {c, r, s};
+    SDL_Thread *t = SDL_CreateThread(shell_thread, "shell", &a);
+    CHECK(t != NULL);
+    static const char *const LINES[] = {"LBA:BPUN", "LBA", "LBN:BPUN"};
+    for (size_t i = 0; i < sizeof LINES / sizeof LINES[0]; i++)
+    {
+        shell_line(c, s, LINES[i]);
+    }
+    static const char WANT[] = "@LBA:BPUN\r\nA\r\n"
+                               "@LBA\r\nA\r\n"
+                               "@LBN:BPUN\r\n\r\nEND OF FILE\r\n\r\n@";
+    char out[2048];
+    const size_t n = sx_console_output_since(c, 0, out, sizeof out - 1, NULL);
+    out[n] = '\0';
+    CHECK(strcmp(out, WANT) == 0);
+    if (strcmp(out, WANT) != 0)
+    {
+        printf("bytes:\n%s\n", out);
+    }
+    sx_console_close(c);
+    SDL_WaitThread(t, NULL);
+    sx_session_destroy(r, s);
+    sx_console_destroy(c);
+    sx_runner_destroy(r);
+    procs_check_and_free(&procs, 2); /* the two starts of LBA */
     CHECK(sx_core_stop(k) == 0);
     sx_kernel_stop(k);
     remove_tree(dir);
@@ -4545,6 +4610,7 @@ const TestCase run_tests[] = {
     {"run_nd100_program", test_run_nd100_program},
     {"prog_bank2_not_on_file", test_prog_bank2_not_on_file},
     {"shell_binary_commands", test_shell_binary_commands},
+    {"shell_bpun_by_name", test_shell_bpun_by_name},
     {"reentrant_subsystem", test_reentrant_subsystem},
     {"session_users", test_session_users},
     {"settings_after_restart", test_settings_after_restart},

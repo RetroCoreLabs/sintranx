@@ -1927,7 +1927,21 @@ the run's MON log).
 Core round 18 (same build and root as S95): the text is now `Errorcode:   39` and `Error in texts`, after the
 same screen codes, then @. Which call gives 39 is not read yet. Still OPEN.
 
-## S98 - :BPUN files that LOAD-BINARY starts on SINTRAN are refused by sintranx - OPEN
+## S98 - :BPUN files that LOAD-BINARY starts on SINTRAN are refused by sintranx - FIXED (ndmonlib a6d2b59, 1a354b1)
+
+Cause: a :BPUN found at the @ prompt was loaded by nd100x's own loader (`nd100_run_load`), which stops on a
+non-zero action word and reads the preamble its own way. SINTRAN III starts a :BPUN only with LOAD-BINARY
+(S3CP 071001B), which never reads the action word and gives END OF FILE when the preamble has no 125001B.
+Fixed: the shell reads a found :BPUN with ndmonlib `mon_command_load_binary_path` and starts it as
+LOAD-BINARY does (`sx_session_found_bpun`); test run `shell_bpun_by_name` failed first. All 18 measured
+with LOAD-BINARY on lane 2: nd-lang `docs/measurements/bpun-start-s98-2026-12-13.md`. Still open: `NAME:BPUN`
+typed with its type is a :PROG load on SINTRAN III, and a bare name finding a :BPUN is sintranx's extension
+(owner question in nd-lang `docs/measurements/test-system-layout-2026-12-13.md`). ndmonlib 1a354b1: a block
+count word of 0 is 65536 words (BACKUP-SYSTEM-B). Retest on a root copy: 13 of the 18 answer as on lane 2;
+XMSG-XROUT-L03, COS-COSP-VSX-E02 and COS-FAU-VSX-E03 still differ (table in that page, section "S98 round");
+the last two are RT programs on the real discs.
+
+Found first:
 
 Same round. sintranx, run by full name `(BPUN-FILES)NAME:BPUN`: ACCOUNTS-2183A `Could not load the :BPUN file - not
 running.`; DUMPFL-2327A and F32-EXTR-2232B `a :BPUN that does not start by itself (action ...)`. Lane 2, `LOAD-BINARY

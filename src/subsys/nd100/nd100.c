@@ -110,11 +110,13 @@ static int load_call(void *arg)
          * section 4); only P is set. The other registers stay as the last run left them: what
          * S3CP gives them at 070555B -> 014220B was not measured. mon_program_load (through
          * nd100x_ndmon_program_loaded) is S3CP 014217B, every program start: it writes 144330B,
-         * GOTO-USER's default. No file is named: GOTO-USER has none. */
+         * GOTO-USER's default. No file is named for the commands (path is the command's name);
+         * a :BPUN the @ prompt found is named by its host path (shell.c, BUGS S98), so its
+         * dump carries the file's name as a loaded program's does. */
         j->result = nd100_run_start_at(j->binary_start, j->why, sizeof j->why);
         if (j->result == ND100_LOAD_ARMED)
         {
-            nd100x_ndmon_program_loaded(NULL, j->binary_start);
+            nd100x_ndmon_program_loaded((strchr(j->path, '/') != NULL) ? j->path : NULL, j->binary_start);
             j->loaded.start = j->binary_start;
         }
     }

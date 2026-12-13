@@ -419,6 +419,15 @@ int sx_run_binary(SxRunner *r, SxSession *s, const char *name, uint16_t address,
                   size_t msgn);
 
 /**
+ * @brief A :BPUN the @ prompt's program look-up found (sx_session_program gave 1 and a .BPUN path):
+ *        ndmonlib reads it as LOAD-BINARY does (mon_command_load_binary_path; BUGS S98) and prints
+ *        LOAD-BINARY's texts; the words go into the session's ND-100 memory as for LOAD-BINARY.
+ * @return 1: read, then sx_session_binary says whether and where to start; 0: refused and printed
+ *         (END OF FILE); -1: not done (why).
+ */
+int sx_session_found_bpun(SxRunner *r, SxSession *s, const char *path, char *why, size_t whyn);
+
+/**
  * @brief Run fn on the kernel thread with session s served: ndmonlib's logged-in user, open
  *        files and terminal are s's for the length of the call, so every rights check is made
  *        as s's user. For callers outside run.c, such as the native call layer.

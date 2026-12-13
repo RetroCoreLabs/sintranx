@@ -388,6 +388,32 @@ static bool run_program(SxConsole *con, SxRunner *runner, SxSession *session, co
         say(con, runner, session, msg);
         return true;
     }
+    const char *dot = strrchr(path, '.');
+    if (found == 1 && dot != NULL && strcasecmp(dot, ".BPUN") == 0)
+    {
+        /* SINTRAN III starts a :BPUN only with LOAD-BINARY (S3CP 071001B): the preamble's start
+         * after 125001B, the action word never read. So a :BPUN found here is read and started
+         * that way, with LOAD-BINARY's texts, in the terminal's kept memory (BUGS S98; nd-lang
+         * docs/measurements/bpun-start-s98-2026-12-13.md). The rest of the line is not used, as
+         * LOAD-BINARY LBA X ignored X on lane 2. */
+        const int read = sx_session_found_bpun(runner, session, path, why, sizeof why);
+        bool start = false;
+        uint16_t address = 0;
+        if (read < 0 || (read == 1 && sx_session_binary(session, &start, &address, why, sizeof why) != 0))
+        {
+            (void)snprintf(msg, PROGRAM_MSG_MAX, "program name: not done: %s\r\n", why);
+            say(con, runner, session, msg);
+            return true;
+        }
+        if (read == 0 || !start)
+        {
+            return true; /* END OF FILE or CHECKSUM ERROR: printed by ndmonlib, not started */
+        }
+        /* The host path names the program's record and its dump, as for a loaded :PROG */
+        const int ran = sx_run_binary(runner, session, path, address, msg, sizeof msg);
+        program_said(con, runner, session, ran, true, msg);
+        return true;
+    }
     const int ran = (found == 2) ? sx_run_subsystem(runner, session, args, msg, sizeof msg)
                                  : sx_run_program(runner, session, path, args, msg, sizeof msg);
     program_said(con, runner, session, ran, found == 1, msg);
