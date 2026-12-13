@@ -128,6 +128,9 @@ Needs: A1.
   77 ask, 23 answer, LOGOUT closes the terminal); everyday 17 of 17, desktop 17 of 17, MODE 14 of 14
   with faults. The stops not filed before are BUGS S85, each with its lane; none is in sintranx's
   own folders, so nothing was fixed here.
+  S85 254B row (7 programs) built in ndmonlib 5460fb9: nobody on terminal 1 gives A 1, D 0, P+1, as measured
+  on lane 2 (nd-lang `docs/measurements/moncall-254b-no-user-on-1-lane2-2026-12-13.md`); pins moved in nd500x
+  84a96ab and nd100x 8664157, the sintranx pin not moved.
 - [X] **B3** The 83 stand-alone :BPUN programs not yet checked: run each on lane 2 and in sintranx, compare,
   and put each difference into nd-lang `docs/not-implemented-stops.md` or a BUGS entry. Repo: sintranx,
   nd-lang (docs). Needs: -. Lane: MEAS. from: owner's list 2026-12-10.

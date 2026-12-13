@@ -1618,7 +1618,7 @@ and what the sweep read as the stop. None is in sintranx's own folders: each goe
 
 | Typed | What came out | Lane |
 |---|---|---|
-| DS-SERVICE-C02, BACKUP-SERV-H01, BACKUP-SERV-H04, XMSG-XROU-NX-J00:BPUN, XMSG-XR-S-CX-J00:BPUN, XMSG-XR-S-NX-J00:BPUN, XMSG-XROU-CX-J00:BPUN | `[STOP] GetErrorDevice (254B) from the ND-100: no user on terminal 1 (or its background program not known); only a user on terminal 1 was measured` | ndmonlib (MON calls) |
+| DS-SERVICE-C02, BACKUP-SERV-H01, BACKUP-SERV-H04, XMSG-XROU-NX-J00:BPUN, XMSG-XR-S-CX-J00:BPUN, XMSG-XR-S-NX-J00:BPUN, XMSG-XROU-CX-J00:BPUN | `[STOP] GetErrorDevice (254B) from the ND-100: no user on terminal 1 (or its background program not known); only a user on terminal 1 was measured` | ndmonlib (MON calls); built in ndmonlib 5460fb9 (A 1, D 0, measured on lane 2), sintranx pin not moved |
 | 210636C00-IN-EN, INST-BASY-H00, 210733C00-IN, COS-LIB-IN-B02, INST-BASY-I04, INST-BASY-I05 | `[STOP] CallCommand (70B) from an ND-100 program: the command SET-TEMPORARY-FILE (line SET-TEMPORARY-FILE "(SYSTEM)TEMP-FILE-36D:TEMP") is not built here` | ndmonlib (commands) |
 | BONDESJAKK, LIMERICKS, ORM | `[STOP] CallCommand (70B) ...: the command TERMINAL-MODE (line TER-MOD N N N N) is not built here: TERMINAL-MODE: the answer 'N N N N' to CAPITAL LETTERS? was ...` | ndmonlib (commands) |
 | INSTALL-WP-100-L | `[STOP] CallCommand (70B) ...: the command COPY-FILE (line COPY-FILE (SYSTEM)XCOM:PROG (10079L-1:FL-USER)XCOM:PROG) is not built here` | ndmonlib (commands) |
