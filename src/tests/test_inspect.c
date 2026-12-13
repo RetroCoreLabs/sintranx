@@ -361,8 +361,6 @@ static void test_time_set(void)
     /* days 29-31 by the month's length (ndmonlib BUGS M126, MNTH1): 31 April is refused */
     CHECK(sx_time_set(w.r, "1990-04-31 12.30", why, sizeof why) == MON_CLOCK_SET_OUT_OF_RANGE);
     CHECK(strncmp(why, "SINTRAN can't take that: year 1982-2000, month 1-12, a day the month has", 72) == 0);
-    CHECK(sx_time_set(w.r, "1990-05-01 24.00", why, sizeof why) == MON_CLOCK_SET_NOT_CARVED);
-    CHECK(strcmp(why, "This time can't be set yet: hour 24 is not supported.") == 0);
     CHECK(sx_time_set(w.r, "2001-01-01 00.00", why, sizeof why) == MON_CLOCK_SET_OUT_OF_RANGE);
     CHECK(strncmp(why, "SINTRAN can't take that: year 1982-2000", 39) == 0);
     CHECK(sx_time_set(w.r, "1990-05-01", why, sizeof why) == -3);
@@ -370,6 +368,11 @@ static void test_time_set(void)
     /* the refused ones left the clock where it was set */
     CHECK(sx_time_rows(w.r, rows, 16) == 5);
     CHECK(strncmp(rows[0], "SINTRAN date: 1990-05-01  time 12.3", 35) == 0);
+    /* hour 24 with minute 0 is taken, as KALDR carries it (ndmonlib d86e79d, 111B; lane 2 @UPDAT
+     * 0,24,12,12,1988 gives 24.00.01 12 DECEMBER, nd-lang round19-lane2-2026-12-13.md) */
+    CHECK(sx_time_set(w.r, "1990-05-01 24.00", why, sizeof why) == MON_CLOCK_SET_DONE);
+    CHECK(sx_time_rows(w.r, rows, 16) == 5);
+    CHECK(strncmp(rows[0], "SINTRAN date: 1990-05-01  time 24.00.", 37) == 0);
     CHECK(sx_time_set(w.r, "1990-05-31 12.30", why, sizeof why) == MON_CLOCK_SET_DONE);
     CHECK(sx_time_rows(w.r, rows, 16) == 5);
     CHECK(strncmp(rows[0], "SINTRAN date: 1990-05-31", 24) == 0);

@@ -64,7 +64,9 @@ static int free_place(const SxSubsystems *ss, const Running *r)
 /* Say once that the program waits, in its record and on its terminal. Caller holds the lock. */
 static void say_waiting(SxSubsystems *ss, const Running *r)
 {
-    char line[256];
+    /* Two file names of up to 1023 bytes (SxProgram.path) and the text, so the line is never cut
+     * (BUGS S91, GCC -O3 -Werror=format-truncation). */
+    char line[2 * 1024 + 96];
     char what[SX_TASK_WHAT_MAX + 1];
     (void)snprintf(what, sizeof what, "waits for %s", r->sub->name);
     (void)sx_proc_set_state(ss->procs, r->p.number, SX_PROC_WAITING, what);

@@ -1825,6 +1825,18 @@ about 14 on 20 cores). In ndmonlib src/tadadm/mon_tad_driver.c mon_tad_link_want
 another thread, is a GUESS, NOT VALIDATED (the threads of the TAD driver are not read). Not fixed: ndmonlib's
 TAD driver, to its lane. Stays red.
 
+Core round 17 (2026-12-13, Debug build of 56d8a5d with nd100x eee1c33 / ndmonlib de33eca): fails the same
+way, and the race GUESS above is now read against the code and does not hold as written: the driver's
+letters and the partner's letters are both handled on the kernel thread (sintranx run/run.c, "Reads and
+writes come on the kernel thread, the waits on the program's thread"; tad/tad.c after_call runs the service
+after each kernel call; the driver's waits wait_any and wait_more_until send nothing). The order seen in
+this run: TADHI printed OK and the prompt letter ended in 7RFI; TADLOOP then counted as running and the
+slicer found a program READY on the CPU; TADADM stopped with `7BDAT from the partner with no 7RFI out`, and
+the ESCAPE got 7ESRS and no 7RESE. Whether the process and slicer checks saw TADHI still ending, rather than
+TADLOOP, is NOT VALIDATED. rfi_out is only cleared by partner_text, partner_escape and the memset of a new
+link (mon_tad_link_open); TADADM also printed `a letter on a TAD port with no link`. Next step: a trace of
+the link's rfi_out and every letter on the kernel thread, in order. Stays red.
+
 ## S90 - Windows: the ssh server is not built - OPEN
 
 Found 2026-12-13 when the Windows build was brought up (src/cmake/platform.cmake). `net/ssh_key.c`
@@ -1846,6 +1858,13 @@ build: `subsys/program.c` lines 74 and 80 (a `%s` of up to 1023 bytes into a 256
 Debug and passes with the same GCC; the Windows and macOS jobs build Release
 and can meet the same errors. Needs: a look at each field's real largest value, then a field that
 fits or a cut that is checked (the snprintf result tested).
+
+Core round 17 (2026-12-13): program.c say_waiting's line is now large enough for two whole file names
+(SxProgram.path, 1023 bytes each) and the text, and vm_manager.c's CPU field holds any long, so neither is
+cut. apps/vm_tool.c: the tool's user field is as large as SxProgram.user. The same build then stops in
+apps/files.c:72, apps/services_tool.c:60, shell/shell.c:509, tests/test_shell.c:555, 563, 571, 580 and
+tests/test_ssh.c:290, 310 (format-truncation, GCC 11.4 Release -DHOUSE_WERROR=ON); those are open, with the
+release lane (Windows MinGW builds Release with -Werror and will meet them).
 
 ## S95 - ACCOUN-SERV-PROG prints nothing; real SINTRAN stops it with ERROR 24 PRIVILEGED INSTRUCTION - OPEN
 

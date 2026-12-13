@@ -3139,6 +3139,10 @@ static const char *window_kind_name(SxContentKind k)
 }
 
 /* Append to out at *at, printf-style; stops quietly when out is full. */
+/* SDL_PRINTF_VARARG_FUNC: fmt goes to SDL_vsnprintf, so the compiler checks every caller against
+ * SDL printf (clang -Wformat-nonliteral refused the call without it on macOS). */
+static void act_put(char *out, size_t n, size_t *at, SDL_PRINTF_FORMAT_STRING const char *fmt, ...)
+    SDL_PRINTF_VARARG_FUNC(4);
 static void act_put(char *out, size_t n, size_t *at, const char *fmt, ...)
 {
     if (*at + 1u >= n)

@@ -36,7 +36,7 @@ size_t sx_vm_rows(const char *root, char rows[][SX_VM_ROW_MAX], size_t max)
             (void)snprintf(rows[i], SX_VM_ROW_MAX, "%-16.16s refused: %.60s", list[i], why);
             continue;
         }
-        char cpu[16] = "";
+        char cpu[32] = ""; /* "  CPU " and any long, sign and 19 digits (BUGS S91) */
         char mem[24] = "";
         if (d.cpu_number >= 0)
         {

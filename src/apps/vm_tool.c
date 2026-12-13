@@ -93,7 +93,7 @@ typedef struct
 {
     SxCalls c;
     SxRunner *runner;
-    char user[32];
+    char user[SX_PROC_USER_MAX + 1]; /* as SxProgram.user, so the copy is whole */
     uint32_t window;
     uint32_t list;
     uint32_t field[SX_VM_F_COUNT];
@@ -421,7 +421,7 @@ static void *tool_create(SxProgram *p, void *host)
         return NULL;
     }
     t->runner = r;
-    (void)snprintf(t->user, sizeof t->user, "%s", (p->user != NULL) ? p->user : "");
+    (void)snprintf(t->user, sizeof t->user, "%s", p->user);
     return t;
 }
 

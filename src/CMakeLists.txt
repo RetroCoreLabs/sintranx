@@ -485,6 +485,15 @@ if(Python3_Interpreter_FOUND)
                   $<TARGET_FILE:sintranx> ${CMAKE_CURRENT_SOURCE_DIR}/tools)
     set_tests_properties(connect_to_commands_app PROPERTIES LABELS run TIMEOUT 300 RUN_SERIAL TRUE
                          SKIP_RETURN_CODE 77 ENVIRONMENT PYTHONDONTWRITEBYTECODE=1)
+    # The lines a user types in a first session (tests/test_owner_session_app.py, nd-lang
+    # docs/measurements/owner-style-test-2026-12-13.md): every XMSG-COMMAND version with LIST-SYSTEMS and
+    # LIST-PORTS, CONNECT-TO, the common @ commands. Needs the Norsk Data programs in SX_ND_SYSTEM_DIR;
+    # without them NOT RUN. Cases that fail today are XFAIL with their BUGS entry; an XPASS fails the test.
+    add_test(NAME owner_session_app COMMAND ${Python3_EXECUTABLE}
+                  ${CMAKE_CURRENT_SOURCE_DIR}/tests/test_owner_session_app.py
+                  $<TARGET_FILE:sintranx> ${CMAKE_CURRENT_SOURCE_DIR}/tools)
+    set_tests_properties(owner_session_app PROPERTIES LABELS run TIMEOUT 600 RUN_SERIAL TRUE
+                         SKIP_RETURN_CODE 77 ENVIRONMENT PYTHONDONTWRITEBYTECODE=1)
     # Two sintranx linked over TCP on 127.0.0.1 (net/xlink.h, tests/test_link_app.py, PLAN.md Phase 2):
     # the real CONNECT-TO from each to the other. Same Norsk Data program as connect_to_app; without
     # it NOT RUN. BUGS.md S62 (fixed 2026-12-08).
@@ -504,15 +513,6 @@ if(Python3_Interpreter_FOUND)
         # program as connect_to_app; without it NOT RUN.
         add_test(NAME link_cut_app COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/test_link_cut_app.py
                                            $<TARGET_FILE:sintranx> ${CMAKE_CURRENT_SOURCE_DIR}/tools)
-    # The lines a user types in a first session (tests/test_owner_session_app.py, nd-lang
-    # docs/measurements/owner-style-test-2026-12-13.md): every XMSG-COMMAND version with LIST-SYSTEMS and
-    # LIST-PORTS, CONNECT-TO, the common @ commands. Needs the Norsk Data programs in SX_ND_SYSTEM_DIR;
-    # without them NOT RUN. Cases that fail today are XFAIL with their BUGS entry; an XPASS fails the test.
-    add_test(NAME owner_session_app COMMAND ${Python3_EXECUTABLE}
-                  ${CMAKE_CURRENT_SOURCE_DIR}/tests/test_owner_session_app.py
-                  $<TARGET_FILE:sintranx> ${CMAKE_CURRENT_SOURCE_DIR}/tools)
-    set_tests_properties(owner_session_app PROPERTIES LABELS run TIMEOUT 600 RUN_SERIAL TRUE
-                         SKIP_RETURN_CODE 77 ENVIRONMENT PYTHONDONTWRITEBYTECODE=1)
         set_tests_properties(link_cut_app PROPERTIES LABELS run TIMEOUT 400 RUN_SERIAL TRUE SKIP_RETURN_CODE 77
                                                      ENVIRONMENT PYTHONDONTWRITEBYTECODE=1)
         # sintranx linked with a real SINTRAN III on nd100x (tests/test_link_real_app.py, PLAN.md Phase 2): the

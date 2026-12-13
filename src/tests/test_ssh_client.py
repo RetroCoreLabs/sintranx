@@ -164,7 +164,9 @@ def test_session():
     s.send("TRAP2:DOM\r")
     check(s.wait("@$|\n@") is not None, "an ND-500 program came back to the prompt")
     s.send("WINDOW:DOM\r")
-    check(s.wait("only run on the desktop") is not None, "a window program is refused by name")
+    # nd500x 021744b: a stop line is at most 80 columns, each starting [STOP], broken at a space;
+    # this reason breaks before "desktop".
+    check(s.wait(r"only run on the\s+(\[STOP\] )?desktop") is not None, "a window program is refused by name")
     # ESCAPE ends a program that waits for a key; the arrow key is not ESCAPE.
     s.send("ECHO:BPUN\r")
     check(s.wait(r"\?") is not None, "the program asks")

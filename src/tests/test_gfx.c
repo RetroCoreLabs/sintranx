@@ -233,7 +233,7 @@ static Output s_out;
 static uint8_t s_block[64];
 static uint8_t s_memory[160];
 
-static void out(const char *format, ...)
+static void SX_PRINTF_FUNC(1, 2) out(const char *format, ...)
 {
     va_list args;
     va_start(args, format);
