@@ -1849,7 +1849,7 @@ was built without the ssh server", and `unit_ssh` is not built there. Needs: the
 the Windows access list, then `net/ssh.c` (its wake pipes and `fcntl` too) on Winsock through
 `host/sx_net.h`.
 
-## S91 - Release -O3 -Werror build: format-truncation in program.c and vm_manager.c - OPEN
+## S91 - Release -O3 -Werror build: format-truncation in program.c and vm_manager.c (fixed)
 
 Found 2026-12-13 with GCC 11.4.0 (Ubuntu 22.04, the same version as the CI Linux job), configured
 `-DCMAKE_BUILD_TYPE=Release -DHOUSE_WERROR=ON`. Three `-Werror=format-truncation=` errors stop the
@@ -1863,8 +1863,9 @@ Core round 17 (2026-12-13): program.c say_waiting's line is now large enough for
 (SxProgram.path, 1023 bytes each) and the text, and vm_manager.c's CPU field holds any long, so neither is
 cut. apps/vm_tool.c: the tool's user field is as large as SxProgram.user. The same build then stops in
 apps/files.c:72, apps/services_tool.c:60, shell/shell.c:509, tests/test_shell.c:555, 563, 571, 580 and
-tests/test_ssh.c:290, 310 (format-truncation, GCC 11.4 Release -DHOUSE_WERROR=ON); those are open, with the
-release lane (Windows MinGW builds Release with -Werror and will meet them).
+tests/test_ssh.c:290, 310 (format-truncation, GCC 11.4 Release -DHOUSE_WERROR=ON); the release lane fixed
+those in 9aac7bf, and the GCC 11.4 Release -DHOUSE_WERROR=ON build of sintranx and sintranx_unit_tests goes
+through.
 
 ## S95 - ACCOUN-SERV-PROG prints nothing; real SINTRAN stops it with ERROR 24 PRIVILEGED INSTRUCTION - OPEN
 
