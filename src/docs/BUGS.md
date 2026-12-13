@@ -1796,6 +1796,22 @@ load_bpun.c); the test's form starts with CR LF and puts two zero words at 1000B
 SINTRAN's LOAD-BINARY trips on is a guess (NOT VALIDATED): the routine behind LOAD-BINARY must be read in the
 carve first. A refusal keyed on this one form would be a hand rule; not made.
 
+## S93 - XMSG-COMMAND LIST-SYSTEMS and LIST-PORTS stop at 200B XFSIN - OPEN
+
+Seen 2026-12-13 by the owner (XMSG-COMMAND-J00, then LIST-SYSTEMS) and again by the owner-style test
+(nd-lang docs/measurements/owner-style-test-2026-12-13.md, build of cfce808 with ndmonlib 1edacad, nd100x
+2ce260f). `[STOP] 200B XMSGFunction: function XFSIN (T 000020B, A 000000B, D 000047B, X 000003B) is not
+built`, after `*- WARNING: You can now bypass system protection mechanisms -*`. LIST-SYSTEMS stops this way in
+XMSG-COMMAND-J00 always, and in XMSG-COMMAND-L03 and XMSG-COMMAND (210373M) on a root with no XMSG link.
+LIST-PORTS stops this way in all three. With the owner's D100 link, L03 and M LIST-SYSTEMS printed an empty
+list while XROUT held D100. Not fixed here: 200B XFSIN belongs to ndmonlib's XMSG lane. Test:
+tests/test_owner_session_app.py (XFAIL).
+
+## S94 - TERMINAL-STATUS at @ is not built - OPEN
+
+Seen 2026-12-13 by the owner-style test: `TERMINAL-STATUS` at @ answers `TERMINAL-STATUS: not in sintranx
+yet`. TERMINAL-STATUS is a SINTRAN III command. Test: tests/test_owner_session_app.py (XFAIL).
+
 ## S92 - unit_tad fails on Linux: TADADM stops with `7BDAT from the partner with no 7RFI out` - OPEN
 
 Seen 2026-12-13 by the release agent (fresh Linux build of d04721c) and by the core lane (fresh Debug
