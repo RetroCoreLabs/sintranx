@@ -70,10 +70,11 @@ jobs:
       - name: Build
         run: cmake --build build -j4 --target sintranx sintranx_unit_tests
       # Every DLL the exe loads must be a Windows system DLL: nothing ships beside sintranx.exe.
+      # WINHTTP: the HTTP client in every Windows, used by nd100x ndlib download.c.
       - name: One file, no DLLs beside it
         run: |
           objdump -p build/sintranx.exe | grep 'DLL Name' | tee dlls.txt
-          if grep -viE 'DLL Name: (KERNEL32|USER32|GDI32|ADVAPI32|SHELL32|OLE32|OLEAUT32|IMM32|VERSION|WINMM|SETUPAPI|WS2_32|msvcrt|SHLWAPI|CFGMGR32|HID|DWMAPI|bcrypt|UxTheme|api-ms-win-[a-z0-9-]+)\.dll' dlls.txt; then
+          if grep -viE 'DLL Name: (KERNEL32|USER32|GDI32|ADVAPI32|SHELL32|OLE32|OLEAUT32|IMM32|VERSION|WINMM|SETUPAPI|WS2_32|msvcrt|SHLWAPI|CFGMGR32|HID|DWMAPI|bcrypt|UxTheme|WINHTTP|api-ms-win-[a-z0-9-]+)\.dll' dlls.txt; then
             echo "sintranx.exe loads a DLL that is not part of Windows"; exit 1
           fi
       - name: Unit tests

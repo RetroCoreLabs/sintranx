@@ -1956,3 +1956,15 @@ fed03ca: `src/support/mon_command_line.c` carries LOAD-REENTRANT-SEGMENT, DUMP-P
   DS-BACKUP-SW-D04, NCALC-S1/S2-SW-D03, OEA-AREAS-A00, SSY-MAIN/PSHA/SECO-A05, OWS-MAIN/UTIL-B00, ZX-ALL).
 - SEGMENTS.JSON in the test root names all 54 segments' files `(SYSTEM)...`; the discs keep those files under
   NOTIS, UTILITY or ND-OPERATIONS (FIRMAI: `(UTILITY)OEB-FIRE1-A00` in UTILITY/DUMP-FIRE-EN-A00:MODE of SMD0.IMG).
+
+## S100 - macOS: unit_run finds no dump in <root>-DUMPS after a program fault - OPEN
+
+Found 2026-12-13 in the macOS CI job (build run 49119307931, sintranx dafbcc4); Linux passes the same
+tests. Four tests fail at the check that the dump is in `<root>-DUMPS/SYSTEM/`: `nd100_fault`
+(tests/test_run.c:832) and `shell_privileged_bpun`, `shell_privileged_bpun_console`,
+`shell_illegal_bpun_console` (tests/test_run.c:1681). The log says the dump was written
+("the ended ND-100 program's dump is SY-001:DUMP"), so the file is made somewhere, but not at the
+path the test builds from the root it made. On macOS the root is in `$TMPDIR` (/var/folders/...,
+where /var is a link to /private/var). The cause is not found: where ndmonlib's
+`mon_dump_host_folder` (src/support/mon_file_table.c) puts the folder on macOS has not been looked
+at on a Mac. Needs: the dump path printed by the failing test on the macOS runner, then the fix.
