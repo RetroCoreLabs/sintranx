@@ -8,10 +8,12 @@ The tools in this chapter are in the start menu of user SYSTEM only.
 
 The Users tool looks after the users of the root (the list in `USERS.JSON` and their folders).
 Its menu bar has File (Close, the same as the close box) and User (Create, Delete, Give space,
-Take space, Clear password: the same as the buttons of those names). Give space and Take space move
-the number of pages typed in the Pages field from the directory to the user and back, as
-GIVE-USER-SPACE and TAKE-USER-SPACE do; the line under the list says how many pages of the directory
-are given to no user.
+Take space, Clear password: the same as the buttons of those names). The window has two rows under
+the list. The first, Name, has Create, Delete and Clear password: as on SINTRAN III, CREATE-USER
+takes a name only and a new user has no pages. The second, Pages to give or take, has Give space and
+Take space, which move the number of pages typed there from the directory to the user and back, as
+GIVE-USER-SPACE and TAKE-USER-SPACE do; Enter in that field is Give space. The line under the list
+says how many pages of the directory are given to no user.
 
 Clear password is how SYSTEM resets a password, as on SINTRAN III: it asks first, then runs
 CLEAR-PASSWORD for the user. SINTRAN cannot set another user's password, only clear it; the user

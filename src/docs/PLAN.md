@@ -1293,7 +1293,7 @@ Needs: O1 (form controls), I1 (directories).
   path has no test yet). Tests unit inspect network (the line with no service manager) and ui_app
   network_file_server (GUEST: the line, no buttons; SYSTEM: Start, running in service_list, Stop;
   failed on the old binary: no line, no buttons). Left: Ethernet; remote log-in.
-- [_] **J3** Users window: create/delete, password, page quota per directory; password reset by SYSTEM (asks
+- [X] **J3** Users window: create/delete, password, page quota per directory; password reset by SYSTEM (asks
   first; through ndmonlib; if ndmonlib has no reset command, measure SINTRAN's way on lane 2 first);
   TAKE-USER-SPACE in the window; S69 (the Pages field ignored by Create: owner's choice). Repo: sintranx,
   ndmonlib. Needs: J1. Lane: SX. from: PLAN 2026-12-09 phase 4 and "Users"; BUGS S69.
@@ -1307,6 +1307,10 @@ Needs: O1 (form controls), I1 (directories).
   in with none and sets one with CHANGE-PASSWORD; a session logged in goes on): button and menu item
   "Clear password" asks first, then runs CLEAR-PASSWORD name through ndmonlib; test unit usertool actions
   and not_system (failed first: no such action). Left: S69.
+  Done (round 14): S69 - SINTRAN's CREATE-USER takes a name only and space comes with GIVE-USER-SPACE,
+  so the pages field stands on its own row, "Pages to give or take:", with Give space and Take space;
+  Create, Delete and Clear password stand on the name's row; test unit layout users_pages_row (failed
+  first). Left: nothing.
 - [ ] **J4** Services window: every service on/off, start at boot, settings, built-in or the real ND program;
   records of other programs (`PROGRAM=(SYSTEM)X:PROG`) after V3 of plan-rt-services.md. Repo: sintranx.
   Needs: J1. Lane: SX. from: PLAN 2026-12-09 phase 4 and "Services".
@@ -2235,7 +2239,7 @@ flowchart TD
     subgraph phaseJ["Phase J"]
         tJ1["[X] J1 The Control Panel window with icons"]:::done
         tJ2["[_] J2 Network window the XMSG system number"]:::started
-        tJ3["[_] J3 Users window create/delete, password"]:::started
+        tJ3["[X] J3 Users window create/delete, password"]:::done
         tJ4["[_] J4 Services window every service on/off"]:::started
         tJ5["[_] J5 Terminals window number, type for VTM"]:::started
         tJ6["[_] J6 Question boxes the lock and password"]:::started

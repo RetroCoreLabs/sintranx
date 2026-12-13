@@ -1270,11 +1270,19 @@ file is neither a program nor a text.
 Settled by: a refresh when the window is clicked or gets the focus, the order checked against
 LIST-FILES on lane 2, and the details wrapped.
 
-## S69 - Users: the Pages field is ignored by Create (open, 2026-12-09)
+## S69 - Users: the Pages field is ignored by Create (fixed 2026-12-13)
 
 Name TESTER, Pages 100, Create: the user is made with 0 reserved pages and the note says only
 "User TESTER created."; the pages count is used by Give space. Settled by: either Create gives
 the pages too or the field says it belongs to Give space (owner's choice).
+
+Fixed: SINTRAN decides it, so no owner's choice was needed. CREATE-USER takes a name only
+(ND-60.128.5 page 68, format `@CREATE-USER [directory-name:] user-name`; lane 2, nd-lang
+docs/measurements/sintran-command-lines-2026-12-02.md: the new user has 0 of 0 pages and more
+parameters are passed over); pages are given with GIVE-USER-SPACE. The window now has two rows:
+"Name:" with Create, Delete and Clear password, and "Pages to give or take:" with Give space and
+Take space (src/apps/users_tool.c). Test unit layout users_pages_row (failed first: the pages
+label and the Give space button were on the name's row).
 
 ## S70 - Remote LIST-FILES stops at a host file never opened: it has no creation date (fixed 2026-12-09)
 

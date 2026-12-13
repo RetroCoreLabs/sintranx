@@ -403,14 +403,22 @@ enum
 };
 // clang-format on
 
-/* The buttons, left to right: their texts and actions. */
+/* The buttons: their texts, actions and rows. SINTRAN's CREATE-USER takes a name only
+ * (ND-60.128.5 page 68; lane 2, nd-lang docs/measurements/sintran-command-lines-2026-12-02.md:
+ * the new user has 0 of 0 pages, more parameters are passed over); pages are given with
+ * GIVE-USER-SPACE and taken with TAKE-USER-SPACE (BUGS S69). So Create, Delete and Clear password
+ * stand on the name's row (row 0), Give space and Take space on the pages' row (row 1). The
+ * order here is also the User menu's. */
 static const struct
 {
     const char *text;
     SxUsersAction action;
-} BUTTONS[] = {
-    {"Create", SX_USERS_CREATE}, {"Delete", SX_USERS_DELETE}, {"Give space", SX_USERS_GIVE},
-    {"Take space", SX_USERS_TAKE}, {"Clear password", SX_USERS_CLEAR}};
+    int row;
+} BUTTONS[] = {{"Create", SX_USERS_CREATE, 0},
+               {"Delete", SX_USERS_DELETE, 0},
+               {"Give space", SX_USERS_GIVE, 1},
+               {"Take space", SX_USERS_TAKE, 1},
+               {"Clear password", SX_USERS_CLEAR, 0}};
 #define BUTTON_COUNT (sizeof BUTTONS / sizeof BUTTONS[0])
 
 typedef struct
@@ -527,14 +535,28 @@ static bool make_window(Tool *t)
     const int gap = SX_CALLS_GAP;
     const int rh = sx_calls_row_h();
     const int list_w = sx_calls_list_w(LIST_CHARS);
-    /* The window is as wide as the wider of the list and the row of buttons, so no button
-     * is cut at the right edge (test_layout tools_fit). */
-    int buttons_w = 0;
+    /* Two rows, each a label, a field and its buttons (BUTTONS, row). Both labels are given the
+     * width of the wider one so the fields line up. The window is as wide as the wider of the
+     * list and the two rows, so nothing is cut at the right edge (test_layout tools_fit). */
+    static const char NAME_TEXT[] = "Name:";
+    static const char PAGES_TEXT[] = "Pages to give or take:";
+    const int name_lw = sx_calls_label_w(NAME_TEXT);
+    const int pages_lw = sx_calls_label_w(PAGES_TEXT);
+    const int label_w = name_lw > pages_lw ? name_lw : pages_lw;
+    const int field_x = m + label_w + gap;
+    const int name_w = sx_calls_list_w(NAME_CHARS);
+    const int pages_w = sx_calls_list_w(PAGES_CHARS);
+    int row_w[2] = {field_x + name_w + (3 * gap), field_x + pages_w + (3 * gap)};
     for (size_t i = 0; i < BUTTON_COUNT; i++)
     {
-        buttons_w += sx_calls_button_w(BUTTONS[i].text) + (i > 0 ? gap : 0);
+        row_w[BUTTONS[i].row] += sx_calls_button_w(BUTTONS[i].text) + gap;
     }
-    const int win_w = (list_w > buttons_w ? list_w : buttons_w) + (2 * m);
+    int content_w = list_w + (2 * m);
+    for (int i = 0; i < 2; i++)
+    {
+        content_w = row_w[i] - gap + m > content_w ? row_w[i] - gap + m : content_w;
+    }
+    const int win_w = content_w;
     /* The menu bar lies along the top of the content (window-call-design.md, Menus); a bar made
      * with height 0 is one row high (wincall.c), so everything else starts one row lower. */
     const int head_y = rh + m;
@@ -542,8 +564,8 @@ static bool make_window(Tool *t)
     const int list_h = (LIST_ROWS * rh) + 2;
     const int dir_y = list_y + list_h + 4;
     const int fields_y = dir_y + rh + gap + 4;
-    const int buttons_y = fields_y + SX_CALLS_LINE;
-    const int note_y = buttons_y + SX_CALLS_LINE + 4;
+    const int pages_y = fields_y + SX_CALLS_LINE;
+    const int note_y = pages_y + SX_CALLS_LINE + 4;
     const int win_h = note_y + (NOTE_ROWS * rh) + m;
     t->window = sx_calls_open(&t->c, win_w, win_h, SX_WIN_FLAG_MINIMISE, "Users");
     if (t->window == 0 || !make_menus(t))
@@ -559,25 +581,22 @@ static bool make_window(Tool *t)
                               "");
     t->directory = sx_calls_create(&t->c, SX_WIN_LABEL, t->window,
                                    (SxRect){m, dir_y, win_w - (2 * m), rh}, "");
-    int x = m;
     const uint32_t name_label = sx_calls_create(&t->c, SX_WIN_LABEL, t->window,
-                                                (SxRect){x, fields_y + 4, 0, 0}, "Name:");
-    x += sx_calls_label_w("Name:") + gap;
-    const int name_w = sx_calls_list_w(NAME_CHARS);
+                                                (SxRect){m, fields_y + 4, 0, 0}, NAME_TEXT);
     t->name = sx_calls_create(&t->c, SX_WIN_TEXT_FIELD, t->window,
-                              (SxRect){x, fields_y, name_w, 0}, "");
-    x += name_w + (3 * gap);
+                              (SxRect){field_x, fields_y, name_w, 0}, "");
     const uint32_t pages_label = sx_calls_create(&t->c, SX_WIN_LABEL, t->window,
-                                                 (SxRect){x, fields_y + 4, 0, 0}, "Pages:");
-    x += sx_calls_label_w("Pages:") + gap;
+                                                 (SxRect){m, pages_y + 4, 0, 0}, PAGES_TEXT);
     t->pages = sx_calls_create(&t->c, SX_WIN_TEXT_FIELD, t->window,
-                               (SxRect){x, fields_y, sx_calls_list_w(PAGES_CHARS), 0}, "");
-    x = m;
+                               (SxRect){field_x, pages_y, pages_w, 0}, "");
+    int x[2] = {field_x + name_w + (3 * gap), field_x + pages_w + (3 * gap)};
+    const int row_y[2] = {fields_y, pages_y};
     for (size_t i = 0; i < BUTTON_COUNT; i++)
     {
+        const int row = BUTTONS[i].row;
         t->button[i] = sx_calls_create(&t->c, SX_WIN_BUTTON, t->window,
-                                       (SxRect){x, buttons_y, 0, 0}, BUTTONS[i].text);
-        x += sx_calls_button_w(BUTTONS[i].text) + gap;
+                                       (SxRect){x[row], row_y[row], 0, 0}, BUTTONS[i].text);
+        x[row] += sx_calls_button_w(BUTTONS[i].text) + gap;
     }
     t->note = sx_calls_create(&t->c, SX_WIN_LABEL, t->window,
                               (SxRect){m, note_y, win_w - (2 * m), NOTE_ROWS * rh},

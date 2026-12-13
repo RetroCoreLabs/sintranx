@@ -197,6 +197,74 @@ static void test_tools_fit(void)
     desk_down(&d);
 }
 
+/* The y of the first element line of kind `kind` whose text is `text` in a window_read dump
+ * (sx_win_read: `kind x,y,w,h ... "text"`); -1 when there is none. */
+static int element_y(const char *dump, const char *kind, const char *text)
+{
+    char want[96];
+    (void)snprintf(want, sizeof want, "\"%s\"", text);
+    const size_t kn = strlen(kind);
+    for (const char *line = dump; line != NULL && *line != '\0';)
+    {
+        const char *end = strchr(line, '\n');
+        const size_t len = end != NULL ? (size_t)(end - line) : strlen(line);
+        char one[256];
+        const size_t m = len < sizeof one - 1 ? len : sizeof one - 1;
+        memcpy(one, line, m);
+        one[m] = '\0';
+        int x = 0;
+        int y = 0;
+        if (strncmp(one, kind, kn) == 0 && one[kn] == ' ' && strstr(one, want) != NULL &&
+            sscanf(one + kn + 1, "%d,%d", &x, &y) == 2)
+        {
+            return y;
+        }
+        line = end != NULL ? end + 1 : NULL;
+    }
+    return -1;
+}
+
+/* BUGS S69: SINTRAN's CREATE-USER takes a name only (ND-60.128.5 page 68; lane 2: the new user
+ * has 0 of 0 pages, more parameters are passed over); space is given by GIVE-USER-SPACE. So the
+ * pages field stands on the row of Give space and Take space, under its own label, and Create,
+ * Delete and Clear password stand on the name's row. */
+static void test_users_pages_row(void)
+{
+    Desk d;
+    desk_up(&d);
+    char why[256] = "";
+    const SxProgramWhere where = {.user = "SYSTEM"};
+    SxSubsystems *ss = sx_runner_subsystems(d.r);
+    const uint32_t number = sx_program_start(ss, &where, "Users", "", why, sizeof why);
+    CHECK(number != 0);
+    SxWinNew n;
+    memset(&n, 0, sizeof n);
+    WAIT_UNTIL(sx_win_next_new(d.w, &n));
+    static char dump[16384];
+    int name_y = -1;
+    int pages_y = -1;
+    for (int tries = 0; tries < 100 && (name_y < 0 || pages_y < 0); tries++)
+    {
+        SDL_Delay(50);
+        (void)sx_win_read(d.w, n.handle, dump, sizeof dump);
+        name_y = element_y(dump, "label", "Name:");
+        pages_y = element_y(dump, "label", "Pages to give or take:");
+    }
+    CHECK(name_y >= 0);
+    CHECK(pages_y > name_y);
+    const int create_y = element_y(dump, "button", "Create");
+    const int give_y = element_y(dump, "button", "Give space");
+    CHECK(create_y >= 0 && create_y < pages_y - 4);
+    CHECK(element_y(dump, "button", "Delete") == create_y);
+    CHECK(element_y(dump, "button", "Clear password") == create_y);
+    CHECK(give_y > create_y && give_y >= pages_y - 8 && give_y <= pages_y);
+    CHECK(element_y(dump, "button", "Take space") == give_y);
+    (void)sx_program_stop(ss, number);
+    WAIT_UNTIL(!sx_program_running(ss, number));
+    sx_programs_reap(ss, false);
+    desk_down(&d);
+}
+
 /* The wrap rule: break at spaces, drop the spaces at a break, cut a too long word. */
 static void test_wrap(void)
 {
@@ -251,5 +319,6 @@ const TestCase layout_tests[] = {
     {"wrap", test_wrap},
     {"text_8bit", test_text_8bit},
     {"tools_fit", test_tools_fit},
+    {"users_pages_row", test_users_pages_row},
     {NULL, NULL},
 };
