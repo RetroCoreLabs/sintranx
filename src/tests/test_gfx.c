@@ -24,6 +24,7 @@
 
 #include <SDL3/SDL.h>
 
+#include "sx_host.h"
 #include "console.h"
 #include "core.h"
 #include "gfx.h"
@@ -723,7 +724,7 @@ static void nd_send(const char *program, int count)
     CHECK(mkdtemp(dir) != NULL);
     char path[600];
     (void)snprintf(path, sizeof path, "%s/SYSTEM", dir);
-    CHECK(mkdir(path, 0755) == 0);
+    CHECK(sx_mkdir(path, 0755) == 0);
     CHECK(write_users(dir) == 0);
     SxKernel *k = sx_kernel_start();
     CHECK(sx_core_start(k, dir) == 0);

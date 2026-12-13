@@ -20,6 +20,10 @@ typedef struct
 } TestCase;
 
 extern int g_test_failures;
+/* argv[0] of the test program, for a test that runs it again as a child (test_run.c). */
+extern const char *g_test_argv0;
+/* The child round of test_run.c test_settings_after_restart: 0 passed, 1 failed. */
+int test_run_restart_child(const char *dir, const char *round);
 
 #define CHECK(cond)                                                                            \
     do                                                                                         \

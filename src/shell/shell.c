@@ -24,6 +24,7 @@
  * prints (src/docs/BUGS.md S4): the answer for a command not built yet, and the answer for a
  * name that is no command.
  */
+#include "sx_host.h"
 #include "shell.h"
 
 #include <ctype.h>
@@ -990,9 +991,9 @@ static SxSharedKeys shared_keys_setting(const char *root)
     {
         char dir[PATH_MAX];
         (void)snprintf(dir, sizeof dir, "%s/SINTRANX", r);
-        (void)mkdir(dir, 0755);
+        (void)sx_mkdir(dir, 0755);
         (void)snprintf(dir, sizeof dir, "%s/" LINE_EDITOR_SETTING_DIR, r);
-        if (mkdir(dir, 0755) != 0 && errno != EEXIST)
+        if (sx_mkdir(dir, 0755) != 0 && errno != EEXIST)
         {
             return SX_SHARED_SINTRAN;
         }

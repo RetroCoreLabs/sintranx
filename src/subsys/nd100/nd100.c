@@ -19,6 +19,7 @@
  * ND100X_CPU_LOCAL. It has no devices: IOX is a privileged instruction and ends the program. No
  * clock pulse reaches it, nor did one before: programs run on level 0 with the interrupt system off.
  */
+#include "sx_host.h"
 #include "nd100.h"
 
 #include <errno.h>
@@ -699,7 +700,7 @@ static void rt_call_log_open(RtJob *j, const char *root)
     }
     char folder[600];
     (void)snprintf(folder, sizeof folder, "%s/MON-LOG", root);
-    if (mkdir(folder, 0755) != 0 && errno != EEXIST)
+    if (sx_mkdir(folder, 0755) != 0 && errno != EEXIST)
     {
         rt_log(j, RT_END_MARK, "MON-LOG: the folder could not be made", 37);
         return;

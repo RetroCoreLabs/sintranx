@@ -18,6 +18,7 @@
 #include <sys/stat.h>
 #include <unistd.h>
 
+#include "sx_host.h"
 #include "console.h"
 #include "core.h"
 #include "inspector.h"
@@ -51,7 +52,7 @@ static void world_up(World *w)
         CHECK(fclose(f) == 0);
     }
     (void)snprintf(path, sizeof path, "%s/SYSTEM", w->dir);
-    CHECK(mkdir(path, 0700) == 0);
+    CHECK(sx_mkdir(path, 0700) == 0);
     w->k = sx_kernel_start();
     CHECK(sx_core_start(w->k, w->dir) == 0);
     w->r = sx_runner_create(w->k, w->dir, why, sizeof why);
@@ -272,7 +273,7 @@ static void test_network_startup(void)
     char why[256];
     char path[128];
     (void)snprintf(path, sizeof path, "%s/SINTRANX", w.dir);
-    (void)mkdir(path, 0700); /* the core may have made it */
+    (void)sx_mkdir(path, 0700); /* the core may have made it */
     (void)snprintf(path, sizeof path, "%s/SINTRANX/initial-commands.txt", w.dir);
     FILE *f = fopen(path, "w");
     CHECK(f != NULL);

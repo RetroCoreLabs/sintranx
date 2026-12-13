@@ -27,6 +27,7 @@
 #include <sys/stat.h>
 #include <unistd.h>
 
+#include "sx_host.h"
 #include "core.h"
 #include "fa.h"
 #include "kernel.h"
@@ -351,11 +352,11 @@ static void world_up(World *w)
     CHECK(mkdtemp(w->dir) != NULL);
     char path[600];
     (void)snprintf(path, sizeof path, "%s/SINTRANX", w->dir);
-    CHECK(mkdir(path, 0755) == 0);
+    CHECK(sx_mkdir(path, 0755) == 0);
     (void)snprintf(path, sizeof path, "%s/SINTRANX/settings", w->dir);
-    CHECK(mkdir(path, 0755) == 0);
+    CHECK(sx_mkdir(path, 0755) == 0);
     (void)snprintf(path, sizeof path, "%s/SYSTEM", w->dir);
-    CHECK(mkdir(path, 0755) == 0);
+    CHECK(sx_mkdir(path, 0755) == 0);
     CHECK(write_file(w->dir, "SINTRANX/settings/XMSG.json",
                      "{\"system_number\": 102, \"system_name\": \"D102\"}\n") == 0);
     CHECK(write_file(w->dir, "USERS.JSON",

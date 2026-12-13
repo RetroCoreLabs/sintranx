@@ -24,11 +24,11 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
-#include <sys/wait.h>
 #include <unistd.h>
 
 #include <SDL3/SDL.h>
 
+#include "sx_host.h"
 #include "console.h"
 #include "mon_terminal_state.h"
 #include "core.h"
@@ -366,7 +366,7 @@ static char run_window_program(const char *dom, const uint16_t *words, WinDo wha
     CHECK(mkdtemp(dir) != NULL);
     char path[600];
     (void)snprintf(path, sizeof path, "%s/SYSTEM", dir);
-    CHECK(mkdir(path, 0755) == 0);
+    CHECK(sx_mkdir(path, 0755) == 0);
     (void)snprintf(path, sizeof path, "%s/SYSTEM/WIN.BPUN", dir);
     CHECK(words == NULL || write_bpun(path, words, W100_WORDS) == 0);
     CHECK(write_users(dir) == 0);
@@ -535,7 +535,7 @@ static void many_up(Many *m, bool nd100)
     CHECK(write_users(m->dir) == 0);
     char path[600];
     (void)snprintf(path, sizeof path, "%s/SYSTEM", m->dir);
-    CHECK(mkdir(path, 0755) == 0);
+    CHECK(sx_mkdir(path, 0755) == 0);
     if (nd100)
     {
         (void)snprintf(m->key, sizeof m->key, "%s", many_bpun(m, "KEY.BPUN", ECHO_PROGRAM,
@@ -1068,7 +1068,7 @@ static void test_prog_bank2_not_on_file(void)
     CHECK(mkdtemp(dir) != NULL);
     char path[600];
     (void)snprintf(path, sizeof path, "%s/SYSTEM", dir);
-    CHECK(mkdir(path, 0755) == 0);
+    CHECK(sx_mkdir(path, 0755) == 0);
     (void)snprintf(path, sizeof path, "%s/SYSTEM/NOBANK2.PROG", dir);
     FILE *f = fopen(path, "wb");
     CHECK(f != NULL);
@@ -1144,7 +1144,7 @@ static void test_run_nd100_program(void)
      * mon_command_program); the user list names the logged-in GUEST. */
     char path[600];
     (void)snprintf(path, sizeof path, "%s/SYSTEM", dir);
-    CHECK(mkdir(path, 0755) == 0);
+    CHECK(sx_mkdir(path, 0755) == 0);
     (void)snprintf(path, sizeof path, "%s/SYSTEM/OKPROG.BPUN", dir);
     CHECK(write_bpun(path, PROGRAM, (uint16_t)(sizeof PROGRAM / sizeof PROGRAM[0])) == 0);
     CHECK(write_users(dir) == 0);
@@ -1265,7 +1265,7 @@ static void test_reentrant_subsystem(void)
     CHECK(mkdtemp(dir) != NULL);
     char path[600];
     (void)snprintf(path, sizeof path, "%s/SYSTEM", dir);
-    CHECK(mkdir(path, 0755) == 0);
+    CHECK(sx_mkdir(path, 0755) == 0);
     CHECK(write_users(dir) == 0);
     (void)snprintf(path, sizeof path, "%s/SEGMENTS.JSON", dir);
     FILE *f = fopen(path, "w");
@@ -1276,7 +1276,7 @@ static void test_reentrant_subsystem(void)
         (void)fclose(f);
     }
     (void)snprintf(path, sizeof path, "%s/SEGMENTS", dir);
-    CHECK(mkdir(path, 0755) == 0);
+    CHECK(sx_mkdir(path, 0755) == 0);
     (void)snprintf(path, sizeof path, "%s/SEGMENTS/132.SEG", dir);
     f = fopen(path, "wb");
     CHECK(f != NULL);
@@ -1568,7 +1568,7 @@ static void test_shell_bare_name_dom(void)
     CHECK(write_users(dir) == 0);
     char path[600];
     (void)snprintf(path, sizeof path, "%s/SYSTEM", dir);
-    CHECK(mkdir(path, 0755) == 0);
+    CHECK(sx_mkdir(path, 0755) == 0);
     (void)snprintf(path, sizeof path, "%s/SYSTEM/TRAP2.DOM", dir);
     CHECK(copy_bytes(dom, path) == 0);
     (void)snprintf(path, sizeof path, "%s/SYSTEM/OKPROG.DOM", dir);
@@ -1628,7 +1628,7 @@ static void fault_bpun(bool console, const FaultCase *f)
     CHECK(write_users(dir) == 0);
     char path[600];
     (void)snprintf(path, sizeof path, "%s/SYSTEM", dir);
-    CHECK(mkdir(path, 0755) == 0);
+    CHECK(sx_mkdir(path, 0755) == 0);
     const uint16_t words[] = {f->word, 0153000};
     (void)snprintf(path, sizeof path, "%s/SYSTEM/%s.BPUN", dir, f->name);
     CHECK(write_bpun(path, words, 2) == 0);
@@ -1782,7 +1782,7 @@ static void test_console_login(void)
     CHECK(write_users(dir) == 0);
     char path[600];
     (void)snprintf(path, sizeof path, "%s/GUEST", dir);
-    CHECK(mkdir(path, 0755) == 0);
+    CHECK(sx_mkdir(path, 0755) == 0);
     SxKernel *k = sx_kernel_start();
     CHECK(sx_core_start(k, dir) == 0);
     char why[512] = "";
@@ -1917,7 +1917,7 @@ static void test_shell_binary_commands(void)
     CHECK(write_users(dir) == 0);
     char path[600];
     (void)snprintf(path, sizeof path, "%s/SYSTEM", dir);
-    CHECK(mkdir(path, 0755) == 0);
+    CHECK(sx_mkdir(path, 0755) == 0);
     static const struct
     {
         const char *name;
@@ -2132,28 +2132,46 @@ static void restart_round(const char *dir, const char *user, const char *const *
  * child process of its own and hands its screen back in the file SCREEN.TXT of the root; a stop
  * and start of the core in one process keeps ndmonlib's system record (mon_system is set up once
  * a process), which is not a restart. */
-static void restart_round_process(const char *dir, const char *const *lines, char *text,
-                                  size_t size)
+/* The two rounds of test_settings_after_restart, by number (the child process is told 1 or 2). */
+static const char *const RESTART_FIRST[] = {"SET-INITIAL-FRIEND-ACCESS RWA", "CREATE-FRIEND GUEST",
+                                            NULL};
+static const char *const RESTART_SECOND[] = {"LIST-FRIENDS ,TERMINAL", "DELETE-FRIEND GUEST",
+                                             "CREATE-FRIEND GUEST", "LIST-FRIENDS ,TERMINAL", NULL};
+
+int test_run_restart_child(const char *dir, const char *round)
+{
+    const char *const *lines = (strcmp(round, "1") == 0) ? RESTART_FIRST : RESTART_SECOND;
+    char text[SX_CONSOLE_ROWS * (SX_CONSOLE_COLS + 1) + 1];
+    char path[600];
+    (void)snprintf(path, sizeof path, "%s/SCREEN.TXT", dir);
+    restart_round(dir, "SYSTEM", lines, text, sizeof text);
+    FILE *f = fopen(path, "w");
+    int ok = (f != NULL) && (fputs(text, f) >= 0) && g_test_failures == 0;
+    if (f != NULL && fclose(f) != 0)
+    {
+        ok = 0;
+    }
+    return ok ? 0 : 1;
+}
+
+/* One round in a new process: this test program again, with --restart-round dir round
+ * (test_main.c), so the same on Linux, macOS and Windows (SDL_CreateProcess; fork() is POSIX
+ * only). */
+static void restart_round_process(const char *dir, const char *round, char *text, size_t size)
 {
     char path[600];
     (void)snprintf(path, sizeof path, "%s/SCREEN.TXT", dir);
     (void)unlink(path);
-    pid_t pid = fork();
-    CHECK(pid >= 0);
-    if (pid == 0)
+    const char *args[] = {g_test_argv0, "--restart-round", dir, round, NULL};
+    SDL_Process *child = SDL_CreateProcess(args, false);
+    CHECK(child != NULL);
+    int code = -1;
+    CHECK(child != NULL && SDL_WaitProcess(child, true, &code));
+    CHECK(code == 0);
+    if (child != NULL)
     {
-        restart_round(dir, "SYSTEM", lines, text, size);
-        FILE *f = fopen(path, "w");
-        int ok = (f != NULL) && (fputs(text, f) >= 0);
-        if (f != NULL && fclose(f) != 0)
-        {
-            ok = 0;
-        }
-        _exit(ok ? 0 : 1);
+        SDL_DestroyProcess(child);
     }
-    int status = 0;
-    CHECK(waitpid(pid, &status, 0) == pid);
-    CHECK(WIFEXITED(status) && WEXITSTATUS(status) == 0);
     text[0] = '\0';
     FILE *f = fopen(path, "r");
     CHECK(f != NULL);
@@ -2172,11 +2190,8 @@ static void test_settings_after_restart(void)
     CHECK(mkdtemp(dir) != NULL);
     CHECK(write_users(dir) == 0);
     char text[SX_CONSOLE_ROWS * (SX_CONSOLE_COLS + 1) + 1];
-    const char *first[] = {"SET-INITIAL-FRIEND-ACCESS RWA", "CREATE-FRIEND GUEST", NULL};
-    restart_round_process(dir, first, text, sizeof text);
-    const char *second[] = {"LIST-FRIENDS ,TERMINAL", "DELETE-FRIEND GUEST", "CREATE-FRIEND GUEST",
-                            "LIST-FRIENDS ,TERMINAL", NULL};
-    restart_round_process(dir, second, text, sizeof text);
+    restart_round_process(dir, "1", text, sizeof text);
+    restart_round_process(dir, "2", text, sizeof text);
     /* The first LIST-FRIENDS after the restart: GUEST with the RWA it was made with (kept in
      * USERS.JSON ndfs.friends). */
     const char *one = strstr(text, "@LIST-FRIENDS ,TERMINAL");
@@ -2458,7 +2473,7 @@ static void test_nd100_reads_keyboard(void)
     CHECK(mkdtemp(dir) != NULL);
     char path[600];
     (void)snprintf(path, sizeof path, "%s/SYSTEM", dir);
-    CHECK(mkdir(path, 0755) == 0);
+    CHECK(sx_mkdir(path, 0755) == 0);
     (void)snprintf(path, sizeof path, "%s/SYSTEM/ECHOPROG.BPUN", dir);
     CHECK(write_bpun(path, ECHO_PROGRAM,
                      (uint16_t)(sizeof ECHO_PROGRAM / sizeof ECHO_PROGRAM[0])) == 0);
@@ -2564,7 +2579,7 @@ static void test_mon_log(void)
     CHECK(mkdtemp(dir) != NULL);
     char path[600];
     (void)snprintf(path, sizeof path, "%s/SYSTEM", dir);
-    CHECK(mkdir(path, 0755) == 0);
+    CHECK(sx_mkdir(path, 0755) == 0);
     (void)snprintf(path, sizeof path, "%s/SYSTEM/OKPROG.BPUN", dir);
     CHECK(write_bpun(path, PROGRAM, (uint16_t)(sizeof PROGRAM / sizeof PROGRAM[0])) == 0);
     CHECK(write_users(dir) == 0);
@@ -2645,7 +2660,7 @@ static void test_nd100_abort_while_waiting(void)
     CHECK(mkdtemp(dir) != NULL);
     char path[600];
     (void)snprintf(path, sizeof path, "%s/SYSTEM", dir);
-    CHECK(mkdir(path, 0755) == 0);
+    CHECK(sx_mkdir(path, 0755) == 0);
     (void)snprintf(path, sizeof path, "%s/SYSTEM/ECHOPROG.BPUN", dir);
     CHECK(write_bpun(path, ECHO_PROGRAM,
                      (uint16_t)(sizeof ECHO_PROGRAM / sizeof ECHO_PROGRAM[0])) == 0);
@@ -2738,7 +2753,7 @@ static void test_nd100_user_break_running(void)
     CHECK(mkdtemp(dir) != NULL);
     char path[600];
     (void)snprintf(path, sizeof path, "%s/SYSTEM", dir);
-    CHECK(mkdir(path, 0755) == 0);
+    CHECK(sx_mkdir(path, 0755) == 0);
     (void)snprintf(path, sizeof path, "%s/SYSTEM/SPIN.BPUN", dir);
     static const uint16_t SPIN[] = {0124000}; /* JMP * */
     CHECK(write_bpun(path, SPIN, 1) == 0);
@@ -2825,7 +2840,7 @@ static void test_nd100_nul_not_written(void)
     CHECK(mkdtemp(dir) != NULL);
     char path[600];
     (void)snprintf(path, sizeof path, "%s/SYSTEM", dir);
-    CHECK(mkdir(path, 0755) == 0);
+    CHECK(sx_mkdir(path, 0755) == 0);
     (void)snprintf(path, sizeof path, "%s/SYSTEM/NULOUT.BPUN", dir);
     static const uint16_t NULOUT[] = {
         0171001, /* SAT 1 */
@@ -2907,7 +2922,7 @@ static void test_nd100_user_break(void)
     CHECK(mkdtemp(dir) != NULL);
     char path[600];
     (void)snprintf(path, sizeof path, "%s/SYSTEM", dir);
-    CHECK(mkdir(path, 0755) == 0);
+    CHECK(sx_mkdir(path, 0755) == 0);
     (void)snprintf(path, sizeof path, "%s/SYSTEM/ECHOPROG.BPUN", dir);
     CHECK(write_bpun(path, ECHO_PROGRAM,
                      (uint16_t)(sizeof ECHO_PROGRAM / sizeof ECHO_PROGRAM[0])) == 0);
@@ -3055,7 +3070,7 @@ static void test_nd100_key_parity(void)
     CHECK(mkdtemp(dir) != NULL);
     char path[600];
     (void)snprintf(path, sizeof path, "%s/SYSTEM", dir);
-    CHECK(mkdir(path, 0755) == 0);
+    CHECK(sx_mkdir(path, 0755) == 0);
     (void)snprintf(path, sizeof path, "%s/SYSTEM/PARPROG.BPUN", dir);
     CHECK(write_bpun(path, PARITY_PROGRAM,
                      (uint16_t)(sizeof PARITY_PROGRAM / sizeof PARITY_PROGRAM[0])) == 0);
@@ -3332,7 +3347,7 @@ static void test_time_used_after_nd100(void)
     CHECK(mkdtemp(dir) != NULL);
     char path[600];
     (void)snprintf(path, sizeof path, "%s/SYSTEM", dir);
-    CHECK(mkdir(path, 0755) == 0);
+    CHECK(sx_mkdir(path, 0755) == 0);
     (void)snprintf(path, sizeof path, "%s/SYSTEM/OK.BPUN", dir);
     CHECK(write_bpun(path, PROGRAM, (uint16_t)SDL_arraysize(PROGRAM)) == 0);
     CHECK(write_users(dir) == 0);
@@ -3401,7 +3416,7 @@ static void test_shell_mode_job(void)
     CHECK(mkdtemp(dir) != NULL);
     char path[600];
     (void)snprintf(path, sizeof path, "%s/SYSTEM", dir);
-    CHECK(mkdir(path, 0755) == 0);
+    CHECK(sx_mkdir(path, 0755) == 0);
     (void)snprintf(path, sizeof path, "%s/SYSTEM/ECHOPROG.BPUN", dir);
     CHECK(write_bpun(path, ECHO_PROGRAM, (uint16_t)SDL_arraysize(ECHO_PROGRAM)) == 0);
     CHECK(write_users(dir) == 0);
@@ -3476,7 +3491,7 @@ static void test_shell_rt_loader(void)
     CHECK(mkdtemp(dir) != NULL);
     char path[600];
     (void)snprintf(path, sizeof path, "%s/SYSTEM", dir);
-    CHECK(mkdir(path, 0755) == 0);
+    CHECK(sx_mkdir(path, 0755) == 0);
     (void)snprintf(path, sizeof path, "%s/SYSTEM/T1.BRF", dir);
     FILE *f = fopen(path, "wb");
     CHECK(f != NULL);
@@ -3583,7 +3598,7 @@ static void test_shell_mode_own_texts(void)
     CHECK(mkdtemp(dir) != NULL);
     char path[600];
     (void)snprintf(path, sizeof path, "%s/SYSTEM", dir);
-    CHECK(mkdir(path, 0755) == 0);
+    CHECK(sx_mkdir(path, 0755) == 0);
     CHECK(write_users(dir) == 0);
     /* SET-PERIPHERAL-FILE is a SINTRAN command that ndmonlib does not carry out. */
     CHECK(write_text(dir, "SYSTEM/JOB.MODE", "@SET-PERIPHERAL-FILE\r@WHO-IS-ON\r") == 0);
@@ -3739,7 +3754,7 @@ static void test_rt_programs(void)
     CHECK(mkdtemp(dir) != NULL);
     char path[600];
     (void)snprintf(path, sizeof path, "%s/SYSTEM", dir);
-    CHECK(mkdir(path, 0755) == 0);
+    CHECK(sx_mkdir(path, 0755) == 0);
     static const char *const files[] = {"REGSA", "DEV1A", "DEV1B", "LOOPA"};
     for (size_t i = 0; src != NULL && i < SDL_arraysize(files); i++)
     {
@@ -3946,7 +3961,7 @@ static void test_rt_repeat(void)
     CHECK(mkdtemp(dir) != NULL);
     char path[600];
     (void)snprintf(path, sizeof path, "%s/SYSTEM", dir);
-    CHECK(mkdir(path, 0755) == 0);
+    CHECK(sx_mkdir(path, 0755) == 0);
     (void)snprintf(path, sizeof path, "%s/SYSTEM/REPTA.BRF", dir);
     FILE *f = fopen(path, "wb");
     CHECK(f != NULL);
@@ -4086,7 +4101,7 @@ static void test_rt_repeat_ports(void)
     CHECK(mkdtemp(dir) != NULL);
     char path[600];
     (void)snprintf(path, sizeof path, "%s/SYSTEM", dir);
-    CHECK(mkdir(path, 0755) == 0);
+    CHECK(sx_mkdir(path, 0755) == 0);
     (void)snprintf(path, sizeof path, "%s/SYSTEM/REPTC.BRF", dir);
     FILE *f = fopen(path, "wb");
     CHECK(f != NULL);

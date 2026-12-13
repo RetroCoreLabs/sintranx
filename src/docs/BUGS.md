@@ -1725,3 +1725,15 @@ frame. So the test checks a loader path that accepts what SINTRAN refuses.
 For the core agent: find the BPUN form SINTRAN loads (not measured in run tl4), make `write_bpun` write it, or run a program made by the
 real MAC and BRF-LINKER instead (run tl4 made `PTXLOOP:PROG` that way); then check whether sintranx
 should refuse the old form as SINTRAN does.
+
+## S88 - Windows: the ssh server is not built - OPEN
+
+Found 2026-12-13 when the Windows build was brought up (src/cmake/platform.cmake). `net/ssh_key.c`
+keeps the server's host key safe by POSIX means: it makes the key folder with mode 0700, writes the key
+with `O_CLOEXEC`, `fsync` and `link`, and refuses a key file whose `lstat` shows another owner
+(`geteuid`) or any group or other mode bit. Windows files have no owner uid and no mode bits; the
+same check there needs the file's security descriptor (owner SID and its access list). Until that is
+written, a Windows build is made with `SX_SSH` OFF: `net/ssh_none.c` answers `--ssh` with "this sintranx
+was built without the ssh server", and `unit_ssh` is not built there. Needs: the host key check with
+the Windows access list, then `net/ssh.c` (its wake pipes and `fcntl` too) on Winsock through
+`host/sx_net.h`.

@@ -8,6 +8,7 @@
  * the GNU General Public License version 2 as published by the Free Software Foundation.
  * See the LICENSE file in the repository root.
  */
+#include "sx_host.h"
 #include "service_file.h"
 
 #include <dirent.h>
@@ -475,7 +476,7 @@ static int make_dir(const char *root, char *dir, size_t n)
     {
         return -1;
     }
-    if ((mkdir(top, 0755) != 0 && errno != EEXIST) || (mkdir(dir, 0755) != 0 && errno != EEXIST))
+    if ((sx_mkdir(top, 0755) != 0 && errno != EEXIST) || (sx_mkdir(dir, 0755) != 0 && errno != EEXIST))
     {
         return -1;
     }

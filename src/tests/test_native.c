@@ -21,6 +21,7 @@
 
 #include <SDL3/SDL.h>
 
+#include "sx_host.h"
 #include "console.h"
 #include "core.h"
 #include "kernel.h"
@@ -174,7 +175,7 @@ static void put_host(const World *w, const char *name, const char *bytes, size_t
 {
     char path[200];
     (void)snprintf(path, sizeof path, "%s/GUEST", w->dir);
-    (void)mkdir(path, 0777);
+    (void)sx_mkdir(path, 0777);
     (void)snprintf(path, sizeof path, "%s/GUEST/%s", w->dir, name);
     FILE *f = fopen(path, "wb");
     CHECK(f != NULL && fwrite(bytes, 1, n, f) == n && fclose(f) == 0);

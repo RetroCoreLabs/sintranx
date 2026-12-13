@@ -19,6 +19,7 @@
 
 #include <SDL3/SDL.h>
 
+#include "sx_host.h"
 #include "core.h"
 #include "kernel.h"
 #include "inspector.h"
@@ -108,7 +109,7 @@ static void desk_up(Desk *d)
     for (int i = 0; i < 2; i++)
     {
         (void)snprintf(path, sizeof path, "%s/%s", d->dir, USERS[i]);
-        CHECK(mkdir(path, 0700) == 0);
+        CHECK(sx_mkdir(path, 0700) == 0);
     }
     d->k = sx_kernel_start();
     CHECK(sx_core_start(d->k, d->dir) == 0);

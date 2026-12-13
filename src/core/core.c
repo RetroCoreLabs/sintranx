@@ -9,6 +9,7 @@
  * See the LICENSE file in the repository root.
  */
 #define _XOPEN_SOURCE 700 /* realpath */
+#include "sx_host.h"
 #include "core.h"
 
 #include <errno.h>
@@ -80,9 +81,9 @@ static uint16_t xmsg_system_setting(const char *root)
     {
         char dir[PATH_MAX];
         (void)snprintf(dir, sizeof dir, "%s/SINTRANX", r);
-        (void)mkdir(dir, 0755);
+        (void)sx_mkdir(dir, 0755);
         (void)snprintf(dir, sizeof dir, "%s/" SX_XMSG_SETTING_DIR, r);
-        if (mkdir(dir, 0755) != 0 && errno != EEXIST)
+        if (sx_mkdir(dir, 0755) != 0 && errno != EEXIST)
         {
             (void)fprintf(stderr, "sintranx: cannot make %s; XMSG has system number %u\n", dir,
                           SX_XMSG_SYSTEM_DEFAULT);
@@ -160,7 +161,7 @@ static void xmsg_name_setting(const char *root, char *out, size_t n)
 static int root_real_path(const char *root, char *out, size_t n)
 {
     char buf[PATH_MAX];
-    if (realpath((root != NULL) ? root : ".", buf) != NULL)
+    if (sx_realpath((root != NULL) ? root : ".", buf) != NULL)
     {
         return (snprintf(out, n, "%s", buf) < (int)n) ? 0 : -1;
     }
@@ -190,7 +191,7 @@ static int root_real_path(const char *root, char *out, size_t n)
         *slash = '\0';
         parent = copy;
     }
-    if (realpath(parent, buf) == NULL)
+    if (sx_realpath(parent, buf) == NULL)
     {
         return -1;
     }

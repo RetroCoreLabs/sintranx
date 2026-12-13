@@ -11,6 +11,7 @@
  * Reading uses cJSON from ndmonlib's submodule (target cjson_objects, as the MCP server does).
  * Writing is done here, so the file keeps one fixed layout (vm_file.h).
  */
+#include "sx_host.h"
 #include "vm_file.h"
 
 #include <ctype.h>
@@ -914,7 +915,7 @@ int sx_vm_save(const char *root, const SxVmDef *d, char *why, size_t whyn)
         return -1;
     }
     (void)snprintf(tmp, sizeof tmp, "%s.new", path);
-    if ((mkdir(top, 0755) != 0 && errno != EEXIST) || (mkdir(dir, 0755) != 0 && errno != EEXIST))
+    if ((sx_mkdir(top, 0755) != 0 && errno != EEXIST) || (sx_mkdir(dir, 0755) != 0 && errno != EEXIST))
     {
         (void)snprintf(why, whyn, "the folder %s cannot be made", SX_VM_DIR);
         return -1;

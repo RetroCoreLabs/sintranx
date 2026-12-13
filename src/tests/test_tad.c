@@ -26,6 +26,7 @@
 #include <time.h>
 #include <unistd.h>
 
+#include "sx_host.h"
 #include "core.h"
 #include "kernel.h"
 #include "mon_session.h"
@@ -397,16 +398,16 @@ static void tad_session(bool race)
     CHECK(mkdtemp(dir) != NULL);
     char path[600];
     (void)snprintf(path, sizeof path, "%s/SINTRANX", dir);
-    CHECK(mkdir(path, 0755) == 0);
+    CHECK(sx_mkdir(path, 0755) == 0);
     (void)snprintf(path, sizeof path, "%s/SINTRANX/settings", dir);
-    CHECK(mkdir(path, 0755) == 0);
+    CHECK(sx_mkdir(path, 0755) == 0);
     CHECK(write_file(dir, "SINTRANX/settings/XMSG.json",
                      "{\"system_number\": 100, \"system_name\": \"LANE2\"}\n") == 0);
     CHECK(write_file(dir, "USERS.JSON",
                      "{\"users\":[{\"name\":\"SYSTEM\",\"directory_index\":0,\"user_index\":0}]}\n") ==
           0);
     (void)snprintf(path, sizeof path, "%s/SYSTEM", dir);
-    CHECK(mkdir(path, 0755) == 0);
+    CHECK(sx_mkdir(path, 0755) == 0);
     (void)snprintf(path, sizeof path, "%s/SYSTEM/TADHI.BPUN", dir);
     CHECK(write_bpun(path, k_tadhi, (uint16_t)(sizeof k_tadhi / sizeof k_tadhi[0])) == 0);
     (void)snprintf(path, sizeof path, "%s/SYSTEM/TADLOOP.BPUN", dir);
@@ -732,9 +733,9 @@ static void test_tad_hold_loop_clock(void)
     CHECK(mkdtemp(dir) != NULL);
     char path[600];
     (void)snprintf(path, sizeof path, "%s/SINTRANX", dir);
-    CHECK(mkdir(path, 0755) == 0);
+    CHECK(sx_mkdir(path, 0755) == 0);
     (void)snprintf(path, sizeof path, "%s/SINTRANX/settings", dir);
-    CHECK(mkdir(path, 0755) == 0);
+    CHECK(sx_mkdir(path, 0755) == 0);
     CHECK(write_file(dir, "SINTRANX/settings/XMSG.json",
                      "{\"system_number\": 100, \"system_name\": \"LANE2\"}\n") == 0);
     CHECK(write_file(dir, "USERS.JSON",

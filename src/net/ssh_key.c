@@ -8,6 +8,7 @@
  * the GNU General Public License version 2 as published by the Free Software Foundation.
  * See the LICENSE file in the repository root.
  */
+#include "sx_host.h"
 #include "ssh_key.h"
 
 #include <errno.h>
@@ -49,10 +50,10 @@ static int key_folder(const char *dir, char *out, size_t outn, char *why, size_t
     if (slash != NULL && slash != out)
     {
         *slash = '\0';
-        (void)mkdir(out, 0700); /* ~/.config itself: there already in most cases */
+        (void)sx_mkdir(out, 0700); /* ~/.config itself: there already in most cases */
         *slash = '/';
     }
-    if (mkdir(out, 0700) != 0 && errno != EEXIST)
+    if (sx_mkdir(out, 0700) != 0 && errno != EEXIST)
     {
         (void)snprintf(why, whyn, "%s: %s", out, strerror(errno));
         return -1;

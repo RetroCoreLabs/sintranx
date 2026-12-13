@@ -15,19 +15,16 @@
  */
 #include "mcp.h"
 
-#include <arpa/inet.h>
 #include <errno.h>
-#include <netinet/in.h>
-#include <poll.h>
 #include <stdbool.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <strings.h>
-#include <sys/socket.h>
-#include <unistd.h>
 
 #include <SDL3/SDL.h>
+
+#include "sx_net.h"
 
 #include "cJSON.h"
 #include "command_lookup.h"
@@ -51,7 +48,7 @@ typedef struct
 
 struct SxMcp
 {
-    int listen_fd;
+    SxSock listen_fd;
     SDL_Thread *accept_thread;
     volatile int stopping;
     SxTasks *tasks;
@@ -59,7 +56,7 @@ struct SxMcp
     SDL_Mutex *lock; /* the terminal list and the open connections */
     SDL_Condition *released; /* a terminal's refs went down */
     Terminal terms[MAX_TERMINALS];
-    int conn_fds[64];
+    SxSock conn_fds[64];
     int conn_count;
     int threads_running;
     SDL_Condition *thread_ended;
@@ -71,7 +68,7 @@ struct SxMcp
 typedef struct
 {
     SxMcp *m;
-    int fd;
+    SxSock fd;
 } Conn;
 
 /* ---- the terminal list ---- */
@@ -1585,11 +1582,11 @@ static cJSON *handle_rpc(SxMcp *m, const char *body)
 
 /* ---- HTTP ---- */
 
-static bool send_all(int fd, const char *p, size_t n)
+static bool send_all(SxSock fd, const char *p, size_t n)
 {
     while (n > 0)
     {
-        const ssize_t w = send(fd, p, n, MSG_NOSIGNAL);
+        const ptrdiff_t w = sx_net_send(fd, p, n);
         if (w <= 0)
         {
             return false;
@@ -1600,7 +1597,7 @@ static bool send_all(int fd, const char *p, size_t n)
     return true;
 }
 
-static bool send_response(int fd, const char *status, const char *body)
+static bool send_response(SxSock fd, const char *status, const char *body)
 {
     char head[256];
     const size_t blen = (body != NULL) ? strlen(body) : 0;
@@ -1614,7 +1611,7 @@ static bool send_response(int fd, const char *status, const char *body)
 /* Read one request: headers, then Content-Length bytes of body. Returns the body (malloc'd,
  * NUL-ended) or NULL at the end of the connection; *method_out gets "POST" or another word,
  * *path_ok whether the path is /mcp. */
-static char *read_request(int fd, char *buf, size_t *have, size_t cap, char *method_out,
+static char *read_request(SxSock fd, char *buf, size_t *have, size_t cap, char *method_out,
                           bool *path_ok)
 {
     char *end = NULL;
@@ -1630,7 +1627,7 @@ static char *read_request(int fd, char *buf, size_t *have, size_t cap, char *met
         {
             return NULL;
         }
-        const ssize_t r = recv(fd, buf + *have, cap - 1 - *have, 0);
+        const ptrdiff_t r = sx_net_recv(fd, buf + *have, cap - 1 - *have);
         if (r <= 0)
         {
             return NULL;
@@ -1671,7 +1668,7 @@ static char *read_request(int fd, char *buf, size_t *have, size_t cap, char *met
     memcpy(body, buf + head_len, got);
     while (got < body_len)
     {
-        const ssize_t r = recv(fd, body + got, body_len - got, 0);
+        const ptrdiff_t r = sx_net_recv(fd, body + got, body_len - got);
         if (r <= 0)
         {
             free(body);
@@ -1743,7 +1740,7 @@ static int SDLCALL conn_thread(void *arg)
             break;
         }
     }
-    (void)close(c->fd);
+    sx_net_close(c->fd);
     m->threads_running--;
     SDL_BroadcastCondition(m->thread_ended);
     SDL_UnlockMutex(m->lock);
@@ -1756,12 +1753,11 @@ static int SDLCALL accept_thread(void *arg)
     SxMcp *m = arg;
     while (!m->stopping)
     {
-        struct pollfd p = {m->listen_fd, POLLIN, 0};
-        if (poll(&p, 1, 200) <= 0)
+        if (sx_net_wait_input(m->listen_fd, 200) <= 0)
         {
             continue;
         }
-        const int fd = accept(m->listen_fd, NULL, NULL);
+        const SxSock fd = sx_net_accept(m->listen_fd);
         if (fd < 0)
         {
             continue;
@@ -1778,7 +1774,7 @@ static int SDLCALL accept_thread(void *arg)
         if (!room)
         {
             free(c);
-            (void)close(fd);
+            sx_net_close(fd);
             continue;
         }
         c->m = m;
@@ -1790,7 +1786,7 @@ static int SDLCALL accept_thread(void *arg)
             m->conn_count--;
             m->threads_running--;
             SDL_UnlockMutex(m->lock);
-            (void)close(fd);
+            sx_net_close(fd);
             free(c);
             continue;
         }
@@ -1812,13 +1808,6 @@ SxMcp *sx_mcp_start_at(const char *address, uint16_t port, SxTasks *tasks, char 
         return NULL;
     }
     why[0] = '\0';
-    struct in_addr ip;
-    if (address == NULL || inet_pton(AF_INET, address, &ip) != 1)
-    {
-        (void)snprintf(why, whyn, "'%s' is not an IPv4 address",
-                       (address != NULL) ? address : "");
-        return NULL;
-    }
     SxMcp *m = calloc(1, sizeof *m);
     if (m == NULL)
     {
@@ -1830,24 +1819,16 @@ SxMcp *sx_mcp_start_at(const char *address, uint16_t port, SxTasks *tasks, char 
     m->call_lock = SDL_CreateMutex();
     m->released = SDL_CreateCondition();
     m->thread_ended = SDL_CreateCondition();
-    m->listen_fd = socket(AF_INET, SOCK_STREAM, 0);
-    struct sockaddr_in a;
-    memset(&a, 0, sizeof a);
-    a.sin_family = AF_INET;
-    a.sin_port = htons(port);
-    a.sin_addr = ip;
-    const int one = 1;
-    if (m->lock == NULL || m->call_lock == NULL || m->released == NULL ||
-        m->thread_ended == NULL || m->listen_fd < 0 ||
-        setsockopt(m->listen_fd, SOL_SOCKET, SO_REUSEADDR, &one, sizeof one) != 0 ||
-        bind(m->listen_fd, (struct sockaddr *)&a, sizeof a) != 0 || listen(m->listen_fd, 8) != 0)
+    m->listen_fd = SX_SOCK_NONE;
+    if (m->lock == NULL || m->call_lock == NULL || m->released == NULL || m->thread_ended == NULL)
     {
-        (void)snprintf(why, whyn, "%s:%u: %s", address, (unsigned)port, strerror(errno));
-        if (m->listen_fd >= 0)
-        {
-            (void)close(m->listen_fd);
-        }
-        m->listen_fd = -1;
+        (void)snprintf(why, whyn, "%s", SDL_GetError());
+        sx_mcp_stop(m);
+        return NULL;
+    }
+    m->listen_fd = sx_net_listen(address, port, why, whyn);
+    if (m->listen_fd < 0)
+    {
         sx_mcp_stop(m);
         return NULL;
     }
@@ -1885,13 +1866,7 @@ uint16_t sx_mcp_port(const SxMcp *m)
     {
         return 0;
     }
-    struct sockaddr_in a;
-    socklen_t n = sizeof a;
-    if (getsockname(m->listen_fd, (struct sockaddr *)&a, &n) != 0)
-    {
-        return 0;
-    }
-    return ntohs(a.sin_port);
+    return sx_net_local_port(m->listen_fd);
 }
 
 void sx_mcp_stop(SxMcp *m)
@@ -1905,16 +1880,13 @@ void sx_mcp_stop(SxMcp *m)
     {
         SDL_WaitThread(m->accept_thread, NULL);
     }
-    if (m->listen_fd >= 0)
-    {
-        (void)close(m->listen_fd);
-    }
+    sx_net_close(m->listen_fd);
     if (m->lock != NULL)
     {
         SDL_LockMutex(m->lock);
         for (int i = 0; i < m->conn_count; i++)
         {
-            (void)shutdown(m->conn_fds[i], SHUT_RDWR); /* the connection's read returns */
+            sx_net_shutdown(m->conn_fds[i]); /* the connection's read returns */
         }
         while (m->threads_running > 0)
         {

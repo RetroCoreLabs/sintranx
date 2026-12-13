@@ -7,14 +7,14 @@
 # every other file tests that variable, never WIN32 / APPLE / CMAKE_SYSTEM_NAME again
 # (house C standard 12.1: one test per platform).
 #
-#   PLATFORM_LINUX    Linux, including WSL (the main development host today)
-#   PLATFORM_WINDOWS  Windows with MinGW (w64devkit), as nd-lang and nd100x build it
-#   PLATFORM_MACOS    macOS
+#   PLATFORM_LINUX    Linux, including WSL (the main development host)
+#   PLATFORM_WINDOWS  Windows x64 with MinGW-w64 GCC (MSYS2 MINGW64), as nd100x, nd500x and
+#                     libxmsg make their Windows releases (.github/workflows/build.yml)
+#   PLATFORM_MACOS    macOS (Apple clang)
 #   PLATFORM_WASM     Emscripten (later)
 #
-# Only Linux is built and tested today. The other hosts are recognised so that their own
-# dependencies go here when they are brought up; until then their configure stops with a
-# plain message instead of failing later in a way nobody understands.
+# Linux, Windows and macOS are built and tested in CI. WASM is recognised but not built yet: its
+# configure stops with a plain message instead of failing later in a way nobody understands.
 
 set(PLATFORM_LINUX OFF)
 set(PLATFORM_WINDOWS OFF)
@@ -34,7 +34,7 @@ else()
 endif()
 
 option(SX_ALLOW_UNTESTED_HOST
-       "Configure on a host where sintranx has not been built yet (Windows, macOS, WASM)" OFF)
+       "Configure on a host where sintranx has not been built yet (WASM)" OFF)
 
 if(PLATFORM_LINUX)
     message(STATUS "sintranx: building for Linux")
@@ -43,18 +43,31 @@ if(PLATFORM_LINUX)
     # root CMakeLists.txt because sintranx never sends fake input.
     set(SX_PLATFORM_LIBS m)
 elseif(PLATFORM_WINDOWS)
-    # MinGW (w64devkit) + Ninja, as nd100x's build.bat. Not built yet: what SDL3 and ndmonlib
-    # need there is to be measured when the Windows build is brought up.
-    set(SX_PLATFORM_LIBS)
+    message(STATUS "sintranx: building for Windows")
+    # MinGW-w64 GCC. ws2_32: Winsock (host/sx_net.c). _WIN32_WINNT 0x0601 (Windows 7 and later)
+    # makes the MinGW headers declare WSAPoll and WSAPOLLFD, which sx_net.c, nd100x and nd500x use.
+    set(SX_PLATFORM_LIBS ws2_32)
+    add_compile_definitions(_WIN32_WINNT=0x0601)
+    # One sintranx.exe with nothing beside it: libgcc and winpthread are linked in, not loaded from
+    # libgcc_s_seh-1.dll and libwinpthread-1.dll (SDL3 is static already, SDL_STATIC in
+    # CMakeLists.txt).
+    add_link_options(-static)
+    # The ssh server is not built on Windows: its host key check (net/ssh_key.c) refuses a key
+    # file that another user may read, by the POSIX owner and mode bits, which Windows files do
+    # not have. Without it net/ssh_none.c answers --ssh with "built without the ssh server".
+    # BUGS.md S88.
+    set(SX_SSH OFF CACHE BOOL "Build the ssh server (libssh and Mbed TLS from their submodules)")
 elseif(PLATFORM_MACOS)
+    message(STATUS "sintranx: building for macOS")
+    # SDL3's static target brings the Apple frameworks it needs (Cocoa, Metal, ...).
     set(SX_PLATFORM_LIBS)
 elseif(PLATFORM_WASM)
     set(SX_PLATFORM_LIBS)
 endif()
 
-if(NOT PLATFORM_LINUX AND NOT SX_ALLOW_UNTESTED_HOST)
+if(PLATFORM_WASM AND NOT SX_ALLOW_UNTESTED_HOST)
     message(FATAL_ERROR
-        "sintranx has only been built on Linux so far.\n"
+        "sintranx has not been built for WebAssembly yet.\n"
         "  Configure with -DSX_ALLOW_UNTESTED_HOST=ON to try this host anyway.")
 endif()
 

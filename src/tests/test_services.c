@@ -17,6 +17,7 @@
 #include <string.h>
 #include <sys/stat.h>
 
+#include "sx_host.h"
 #include "console.h"
 #include "core.h"
 #include "initial_commands.h"
@@ -636,7 +637,7 @@ static void test_initial_commands(void)
               0 &&
           fclose(f) == 0);
     (void)snprintf(path, sizeof path, "%s/SYSTEM", dir);
-    CHECK(mkdir(path, 0700) == 0);
+    CHECK(sx_mkdir(path, 0700) == 0);
     SxKernel *k = sx_kernel_start();
     CHECK(sx_core_start(k, dir) == 0);
     SxRunner *r = sx_runner_create(k, dir, why, sizeof why);
@@ -649,7 +650,7 @@ static void test_initial_commands(void)
      * docs/measurements/batch-and-initial-commands-lane2-2026-12-09.md), with CR LF ends. */
     (void)snprintf(path, sizeof path, "%s/SINTRANX", dir);
     /* sx_core_start makes it already (core.c, SINTRANX/settings). */
-    CHECK(mkdir(path, 0700) == 0 || errno == EEXIST);
+    CHECK(sx_mkdir(path, 0700) == 0 || errno == EEXIST);
     (void)snprintf(path, sizeof path, "%s/%s", dir, SX_INITIAL_COMMANDS_FILE);
     f = fopen(path, "w");
     CHECK(f != NULL &&
@@ -694,13 +695,13 @@ static void test_initial_commands_console(void)
               0 &&
           fclose(f) == 0);
     (void)snprintf(path, sizeof path, "%s/SYSTEM", dir);
-    CHECK(mkdir(path, 0700) == 0);
+    CHECK(sx_mkdir(path, 0700) == 0);
     SxKernel *k = sx_kernel_start();
     CHECK(sx_core_start(k, dir) == 0);
     SxRunner *r = sx_runner_create(k, dir, why, sizeof why);
     CHECK(r != NULL);
     (void)snprintf(path, sizeof path, "%s/SINTRANX", dir);
-    CHECK(mkdir(path, 0700) == 0 || errno == EEXIST);
+    CHECK(sx_mkdir(path, 0700) == 0 || errno == EEXIST);
     (void)snprintf(path, sizeof path, "%s/%s", dir, SX_INITIAL_COMMANDS_FILE);
     /* Boot 1's lines that sintranx carries out or refuses as SINTRAN does, in boot 1's order;
      * BATCH is left out here: the batch process it starts stays in ndmonlib for the next test

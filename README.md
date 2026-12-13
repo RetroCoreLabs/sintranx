@@ -80,6 +80,15 @@ cmake --build build
 make run                # on build/root, with the users SYSTEM and GUEST, no passwords
 ```
 
+## Download
+
+Each release on the GitHub release page has one program file per host, with everything built in:
+`sintranx-windows-x64.exe` (Windows 10 or 11), `sintranx-linux-x64` and `sintranx-macos-arm64`
+(Apple silicon). Besides the program it needs a SINTRAN root folder with a `USERS.JSON` in it, made
+as [src/docs/release-notes.md](src/docs/release-notes.md) shows; start it with `--root <folder>`.
+The ND programs it runs (:PROG, :BPUN, :DOM) are Norsk Data files and are not in the release. The
+Windows build has no ssh server (src/docs/BUGS.md S88).
+
 ## Building from source
 
 Everything except the GitHub files lives under `src/`, so CMake is pointed at `src`:

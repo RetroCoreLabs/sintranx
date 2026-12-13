@@ -18,6 +18,7 @@
 #include <sys/stat.h>
 #include <unistd.h>
 
+#include "sx_host.h"
 #include "core.h"
 #include "kernel.h"
 #include "run.h"
@@ -56,7 +57,7 @@ static void world_up(World *w)
     for (int i = 0; i < 2; i++)
     {
         (void)snprintf(path, sizeof path, "%s/%s", w->dir, USERS[i]);
-        CHECK(mkdir(path, 0700) == 0);
+        CHECK(sx_mkdir(path, 0700) == 0);
     }
     w->k = sx_kernel_start();
     CHECK(sx_core_start(w->k, w->dir) == 0);

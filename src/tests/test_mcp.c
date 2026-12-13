@@ -12,49 +12,33 @@
  * The server is started on a port the system picks (port 0), so the test never collides with
  * a running sintranx on 5800.
  */
-#include <arpa/inet.h>
-#include <netinet/in.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <sys/socket.h>
 #include <unistd.h>
 
 #include <SDL3/SDL.h>
 
+#include "sx_net.h"
 #include "console.h"
 #include "mcp.h"
 #include "test.h"
 
-static int connect_to(uint16_t port)
+static SxSock connect_to(uint16_t port)
 {
-    const int fd = socket(AF_INET, SOCK_STREAM, 0);
-    struct sockaddr_in a;
-    memset(&a, 0, sizeof a);
-    a.sin_family = AF_INET;
-    a.sin_port = htons(port);
-    a.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
-    if (fd < 0 || connect(fd, (struct sockaddr *)&a, sizeof a) != 0)
-    {
-        if (fd >= 0)
-        {
-            (void)close(fd);
-        }
-        return -1;
-    }
-    return fd;
+    return sx_net_connect_loopback(port);
 }
 
 /* POST one body on an open connection; the answer's status line and body go into out.
  * Returns the HTTP status, or -1. */
-static int post(int fd, const char *path, const char *body, char *out, size_t outn)
+static int post(SxSock fd, const char *path, const char *body, char *out, size_t outn)
 {
     char req[4096];
     const int n = snprintf(req, sizeof req,
                            "POST %s HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Type: "
                            "application/json\r\nContent-Length: %zu\r\n\r\n%s",
                            path, strlen(body), body);
-    if (n <= 0 || send(fd, req, (size_t)n, 0) != n)
+    if (n <= 0 || sx_net_send(fd, req, (size_t)n) != n)
     {
         return -1;
     }
@@ -62,7 +46,7 @@ static int post(int fd, const char *path, const char *body, char *out, size_t ou
     const char *end = NULL;
     while ((end = strstr(out, "\r\n\r\n")) == NULL || have == 0)
     {
-        const ssize_t r = recv(fd, out + have, outn - 1 - have, 0);
+        const ptrdiff_t r = sx_net_recv(fd, out + have, outn - 1 - have);
         if (r <= 0)
         {
             return -1;
@@ -75,7 +59,7 @@ static int post(int fd, const char *path, const char *body, char *out, size_t ou
     const size_t head = (size_t)(strstr(out, "\r\n\r\n") - out) + 4;
     while (have < head + len)
     {
-        const ssize_t r = recv(fd, out + have, outn - 1 - have, 0);
+        const ptrdiff_t r = sx_net_recv(fd, out + have, outn - 1 - have);
         if (r <= 0)
         {
             return -1;
@@ -99,7 +83,7 @@ static void test_mcp_protocol(void)
     CHECK(m != NULL);
     const uint16_t port = sx_mcp_port(m);
     CHECK(port != 0);
-    const int fd = connect_to(port);
+    const SxSock fd = connect_to(port);
     CHECK(fd >= 0);
     static char out[65536];
     memset(out, 0, sizeof out);
@@ -124,7 +108,7 @@ static void test_mcp_protocol(void)
     CHECK(strstr(out, "-32601") != NULL);
     memset(out, 0, sizeof out);
     CHECK(post(fd, "/other", "{}", out, sizeof out) == 404);
-    (void)close(fd);
+    sx_net_close(fd);
     sx_mcp_stop(m);
 }
 
@@ -159,7 +143,7 @@ static void test_mcp_terminal_tools(void)
     CHECK(sx_mcp_add_terminal(m, 3, c, NULL) == -1); /* the number is in use */
     Echo e = {c};
     SDL_Thread *t = SDL_CreateThread(echo_thread, "echo", &e);
-    const int fd = connect_to(sx_mcp_port(m));
+    const SxSock fd = connect_to(sx_mcp_port(m));
     CHECK(fd >= 0);
     static char out[65536];
 
@@ -272,7 +256,7 @@ static void test_mcp_terminal_tools(void)
                out, sizeof out) == 200);
     CHECK(strstr(out, "\"text\":\"found") != NULL);
 
-    (void)close(fd);
+    sx_net_close(fd);
     sx_console_close(c);
     SDL_WaitThread(t, NULL);
     sx_mcp_remove_terminal(m, 3);
@@ -299,14 +283,14 @@ static void test_mcp_start_at(void)
     char why[256] = "";
     SxMcp *m = sx_mcp_start_at("0.0.0.0", 0, NULL, why, sizeof why);
     CHECK(m != NULL);
-    const int fd = connect_to(sx_mcp_port(m));
+    const SxSock fd = connect_to(sx_mcp_port(m));
     CHECK(fd >= 0);
     static char out[65536];
     memset(out, 0, sizeof out);
     CHECK(post(fd, "/mcp", "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/list\"}", out,
                sizeof out) == 200);
     CHECK(strstr(out, "\"tasks_list\"") != NULL);
-    (void)close(fd);
+    sx_net_close(fd);
     sx_mcp_stop(m);
     CHECK(sx_mcp_start_at("all", 0, NULL, why, sizeof why) == NULL);
     CHECK(strcmp(why, "'all' is not an IPv4 address") == 0);
@@ -355,7 +339,7 @@ static void test_mcp_desktop_tools(void)
     char why[256] = "";
     SxMcp *m = sx_mcp_start(0, NULL, why, sizeof why);
     CHECK(m != NULL);
-    const int fd = connect_to(sx_mcp_port(m));
+    const SxSock fd = connect_to(sx_mcp_port(m));
     static char out[65536];
     memset(out, 0, sizeof out);
     CHECK(post(fd, "/mcp",
@@ -407,7 +391,7 @@ static void test_mcp_desktop_tools(void)
                "\"quit\",\"arguments\":{}}}",
                out, sizeof out) == 200);
     CHECK(strstr(out, "quitting") != NULL && d.quits == 1);
-    (void)close(fd);
+    sx_net_close(fd);
     sx_mcp_stop(m);
 }
 
@@ -449,7 +433,7 @@ static void test_mcp_picture_tools(void)
     char why[256] = "";
     SxMcp *m = sx_mcp_start(0, NULL, why, sizeof why);
     CHECK(m != NULL);
-    const int fd = connect_to(sx_mcp_port(m));
+    const SxSock fd = connect_to(sx_mcp_port(m));
     static char out[65536];
     memset(out, 0, sizeof out);
     CHECK(post(fd, "/mcp",
@@ -496,7 +480,7 @@ static void test_mcp_picture_tools(void)
                "\"window_list\",\"arguments\":{}}}",
                out, sizeof out) == 200);
     CHECK(strstr(out, "2 File browser") != NULL);
-    (void)close(fd);
+    sx_net_close(fd);
     sx_mcp_stop(m);
 }
 
@@ -508,7 +492,7 @@ static void test_mcp_help_tools(void)
     char why[256] = "";
     SxMcp *m = sx_mcp_start(0, NULL, why, sizeof why);
     CHECK(m != NULL);
-    const int fd = connect_to(sx_mcp_port(m));
+    const SxSock fd = connect_to(sx_mcp_port(m));
     CHECK(fd >= 0);
     static char out[262144];
 
@@ -557,7 +541,7 @@ static void test_mcp_help_tools(void)
     CHECK(strstr(out, "no command is called XYZZY") != NULL &&
           strstr(out, "\"isError\":true") != NULL);
 
-    (void)close(fd);
+    sx_net_close(fd);
     sx_mcp_stop(m);
 }
 

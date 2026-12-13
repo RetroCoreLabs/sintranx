@@ -251,6 +251,11 @@ target_include_directories(sxnet PUBLIC net)
 target_link_libraries(sxnet PUBLIC sxrun sxsession sxsystem sxservices sxservicefile PRIVATE sxshell house_warnings)
 
 # The desktop's window manager: where windows are, front-to-back order, hit testing. No SDL.
+# The host layer (host/sx_host.h, host/sx_net.h): folders, absolute paths and TCP sockets, the
+# same call on Linux, macOS and Windows (Winsock there). SX_PLATFORM_LIBS: cmake/platform.cmake.
+add_library(sxhost STATIC host/sx_net.c)
+target_include_directories(sxhost PUBLIC host)
+target_link_libraries(sxhost PUBLIC SDL3::SDL3-static ${SX_PLATFORM_LIBS} PRIVATE house_warnings)
 # The log-in sessions (session/session.h).
 add_library(sxsession STATIC session/session.c session/reaper.c)
 target_include_directories(sxsession PUBLIC session)
@@ -604,9 +609,9 @@ set_tests_properties(forbidden_root_app PROPERTIES LABELS run ENVIRONMENT "${SX_
                      PASS_REGULAR_EXPRESSION "refused root .*: it is the make-run root and this is a test run")
 get_property(sx_all_tests DIRECTORY PROPERTY TESTS)
 set(SX_ROOT_STATE ${CMAKE_CURRENT_BINARY_DIR}/Testing/make-run-root.state)
-add_test(NAME root_hash_before COMMAND ${CMAKE_CURRENT_SOURCE_DIR}/tests/root-hash.sh save
+add_test(NAME root_hash_before COMMAND bash ${CMAKE_CURRENT_SOURCE_DIR}/tests/root-hash.sh save
                                        ${SX_MAKE_RUN_ROOT_ABS} ${SX_ROOT_STATE})
-add_test(NAME root_hash_after COMMAND ${CMAKE_CURRENT_SOURCE_DIR}/tests/root-hash.sh check
+add_test(NAME root_hash_after COMMAND bash ${CMAKE_CURRENT_SOURCE_DIR}/tests/root-hash.sh check
                                       ${SX_MAKE_RUN_ROOT_ABS} ${SX_ROOT_STATE})
 set_tests_properties(root_hash_before PROPERTIES FIXTURES_SETUP sx_make_run_root)
 set_tests_properties(root_hash_after PROPERTIES FIXTURES_CLEANUP sx_make_run_root)
@@ -625,4 +630,9 @@ foreach(t IN LISTS sx_every_test)
     if(NOT sx_t_limit)
         set_tests_properties(${t} PROPERTIES TIMEOUT 600)
     endif()
+endforeach()
+
+# Every target that uses the host layer (host/), once all of them are defined.
+foreach(t sxcore sxrun sxvm sxnd100 sxshell sxservicefile sxmcp sxnet sintranx_unit_tests)
+    target_link_libraries(${t} PRIVATE sxhost)
 endforeach()

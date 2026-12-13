@@ -21,6 +21,7 @@
 
 #include <SDL3/SDL.h>
 
+#include "sx_host.h"
 #include "core.h"
 #include "editdialogs.h"
 #include "editor.h"
@@ -95,7 +96,7 @@ static void desk_up(Desk *d)
              "{\"name\":\"GUEST\",\"directory_index\":0,\"user_index\":9}]}\n");
     char path[60];
     (void)snprintf(path, sizeof path, "%s/GUEST", d->dir);
-    CHECK(mkdir(path, 0777) == 0);
+    CHECK(sx_mkdir(path, 0777) == 0);
     put_host(d, "GUEST/A.SYMB", "ONE\r\nTWO\r\n");
     put_host(d, "GUEST/A.SYMB.xat", "{\"ndfs.parity\": true}\n");
     d->k = sx_kernel_start();

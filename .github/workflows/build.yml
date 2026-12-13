@@ -3,6 +3,7 @@ name: build
 on:
   push:
     branches: [master]
+    tags: ['v*']
   pull_request:
 
 jobs:
@@ -39,3 +40,105 @@ jobs:
         run: cmake --build build-san -j4
       - name: Unit tests and real run with sanitizers
         run: ctest --test-dir build-san --output-on-failure -LE lane2 </dev/null
+
+  # Windows x64: MinGW-w64 GCC in MSYS2 MINGW64, as nd100x, nd500x and libxmsg make their Windows
+  # builds (src/cmake/platform.cmake). One sintranx.exe: SDL3 and the MinGW runtime linked in.
+  windows:
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: msys2 {0}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+      - uses: msys2/setup-msys2@v2
+        with:
+          msystem: MINGW64
+          update: true
+          install: >-
+            git
+            zip
+            mingw-w64-x86_64-gcc
+            mingw-w64-x86_64-cmake
+            mingw-w64-x86_64-ninja
+            mingw-w64-x86_64-pkgconf
+            mingw-w64-x86_64-python
+      - name: Configure
+        run: cmake -S src -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DHOUSE_WERROR=ON
+      - name: Build
+        run: cmake --build build -j4 --target sintranx sintranx_unit_tests
+      # Every DLL the exe loads must be a Windows system DLL: nothing ships beside sintranx.exe.
+      - name: One file, no DLLs beside it
+        run: |
+          objdump -p build/sintranx.exe | grep 'DLL Name' | tee dlls.txt
+          if grep -viE 'DLL Name: (KERNEL32|USER32|GDI32|ADVAPI32|SHELL32|OLE32|OLEAUT32|IMM32|VERSION|WINMM|SETUPAPI|WS2_32|msvcrt|SHLWAPI|CFGMGR32|HID|DWMAPI|bcrypt|UxTheme|api-ms-win-[a-z0-9-]+)\.dll' dlls.txt; then
+            echo "sintranx.exe loads a DLL that is not part of Windows"; exit 1
+          fi
+      - name: Unit tests
+        run: ctest --test-dir build --output-on-failure -L unit </dev/null
+      - uses: actions/upload-artifact@v4
+        with:
+          name: sintranx-windows-x64
+          path: build/sintranx.exe
+
+  # macOS on Apple silicon (arm64), Apple clang. SDL3 static from its submodule.
+  macos:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+      - name: Ninja
+        run: brew install ninja
+      - name: Configure
+        run: cmake -S src -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DHOUSE_WERROR=ON
+      - name: Build
+        run: cmake --build build -j4 --target sintranx sintranx_unit_tests
+      - name: Only system libraries
+        run: otool -L build/sintranx
+      - name: Unit tests
+        run: ctest --test-dir build --output-on-failure -L unit </dev/null
+      - uses: actions/upload-artifact@v4
+        with:
+          name: sintranx-macos-arm64
+          path: build/sintranx
+
+  # On a v* tag: the Linux build in Release, and a GitHub release with the three programs.
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [linux, windows, macos]
+    runs-on: ubuntu-22.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+      - name: Packages SDL3 needs for a window on Linux
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ninja-build libx11-dev libxext-dev libxrandr-dev libxss-dev \
+            libxcursor-dev libxi-dev libxkbcommon-dev libwayland-dev libegl1-mesa-dev \
+            libgl1-mesa-dev libdecor-0-dev
+      - name: Build Linux release
+        run: |
+          cmake -S src -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DHOUSE_WERROR=ON
+          cmake --build build -j4 --target sintranx
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+      - name: Release files
+        run: |
+          mkdir -p out
+          cp build/sintranx out/sintranx-linux-x64
+          cp dist/sintranx-windows-x64/sintranx.exe out/sintranx-windows-x64.exe
+          cp dist/sintranx-macos-arm64/sintranx out/sintranx-macos-arm64
+          chmod +x out/sintranx-linux-x64 out/sintranx-macos-arm64
+          ls -l out
+      - name: GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "${GITHUB_REF_NAME}" out/* --title "sintranx ${GITHUB_REF_NAME}" \
+            --notes-file src/docs/release-notes.md

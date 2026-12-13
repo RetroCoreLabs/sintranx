@@ -68,8 +68,16 @@ static void run_suite(const Suite *s, const char *filter, int *run, int *failed)
     }
 }
 
+const char *g_test_argv0 = "";
+
 int main(int argc, char **argv)
 {
+    g_test_argv0 = argv[0];
+    /* A child round of test_run.c's restart test (test_run_restart_child). */
+    if (argc == 4 && strcmp(argv[1], "--restart-round") == 0)
+    {
+        return test_run_restart_child(argv[2], argv[3]);
+    }
     const char *suite = NULL;
     const char *filter = NULL;
     for (int i = 1; i < argc; i++)

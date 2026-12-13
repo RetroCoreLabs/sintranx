@@ -26,6 +26,7 @@
 
 #include <SDL3/SDL.h>
 
+#include "sx_host.h"
 #include "console.h"
 #include "core.h"
 #include "kernel.h"
@@ -379,7 +380,7 @@ static void fill_root(const char *dir)
     for (size_t i = 0; i < 3; i++)
     {
         (void)snprintf(sub, sizeof sub, "%s/%s", dir, USERS[i]);
-        CHECK(mkdir(sub, 0700) == 0);
+        CHECK(sx_mkdir(sub, 0700) == 0);
         CHECK(write_text(sub, "OWN.DATA", "x") == 0);
     }
     (void)snprintf(sub, sizeof sub, "%s/SYSTEM", dir);
@@ -393,9 +394,9 @@ static void fill_root(const char *dir)
      * test_size lists the command names with TAB TAB. SINTRAN's meaning, the default, is tested
      * in test_shell.c. */
     (void)snprintf(sub, sizeof sub, "%s/SINTRANX", dir);
-    CHECK(mkdir(sub, 0755) == 0);
+    CHECK(sx_mkdir(sub, 0755) == 0);
     (void)snprintf(sub, sizeof sub, "%s/SINTRANX/settings", dir);
-    CHECK(mkdir(sub, 0755) == 0);
+    CHECK(sx_mkdir(sub, 0755) == 0);
     CHECK(write_text(dir, "SINTRANX/settings/LINE-EDITOR.json",
                      "{\"line_editor_shared_keys\": \"pc\"}\n") == 0);
 }

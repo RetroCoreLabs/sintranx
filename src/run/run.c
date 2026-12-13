@@ -13,6 +13,7 @@
  * creation, commands, the lookup. The console callbacks below are called by ndmonlib, so on the
  * kernel thread too, except the two waits for a key.
  */
+#include "sx_host.h"
 #include "run.h"
 
 #include <errno.h>
@@ -1471,7 +1472,7 @@ static int mon_log_open_call(void *arg)
     MonLogJob *j = arg;
     char folder[600];
     (void)snprintf(folder, sizeof folder, "%s/MON-LOG", j->r->root);
-    if (mkdir(folder, 0755) != 0 && errno != EEXIST)
+    if (sx_mkdir(folder, 0755) != 0 && errno != EEXIST)
     {
         return -1;
     }

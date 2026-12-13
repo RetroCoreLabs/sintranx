@@ -24,6 +24,7 @@
 
 #include <SDL3/SDL.h>
 
+#include "sx_host.h"
 #include "console.h"
 #include "core.h"
 #include "kernel.h"
@@ -249,7 +250,7 @@ static void test_snx_by_name(void)
     up(&x);
     char dst[700];
     (void)snprintf(dst, sizeof dst, "%s/SYSTEM", x.dir);
-    (void)mkdir(dst, 0755);
+    (void)sx_mkdir(dst, 0755);
     (void)snprintf(dst, sizeof dst, "%s/SYSTEM/HELLO.SNX", x.dir);
     FILE *in = fopen(data("HELLO.snx"), "rb");
     FILE *out = fopen(dst, "wb");

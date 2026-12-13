@@ -14,6 +14,7 @@
 #include <unistd.h>
 #include <string.h>
 
+#include "sx_host.h"
 #include "command_lookup.h"
 #include "commands_table.h"
 #include "console.h"
@@ -76,9 +77,9 @@ static void test_program_names(void)
     CHECK(mkdtemp(root) != NULL);
     char p[512];
     (void)snprintf(p, sizeof p, "%s/SYSTEM", root);
-    CHECK(mkdir(p, 0700) == 0);
+    CHECK(sx_mkdir(p, 0700) == 0);
     (void)snprintf(p, sizeof p, "%s/GUEST", root);
-    CHECK(mkdir(p, 0700) == 0);
+    CHECK(sx_mkdir(p, 0700) == 0);
     touch_file(root, "SYSTEM/QED.PROG");
     touch_file(root, "SYSTEM/QUIZ.PROG");
     touch_file(root, "SYSTEM/QUAD.BPUN");

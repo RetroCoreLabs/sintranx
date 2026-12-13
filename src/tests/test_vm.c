@@ -10,15 +10,13 @@
  * the GNU General Public License version 2 as published by the Free Software Foundation.
  * See the LICENSE file in the repository root.
  */
-#include <arpa/inet.h>
-#include <netinet/in.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <sys/socket.h>
 #include <sys/stat.h>
 #include <unistd.h>
 
+#include "sx_net.h"
 #include "mcp.h"
 #include "test.h"
 #include "vm_file.h"
@@ -435,24 +433,13 @@ static int host_vm(void *ctx, const char *action, const char *name, const char *
     return sx_vm_act(h->root, "SYSTEM", action, name, text, out, outn);
 }
 
-static int connect_to(uint16_t port)
+static SxSock connect_to(uint16_t port)
 {
-    const int fd = socket(AF_INET, SOCK_STREAM, 0);
-    struct sockaddr_in a;
-    memset(&a, 0, sizeof a);
-    a.sin_family = AF_INET;
-    a.sin_port = htons(port);
-    a.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
-    if (fd >= 0 && connect(fd, (struct sockaddr *)&a, sizeof a) != 0)
-    {
-        (void)close(fd);
-        return -1;
-    }
-    return fd;
+    return sx_net_connect_loopback(port);
 }
 
 /* One tools/call with args (a JSON object); the whole HTTP answer into out. */
-static void call(int fd, const char *tool, const char *args, char *out, size_t outn)
+static void call(SxSock fd, const char *tool, const char *args, char *out, size_t outn)
 {
     char body[2048];
     (void)snprintf(body, sizeof body,
@@ -465,7 +452,7 @@ static void call(int fd, const char *tool, const char *args, char *out, size_t o
                            "application/json\r\nContent-Length: %zu\r\n\r\n%s",
                            strlen(body), body);
     memset(out, 0, outn);
-    CHECK(send(fd, req, (size_t)n, 0) == n);
+    CHECK(sx_net_send(fd, req, (size_t)n) == n);
     size_t have = 0;
     for (;;)
     {
@@ -476,7 +463,7 @@ static void call(int fd, const char *tool, const char *args, char *out, size_t o
         {
             return;
         }
-        const ssize_t r = recv(fd, out + have, outn - 1 - have, 0);
+        const ptrdiff_t r = sx_net_recv(fd, out + have, outn - 1 - have);
         if (r <= 0)
         {
             return;
@@ -492,7 +479,7 @@ static void test_vm_mcp_tools(void)
     char why[256] = "";
     SxMcp *m = sx_mcp_start(0, NULL, why, sizeof why);
     CHECK(m != NULL);
-    const int fd = connect_to(sx_mcp_port(m));
+    const SxSock fd = connect_to(sx_mcp_port(m));
     static char out[65536];
     call(fd, "vm_list", "{}", out, sizeof out);
     CHECK(strstr(out, "vm_list is not available") != NULL && strstr(out, "isError") != NULL);
@@ -527,7 +514,7 @@ static void test_vm_mcp_tools(void)
     CHECK(strstr(out, "LAB1 deleted") != NULL);
     call(fd, "vm_show", "{\"name\":\"LAB1\"}", out, sizeof out);
     CHECK(strstr(out, "no machine LAB1") != NULL && strstr(out, "isError") != NULL);
-    (void)close(fd);
+    sx_net_close(fd);
     sx_mcp_stop(m);
     root_down(root);
 }
