@@ -1296,6 +1296,15 @@ Needs: E2 (commands go through the ported parser). In this order (owner 2026-12-
 - [ ] **I2** LIST-DIRECTORIES-ENTERED, DIRECTORY-STATISTICS; then RESERVE-/UNRESERVE-DIRECTORY,
   SET-DEFAULT-DIRECTORY, CLEAR-DEFAULT-DIRECTORY, SET-MAIN-DIRECTORY, CLEAR-MAIN-DIRECTORY.
   Repo: ndmonlib. Needs: I1. Lane: CMD. from: PLAN 2026-12-09 phase 3 item 2; plan-sintran-commands.md.
+  OWNER QUESTION (2026-12-14, lane B round 9): LIST-DIRECTORIES-ENTERED prints one line per entered directory,
+  `DIR INDEX 0 : DISC-75MB-1 UNIT 0 : PACK-ONE` on lane 2 (nd-lang probe MPBU, UE-INST-C07 writes it to a file).
+  The middle part is the disc the directory sits on: SINTRAN's device name and unit, given at ENTER-DIRECTORY.
+  sintranx has no disc: the root is host folders, and ndmonlib's directory list (mon_host_files.c, one
+  directory PACK-ONE) holds only name, index, main, default and read-only. Nothing in the root says which
+  device and unit to print. Which should it print: (a) a fixed DISC-75MB-1 UNIT 0 for the root folder, as
+  lane 2's test system has it; (b) a device name and unit set per directory in the root's settings (a new
+  setting); (c) something else. Until answered the command stops by name for an entered directory (ndmonlib
+  BUGS M140).
 - [X] **I3** A menu bar (drop-down menus) inside app windows. Repo: sintranx. Needs: -. Lane: SX.
   from: PLAN 2026-12-09 phase 3 item 3.
   Done: sintranx 1e37615 (Services and Users tools: File and Service/User menus; the editor had its own;
