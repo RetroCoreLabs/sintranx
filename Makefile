@@ -125,7 +125,7 @@ check: test sanitize docs-check ## Everything CI checks: test, then the sanitize
 
 ## Running -----------------------------------------------------------------------------------
 
-run: debug $(ROOT)/USERS.JSON ## Start sintranx on build/root, filled with real :PROG/:BPUN/:DOM programs (ROOT=<folder> for another root)
+run: debug $(ROOT)/USERS.JSON $(ROOT)/DEVICES.JSON ## Start sintranx on build/root, filled with real :PROG/:BPUN/:DOM programs (ROOT=<folder> for another root)
 	bash src/tools/fill-run-root.sh $(ROOT)
 	$(BUILD_DIR)/sintranx --root $(ROOT)
 
@@ -134,7 +134,13 @@ run: debug $(ROOT)/USERS.JSON ## Start sintranx on build/root, filled with real 
 	mkdir -p $*
 	echo '{"comment": "Made by make run for a fresh root; slots as on the lane-2 pack (ndmonlib docs/users-json.md).", "users": [{"name": "SYSTEM", "directory_index": 0, "user_index": 0}, {"name": "GUEST", "directory_index": 0, "user_index": 9}]}' > $@
 
-run-sanitize: sanitize $(ROOT)/USERS.JSON ## Start the sanitizer build of sintranx
+# The logical-device database's start values (ndmonlib mon_device_records.h): every terminal has type 93,
+# TDV 2200/9S ND-NOTIS (owner, 2026-12-12). Made only when missing; an existing DEVICES.JSON is never touched.
+%/DEVICES.JSON:
+	mkdir -p $*
+	echo '{"comment": "Made by make run for a fresh root: terminal type 93 for every terminal (ndmonlib mon_device_records.h).", "terminal_type": 93}' > $@
+
+run-sanitize: sanitize $(ROOT)/USERS.JSON $(ROOT)/DEVICES.JSON ## Start the sanitizer build of sintranx
 	$(BUILD_DIR_SANITIZE)/sintranx --root $(ROOT)
 
 ## Other -------------------------------------------------------------------------------------

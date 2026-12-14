@@ -419,7 +419,6 @@ static int SDLCALL console_thread(void *arg)
         {
             return -1;
         }
-        (void)sx_session_set_window_type(s_runner, s);
         sx_mcp_set_session(s_mcp, t->number, s); /* the run tool, while he is logged in */
         const int rc = sx_shell_run(t->con, s_runner, s);
         sx_mcp_set_session(s_mcp, t->number, NULL);
@@ -590,12 +589,9 @@ static Terminal *terminal_open_as(SxWm *wm, int number, bool console)
      * shell until "Log in on console" (console_login_start). */
     t->session = console ? NULL
                          : sx_session_create(s_runner, t->con, login_user_name(), s_login); /* NULL: no runner */
-    if (t->session != NULL)
-    {
-        /* What MON 16B tells a program: the window is a TDV 2200 of 25 lines, type 103
-         * (ndmonlib's own default is 6, a VT100). */
-        (void)sx_session_set_window_type(s_runner, t->session);
-    }
+    /* No terminal type is set here: MON 16B reads the terminal's logical-device record (ndmonlib
+     * mon_device_records.h, start values from the root's DEVICES.JSON; 0 when it gives none), as the
+     * owner decided on 2026-12-12. */
     if (!console)
     {
         t->shell = SDL_CreateThread(shell_thread, "shell", t);

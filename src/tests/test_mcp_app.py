@@ -1528,15 +1528,19 @@ def control_panel():
 
 def terminals_window():
     """PLAN J5: the Terminals window lists ndmonlib's terminals, read only. Terminal 1 is the
-    console; a terminal window opened as SYSTEM shows its terminal as a window, used by SYSTEM, with type 103
-    (the window's type, run.h SX_WINDOW_TERMINAL_TYPE) and a background program."""
+    console; a terminal window opened as SYSTEM shows its terminal as a window, used by SYSTEM, with the type of
+    the logical-device database (the root's DEVICES.JSON, ndmonlib mon_device_records.h; here 93) and a
+    background program. Opening the window does not set a type (owner, 2026-12-12)."""
     bad = []
 
     def check(ok, what):
         if not ok:
             bad.append(what)
 
-    proc, sx = start(make_root(), "--user", "SYSTEM")
+    root = make_root()
+    with open(os.path.join(root, "DEVICES.JSON"), "w", encoding="ascii") as f:
+        json.dump({"terminal_type": 93}, f)
+    proc, sx = start(root, "--user", "SYSTEM")
     try:
         sx.open_terminal()
         sx.menu_open("Terminals")
@@ -1546,7 +1550,7 @@ def terminals_window():
         if got is not None:
             rows = got.split("\n")
             check(any(re.search(r"\b1B .*console", r) for r in rows), "no console row:\n" + got)
-            check(any("SYSTEM" in r and " 103" in r and " window " in r and "BAK" in r
+            check(any("SYSTEM" in r and " 93" in r and " window " in r and "BAK" in r
                       for r in rows), "no row for the window's terminal:\n" + got)
             check(any("1400B" in r and "TAD" in r for r in rows), "no TAD row:\n" + got)
         # SYSTEM sets a free terminal's type from the window: SET-TERMINAL-TYPE 37,53 through
