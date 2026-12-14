@@ -2005,7 +2005,7 @@ where /var is a link to /private/var). The cause is not found: where ndmonlib's
 `mon_dump_host_folder` (src/support/mon_file_table.c) puts the folder on macOS has not been looked
 at on a Mac. Needs: the dump path printed by the failing test on the macOS runner, then the fix.
 
-## S101 - Windows: unit_run has 3 failing tests and runs past ctest's 300 seconds - OPEN
+## S101 - Windows: unit_run has 3 failing tests and runs past ctest's 300 seconds - FIXED
 
 Found 2026-12-13 when the Windows CI job ran the unit tests for the first time (build run
 49120881929). Fixed the same day, each measured with a native Windows build (w64devkit GCC) of
@@ -2021,6 +2021,28 @@ the other suites it went past 300 s): rt_programs, mon_log (line 2755: no call-l
 second session), nd100_abort_while_waiting (line 2834: the process record's name is not
 ECHOPROG.BPUN). nd500_window and nd500_two_at_once failed only because the local run had no
 SX_TEST_WINDOW_DOM (ctest sets it).
+
+2026-12-14, the three causes, found with a native Windows Release build (w64devkit GCC) and the
+runner printing each case as it starts (test_main.c `START <name>`, then `ok`/`FAIL` with its
+seconds, flushed, so a suite stopped at its time limit names the case that did not end):
+
+- **The time-out was a hang in rt_programs, not a slow suite.** Every other case of `--suite run`
+  takes 0-2 s alone. rt_programs stood still in `ABORT LOOPA` (gdb: the shell thread in
+  sx_nd100_rt_wait_aborted, no program thread left). The ABORT came before LOOPA's new thread
+  had taken its place, so take_place (subsys/program.c) returned false and rt_run never ran; the
+  end work in rt_end_call (mon_rt_ended, the job slot, the aborted list) never ran either, and
+  ABORT waited for ever. On Linux the new thread gets there first. Fixed: SxSubsystem.not_run,
+  called on the program's thread in place of run when it is stopped before it has its place; the
+  RT subsystem does its end there (nd100.c rt_not_run). Test unit_subsys
+  subsys_stopped_before_place (one place, the second program stopped while it waits).
+- **mon_log and nd100_abort_while_waiting:** ndmonlib's host paths have '\' between the parts on
+  Windows (`sxrun...\SYSTEM\ECHOPROG.BPUN`), and sintranx took the file name after the last '/'.
+  The MON-LOG file name had the whole path in it, so it could not be made. Fixed:
+  sx_path_base (host/sx_host.h), '/' and, on Windows, '\'; used by program.c, run.c, nd100.c.
+- **rt_programs then:** the :SLOG was opened in text mode ("a"), so Windows wrote CR LF. Now "ab",
+  the same bytes on every host.
+
+After the fixes the local Windows `ctest -L unit -j4`: unit_run passes in 11 s.
 
 ## S102 - Linux CI: mcp_app and ui_app run past 120 seconds in the sanitizer job - OPEN
 

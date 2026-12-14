@@ -140,4 +140,26 @@ static inline char *sx_realpath(const char *path, char *out)
 #endif
 }
 
+/* The file name at the end of a host path: what follows its last separator, or the whole path.
+ * On Windows '\' is a separator as well as '/': ndmonlib's path translation writes '\' between
+ * the parts there (ndmonlib mon_path.c PATH_SEP, mon_file_table.c), so a program's path from
+ * ndmonlib reads like "C:/Temp/sxrun1\SYSTEM\ECHOPROG.BPUN" (BUGS S101). Elsewhere '\' is an
+ * ordinary character of a file name. */
+static inline const char *sx_path_base(const char *path)
+{
+    const char *base = path;
+    for (const char *p = path; *p != '\0'; p++)
+    {
+#ifdef _WIN32
+        if (*p == '/' || *p == '\\')
+#else
+        if (*p == '/')
+#endif
+        {
+            base = p + 1;
+        }
+    }
+    return base;
+}
+
 #endif

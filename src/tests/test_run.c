@@ -2554,7 +2554,7 @@ static void reserver_down(void *state)
 static int reserve_call(void *arg)
 {
     const SxProgram *p = arg;
-    const char *name = strrchr(p->path, '/') + 1;
+    const char *name = sx_path_base(p->path);
     MonSession *before = mon_session_serve(p->mon);
     const int rc = mon_reserve_device(42u + (uint32_t)(name[0] - '0'), 0, false);
     (void)mon_session_serve(before);
@@ -2817,7 +2817,12 @@ static void test_mon_log(void)
     sx_session_result(s2, &res);
     CHECK(res.ran_program && res.program_ok);
     char second[1024] = "";
-    CHECK(sx_session_mon_log_path(s2, second, sizeof second) == 0);
+    const bool second_logged = sx_session_mon_log_path(s2, second, sizeof second) == 0;
+    CHECK(second_logged);
+    if (!second_logged)
+    {
+        printf("no log for the run typed at the shell:\n%s\n", screen_text(c2, text, sizeof text));
+    }
     CHECK(read_small_file(second, text, sizeof text) > 0);
     CHECK(strstr(text, "#3 ND-100 MON 0B ") != NULL);
     shell_line(c2, s2, "okprog:bpun"); /* not logged: the path stays the first run's */
@@ -2896,7 +2901,12 @@ static void test_nd100_abort_while_waiting(void)
     char doing[64];
     sx_program_doing(sx_runner_subsystems(r), 1, doing, sizeof doing);
     CHECK(info.state == SX_PROC_RUNNING && strcmp(doing, "reading the keyboard") == 0);
-    CHECK(strcmp(info.name, "ECHOPROG.BPUN") == 0 && strcmp(info.user, "SYSTEM") == 0);
+    const bool named = strcmp(info.name, "ECHOPROG.BPUN") == 0 && strcmp(info.user, "SYSTEM") == 0;
+    CHECK(named);
+    if (!named)
+    {
+        printf("record: name '%s' user '%s'\n", info.name, info.user);
+    }
     /* The first terminal of the system's list (ndmonlib mon_system_set_terminals). */
     CHECK(info.machine == SX_MACHINE_ND100 && info.session == 0 && info.terminal == 1);
     CHECK(sx_procs_count(procs.t) == 1);

@@ -19,6 +19,7 @@
 #include <stdbool.h>
 #include <stdio.h>
 #include <string.h>
+#include <time.h>
 
 int g_test_failures;
 
@@ -57,14 +58,26 @@ static void run_suite(const Suite *s, const char *filter, int *run, int *failed)
         {
             continue;
         }
+        /* Each case's name is printed and flushed BEFORE it runs, and its time after: when ctest
+         * stops a suite at its time limit, the output it keeps names the case that did not end
+         * (BUGS S101: the Windows CI job showed only "Timeout 300 s"). */
+        printf("START %s\n", t->name);
+        (void)fflush(stdout);
+        const time_t started = time(NULL);
         const int before = g_test_failures;
         t->fn();
         (*run)++;
+        const long seconds = (long)(time(NULL) - started);
         if (g_test_failures != before)
         {
             (*failed)++;
-            printf("FAIL %s\n", t->name);
+            printf("FAIL %s (%ld s)\n", t->name, seconds);
         }
+        else
+        {
+            printf("ok %s (%ld s)\n", t->name, seconds);
+        }
+        (void)fflush(stdout);
     }
 }
 

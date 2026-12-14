@@ -14,6 +14,7 @@
 #include <string.h>
 
 #include "subsys_internal.h"
+#include "sx_host.h"
 
 void sx_subsystems_set_procs(SxSubsystems *ss, SxProcTable *t)
 {
@@ -31,8 +32,7 @@ void sx_program_wake_window(SxProgram *p)
 /* The last part of a path: what a program is called. */
 static const char *base_name(const char *path)
 {
-    const char *slash = strrchr(path, '/');
-    return (slash != NULL) ? slash + 1 : path;
+    return sx_path_base(path); /* '\' too on Windows: ndmonlib's paths (sx_host.h) */
 }
 
 /* The program of a number, or NULL. Caller holds the lock. */
@@ -143,6 +143,10 @@ static int SDLCALL program_thread(void *arg)
     {
         r->end = SX_END_ABORTED;
         (void)snprintf(r->msg, sizeof r->msg, "aborted");
+        if (r->sub->not_run != NULL)
+        {
+            r->sub->not_run(r->state, &r->p);
+        }
     }
     SDL_LockMutex(ss->lock);
     r->finished = true;

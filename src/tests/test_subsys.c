@@ -185,6 +185,61 @@ static void test_places(void)
     sx_win_destroy(w);
 }
 
+static int s_not_run;
+
+static void count_not_run(void *state, SxProgram *p)
+{
+    (void)state;
+    (void)p;
+    s_not_run++;
+}
+
+/* A program stopped before it has its place never runs; the subsystem is told so on the
+ * program's thread (SxSubsystem.not_run), once, and run is not called. The RT subsystem does its
+ * end work there: without it, an ABORT that came before the new thread took its place waited for
+ * ever (BUGS S101, test rt_programs on Windows). One place: the first program holds it, the second
+ * waits and is stopped while it waits. */
+static void test_stopped_before_place(void)
+{
+    static const SxSubsystem ONE = {.name = "ONE",
+                                    .places = 1,
+                                    .claims = claims_a,
+                                    .bring_up = up_a,
+                                    .take_down = down,
+                                    .run = run_until_stopped,
+                                    .stop = stop_nothing,
+                                    .not_run = count_not_run};
+    SxWinService *w = sx_win_create();
+    SxLogins *logins = sx_logins_create();
+    SxTasks *tasks = sx_tasks_create(logins);
+    SxProcTable *t = sx_procs_create(w, tasks, logins);
+    SxSubsystems *ss = sx_subsystems_create(NULL);
+    char why[256] = "";
+    const uint32_t login = sx_login_start(logins, "GUEST", SX_LOGIN_DESKTOP, why, sizeof why);
+    CHECK(sx_subsystems_add(ss, &ONE, why, sizeof why) == 0);
+    sx_subsystems_set_procs(ss, t);
+    const SxProgramWhere waits = {.user = "GUEST", .session = login, .waits = true};
+    s_not_run = 0;
+    const uint32_t a = sx_program_start(ss, &waits, "/x/P.A", "e", why, sizeof why);
+    CHECK(a != 0 && state_is(t, a, SX_PROC_RUNNING));
+    const uint32_t b = sx_program_start(ss, &waits, "/x/Q.A", "e", why, sizeof why);
+    CHECK(b != 0 && state_is(t, b, SX_PROC_WAITING));
+    CHECK(sx_program_stop(ss, b) == 0);
+    char msg[256] = "";
+    CHECK(sx_program_wait(ss, b, msg, sizeof msg) == SX_END_ABORTED);
+    CHECK(strcmp(msg, "aborted") == 0); /* not run_until_stopped's "place ..." */
+    CHECK(s_not_run == 1);
+    CHECK(sx_program_stop(ss, a) == 0);
+    CHECK(sx_program_wait(ss, a, msg, sizeof msg) == SX_END_ENDED); /* run's own end ('e') */
+    CHECK(s_not_run == 1); /* a program that ran is not told */
+    sx_programs_reap(ss, true);
+    sx_subsystems_destroy(ss);
+    sx_procs_destroy(t);
+    sx_tasks_destroy(tasks);
+    sx_logins_destroy(logins);
+    sx_win_destroy(w);
+}
+
 /* ---- native programs ---- */
 
 static void *row_create(SxProgram *p, void *host)
@@ -466,6 +521,7 @@ static void test_no_kinds(void)
 const TestCase subsys_tests[] = {
     {"subsys_registry", test_registry},
     {"subsys_places", test_places},
+    {"subsys_stopped_before_place", test_stopped_before_place},
     {"subsys_native", test_native},
     {"subsys_nd100_includes", test_nd100_includes},
     {"subsys_nd500_includes", test_nd500_includes},

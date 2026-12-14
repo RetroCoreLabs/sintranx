@@ -368,9 +368,8 @@ static bool load_program(Run100 *m, const SxProgram *p, char *msg, size_t msgn)
     if (job->result == ND100_LOAD_HELD)
     {
         /* The file's own name, never the host path (house rule; BUGS S75 for nd100x's texts). */
-        const char *slash = strrchr(p->path, '/');
         (void)snprintf(msg, msgn, "%s: a :BPUN that does not start by itself (action %o)",
-                       (slash != NULL) ? slash + 1 : p->path, (unsigned)job->loaded.action);
+                       sx_path_base(p->path), (unsigned)job->loaded.action);
         return false;
     }
     return true;
@@ -637,7 +636,9 @@ static void rt_log(const RtJob *j, const char *mark, const char *text, size_t n)
     {
         return;
     }
-    FILE *f = fopen(j->log_path, "a");
+    /* "ab": the same bytes on every host. In text mode Windows writes CR LF for each LF, so the
+     * file in the SINTRAN root differed from the Linux and macOS one (BUGS S101, rt_programs). */
+    FILE *f = fopen(j->log_path, "ab");
     if (f == NULL)
     {
         return;
@@ -1032,6 +1033,25 @@ static SxProgramEnd rt_run(void *state, SxProgram *p, char *msg, size_t msgn)
     return end;
 }
 
+/* SxSubsystem.not_run: ABORT (or a stop) came before the RT program's thread had its place, so
+ * rt_run never ran. Its end is still carried out (rt_end_call: ndmonlib's mon_rt_ended, the job
+ * slot freed, the ABORT that waits in sx_nd100_rt_wait_aborted woken); without it ABORT waited for
+ * ever and the slot kept a job that rt_release frees (BUGS S101, seen on Windows, where the new
+ * thread started after the ABORT). The registers are the ones RT was to start it with: it never
+ * ran, so nothing changed them. */
+static void rt_not_run(void *state, SxProgram *p)
+{
+    (void)state;
+    RtJob *j = p->instance;
+    if (j == NULL)
+    {
+        return;
+    }
+    memcpy(j->regs, j->img.regs, sizeof j->regs);
+    (void)snprintf(j->ended_text, sizeof j->ended_text, "%s ended: aborted", j->prog->name); /* rt_run's text */
+    (void)sx_kernel_call(p->kernel, rt_end_call, j, NULL);
+}
+
 static void rt_release(SxProgram *p)
 {
     RtJob *j = p->instance;
@@ -1053,6 +1073,7 @@ static const SxSubsystem RT_SUBSYSTEM = {.name = "ND-100 RT",
                                          .prepare = rt_prepare,
                                          .run = rt_run,
                                          .stop = stop_run,
+                                         .not_run = rt_not_run,
                                          .release = rt_release,
                                          .window_memory = NULL};
 

@@ -1570,8 +1570,7 @@ static int mon_log_open_call(void *arg)
     {
         return -1;
     }
-    const char *base = strrchr(j->path, '/');
-    base = (base != NULL) ? base + 1 : j->path;
+    const char *base = sx_path_base(j->path); /* '\' too on Windows (sx_host.h) */
     char name[64];
     size_t n = 0;
     for (; base[n] != '\0' && base[n] != '.' && n + 1 < sizeof name; n++)

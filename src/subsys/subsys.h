@@ -118,6 +118,15 @@ typedef struct
      */
     void (*stop)(SxProgram *p);
 
+    /**
+     * @brief Called on the program's thread, in place of run, when the program was stopped before
+     *        it had its place (a stop that came before its thread got that far, or while it waited
+     *        for a free place). What run would have done at its end is done here: a subsystem
+     *        whose end work (a record put back, a waiter woken) lives in run must not leave it
+     *        undone. NULL: nothing (BUGS S101: RT's ABORT waited for an end that never came).
+     */
+    void (*not_run)(void *state, SxProgram *p);
+
     /** @brief Free what prepare made. The thread is finished, the record ended. NULL: nothing. */
     void (*release)(SxProgram *p);
 
