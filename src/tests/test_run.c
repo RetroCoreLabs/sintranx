@@ -1273,6 +1273,74 @@ static void test_prog_bank2_not_on_file(void)
     remove_tree(dir);
 }
 
+/* Gives 70B with the text "LOGOUT'", then leaves (it is not reached when the log-out ends it). */
+static const uint16_t LOGOUT_PROGRAM[] = {
+    0044003,              /* 1000 LDA *+3    A = 1004B, the text */
+    0153070,              /* 1001 MON 70     CallCommand */
+    0153000,              /* 1002 MON 0      leave */
+    0001004,              /* 1003 the text's address */
+    ('L' << 8) | 'O',     /* 1004 "LOGOUT'" */
+    ('G' << 8) | 'O',     /* 1005 */
+    ('U' << 8) | 'T',     /* 1006 */
+    ('\'' << 8),          /* 1007 */
+};
+
+/* LOGOUT through 70B from a program typed at the shell (UE-LOGIN-C03). Lane 2 (nd-lang probe MPBS,
+ * SYSTEM, docs/measurements/lane-b-round7-2026-12-14.md section 5; ndmonlib 36b5304): the time
+ * line and --EXIT--, then nothing - no CR LF and no @ - and ESCAPE gave the header and ENTER. So
+ * the shell ends with 2, as after LOGOUT at the prompt (the caller then waits for ESCAPE and the
+ * log-in, main.c shell_thread), and writes nothing after --EXIT--. */
+static void test_nd100_70b_logout(void)
+{
+    char dir[SX_TEMP_DIR_MAX];
+    CHECK(sx_temp_dir_make(dir, sizeof dir, "sxrun") == 0);
+    char path[600];
+    (void)snprintf(path, sizeof path, "%s/SYSTEM", dir);
+    CHECK(sx_mkdir(path, 0755) == 0);
+    (void)snprintf(path, sizeof path, "%s/SYSTEM/LOGPROG.BPUN", dir);
+    CHECK(write_bpun(path, LOGOUT_PROGRAM, (uint16_t)(sizeof LOGOUT_PROGRAM / sizeof LOGOUT_PROGRAM[0])) == 0);
+    CHECK(write_users(dir) == 0);
+    SxKernel *k = sx_kernel_start();
+    CHECK(k != NULL);
+    CHECK(sx_core_start(k, dir) == 0);
+    char why[512] = "";
+    SxRunner *r = sx_runner_create(k, dir, why, sizeof why);
+    CHECK(r != NULL);
+    Procs procs;
+    procs_up(&procs, r);
+    SxConsole *c = sx_console_create();
+    SxSession *s = sx_session_create(r, c, "SYSTEM", 0);
+    CHECK(s != NULL);
+    int rc = -9;
+    static const char typed[] = "logprog:bpun\r";
+    for (size_t i = 0; i + 1 < sizeof typed; i++)
+    {
+        CHECK(sx_console_put_key(c, (uint16_t)typed[i]) == 0);
+    }
+    /* No more keys: after the program the shell either ends (2, the log-out) or reads on until
+     * the input's end (0) */
+    sx_console_close(c);
+    rc = sx_shell_run(c, r, s);
+    char out[256];
+    const size_t n = sx_console_output_since(c, 0, out, sizeof out - 1, NULL);
+    out[n] = 0;
+    static const char tail[] = "--EXIT--\r\n";
+    const bool ends = n >= sizeof tail - 1 && strcmp(out + n - (sizeof tail - 1), tail) == 0;
+    CHECK(rc == 2);
+    CHECK(ends);
+    if (rc != 2 || !ends)
+    {
+        printf("rc %d bytes: %s\n", rc, out);
+    }
+    sx_session_destroy(r, s);
+    sx_console_destroy(c);
+    sx_runner_destroy(r);
+    procs_check_and_free(&procs, 1);
+    CHECK(sx_core_stop(k) == 0);
+    sx_kernel_stop(k);
+    remove_tree(dir);
+}
+
 /* A real run: nd100x loads the :BPUN, MON 2B writes to the window, MON 0B ends it. Then the
  * same program again, typed by name at the shell. */
 static void test_run_nd100_program(void)
@@ -4716,6 +4784,7 @@ const TestCase run_tests[] = {
     {"shell_user_commands", test_shell_user_commands},
     {"run_nd500_program", test_run_nd500_program},
     {"run_nd100_program", test_run_nd100_program},
+    {"nd100_70b_logout", test_nd100_70b_logout},
     {"prog_bank2_not_on_file", test_prog_bank2_not_on_file},
     {"shell_binary_commands", test_shell_binary_commands},
     {"shell_bpun_by_name", test_shell_bpun_by_name},

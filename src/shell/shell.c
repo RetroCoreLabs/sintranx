@@ -47,6 +47,7 @@
 #include "mon_command_line.h"
 #include "mon_mode.h"
 #include "mon_rt_loader.h"
+#include "mon_session.h" /* MonSession.logged_in: logged_out_by_program */
 #include "own_commands.h"
 #include "sx_help.h"
 #include "tad.h"
@@ -358,6 +359,17 @@ static void command_word(const char *line, char *word, size_t size)
 /* The error device's report of the last program's fault, printed after the next @ (lane 2 prints
  * it there on terminal 1, the console; sx_session_error_report); "" none. One per shell thread. */
 static _Thread_local char error_report[256];
+
+/* True when the terminal's session is no longer logged in: a program logged it out through 70B
+ * LOGOUT (ndmonlib mon_command_logout, then the program ended). Lane 2 (nd-lang probe MPBS,
+ * docs/measurements/lane-b-round7-2026-12-14.md section 5): after the time line and --EXIT--
+ * nothing more, no CR LF and no @; ESCAPE then gave the header and ENTER. */
+static bool logged_out_by_program(SxSession *session)
+{
+    const MonSession *m = (session != NULL) ? sx_session_mon(session) : NULL;
+    return m != NULL && !m->logged_in;
+}
+
 static void program_said(SxConsole *con, SxRunner *runner, SxSession *session, int ran, bool end_crlf,
                          const char *msg);
 
@@ -425,7 +437,7 @@ static bool run_program(SxConsole *con, SxRunner *runner, SxSession *session, co
 static void program_said(SxConsole *con, SxRunner *runner, SxSession *session, int ran, bool end_crlf,
                          const char *msg)
 {
-    if (ran == 0 && end_crlf)
+    if (ran == 0 && end_crlf && !logged_out_by_program(session))
     {
         /* After the program's MON 0B, SINTRAN III's command loop prints CR LF (S3IMED CRLF
          * 026750: 2B of 215B and 012B at P=027011B) and then the @. Lane-2 MON trace after EXIT at
@@ -846,7 +858,7 @@ static bool run_line(SxConsole *con, SxRunner *runner, SxSession *session, const
             (void)snprintf(msg, sizeof msg, "%s: no such command or program\r\n", word);
             say(con, runner, session, msg);
         }
-        return false;
+        return logged_out_by_program(session); /* as LOGOUT at the prompt: the shell ends with 2 */
     case MON_COMMAND_NO_ROW: {
         /* START-TADADM, STOP-TADADM and TADADM are carried out by sintranx (tad/tad.h). */
         const int tad = sx_tad_command(sx_runner_tad(runner), name,
