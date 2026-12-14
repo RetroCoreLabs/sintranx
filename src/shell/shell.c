@@ -1183,6 +1183,19 @@ int sx_shell_run(SxConsole *con, SxRunner *runner, SxSession *session)
             {
                 return 0; /* the window closed */
             }
+            /* ESCAPE at the @ prompt: the line typed so far is thrown away, then CR LF and the @
+             * again. Lane 2 (nd-lang docs/measurements/lane-c-round10-2026-12-14.md section 2): ESCAPE
+             * at an empty @ printed CR LF @; after LIST-FI and after WHO the same, and the next line
+             * ran alone. With the escape function off the key goes to the line editor as before. */
+            if (key == 033 && runner != NULL && session != NULL &&
+                sx_session_escape_break(runner, session, key) == 1)
+            {
+                put_text(con, "\r\n");
+                sx_editor_begin(&ed);
+                drawn = 0;
+                redraw(con, PROMPT, &ed, &drawn);
+                continue;
+            }
             char before[SX_EDIT_TEXT]; /* the line may hold 104 before a cut */
             const size_t before_len = ed.e->len;
             const size_t before_pos = ed.e->pos;

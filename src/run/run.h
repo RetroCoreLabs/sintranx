@@ -469,6 +469,13 @@ int sx_session_set_terminal_type(SxRunner *r, SxSession *s, int32_t type);
 int sx_session_terminal_type(SxRunner *r, SxSession *s, int32_t *type);
 
 /**
+ * @brief Whether key is a user break on the session's own terminal (device 1): its escape character
+ *        with the escape function on (ndmonlib mon_is_escape_break).
+ * @return 1 a break, 0 not; -1 with no runner or session, or when the kernel thread did not take the call.
+ */
+int sx_session_escape_break(SxRunner *r, SxSession *s, int key);
+
+/**
  * @brief The error device's report for a program that ended with a fault, when the session is on
  *        terminal 1, the console, which is the error device on the lane-2 pack (nd-lang
  *        docs/measurements/error-device-report-terminal1-lane2-2026-12-11.md). Measured for

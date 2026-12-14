@@ -1925,6 +1925,23 @@ int sx_session_terminal_type(SxRunner *r, SxSession *s, int32_t *type)
     return (sx_session_kernel_call(r, s, terminal_type_call, type, &rc) == 0 && rc == 0) ? 0 : -1;
 }
 
+/* On the kernel thread, the session served: is the byte a user break on the own terminal. */
+static int escape_break_call(void *arg)
+{
+    const int *key = arg;
+    return mon_is_escape_break(1u, (uint8_t)*key) ? 1 : 0;
+}
+
+int sx_session_escape_break(SxRunner *r, SxSession *s, int key)
+{
+    if (r == NULL || s == NULL || key < 0 || key > 0377)
+    {
+        return -1;
+    }
+    int rc = -1;
+    return (sx_session_kernel_call(r, s, escape_break_call, &key, &rc) == 0) ? rc : -1;
+}
+
 int sx_session_error_report(const SxSession *s, const char *msg, char *out, size_t outn)
 {
     if (s == NULL || msg == NULL || out == NULL || outn == 0u || !s->on_terminal ||

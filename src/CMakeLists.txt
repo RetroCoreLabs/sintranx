@@ -476,6 +476,10 @@ if(Python3_Interpreter_FOUND)
     # Every SINTRAN III command of ndmonlib's data file (test/commands/commands.json in the ndmonlib this
     # build uses) typed at the console through MCP (tests/test_commands_console.py). NOT RUN when that
     # ndmonlib has no data file.
+    # ESCAPE at the @ prompt of the real program (nd-lang docs/measurements/lane-c-round10-2026-12-14.md section 2)
+    add_test(NAME escape_prompt_app COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/test_escape_prompt_app.py
+                                            $<TARGET_FILE:sintranx> ${CMAKE_CURRENT_SOURCE_DIR}/tools)
+    set_tests_properties(escape_prompt_app PROPERTIES LABELS run TIMEOUT 300 RUN_SERIAL TRUE)
     add_test(NAME commands_console COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/test_commands_console.py
                                            $<TARGET_FILE:sintranx> ${CMAKE_CURRENT_SOURCE_DIR}/tools
                                            ${SX_NDMONLIB_DIR}/test/commands/commands.json)
