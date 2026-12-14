@@ -1341,6 +1341,84 @@ static void test_nd100_70b_logout(void)
     remove_tree(dir);
 }
 
+/* Runs the words as SYSTEM's EPROG:BPUN, typed at the shell, and gives back what the console got. */
+static void run_end_program(const uint16_t *words, uint16_t n, char *out, size_t size)
+{
+    char dir[SX_TEMP_DIR_MAX];
+    CHECK(sx_temp_dir_make(dir, sizeof dir, "sxrun") == 0);
+    char path[600];
+    (void)snprintf(path, sizeof path, "%s/SYSTEM", dir);
+    CHECK(sx_mkdir(path, 0755) == 0);
+    (void)snprintf(path, sizeof path, "%s/SYSTEM/EPROG.BPUN", dir);
+    CHECK(write_bpun(path, words, n) == 0);
+    CHECK(write_users(dir) == 0);
+    SxKernel *k = sx_kernel_start();
+    CHECK(k != NULL);
+    CHECK(sx_core_start(k, dir) == 0);
+    char why[512] = "";
+    SxRunner *r = sx_runner_create(k, dir, why, sizeof why);
+    CHECK(r != NULL);
+    Procs procs;
+    procs_up(&procs, r);
+    SxConsole *c = sx_console_create();
+    SxSession *s = sx_session_create(r, c, "SYSTEM", 0);
+    CHECK(s != NULL);
+    static const char typed[] = "eprog:bpun\r";
+    for (size_t i = 0; i + 1 < sizeof typed; i++)
+    {
+        CHECK(sx_console_put_key(c, (uint16_t)typed[i]) == 0);
+    }
+    sx_console_close(c);
+    (void)sx_shell_run(c, r, s);
+    const size_t got = sx_console_output_since(c, 0, out, size - 1, NULL);
+    out[got] = 0;
+    sx_session_destroy(r, s);
+    sx_console_destroy(c);
+    sx_runner_destroy(r);
+    procs_check_and_free(&procs, 1);
+    CHECK(sx_core_stop(k) == 0);
+    sx_kernel_stop(k);
+    remove_tree(dir);
+}
+
+static bool ends_with(const char *s, const char *tail)
+{
+    const size_t n = strlen(s);
+    const size_t t = strlen(tail);
+    return n >= t && strcmp(s + n - t, tail) == 0;
+}
+
+/* A program that ndmonlib ends with a run-time error line writes the whole tail SINTRAN III prints,
+ * the command loop's CR LF included, so the shell adds none. Lane 2 on terminal 2 for
+ * UE-PSERVER-C03 (nd-lang docs/measurements/mon36-lane2-2026-12-14.md section 2): "    105", CR LF,
+ * CR LF, "@"; sintranx printed one CR LF more. 342B ends the same way (ndmonlib
+ * mon_nd100_illegal_monitor_call). A program's own MON 0B end still gets the loop's CR LF. */
+static void test_nd100_error_end_crlf(void)
+{
+    static const uint16_t illegal[] = {
+        0153342, /* 1000 MON 342   UELAMUFunction: ILLEGAL MONITOR CALL, the program ends */
+        0153000, /* 1001 MON 0     not reached */
+    };
+    char out[512];
+    run_end_program(illegal, 2, out, sizeof out);
+    const bool one = ends_with(out, "ILLEGAL MONITOR CALL\r\n    342\r\n\r\n@");
+    CHECK(one);
+    if (!one)
+    {
+        printf("error end bytes: %s\n", out);
+    }
+    static const uint16_t leave[] = {
+        0153000, /* 1000 MON 0     leave */
+    };
+    run_end_program(leave, 1, out, sizeof out);
+    const bool normal = ends_with(out, "eprog:bpun\r\n\r\n@");
+    CHECK(normal);
+    if (!normal)
+    {
+        printf("MON 0 end bytes: %s\n", out);
+    }
+}
+
 /* A real run: nd100x loads the :BPUN, MON 2B writes to the window, MON 0B ends it. Then the
  * same program again, typed by name at the shell. */
 static void test_run_nd100_program(void)
@@ -4785,6 +4863,7 @@ const TestCase run_tests[] = {
     {"run_nd500_program", test_run_nd500_program},
     {"run_nd100_program", test_run_nd100_program},
     {"nd100_70b_logout", test_nd100_70b_logout},
+    {"nd100_error_end_crlf", test_nd100_error_end_crlf},
     {"prog_bank2_not_on_file", test_prog_bank2_not_on_file},
     {"shell_binary_commands", test_shell_binary_commands},
     {"shell_bpun_by_name", test_shell_bpun_by_name},

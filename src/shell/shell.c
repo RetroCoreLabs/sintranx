@@ -370,6 +370,17 @@ static bool logged_out_by_program(SxSession *session)
     return m != NULL && !m->logged_in;
 }
 
+/* The program's end text was written whole by ndmonlib, the command loop's CR LF before the @
+ * included (MonLastError.end_tail_written: ILLEGAL MONITOR CALL). Lane 2 on terminal 2 for
+ * UE-PSERVER-C03 gave "    105", CR LF, CR LF, "@" (nd-lang
+ * docs/measurements/mon36-lane2-2026-12-14.md section 2); with the loop's CR LF added here too
+ * there was one CR LF more. */
+static bool end_written_by_ndmonlib(SxSession *session)
+{
+    const MonSession *m = (session != NULL) ? sx_session_mon(session) : NULL;
+    return m != NULL && m->last_error.end_tail_written;
+}
+
 static void program_said(SxConsole *con, SxRunner *runner, SxSession *session, int ran, bool end_crlf,
                          const char *msg);
 
@@ -437,7 +448,7 @@ static bool run_program(SxConsole *con, SxRunner *runner, SxSession *session, co
 static void program_said(SxConsole *con, SxRunner *runner, SxSession *session, int ran, bool end_crlf,
                          const char *msg)
 {
-    if (ran == 0 && end_crlf && !logged_out_by_program(session))
+    if (ran == 0 && end_crlf && !logged_out_by_program(session) && !end_written_by_ndmonlib(session))
     {
         /* After the program's MON 0B, SINTRAN III's command loop prints CR LF (S3IMED CRLF
          * 026750: 2B of 215B and 012B at P=027011B) and then the @. Lane-2 MON trace after EXIT at
