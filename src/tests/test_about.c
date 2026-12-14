@@ -123,12 +123,13 @@ static void test_md5(void)
     CHECK(sx_md5_file(path, hex) == 0 && strlen(hex) == 32);
 }
 
-/* The text: the version, the submodules, the MD5 once worked out; no filler: it says so. */
+/* The text: the version, the submodules, the MD5, worked out the first time the text is asked for
+ * (not at start: a start of the sanitizer build spent 6 s on its 146 MB file, BUGS S102); no
+ * filler: it says so. */
 static void test_text(void)
 {
     static char text[SX_SYSINFO_TEXT_MAX];
     sx_sysinfo_set_live(NULL, NULL);
-    sx_sysinfo_program_md5();
     const size_t n = sx_sysinfo_text(text, sizeof text);
     CHECK(n > 0 && n < sizeof text - 1); /* not cut */
     CHECK(strstr(text, sx_build_version) != NULL);

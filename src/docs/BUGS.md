@@ -2044,7 +2044,24 @@ seconds, flushed, so a suite stopped at its time limit names the case that did n
 
 After the fixes the local Windows `ctest -L unit -j4`: unit_run passes in 11 s.
 
-## S102 - Linux CI: mcp_app and ui_app run past 120 seconds in the sanitizer job - OPEN
+## S102 - Linux CI: mcp_app and ui_app run past 120 seconds in the sanitizer job - FIXED 2026-12-14
+
+Measured 2026-12-14 on WSL with the CI's sanitizer build (Debug, SX_SANITIZE=ON), each test case
+timed by start, MCP call and sleep (a profile of test_mcp_app.py):
+- Every start spent 6 s before the MCP server listened: main.c worked out the MD5 of the program
+  file (146 MB with the sanitizers, 14 MB in Release) for the About text at start. Now
+  system/sysinfo.c works it out the first time the text is asked for (unit about text: failed
+  before). A start then takes 0.5 s to the port.
+- No test case spends its time in fixed sleeps: the loops wait on the screen, the task list or the
+  process, 20 ms at a time. What is left is real work: each log-in's PBKDF2 of 600,000 rounds
+  (session/password.c) about 2.6 s under the sanitizers (0.1 s natively), each start's machines,
+  and in shutdown_tests the shutdown's own 10 s limit for a program that does not end (16 s).
+- After the MD5 change: mcp_app 191 s, ui_app 205 s whole. The cases were split into entries of
+  their own as console_app and teardown_app were: shutdown_app (shutdown_tests, 43 s), ui2_app (the
+  second half of ui_tests, about 64 s); mcp_app about 62 s, ui_app about 64 s, all measured with
+  no other load.
+
+The first report:
 
 Found 2026-12-13 in the Linux job "Unit tests and real run with sanitizers" (build runs 49120881929
 on e8c84fc and 49144767355 on 6ba82cc): both tests time out at 120 s, every other test passes. On

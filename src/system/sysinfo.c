@@ -135,6 +135,15 @@ size_t sx_sysinfo_text(char *out, size_t n)
         return 0;
     }
     out[0] = 0;
+    /* The MD5 is worked out the first time the text is asked for, once, whichever thread asks first
+     * (SDL_ShouldInit makes the others wait for it). At start it held every start up: 6 s for the
+     * 146 MB sanitizer build before the MCP server listened (BUGS S102). */
+    static SDL_InitState md5_once;
+    if (SDL_ShouldInit(&md5_once))
+    {
+        sx_sysinfo_program_md5();
+        SDL_SetInitialized(&md5_once, true);
+    }
     Text t = {out, n, 0};
     put(&t, "sintranx\n");
     put(&t, "  Version:      %s\n", sx_build_version);

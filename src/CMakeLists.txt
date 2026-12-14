@@ -463,6 +463,16 @@ if(Python3_Interpreter_FOUND)
                                  $<TARGET_FILE:sintranx> ${CMAKE_CURRENT_SOURCE_DIR}/tools ui)
     set_tests_properties(ui_app PROPERTIES LABELS run TIMEOUT 120 RUN_SERIAL TRUE
                                             ENVIRONMENT PYTHONDONTWRITEBYTECODE=1)
+    # Its second half and the shutdown tests, apart for the time limit under the sanitizers (BUGS
+    # S102: real work, measured per test case).
+    add_test(NAME ui2_app COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/test_mcp_app.py
+                                  $<TARGET_FILE:sintranx> ${CMAKE_CURRENT_SOURCE_DIR}/tools ui2)
+    set_tests_properties(ui2_app PROPERTIES LABELS run TIMEOUT 120 RUN_SERIAL TRUE
+                                             ENVIRONMENT PYTHONDONTWRITEBYTECODE=1)
+    add_test(NAME shutdown_app COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/test_mcp_app.py
+                                       $<TARGET_FILE:sintranx> ${CMAKE_CURRENT_SOURCE_DIR}/tools shutdown)
+    set_tests_properties(shutdown_app PROPERTIES LABELS run TIMEOUT 120 RUN_SERIAL TRUE
+                                                  ENVIRONMENT PYTHONDONTWRITEBYTECODE=1)
     # Every SINTRAN III command of ndmonlib's data file (test/commands/commands.json in the ndmonlib this
     # build uses) typed at the console through MCP (tests/test_commands_console.py). NOT RUN when that
     # ndmonlib has no data file.

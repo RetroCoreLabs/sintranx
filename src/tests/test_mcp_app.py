@@ -2414,7 +2414,15 @@ def ui_tests():
     failures += about_window()
     failures += inspector_window()
     failures += keyboard_window()
-    failures += network_window()
+    print("ui_app: " + ("passed" if failures == 0 else f"{failures} failed"))
+    return failures
+
+
+def ui_tests_2():
+    """The desktop's own tests, second half (ctest entry ui2_app). The two halves are apart because
+    under the sanitizers the whole took 128 s of real work (each start ~2 s, each log-in's PBKDF2 of
+    600,000 rounds ~2.6 s; the waits are on the screen, the task list or the process, BUGS S102)."""
+    failures = network_window()
     failures += network_startup()
     failures += network_file_server()
     failures += desktop_settings()
@@ -2425,7 +2433,7 @@ def ui_tests():
     failures += tool_menus()
     failures += task_manager()
     failures += desk_menus()
-    print("ui_app: " + ("passed" if failures == 0 else f"{failures} failed"))
+    print("ui2_app: " + ("passed" if failures == 0 else f"{failures} failed"))
     return failures
 
 
@@ -2540,7 +2548,7 @@ def main():
     failures += login_lock_login()
     failures += logout_asks()
     failures += passwords()
-    failures += shutdown_tests()
+    # shutdown_tests: its own ctest entry (shutdown_app), see __main__.
     failures += users_tool()
     failures += keys_tools()
     failures += emulation_tool()
@@ -2565,6 +2573,15 @@ if __name__ == "__main__":
     # "ui": only the desktop's own tests (ui_tests), its own ctest entry (ui_app).
     if len(sys.argv) > 3 and sys.argv[3] == "ui":
         sys.exit(1 if ui_tests() else 0)
+    # "ui2": the second half (ui_tests_2), its own ctest entry (ui2_app).
+    if len(sys.argv) > 3 and sys.argv[3] == "ui2":
+        sys.exit(1 if ui_tests_2() else 0)
+    # "shutdown": only shutdown_tests, its own ctest entry (shutdown_app): 43 s under the sanitizers,
+    # 16 s of it the shutdown's own 10 s limit for a program that does not end (BUGS S102).
+    if len(sys.argv) > 3 and sys.argv[3] == "shutdown":
+        bad = shutdown_tests()
+        print("shutdown_app: " + ("passed" if bad == 0 else f"{bad} failed"))
+        sys.exit(1 if bad else 0)
     # "make-root": a root as make_root makes it, its path on stdout, then wait to be killed
     # (roots_removed_when_killed).
     if len(sys.argv) > 3 and sys.argv[3] == "make-root":

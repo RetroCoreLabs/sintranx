@@ -5858,8 +5858,8 @@ int main(int argc, char *argv[])
     /* The machines programs run on, set up as `nd100x --shell` has them. */
     char why[512] = "";
     s_runner = core_up ? sx_runner_create(kernel, root, why, sizeof why) : NULL;
-    /* The About text (sysinfo.h): the program file's MD5 once, at start, and the live part. */
-    sx_sysinfo_program_md5();
+    /* The About text (sysinfo.h): the live part. The program file's MD5 is worked out the first
+     * time the text is asked for (sysinfo.c), not here: it held every start up (BUGS S102). */
     sx_sysinfo_set_live(sysinfo_fill, NULL);
     /* Terminal 1, the console, before any session: the windows get the other terminals. */
     s_console1 = (s_runner != NULL) ? sx_console_create() : NULL;

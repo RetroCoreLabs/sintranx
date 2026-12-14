@@ -43,8 +43,8 @@ typedef struct
 void sx_sysinfo_set_live(void (*fill)(void *ctx, SxSysinfoLive *live), void *ctx);
 
 /**
- * @brief Work out the MD5 of the running program's file once, at start (sx_md5.h); the text
- *        shows it from then on.
+ * @brief Work out the MD5 of the running program's file (sx_md5.h). sx_sysinfo_text calls it
+ *        once, the first time the text is asked for; the text shows it from then on.
  */
 void sx_sysinfo_program_md5(void);
 
