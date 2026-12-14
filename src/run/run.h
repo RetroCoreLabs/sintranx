@@ -347,6 +347,13 @@ struct MonSession;
 void sx_session_note_p(struct MonSession *m, uint16_t p);
 
 /**
+ * @brief The session's ndmonlib record. Read and change it only on the kernel thread.
+ * @param s The session, or NULL.
+ * @return Its MonSession, or NULL.
+ */
+struct MonSession *sx_session_mon(SxSession *s);
+
+/**
  * @brief The shell has finished a command line: publish what it did (a program run by
  *        sx_run_program during the line, or nothing) and count the line.
  * @param s The session; NULL does nothing.

@@ -68,10 +68,36 @@ static int mon500_handler(void *context, Nd500Cpu *cpu, const Nd500MonCall *call
 
 /* nd500_run's own ndmonlib steps (begin, the ESCAPE poll, the input wait, release): on the
  * kernel thread. The input wait blocks it (BUGS.md S6). */
+typedef struct
+{
+    const Mon500Job *mj;
+    int (*fn)(void *arg);
+    void *arg;
+} Enter500;
+
+/* On the kernel thread: a step of nd500_run for a session that has ended is not made. The first
+ * step (nd500_run.c run_mon_begin) opens the scratch file (mon_ensure_scratch_file); after
+ * mon_session_end has given the session's files back it would stay open for ever (the same case
+ * as nd100.c load_call). The check is in the same kernel call as the step, so the session's end
+ * cannot come between them. The program's first monitor call is then stopped by name by
+ * ndmonlib's dispatch (mon_session.h: a call made for an ended session). */
+static int enter500_call(void *arg)
+{
+    const Enter500 *e = arg;
+    const MonSession *m = e->mj->program->mon;
+    if (m != NULL && m->ended)
+    {
+        return -1;
+    }
+    return e->fn(e->arg);
+}
+
 static int mon500_enter(void *mon_host, int (*fn)(void *arg), void *arg)
 {
+    const Mon500Job *mj = mon_host;
+    Enter500 e = {.mj = mj, .fn = fn, .arg = arg};
     int res = -1;
-    if (sx_kernel_call((SxKernel *)mon_host, fn, arg, &res) != 0)
+    if (sx_kernel_call(mj->kernel, enter500_call, &e, &res) != 0)
     {
         return -1;
     }
@@ -234,7 +260,7 @@ static SxProgramEnd run_nd500(void *state, SxProgram *p, char *msg, size_t msgn)
     req.mon_context = mj;
     req.mon_glue = &mj->glue;
     req.mon_enter = mon500_enter;
-    req.mon_host = p->kernel;
+    req.mon_host = mj; /* mon500_enter: the kernel and the program's session */
     char why[512] = "";
     SxProgramEnd end = SX_END_NOT_LOADED;
     if (nd500_run_program(&req, p->path, &m->result, why, sizeof why) == ND500_RUN_PLACE_FAILED)

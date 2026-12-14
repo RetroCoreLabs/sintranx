@@ -100,6 +100,19 @@ static void print_load_notice(const char *notice)
 static int load_call(void *arg)
 {
     LoadJob *j = arg;
+    if (j->mon != NULL && j->mon->ended)
+    {
+        /* The session ended before its program was loaded (a TAD link that ended while the
+         * program was being started: tad.c MON_TAD_EV_DISCONNECTED ran mon_session_end first). It
+         * is refused by name and nothing is opened: mon_session_end has already given the
+         * session's files back, so a scratch file opened now (mon_ensure_scratch_file, through
+         * nd100_run_load) would stay open for ever (unit tad tad_link_end_at_program_start: on
+         * Windows the open SCRATCH03.DATA could not be deleted). On the kernel thread, as the
+         * link's end, so the two cannot cross. */
+        j->result = ND100_LOAD_FAILED;
+        (void)snprintf(j->why, sizeof j->why, "session ended");
+        return 0;
+    }
     MonSession *before = mon_session_serve(j->mon);
     Nd100Cpu *cpu_before = cpu_bind(j->cpu);
     nd100x_ndmon_set_command_text(j->args);

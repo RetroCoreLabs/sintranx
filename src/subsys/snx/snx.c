@@ -250,6 +250,12 @@ static int step_begin(void *arg)
 {
     SnxRun *r = arg;
     SxProgram *p = r->program;
+    if (p->mon != NULL && p->mon->ended)
+    {
+        /* The session ended before the program began: refused by name, nothing opened (the
+         * same case as nd100.c load_call). On the kernel thread, as the session's end. */
+        return 1;
+    }
     MonSession *before = mon_session_serve(p->mon);
     mon_set_command_buffer(p->args);
     mon_program_load(MON_CPU_ND500, p->name, 0);
@@ -770,7 +776,8 @@ static SxProgramEnd run_snx(void *state, SxProgram *p, char *msg, size_t msgn)
     r->wait.stop = &p->stop;
     msg[0] = '\0';
     SxProgramEnd end = SX_END_NOT_LOADED;
-    if (load(r, msg, msgn) == 0 && kernel(r, step_begin, msg, msgn) == 0)
+    int begun = -1;
+    if (load(r, msg, msgn) == 0 && (begun = kernel(r, step_begin, msg, msgn)) == 0)
     {
         /* wasmvm_instance_new prepared the module's start function, if it has one, as the first
          * call; it runs before _start (spec 4.5.4). */
@@ -798,6 +805,10 @@ static SxProgramEnd run_snx(void *state, SxProgram *p, char *msg, size_t msgn)
             }
         }
         (void)kernel(r, step_release, msg, msgn);
+    }
+    else if (begun == 1)
+    {
+        (void)snprintf(msg, msgn, "%s: session ended", p->name);
     }
     wasmvm_instance_free(r->inst);
     if (r->module_decoded)

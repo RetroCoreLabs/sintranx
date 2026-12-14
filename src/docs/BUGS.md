@@ -2069,3 +2069,29 @@ WSL both pass in a plain Debug and a Release build (6ba82cc: ui_app 47 s in Rele
 locally with the sanitizers yet, so whether the sanitizers only make them slower or a wait in them
 never ends is not known. Causes not looked for yet; the same tests pass on
 Linux and macOS.
+
+## S103 - a program started for a session that has ended opens its scratch file and keeps it open - FIXED 2026-12-14
+
+Found 2026-12-14: unit_tad on Windows left a folder `sxtad<hex>` in the temporary folder, holding
+only `SCRATCH/SCRATCH03.DATA`. The test ignored sx_tree_remove's answer; with it checked, case
+tad_link_end_at_program_start failed at test_tad.c:553. gdb on a native Windows build (w64devkit
+GCC) gave the order: the link's end (tad.c MON_TAD_EV_DISCONNECTED: mon_session_end gives the
+session's files back), then the program's load (subsys/nd100/nd100.c load_call ->
+mon_ensure_scratch_file), which opened (SCRATCH)SCRATCH03 again in the ended session. Nothing
+closed it later. Linux lets an open file be deleted, so only Windows showed it; on every host it was
+an open file left behind.
+
+Fixed in sintranx, on the kernel thread in the same call as the load, so the session's end cannot
+come between the check and the load: nd100.c load_call refuses a session that has ended
+("session ended"), snx.c step_begin the same, and nd500.c mon500_enter makes no nd500_run step
+for such a session (its first step, run_mon_begin, opens the scratch file; the program's first
+monitor call is then stopped by name by ndmonlib's dispatch). Tests: unit_tad's three folder
+removals are checked (failed on Windows before), unit_run nd100_ended_session_not_loaded
+(run.h sx_session_mon added for it).
+
+## S104 - an RT program's ND-100 memory between its runs: not measured
+
+rt_run (subsys/nd100/nd100.c) gives every RT program run a new CPU (cpu_new), so its memory is zero
+at each start. A terminal's background programs keep their memory between programs (the session's
+kept CPU, kept_take; measured on lane 2 by nd-lang). What SINTRAN III leaves in an RT program's
+memory between two runs was not measured, so nothing is changed here until it is.

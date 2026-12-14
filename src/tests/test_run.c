@@ -32,6 +32,7 @@
 #include "core.h"
 #include "kernel.h"
 #include "mon_file_table.h"
+#include "mon_host_services.h"
 #include "mon_session.h"
 #include "ndmon/mon_clock.h"
 #include "mon_rt.h"
@@ -891,6 +892,101 @@ static void test_nd100_70b_starts_program(void)
     char text[4096];
     CHECK(strstr(screen_text(m.c[j], text, sizeof text), "NO SUCH FILE NAME") != NULL);
     m.started_by_programs = 1u; /* OK, started by CALLER */
+    many_down(&m);
+}
+
+/* On the kernel thread: the session's end, as a TAD link's end makes it (tad.c
+ * MON_TAD_EV_DISCONNECTED) before a program typed on that link is loaded. */
+static int end_session_call(void *arg)
+{
+    mon_session_end((MonSession *)arg);
+    return 0;
+}
+
+/* On the kernel thread: 1 when file 100B (the terminal's scratch file) is open in the session. */
+static int scratch_open_call(void *arg)
+{
+    MonSession *before = mon_session_serve((MonSession *)arg);
+    const OpenFileEntry *e = mon_file_table_get(64);
+    const int open = (e != NULL && e->in_use) ? 1 : 0;
+    (void)mon_session_serve(before);
+    return open;
+}
+
+/* A program started for a session that has ended is refused by name and opens nothing: the
+ * session's files were given back at its end, so a scratch file opened by the load would stay
+ * open for ever (unit tad tad_link_end_at_program_start left SCRATCH03.DATA open; on Windows its
+ * temporary folder could not be removed). */
+static void test_nd100_ended_session_not_loaded(void)
+{
+    static Many m;
+    many_up(&m, true);
+    char path[600];
+    (void)snprintf(path, sizeof path, "%s",
+                   many_bpun(&m, "OK.BPUN", PROGRAM, SDL_arraysize(PROGRAM)));
+    SxConsole *c = sx_console_create();
+    SxSession *s = sx_session_create(m.r, c, "SYSTEM", 0);
+    CHECK(s != NULL);
+    MonSession *mon = sx_session_mon(s);
+    CHECK(sx_kernel_call(m.k, end_session_call, mon, NULL) == 0);
+    int open = -1;
+    CHECK(sx_kernel_call(m.k, scratch_open_call, mon, &open) == 0 && open == 0);
+    char msg[512] = "";
+    CHECK(sx_run_program(m.r, s, path, "", msg, sizeof msg) != 0);
+    CHECK(strstr(msg, "session ended") != NULL);
+    open = -1;
+    CHECK(sx_kernel_call(m.k, scratch_open_call, mon, &open) == 0 && open == 0);
+    sx_session_destroy(m.r, s);
+    sx_console_destroy(c);
+    m.started_by_programs = 1u; /* the refused start took a number */
+    many_down(&m);
+}
+
+typedef struct
+{
+    MonSession *mon;
+    const char *path;
+    int rc;
+} ExecJob;
+
+/* On the kernel thread, the session served, as ndmonlib's mon_317B_ExecuteCommand calls it: the
+ * session's own 317B starter with a program ndmonlib has found. */
+static int exec_hook_call(void *arg)
+{
+    ExecJob *j = arg;
+    MonSession *before = mon_session_serve(j->mon);
+    MonSessionHooks h;
+    mon_session_hooks_of(j->mon, &h);
+    j->rc = (h.execute_command != NULL) ? h.execute_command(h.host, NULL, NULL, j->path, "") : -9;
+    (void)mon_session_serve(before);
+    return 0;
+}
+
+/* 317B from an ND-500 program with a line that names a program (nd-lang
+ * docs/measurements/moncall-317b-2026-11-30.md: the caller does not come back, the program runs):
+ * the session's starter notes it and sx_run_program runs it after the caller, on the same terminal.
+ * Here the caller is OK.BPUN (prints OK) and the program started is OK.BPUN again: OKOK. Before
+ * the session had a 317B starter, ndmonlib stopped the caller with "no program starter in this
+ * frontend" (NC-A06 starting CAT-CAT5-B). */
+static void test_317b_starts_program(void)
+{
+    static Many m;
+    many_up(&m, true);
+    char path[600];
+    (void)snprintf(path, sizeof path, "%s",
+                   many_bpun(&m, "OK.BPUN", PROGRAM, SDL_arraysize(PROGRAM)));
+    SxConsole *c = sx_console_create();
+    SxSession *s = sx_session_create(m.r, c, "SYSTEM", 0);
+    CHECK(s != NULL);
+    ExecJob j = {.mon = sx_session_mon(s), .path = path, .rc = -1};
+    CHECK(sx_kernel_call(m.k, exec_hook_call, &j, NULL) == 0);
+    CHECK(j.rc == 0);
+    char msg[512] = "";
+    CHECK(sx_run_program(m.r, s, path, "", msg, sizeof msg) == 0);
+    CHECK(first_row_is(c, "OKOK"));
+    sx_session_destroy(m.r, s);
+    sx_console_destroy(c);
+    m.started_by_programs = 2u; /* the caller and the program it started */
     many_down(&m);
 }
 
@@ -4597,6 +4693,8 @@ const TestCase run_tests[] = {
     {"nd100_stop_in_hold", test_nd100_stop_in_hold},
     {"nd100_stop_in_timeout", test_nd100_stop_in_timeout},
     {"nd100_70b_starts_program", test_nd100_70b_starts_program},
+    {"nd100_ended_session_not_loaded", test_nd100_ended_session_not_loaded},
+    {"317b_starts_program", test_317b_starts_program},
     {"nd100_fault", test_nd100_fault},
     {"nd100_two_windows", test_nd100_two_windows},
     {"nd100_limit", test_nd100_limit},

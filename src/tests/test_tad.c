@@ -550,7 +550,7 @@ static void tad_session(bool race)
         sx_win_destroy(win);
         CHECK(sx_core_stop(k) == 0);
         sx_kernel_stop(k);
-        (void)sx_tree_remove(dir);
+        CHECK(sx_tree_remove(dir) == 0);
         return;
     }
 
@@ -709,7 +709,7 @@ static void tad_session(bool race)
     sx_win_destroy(win);
     CHECK(sx_core_stop(k) == 0);
     sx_kernel_stop(k);
-    (void)sx_tree_remove(dir);
+    CHECK(sx_tree_remove(dir) == 0);
 }
 
 static void test_tad_connect_to_session(void)
@@ -807,7 +807,7 @@ static void test_tad_hold_loop_clock(void)
     sx_runner_destroy(r);
     CHECK(sx_core_stop(k) == 0);
     sx_kernel_stop(k);
-    (void)sx_tree_remove(dir);
+    CHECK(sx_tree_remove(dir) == 0);
 }
 
 const TestCase tad_tests[] = {

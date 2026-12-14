@@ -660,14 +660,40 @@ static int start_program_hook(void *host, const char *name, const char *args)
     return 0;
 }
 
+/* ndmonlib's 317B starter for this session (MonSessionHooks.execute_command; kernel thread, the
+ * session served): an ND-500 program's 317B line that names a program (ndmonlib
+ * mon_317B_ExecuteCommand, mon_command_execute_317, as measured on lane 2 in nd-lang
+ * docs/measurements/moncall-317b-2026-11-30.md: the caller does not come back). ndmonlib has
+ * found the file already (dom_path, a host path); it is noted here as the session's next program,
+ * the same queue start_program_hook fills for 70B, and sx_run_program starts it once the caller
+ * has ended (0). No second command processor: the line was read by ndmonlib's. */
+static int execute_command_hook(void *host, void *cpu, void *machine, const char *dom_path,
+                                const char *args)
+{
+    (void)cpu;
+    (void)machine;
+    SxSession *s = host;
+    if (dom_path == NULL || dom_path[0] == '\0' || strlen(dom_path) >= sizeof s->next_path)
+    {
+        return -1;
+    }
+    SDL_LockMutex(s->result_lock);
+    (void)snprintf(s->next_path, sizeof s->next_path, "%s", dom_path);
+    (void)snprintf(s->next_args, sizeof s->next_args, "%s", (args != NULL) ? args : "");
+    s->next_pending = true;
+    SDL_UnlockMutex(s->result_lock);
+    return 0;
+}
+
 static int session_init_call(void *arg)
 {
     SxSession *s = arg;
     mon_session_init(s->mon);
     s->mon->console = &s->io;
-    /* A program this session's programs start through 70B is run by run_one; the other hooks
-     * stay the process-wide ones (NULL). */
-    const MonSessionHooks hooks = {.host = s, .start_program = start_program_hook};
+    /* A program this session's programs start through 70B or 317B is run by sx_run_program; the
+     * other hooks stay the process-wide ones (NULL). */
+    const MonSessionHooks hooks = {
+        .host = s, .execute_command = execute_command_hook, .start_program = start_program_hook};
     mon_session_set_hooks(s->mon, &hooks);
     /* BACKSPACE (010, CTRL-H, as a VT100 sends it) rubs out the last character in every line a
      * program reads through SINTRAN's editor, as at the @ prompt (owner, 2026-12-13); SINTRAN's
@@ -836,6 +862,11 @@ void sx_session_tad_release(SxSession *s)
     {
         (void)tad_release_call(s);
     }
+}
+
+MonSession *sx_session_mon(SxSession *s)
+{
+    return (s != NULL) ? s->mon : NULL;
 }
 
 bool sx_session_tad_linked(const SxSession *s)
