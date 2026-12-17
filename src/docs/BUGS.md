@@ -2095,3 +2095,14 @@ rt_run (subsys/nd100/nd100.c) gives every RT program run a new CPU (cpu_new), so
 at each start. A terminal's background programs keep their memory between programs (the session's
 kept CPU, kept_take; measured on lane 2 by nd-lang). What SINTRAN III leaves in an RT program's
 memory between two runs was not measured, so nothing is changed here until it is.
+
+## S105 - a 70B command that ndmonlib stops shows only the first 60 characters of the reason
+
+When a program gives a command through MON 70B that ndmonlib has not built, ndmonlib stops the
+program with "CallCommand (70B) from an ND-100 program: the command X (line ...) is not built
+here: <reason>", and keeps only the first 60 characters of the reason (ndmonlib
+`src/support/mon_command.c`, the `%.60s` in that text, pin ff3b3d3). The end of the reason is lost
+on the screen: test `nd100_70b_mode_stops` (test_run.c) shows "MODE through 70B without both files
+on the line (not measure" and "MODE through 70B with an input file that does not open (not ".
+The stop still names the case, but the "(not measured)" that says why is cut. The fix belongs in
+ndmonlib (nd-lang); after the pin moves, the test can check the whole reason.

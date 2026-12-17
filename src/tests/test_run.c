@@ -1514,6 +1514,46 @@ static void test_nd100_error_end_crlf(void)
     }
 }
 
+/* Runs EPROG:BPUN that gives the text (it must end in ') through 70B, then leaves, and checks that
+ * the screen names the stop. */
+static void check_70b_stop(const char *text, const char *named)
+{
+    uint16_t words[64] = {
+        0044003, /* 1000 LDA *+3    A = 1004B, the text */
+        0153070, /* 1001 MON 70     CallCommand */
+        0153000, /* 1002 MON 0      leave */
+        0001004, /* 1003 the text's address */
+    };
+    uint16_t n = 4;
+    const size_t len = strlen(text);
+    for (size_t i = 0; i < len && n < 64; i += 2)
+    {
+        const uint16_t hi = (uint16_t)(unsigned char)text[i];
+        const uint16_t lo = i + 1 < len ? (uint16_t)(unsigned char)text[i + 1] : 0;
+        words[n++] = (uint16_t)((hi << 8) | lo);
+    }
+    char out[1024];
+    run_end_program(words, n, out, sizeof out);
+    const bool said = strstr(out, named) != NULL;
+    CHECK(said);
+    if (!said)
+    {
+        printf("70B '%s' screen: %s\n", text, out);
+    }
+}
+
+/* MODE through 70B in the forms lane 2 did not measure or ndmonlib has not built (ndmonlib BUGS M154,
+ * nd-lang docs/measurements/lane-b-round11-2026-12-14.md section 1): each stops the program by name on
+ * the screen, never silently. */
+static void test_nd100_70b_mode_stops(void)
+{
+    /* The screen breaks the stop text into 80-column lines, and ndmonlib keeps only the first 60
+     * characters of the reason (mon_command.c, "%.60s"; sintranx BUGS S-entry "70B stop reason cut"),
+     * so the checks look for a part that stays on one line. */
+    check_70b_stop("MODE QMD:MODE'", "MODE through 70B without both files on the");
+    check_70b_stop("MODE NOSUCH:MODE,QMO:TEMP'", "MODE through 70B with an input");
+}
+
 /* A real run: nd100x loads the :BPUN, MON 2B writes to the window, MON 0B ends it. Then the
  * same program again, typed by name at the shell. */
 static void test_run_nd100_program(void)
@@ -4959,6 +4999,7 @@ const TestCase run_tests[] = {
     {"run_nd100_program", test_run_nd100_program},
     {"nd100_70b_logout", test_nd100_70b_logout},
     {"nd100_70b_mode", test_nd100_70b_mode},
+    {"nd100_70b_mode_stops", test_nd100_70b_mode_stops},
     {"nd100_error_end_crlf", test_nd100_error_end_crlf},
     {"prog_bank2_not_on_file", test_prog_bank2_not_on_file},
     {"shell_binary_commands", test_shell_binary_commands},
