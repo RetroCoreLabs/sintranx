@@ -4542,6 +4542,136 @@ static void test_rt_programs(void)
     remove_tree(dir);
 }
 
+/* An RT program with a second segment. Lane 2 started DSDS of DS-LOAD-SW-D04, whose description holds
+ * segment one DSDSSEG (PIT 2, protection RF) and segment two DSDDSEG (PIT 1), NPIT 2B, APIT 1B, ring 1, and it
+ * ran to its own end (nd-lang docs/measurements/test-content-lane2-2026-12-17.md sections 4 and 8). Two
+ * loader segments are made here: segment one holds LDA ,B 3 and MON 0B at 2000B and 111B at 2003B, segment
+ * two 555B at 2003B. The RT host's start (nd100.c rt_start) runs it with B 2000B: the load reads segment two's
+ * word, so the register block it ends with holds A 555B. The test calls the host's start as ndmonlib's RT
+ * command does (mon_command_line.c run_rt: actual := initial, P := start address, running := 1). */
+typedef struct
+{
+    int started;
+    uint16_t a;
+    char why[300];
+} TwoSeg;
+
+static int two_seg_image(MonRtSegment *s, unsigned at, const uint16_t *w, unsigned n, unsigned high)
+{
+    s->image.words = calloc(0x10000u, sizeof *s->image.words);
+    if (s->image.words == NULL)
+    {
+        return -1;
+    }
+    for (unsigned i = 0; i < n; i++)
+    {
+        s->image.words[at + i] = w[i];
+    }
+    s->image.low = at;
+    s->image.high = high;
+    s->image.loaded = 1;
+    s->pages = 1;
+    return 0;
+}
+
+static int two_seg_start_call(void *arg)
+{
+    TwoSeg *t = arg;
+    char why[256] = "";
+    unsigned one = 0, two = 0;
+    MonRtProgram *p = NULL;
+    if (mon_rt_declare("TWOSG", &p, why, sizeof why) != 0 || mon_rt_segment_new(0141, 1, &one, why, sizeof why) != 0 ||
+        mon_rt_segment_new(0142, 1, &two, why, sizeof why) != 0)
+    {
+        (void)snprintf(t->why, sizeof t->why, "set-up: %s", why);
+        return 0;
+    }
+    MonRtSegment *s1 = mon_rt_segment(one);
+    MonRtSegment *s2 = mon_rt_segment(two);
+    static const uint16_t code[] = {0044403, 0153000, 0, 0111}; /* LDA ,B 3; MON 0B; 0; 111B */
+    static const uint16_t data[] = {0555};
+    if (s1 == NULL || s2 == NULL || two_seg_image(s1, 02000, code, 4, 02003) != 0 ||
+        two_seg_image(s2, 02003, data, 1, 02003) != 0)
+    {
+        (void)snprintf(t->why, sizeof t->why, "set-up: no segment or no memory");
+        return 0;
+    }
+    s1->pit = 2;
+    s1->read_fetch_only = 1;
+    s2->pit = 1;
+    p->initial.segment1 = one;
+    p->initial.segment2 = two;
+    p->initial.npit = 2;
+    p->initial.apit = 1;
+    p->initial.ring = 1;
+    p->initial.priority = 50;
+    p->start_address = 02000;
+    p->actual = p->initial;
+    memset(p->regs, 0, sizeof p->regs);
+    p->regs[0] = 02000;
+    p->regs[7] = 02000;
+    const MonRtHost *h = &mon_system()->rt.host;
+    if (h->start == NULL || h->start(h->context, p, t->why, sizeof t->why) != 0)
+    {
+        return 0;
+    }
+    p->running = 1;
+    p->started = 1;
+    t->started = 1;
+    return 0;
+}
+
+static int two_seg_end_call(void *arg)
+{
+    TwoSeg *t = arg;
+    const MonRtProgram *p = mon_rt_find("TWOSG");
+    t->a = (p != NULL) ? p->regs[3] : 0u;
+    return 0;
+}
+
+static void test_rt_two_segments(void)
+{
+    char dir[SX_TEMP_DIR_MAX];
+    CHECK(sx_temp_dir_make(dir, sizeof dir, "sxrt2") == 0);
+    char path[600];
+    (void)snprintf(path, sizeof path, "%s/SYSTEM", dir);
+    CHECK(sx_mkdir(path, 0755) == 0);
+    CHECK(write_users(dir) == 0);
+    SxKernel *k = sx_kernel_start();
+    CHECK(sx_core_start(k, dir) == 0);
+    char why[512] = "";
+    SxRunner *r = sx_runner_create(k, dir, why, sizeof why);
+    CHECK(r != NULL);
+    Procs procs;
+    procs_up(&procs, r);
+    SxConsole *c = sx_console_create();
+    TwoSeg t;
+    memset(&t, 0, sizeof t);
+    (void)sx_kernel_call(k, two_seg_start_call, &t, NULL);
+    CHECK(t.started == 1);
+    if (t.started != 1)
+    {
+        printf("RT TWOSG not started: %s\n", t.why);
+    }
+    else
+    {
+        CHECK(rt_wait_ended(k, c, "TWOSG"));
+        (void)sx_kernel_call(k, two_seg_end_call, &t, NULL);
+        CHECK(t.a == 0555u);
+        if (t.a != 0555u)
+        {
+            printf("TWOSG ended with A %06o, not 000555 (segment two's word)\n", (unsigned)t.a);
+        }
+    }
+    sx_console_destroy(c);
+    sx_programs_reap(sx_runner_subsystems(r), true);
+    sx_runner_destroy(r);
+    procs_check_and_free(&procs, (uint32_t)t.started);
+    CHECK(sx_core_stop(k) == 0);
+    sx_kernel_stop(k);
+    remove_tree(dir);
+}
+
 /* An RT program started again (REPEAT): nd-lang probe MONYJ on lane 2 (MONYJ ran XFRRH+XFWAK on its
  * empty port, then sent a message to that port; SINTRAN started it again after each MON 0 until
  * ABORT; docs/measurements/xmsg-rt-xfprv-xfwak-2026-12-06.md). REPTA does the same in short: XFOPN,
@@ -4948,6 +5078,7 @@ static void test_shell_own_forms(void)
 const TestCase run_tests[] = {
     {"rt_programs", test_rt_programs},
     {"rt_repeat", test_rt_repeat},
+    {"rt_two_segments", test_rt_two_segments},
     {"rt_repeat_ports", test_rt_repeat_ports},
     {"shell_mode_own_texts", test_shell_mode_own_texts},
     {"shell_mode_job", test_shell_mode_job},

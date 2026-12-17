@@ -613,6 +613,7 @@ typedef struct RtJob
     int repeat;               /* MonRtHost.woken: start it again after its end; kernel thread only */
     uint16_t restart_p;       /* the start address for that, read on the kernel thread */
     uint16_t *words;          /* a copy of the segment's words: RELEASE-SEGMENT may free them */
+    uint16_t *words2;         /* a copy of segment two's words, as words; NULL when it has none */
     Nd100RtImage img;
     uint32_t number;          /* its program number (sx_program_start) */
     char line[RT_LINE_MAX];   /* the output line not ended yet, for the log */
@@ -801,6 +802,30 @@ static int rt_start(void *context, MonRtProgram *p, char *why, size_t why_max)
     }
     memcpy(words, seg->image.words, RT_WORDS * sizeof *words);
     j->words = words;
+    if (p->actual.segment2 != 0u)
+    {
+        /* A second segment: its words in the alternative page table (nd100_run.h Nd100RtImage.words2).
+         * Lane 2's DSDS (nd-lang docs/measurements/test-content-lane2-2026-12-17.md sections 4 and 8):
+         * segment one in NPIT 2, segment two in APIT 1, segment one fetch-only (RF). */
+        const MonRtSegment *seg2 = mon_rt_segment(p->actual.segment2);
+        const char *bad = (seg2 == NULL || seg2->image.words == NULL) ? "its segment two holds no words" : NULL;
+        uint16_t *words2 = (bad == NULL) ? SDL_malloc(RT_WORDS * sizeof *words2) : NULL;
+        if (words2 == NULL)
+        {
+            SDL_free(j);
+            SDL_free(words);
+            (void)snprintf(why, why_max, "RT %s: %s", p->name, (bad != NULL) ? bad : "no memory in sintranx");
+            return -1;
+        }
+        memcpy(words2, seg2->image.words, RT_WORDS * sizeof *words2);
+        j->words2 = words2;
+        j->img.words2 = words2;
+        j->img.low2 = seg2->image.low;
+        j->img.high2 = seg2->image.high;
+        j->img.npit = p->actual.npit;
+        j->img.apit = p->actual.apit;
+        j->img.fetch_only1 = seg->read_fetch_only != 0;
+    }
     j->img.words = words;
     j->img.low = seg->image.low;
     j->img.high = seg->image.high;
@@ -829,6 +854,7 @@ static int rt_start(void *context, MonRtProgram *p, char *why, size_t why_max)
         (void)snprintf(j->ended_text, sizeof j->ended_text, "not started: %.400s", why);
         rt_call_log_close(j);
         SDL_free(words);
+        SDL_free(j->words2);
         SDL_free(j);
         return -1;
     }
@@ -1071,6 +1097,7 @@ static void rt_release(SxProgram *p)
     if (j != NULL)
     {
         SDL_free(j->words);
+        SDL_free(j->words2);
         SDL_free(j);
         p->instance = NULL;
     }
