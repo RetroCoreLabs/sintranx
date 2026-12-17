@@ -847,6 +847,7 @@ static void test_nd500_fault(void)
 }
 
 static char *screen_text(SxConsole *c, char *buf, size_t size);
+static void shell_line(SxConsole *c, SxSession *s, const char *line);
 
 /* Gives 70B with A the address of the text after it (two bytes a word, high byte first, ending
  * at the apostrophe: ndmonlib mon_70B_CallCommand.c), then leaves. Loaded at 1000B. */
@@ -1702,10 +1703,28 @@ static void test_reentrant_subsystem(void)
     CHECK(f != NULL);
     if (f != NULL)
     {
-        const size_t n = sizeof PROGRAM / sizeof PROGRAM[0];
+        /* "OK" CR LF, as WP-PRINT ends its text with CR LF: the line end and the empty line after it are then
+         * apart on the screen */
+        static const uint16_t OK_LINE[] = {
+            0171001,       /* SAT 1      device 1: the terminal */
+            0170400 | 'O', /* SAA 'O' */
+            0153002,       /* MON 2      OUTBT; skips the next word on success */
+            0170400,       /* SAA 0      (error path, skipped) */
+            0170400 | 'K', /* SAA 'K' */
+            0153002,       /* MON 2 */
+            0170400,       /* SAA 0 */
+            0170400 | 015, /* SAA CR */
+            0153002,       /* MON 2 */
+            0170400,       /* SAA 0 */
+            0170400 | 012, /* SAA LF */
+            0153002,       /* MON 2 */
+            0170400,       /* SAA 0 */
+            0153000,       /* MON 0      leave */
+        };
+        const size_t n = sizeof OK_LINE / sizeof OK_LINE[0];
         for (size_t w = 0; w < 1024u; w++)
         {
-            const uint16_t v = (w < n) ? PROGRAM[w] : 0u;
+            const uint16_t v = (w < n) ? OK_LINE[w] : 0u;
             (void)fputc(v >> 8, f);
             (void)fputc(v & 0377, f);
         }
@@ -1742,10 +1761,38 @@ static void test_reentrant_subsystem(void)
     char text[SX_CONSOLE_ROWS * (SX_CONSOLE_COLS + 1) + 1];
     CHECK(strncmp(screen_text(c, text, sizeof text), "OK", 2) == 0);
 
+    /* Typed at the @ prompt: after the subsystem's MON 0B SINTRAN III's command loop prints CR LF before the @,
+     * as after a :PROG. Lane 2 (WP-PRINT, the NOTIS subsystem, and (NOTIS)WP-PRINT-N09 the same, nd-lang core
+     * round 41): "SPRINT not started." CR LF, then an empty line, then the @; the subsystem form here left the
+     * empty line out. */
+    ShellArgs a = {c, r, s};
+    SDL_Thread *t = SDL_CreateThread(shell_thread, "shell", &a);
+    CHECK(t != NULL);
+    shell_line(c, s, "OKSUB");
+    screen_text(c, text, sizeof text);
+    const char *typed = strstr(text, "@OKSUB");
+    CHECK(typed != NULL);
+    if (typed != NULL)
+    {
+        /* rows: "@OKSUB", "OK", an empty row, "@" */
+        const char *row2 = strchr(typed, '\n');
+        const char *row3 = (row2 != NULL) ? strchr(row2 + 1, '\n') : NULL;
+        const char *row4 = (row3 != NULL) ? strchr(row3 + 1, '\n') : NULL;
+        const bool ok = row2 != NULL && strncmp(row2 + 1, "OK", 2) == 0 && row3 != NULL && row3[1] == ' ' &&
+                        row3[2] == ' ' && row4 != NULL && row4[1] == '@';
+        if (!ok)
+        {
+            printf("%s\n", text);
+        }
+        CHECK(ok);
+    }
+    sx_console_close(c);
+    SDL_WaitThread(t, NULL);
+
     sx_session_destroy(r, s);
     sx_console_destroy(c);
     sx_runner_destroy(r);
-    procs_check_and_free(&procs, 1);
+    procs_check_and_free(&procs, 2); /* the direct run and the one typed at @ */
     CHECK(sx_core_stop(k) == 0);
     sx_kernel_stop(k);
     remove_tree(dir);

@@ -439,7 +439,9 @@ static bool run_program(SxConsole *con, SxRunner *runner, SxSession *session, co
     }
     const int ran = (found == 2) ? sx_run_subsystem(runner, session, args, msg, sizeof msg)
                                  : sx_run_program(runner, session, path, args, msg, sizeof msg);
-    program_said(con, runner, session, ran, found == 1, msg);
+    /* CR LF before the @ after a :PROG and after a reentrant subsystem alike: lane 2 printed the empty line
+     * after WP-PRINT run both ways (nd-lang core round 41). */
+    program_said(con, runner, session, ran, found == 1 || found == 2, msg);
     return true;
 }
 
