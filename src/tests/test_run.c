@@ -4545,9 +4545,11 @@ static void test_rt_programs(void)
 /* An RT program with a second segment. Lane 2 started DSDS of DS-LOAD-SW-D04, whose description holds
  * segment one DSDSSEG (PIT 2, protection RF) and segment two DSDDSEG (PIT 1), NPIT 2B, APIT 1B, ring 1, and it
  * ran to its own end (nd-lang docs/measurements/test-content-lane2-2026-12-17.md sections 4 and 8). Two
- * loader segments are made here: segment one holds LDA ,B 3 and MON 0B at 2000B and 111B at 2003B, segment
- * two 555B at 2003B. The RT host's start (nd100.c rt_start) runs it with B 2000B: the load reads segment two's
- * word, so the register block it ends with holds A 555B. The test calls the host's start as ndmonlib's RT
+ * loader segments are made here: segment one holds BSET ONE SSPTM, LDA ,B 3 and MON 0B at 2000B and 111B at
+ * 2003B, segment two 555B at 2003B. The RT host's start (nd100.c rt_start) runs it with B 2000B. Status bit 0
+ * is 0 at the start, so data goes through NPIT (segment one) until the program sets it (lane 2, probe PTA,
+ * test-content-lane2-2026-12-17.md section 11; nd100x 638ca77): after BSET ONE SSPTM the load reads segment
+ * two's word through APIT, so the register block it ends with holds A 555B. The test calls the host's start as ndmonlib's RT
  * command does (mon_command_line.c run_rt: actual := initial, P := start address, running := 1). */
 typedef struct
 {
@@ -4588,7 +4590,7 @@ static int two_seg_start_call(void *arg)
     }
     MonRtSegment *s1 = mon_rt_segment(one);
     MonRtSegment *s2 = mon_rt_segment(two);
-    static const uint16_t code[] = {0044403, 0153000, 0, 0111}; /* LDA ,B 3; MON 0B; 0; 111B */
+    static const uint16_t code[] = {0174200, 0044403, 0153000, 0111}; /* BSET ONE SSPTM; LDA ,B 3; MON 0B; 111B */
     static const uint16_t data[] = {0555};
     if (s1 == NULL || s2 == NULL || two_seg_image(s1, 02000, code, 4, 02003) != 0 ||
         two_seg_image(s2, 02003, data, 1, 02003) != 0)
