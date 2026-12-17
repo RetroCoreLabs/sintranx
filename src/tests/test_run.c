@@ -1513,6 +1513,37 @@ static void test_nd100_error_end_crlf(void)
     {
         printf("MON 0 end bytes: %s\n", out);
     }
+    /* 65B ErrorMessage with A 10066B, as UE-FUNC-NO-B01 and UE-PMAN-NO-B00 make it. Lane 2, nd-lang probe
+     * QERA (docs/measurements/65b-lane2-2026-12-17.md): "<", CR LF, the empty text, CR LF, then the command
+     * loop's CR LF and the @; the program ended at the call. */
+    static const uint16_t qera[] = {
+        0171001,       /* 1000 SAT 1     device 1: the terminal */
+        0170400 | '<', /* 1001 SAA '<' */
+        0153002,       /* 1002 MON 2     OUTBT; skips the next word on success */
+        0170400,       /* 1003 SAA 0     (error path, skipped) */
+        0044002,       /* 1004 LDA *+2   A = 10066B */
+        0153065,       /* 1005 MON 65    ErrorMessage: the program ends */
+        0010066,       /* 1006 the error number */
+    };
+    run_end_program(qera, 7, out, sizeof out);
+    const bool qera_end = ends_with(out, "<\r\n\r\n\r\n@");
+    CHECK(qera_end);
+    if (!qera_end)
+    {
+        printf("65B 10066B end bytes: %s\n", out);
+    }
+    /* The same with A 56B, as ACC-S-32-203900A and ACC-S-48-203899B make it after their own failed open. Lane 2,
+     * nd-lang probe MONQR run again on 2026-12-17: "<", CR LF, NO SUCH FILE NAME, CR LF, CR LF, "@". */
+    uint16_t monqr[7];
+    memcpy(monqr, qera, sizeof monqr);
+    monqr[6] = 056;
+    run_end_program(monqr, 7, out, sizeof out);
+    const bool monqr_end = ends_with(out, "<\r\nNO SUCH FILE NAME\r\n\r\n@");
+    CHECK(monqr_end);
+    if (!monqr_end)
+    {
+        printf("65B 56B end bytes: %s\n", out);
+    }
 }
 
 /* Runs EPROG:BPUN that gives the text (it must end in ') through 70B, then leaves, and checks that
