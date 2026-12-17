@@ -2106,3 +2106,26 @@ on the screen: test `nd100_70b_mode_stops` (test_run.c) shows "MODE through 70B 
 on the line (not measure" and "MODE through 70B with an input file that does not open (not ".
 The stop still names the case, but the "(not measured)" that says why is cut. The fix belongs in
 ndmonlib (nd-lang); after the pin moves, the test can check the whole reason.
+
+## S106 - unit_subsys and memcheck_unit_subsys failed once in one full ctest run: cause not found (open)
+
+On 2026-12-17, one full `ctest --test-dir build` (15:09 to 15:30) had two failures (its
+`LastTestsFailed.log`): `unit_subsys` and `memcheck_unit_subsys`, about 13 minutes apart. The log
+was overwritten by a rerun before it was read, so which check failed is not known. What has been checked:
+- Both passed when run alone straight after, and in the next full run (116 of 116).
+- 40 runs of the suite plain and 40 under valgrind, with ctest's environment, did not fail.
+- The submodule pins were moved at 15:56, after that run, so a checkout under `src/external` during
+  the walk is ruled out.
+- No sintranx `.c` or `.h` outside `src/external` changed between 14:00 and the run, except this
+  lane's own `shell.c` and `test_run.c` (no new include, no `SX_PROG_`).
+- No test writes `.c` or `.h` files under `src/`.
+
+Three tests in the suite (`subsys_nd100_includes`, `subsys_nd500_includes`, `subsys_no_kinds`) walk the
+whole source tree with `nftw` and open every file; before this entry a failing walk or open printed
+nothing. They now print the folder or file and the error (test_subsys.c `walk`, `open_source`), so the
+next failure names its cause. The other tests of the suite wait at most 2000 polls of 1 ms for a
+program thread's state (`state_is`); whether that limit was what failed is not known.
+
+A separate thing found on the same day, not a sintranx defect: a full run that stopped at `mcp_app`
+with no failure printed ended at 15:33:23, the same second as three other background jobs of the same
+session, and WSL's start time is 15:33:27: WSL was restarted and took the run with it.

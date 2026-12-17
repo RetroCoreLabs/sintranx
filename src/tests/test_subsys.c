@@ -10,6 +10,7 @@
  * See the LICENSE file in the repository root.
  */
 #define _XOPEN_SOURCE 700 /* nftw */
+#include <errno.h>
 #include <ftw.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -397,13 +398,37 @@ static int add_header(const char *path, const struct stat *st, int flag, struct 
     return 0;
 }
 
+/* nftw over a folder; on failure prints the folder and the error, so a failed run says why
+ * (BUGS S106: unit_subsys and memcheck_unit_subsys failed once with no reason printed). */
+static bool walk(const char *dir, int (*fn)(const char *, const struct stat *, int, struct FTW *))
+{
+    errno = 0;
+    const int rc = nftw(dir, fn, 32, FTW_PHYS);
+    if (rc != 0)
+    {
+        printf("nftw %s: %d, errno %d (%s)\n", dir, rc, errno, strerror(errno));
+    }
+    return rc == 0;
+}
+
+/* fopen for reading; on failure prints the file and the error (BUGS S106). */
+static FILE *open_source(const char *path)
+{
+    FILE *f = fopen(path, "r");
+    if (f == NULL)
+    {
+        printf("fopen %s: errno %d (%s)\n", path, errno, strerror(errno));
+    }
+    return f;
+}
+
 static void collect(Names *to, const char *src, const char *folder, const char *skip)
 {
     char dir[1024];
     (void)snprintf(dir, sizeof dir, "%s/%s", src, folder);
     s_fill = to;
     s_skip = skip;
-    CHECK(nftw(dir, add_header, 32, FTW_PHYS) == 0);
+    CHECK(walk(dir, add_header));
 }
 
 static const char *s_owner;  /* "/subsys/nd100/": the folder that may include them */
@@ -422,7 +447,7 @@ static int check_file(const char *path, const struct stat *st, int flag, struct 
     {
         return 0;
     }
-    FILE *f = fopen(path, "r");
+    FILE *f = open_source(path);
     CHECK(f != NULL);
     if (f == NULL)
     {
@@ -466,7 +491,7 @@ static void check_includes(const char *emulator, const char *owner)
     CHECK(s_own.count > 20 && s_emu.count > 20);
     s_owner = owner;
     s_files = 0;
-    CHECK(nftw(src, check_file, 32, FTW_PHYS) == 0);
+    CHECK(walk(src, check_file));
     CHECK(s_files > 40);
 }
 
@@ -494,7 +519,7 @@ static int check_kinds(const char *path, const struct stat *st, int flag, struct
     {
         return 0;
     }
-    FILE *f = fopen(path, "r");
+    FILE *f = open_source(path);
     CHECK(f != NULL);
     char line[512];
     while (f != NULL && fgets(line, sizeof line, f) != NULL)
@@ -515,7 +540,7 @@ static int check_kinds(const char *path, const struct stat *st, int flag, struct
 static void test_no_kinds(void)
 {
     const char *src = getenv("SX_TEST_SRC");
-    CHECK(src != NULL && nftw(src, check_kinds, 32, FTW_PHYS) == 0);
+    CHECK(src != NULL && walk(src, check_kinds));
 }
 
 const TestCase subsys_tests[] = {
