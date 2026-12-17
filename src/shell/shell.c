@@ -863,13 +863,27 @@ static bool run_line(SxConsole *con, SxRunner *runner, SxSession *session, const
     {
     case MON_COMMAND_DONE:
         return step.command != NULL && strcmp(step.command, LOGOUT_COMMAND) == 0;
-    case MON_COMMAND_NO_SUCH:
+    case MON_COMMAND_NO_SUCH: {
+        /* A MODE given through 70B by the program (ndmonlib mon_command_line_nd100) opens the
+         * job and plugs it into the program's file 1; lane 2 carried the job's lines out after the
+         * program ended, their echo in the output file, only the @ on the terminal (nd-lang probe
+         * MPDA, docs/measurements/lane-b-round11-2026-12-14.md section 1). */
+        const bool job_before = sx_session_mode_running(runner, session);
         if (!run_program(con, runner, session, word, line))
         {
             (void)snprintf(msg, sizeof msg, "%s: no such command or program\r\n", word);
             say(con, runner, session, msg);
         }
-        return logged_out_by_program(session); /* as LOGOUT at the prompt: the shell ends with 2 */
+        if (logged_out_by_program(session))
+        {
+            return true; /* as LOGOUT at the prompt: the shell ends with 2 */
+        }
+        if (!job_before && sx_session_mode_running(runner, session))
+        {
+            return run_job(con, runner, session);
+        }
+        return false;
+    }
     case MON_COMMAND_NO_ROW: {
         /* START-TADADM, STOP-TADADM and TADADM are carried out by sintranx (tad/tad.h). */
         const int tad = sx_tad_command(sx_runner_tad(runner), name,

@@ -1341,6 +1341,101 @@ static void test_nd100_70b_logout(void)
     remove_tree(dir);
 }
 
+/* Gives 70B with the text "MODE QMD:MODE,QMO:TEMP'", then leaves. */
+static const uint16_t MODE_PROGRAM[] = {
+    0044003,          /* 1000 LDA *+3    A = 1004B, the text */
+    0153070,          /* 1001 MON 70     CallCommand */
+    0153000,          /* 1002 MON 0      leave */
+    0001004,          /* 1003 the text's address */
+    ('M' << 8) | 'O', /* 1004 "MODE QMD:MODE,QMO:TEMP'" */
+    ('D' << 8) | 'E', (' ' << 8) | 'Q', ('M' << 8) | 'D', (':' << 8) | 'M', ('O' << 8) | 'D',
+    ('E' << 8) | ',', ('Q' << 8) | 'M', ('O' << 8) | ':', ('T' << 8) | 'E', ('M' << 8) | 'P',
+    ('\'' << 8),
+};
+
+/* MODE through 70B from a program typed at the shell (ADA-INST-DD-A00). Lane 2 (nd-lang probe MPDA,
+ * SYSTEM, docs/measurements/lane-b-round11-2026-12-14.md section 1; ndmonlib b8519fc): the 70B
+ * comes back at P+1 and, after the program has ended, the job's lines are carried out with their
+ * echo in the output file. So the job makes QMDX:TEMP and its echo is in QMO:TEMP. */
+static void test_nd100_70b_mode(void)
+{
+    char dir[SX_TEMP_DIR_MAX];
+    CHECK(sx_temp_dir_make(dir, sizeof dir, "sxrun") == 0);
+    char path[600];
+    (void)snprintf(path, sizeof path, "%s/SYSTEM", dir);
+    CHECK(sx_mkdir(path, 0755) == 0);
+    (void)snprintf(path, sizeof path, "%s/SYSTEM/MODEPROG.BPUN", dir);
+    CHECK(write_bpun(path, MODE_PROGRAM, (uint16_t)(sizeof MODE_PROGRAM / sizeof MODE_PROGRAM[0])) == 0);
+    (void)snprintf(path, sizeof path, "%s/SYSTEM/QMD.MODE", dir);
+    FILE *f = fopen(path, "wb");
+    CHECK(f != NULL);
+    if (f != NULL)
+    {
+        (void)fputs("@CREATE-FILE QMDX:TEMP,0\r\n", f);
+        (void)fclose(f);
+    }
+    (void)snprintf(path, sizeof path, "%s/SYSTEM/QMO.TEMP", dir);
+    f = fopen(path, "wb");
+    CHECK(f != NULL);
+    if (f != NULL)
+    {
+        (void)fclose(f);
+    }
+    CHECK(write_users(dir) == 0);
+    SxKernel *k = sx_kernel_start();
+    CHECK(k != NULL);
+    CHECK(sx_core_start(k, dir) == 0);
+    char why[512] = "";
+    SxRunner *r = sx_runner_create(k, dir, why, sizeof why);
+    CHECK(r != NULL);
+    Procs procs;
+    procs_up(&procs, r);
+    SxConsole *c = sx_console_create();
+    SxSession *s = sx_session_create(r, c, "SYSTEM", 0);
+    CHECK(s != NULL);
+    static const char typed[] = "modeprog:bpun\r";
+    for (size_t i = 0; i + 1 < sizeof typed; i++)
+    {
+        CHECK(sx_console_put_key(c, (uint16_t)typed[i]) == 0);
+    }
+    sx_console_close(c);
+    const int rc = sx_shell_run(c, r, s);
+    char out[1024];
+    const size_t n = sx_console_output_since(c, 0, out, sizeof out - 1, NULL);
+    out[n] = 0;
+    CHECK(rc == 0);
+    (void)snprintf(path, sizeof path, "%s/SYSTEM/QMDX.TEMP", dir);
+    f = fopen(path, "rb");
+    CHECK(f != NULL);
+    if (f != NULL)
+    {
+        (void)fclose(f);
+    }
+    (void)snprintf(path, sizeof path, "%s/SYSTEM/QMO.TEMP", dir);
+    char file[1024] = "";
+    f = fopen(path, "rb");
+    if (f != NULL)
+    {
+        const size_t got = fread(file, 1, sizeof file - 1, f);
+        file[got] = 0;
+        (void)fclose(f);
+    }
+    const bool echo = strstr(file, "CREATE-FILE QMDX:TEMP,0") != NULL;
+    CHECK(echo);
+    CHECK(strstr(out, "CREATE-FILE QMDX") == NULL); /* the echo is not on the terminal */
+    if (!echo || f == NULL)
+    {
+        printf("rc %d terminal: %s\nfile: %s\n", rc, out, file);
+    }
+    sx_session_destroy(r, s);
+    sx_console_destroy(c);
+    sx_runner_destroy(r);
+    procs_check_and_free(&procs, 1);
+    CHECK(sx_core_stop(k) == 0);
+    sx_kernel_stop(k);
+    remove_tree(dir);
+}
+
 /* Runs the words as SYSTEM's EPROG:BPUN, typed at the shell, and gives back what the console got. */
 static void run_end_program(const uint16_t *words, uint16_t n, char *out, size_t size)
 {
@@ -4863,6 +4958,7 @@ const TestCase run_tests[] = {
     {"run_nd500_program", test_run_nd500_program},
     {"run_nd100_program", test_run_nd100_program},
     {"nd100_70b_logout", test_nd100_70b_logout},
+    {"nd100_70b_mode", test_nd100_70b_mode},
     {"nd100_error_end_crlf", test_nd100_error_end_crlf},
     {"prog_bank2_not_on_file", test_prog_bank2_not_on_file},
     {"shell_binary_commands", test_shell_binary_commands},
