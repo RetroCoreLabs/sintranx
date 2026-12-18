@@ -3562,12 +3562,14 @@ static void test_nd100_user_break_running_files(void)
 
     shell_line(c, s, "LIST-OPEN-FILES,,");
     screen_text(c, text, sizeof text);
-    /* Only QQ:DATA is looked at: the scratch file is not always listed here. After another test's session in the same
-     * process this session has none at all, with or without this change (BUGS S107). */
+    /* The scratch file stays, also when another test's session ran before in this process (BUGS S107, ndmonlib
+     * 70bba03: before, this session then had no scratch file). */
     const char *list = strstr(text, "@LIST-OPEN-FILES,,");
+    const bool scratch = list != NULL && strstr(list, "FILE NUMBER 000100 : (PACK-ONE:SCRATCH)SCRATCH01:DATA;1") != NULL;
     const bool closed = list != NULL && strstr(list, "QQ:DATA") == NULL;
+    CHECK(scratch);
     CHECK(closed);
-    if (!closed)
+    if (!scratch || !closed)
     {
         printf("%s\n", text);
     }

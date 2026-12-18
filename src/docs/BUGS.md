@@ -3,17 +3,17 @@
 Each entry names what is not yet as real SINTRAN III does it, and how it gets settled. Lane 2
 is real SINTRAN III running on nd100x.
 
-## S107 - A second terminal session in one process may have no scratch file
+## S107 - A second terminal session in one process had no scratch file - FIXED 2026-12-18
 
-Found 2026-12-18 by the unit test `nd100_user_break_running_files` (test_run.c). Run on its own, its session's
-LIST-OPEN-FILES,, lists `FILE NUMBER 000100 : (PACK-ONE:SCRATCH)SCRATCH01:DATA;1`, as on lane 2. Run in the same
-process right after `nd100_user_break_running` (another kernel, runner and session, all stopped and freed before),
-the scratch file is not listed, and the program's own OPEN got file number 100, the scratch file's number (seen
-three times of three, with and without the M162 change in subsys/nd100/nd100.c). On lane 2 every terminal has its
-scratch file. The cause is not found: which state outlives the first test (ndmonlib's session or file table
-statics, or sintranx's session setup) is NOT VALIDATED. The test therefore checks only the file the program
-opened. Settled by: finding what the first session leaves behind, then a test that the second session lists its
-scratch file.
+Found by the unit test `nd100_user_break_running_files` (test_run.c): run right after `nd100_user_break_running` in
+the same process, its session's LIST-OPEN-FILES,, did not list the scratch file, and the program's own OPEN got file
+number 100. Measured on the kernel thread: ndmonlib's console session held `SCRATCH/SCRATCH01.DATA` of the test's own
+root, and the session's open of its scratch file was refused with -2109 (open by another). Cause: ndmonlib puts its
+console session on the list only the first time it is used; core.c takes it off after mon_init. At the second
+sx_core_start in a process the console was already off the list, so mon_init opened SCRATCH01 for it and
+mon_session_remove(NULL), finding nothing to take off, left it open. Fixed in ndmonlib 70bba03: mon_init opens the
+scratch file only for a session on the list (test_sessions second_start_without_console). The sintranx test now
+checks the scratch file too; it fails with the ndmonlib before 70bba03.
 
 ## S1 - The command list is not SINTRAN III's own - FIXED 2026-12-02
 
