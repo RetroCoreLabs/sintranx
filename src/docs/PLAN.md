@@ -177,7 +177,8 @@ Needs: A1.
   Done 2026-12-11: ILLEGAL INSTRUCTION measured (nd-lang 660dbf26,
   docs/measurements/error-device-report-faults-lane2-2026-12-11.md: 15B:42B, Illegal instruction) and printed
   (sx_session_error_report; test run/shell_illegal_bpun_console). Outside segment bounds measured (15B:16B and a
-  Page number line), not printed: no run library prints ERROR 14 yet. Left: protect violation and page fault
+  Page number line); printed since 2026-12-18 for an RT program on the console (sintranx d244a98, test
+  run/rt_outside_segment), not yet for a background program on a terminal. Left: protect violation and page fault
   of an ND-100 program (no probe made one), ND-500 faults (not measured).
   2026-12-11 round 2: no new probe made; the 64K of a :PROG is all readable and writable on lane 2 (above), so
   a fault needs a page the program does not own with those rights (a two-bank program, or a reentrant
