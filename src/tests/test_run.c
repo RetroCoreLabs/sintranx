@@ -4920,6 +4920,116 @@ static void test_rt_two_segments(void)
     remove_tree(dir);
 }
 
+/* An RT program on one segment that holds READ-PROGFILE's two banks, as UEXPS on lane 2 (NPIT 2B, APIT 1B,
+ * ring 0, no segment two; nd-lang docs/measurements/rt-loader-ueseg-lane2-2026-12-18.md run UE3): its page faults
+ * showed that the normal page table holds the SECOND bank from address 0 (UEXPS started at 0 ran Bank 2's words, and
+ * its data references, status bit 0 being 0 at the start, went through the same table). Here the second bank holds
+ * LDA ,B 3 and MON 0B at 2000B and 444B at 2003B, the first bank 555B at 2003B; the program ends with A 444B. */
+static int banks_start_call(void *arg)
+{
+    TwoSeg *t = arg;
+    char why[256] = "";
+    unsigned one = 0;
+    MonRtProgram *p = NULL;
+    if (mon_rt_declare("BANKS", &p, why, sizeof why) != 0 || mon_rt_segment_new(0143, 0, &one, why, sizeof why) != 0)
+    {
+        (void)snprintf(t->why, sizeof t->why, "set-up: %s", why);
+        return 0;
+    }
+    MonRtSegment *s = mon_rt_segment(one);
+    static const uint16_t code[] = {0044403, 0153000, 0, 0444}; /* LDA ,B 3; MON 0B; 0; 444B */
+    static const uint16_t data[] = {0555};
+    if (s == NULL || two_seg_image(s, 02003, data, 1, 02003) != 0)
+    {
+        (void)snprintf(t->why, sizeof t->why, "set-up: no segment or no memory");
+        return 0;
+    }
+    s->upper.words = calloc(0x10000u, sizeof *s->upper.words);
+    if (s->upper.words == NULL)
+    {
+        (void)snprintf(t->why, sizeof t->why, "set-up: no memory");
+        return 0;
+    }
+    for (unsigned i = 0; i < 4u; i++)
+    {
+        s->upper.words[02000u + i] = code[i];
+    }
+    s->upper.low = 02000;
+    s->upper.high = 02003;
+    s->upper.loaded = 1;
+    s->pit = 1;
+    p->initial.segment1 = one;
+    p->initial.npit = 2;
+    p->initial.apit = 1;
+    p->initial.ring = 0;
+    p->initial.priority = 0101;
+    p->start_address = 02000;
+    p->actual = p->initial;
+    memset(p->regs, 0, sizeof p->regs);
+    p->regs[0] = 02000;
+    p->regs[7] = 02000;
+    const MonRtHost *h = &mon_system()->rt.host;
+    if (h->start == NULL || h->start(h->context, p, t->why, sizeof t->why) != 0)
+    {
+        return 0;
+    }
+    p->running = 1;
+    p->started = 1;
+    t->started = 1;
+    return 0;
+}
+
+static int banks_end_call(void *arg)
+{
+    TwoSeg *t = arg;
+    const MonRtProgram *p = mon_rt_find("BANKS");
+    t->a = (p != NULL) ? p->regs[3] : 0u;
+    return 0;
+}
+
+static void test_rt_two_banks(void)
+{
+    char dir[SX_TEMP_DIR_MAX];
+    CHECK(sx_temp_dir_make(dir, sizeof dir, "sxrtb") == 0);
+    char path[600];
+    (void)snprintf(path, sizeof path, "%s/SYSTEM", dir);
+    CHECK(sx_mkdir(path, 0755) == 0);
+    CHECK(write_users(dir) == 0);
+    SxKernel *k = sx_kernel_start();
+    CHECK(sx_core_start(k, dir) == 0);
+    char why[512] = "";
+    SxRunner *r = sx_runner_create(k, dir, why, sizeof why);
+    CHECK(r != NULL);
+    Procs procs;
+    procs_up(&procs, r);
+    SxConsole *c = sx_console_create();
+    TwoSeg t;
+    memset(&t, 0, sizeof t);
+    (void)sx_kernel_call(k, banks_start_call, &t, NULL);
+    CHECK(t.started == 1);
+    if (t.started != 1)
+    {
+        printf("RT BANKS not started: %s\n", t.why);
+    }
+    else
+    {
+        CHECK(rt_wait_ended(k, c, "BANKS"));
+        (void)sx_kernel_call(k, banks_end_call, &t, NULL);
+        CHECK(t.a == 0444u);
+        if (t.a != 0444u)
+        {
+            printf("BANKS ended with A %06o, not 000444 (the second bank's word)\n", (unsigned)t.a);
+        }
+    }
+    sx_console_destroy(c);
+    sx_programs_reap(sx_runner_subsystems(r), true);
+    sx_runner_destroy(r);
+    procs_check_and_free(&procs, (uint32_t)t.started);
+    CHECK(sx_core_stop(k) == 0);
+    sx_kernel_stop(k);
+    remove_tree(dir);
+}
+
 /* An RT program started again (REPEAT): nd-lang probe MONYJ on lane 2 (MONYJ ran XFRRH+XFWAK on its
  * empty port, then sent a message to that port; SINTRAN started it again after each MON 0 until
  * ABORT; docs/measurements/xmsg-rt-xfprv-xfwak-2026-12-06.md). REPTA does the same in short: XFOPN,
@@ -5327,6 +5437,7 @@ const TestCase run_tests[] = {
     {"rt_programs", test_rt_programs},
     {"rt_repeat", test_rt_repeat},
     {"rt_two_segments", test_rt_two_segments},
+    {"rt_two_banks", test_rt_two_banks},
     {"rt_repeat_ports", test_rt_repeat_ports},
     {"shell_mode_own_texts", test_shell_mode_own_texts},
     {"shell_mode_job", test_shell_mode_job},

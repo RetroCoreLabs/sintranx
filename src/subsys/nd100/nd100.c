@@ -836,9 +836,34 @@ static int rt_start(void *context, MonRtProgram *p, char *why, size_t why_max)
         (void)snprintf(why, why_max, "RT %s: no memory in sintranx", p->name);
         return -1;
     }
-    memcpy(words, seg->image.words, RT_WORDS * sizeof *words);
+    /* One segment holding READ-PROGFILE's two banks (ndmonlib MonRtSegment.upper), NPIT 2 and APIT 1, as UEXPS on
+     * lane 2 (nd-lang docs/measurements/rt-loader-ueseg-lane2-2026-12-18.md run UE3): the segment's pages 100B-137B,
+     * the second bank, are page table 2's pages from 0, and UEXPS started at 0 ran the second bank's words. So the
+     * second bank goes in the normal page table and the first bank in the alternative one, mapped as two segments.
+     * ndmonlib's RT start lets no other page tables through with a second bank. */
+    const bool banks = p->actual.segment2 == 0u && seg->upper.loaded && seg->upper.words != NULL;
+    memcpy(words, banks ? seg->upper.words : seg->image.words, RT_WORDS * sizeof *words);
     j->words = words;
-    if (p->actual.segment2 != 0u)
+    if (banks)
+    {
+        uint16_t *words2 = SDL_malloc(RT_WORDS * sizeof *words2);
+        if (words2 == NULL)
+        {
+            SDL_free(j);
+            SDL_free(words);
+            (void)snprintf(why, why_max, "RT %s: no memory in sintranx", p->name);
+            return -1;
+        }
+        memcpy(words2, seg->image.words, RT_WORDS * sizeof *words2);
+        j->words2 = words2;
+        j->img.words2 = words2;
+        j->img.low2 = seg->image.low;
+        j->img.high2 = seg->image.high;
+        j->img.npit = p->actual.npit;
+        j->img.apit = p->actual.apit;
+        j->img.fetch_only1 = seg->read_fetch_only != 0;
+    }
+    else if (p->actual.segment2 != 0u)
     {
         /* A second segment: its words in the alternative page table (nd100_run.h Nd100RtImage.words2).
          * Lane 2's DSDS (nd-lang docs/measurements/test-content-lane2-2026-12-17.md sections 4 and 8):
@@ -863,8 +888,8 @@ static int rt_start(void *context, MonRtProgram *p, char *why, size_t why_max)
         j->img.fetch_only1 = seg->read_fetch_only != 0;
     }
     j->img.words = words;
-    j->img.low = seg->image.low;
-    j->img.high = seg->image.high;
+    j->img.low = banks ? seg->upper.low : seg->image.low;
+    j->img.high = banks ? seg->upper.high : seg->image.high;
     j->img.ring = p->actual.ring;
     memcpy(j->img.regs, p->regs, sizeof j->img.regs);
     j->prog = p;
