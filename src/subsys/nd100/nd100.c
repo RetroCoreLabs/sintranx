@@ -32,6 +32,7 @@
 #include <SDL3/SDL.h>
 
 #include "mon_call_log.h"
+#include "mon_clock.h"
 #include "mon_config.h"
 #include "mon_error_text.h"
 #include "mon_file_table.h"
@@ -652,6 +653,9 @@ typedef struct RtJob
     Run100 run;
     uint16_t regs[8];         /* at its end */
     char ended_text[512];     /* why it ended, for the log; "" when by itself */
+    uint16_t outside_pgs;     /* it ended on a page fault outside its segments: the page status register then
+                               * (nd100_run.h Nd100RunResult.fault_pgs); 0 when not (rt_end_call's report) */
+    uint16_t outside_at;      /* with outside_pgs: the faulting instruction */
     FILE *call_log;           /* the monitor-call log of this run (sx_nd100_rt_set_mon_log); NULL none */
 } RtJob;
 
@@ -1064,6 +1068,31 @@ static int rt_end_call(void *arg)
         rt_log(j, RT_END_MARK, j->ended_text, strlen(j->ended_text));
     }
     rt_call_log_close(j);
+    if (j->outside_pgs != 0u && s_rt.out != NULL)
+    {
+        /* The error device's report, on the console (terminal 1), as lane 2 printed it for RT UEXPS typed there
+         * (nd-lang docs/measurements/rt-loader-ueseg-lane2-2026-12-18.md runs UE1 and UE5): CR LF, then
+         * "ERROR   * 15B:16B * <date> * <name>.<P>B", "          SINTRAN III Runtime System",
+         * "          Outside segment bounds", "          Page number...........<n>B", each ending CR LF; n is the
+         * page status register's bits 9-0 (page table << 6 | page: 277B for page table 2 page 77B). Other
+         * terminals and a changed error device are not measured. */
+        struct tm d;
+        char report[400];
+        if (mon_date_host_to_sintran(mon_clock_now(), &d) != NULL)
+        {
+            const int n = snprintf(report, sizeof report,
+                                   "\r\nERROR   * 15B:16B * %04d-%02d-%02d %02d:%02d:%02d * %s.%oB\r\n"
+                                   "          SINTRAN III Runtime System\r\n"
+                                   "          Outside segment bounds\r\n"
+                                   "          Page number...........%oB\r\n",
+                                   d.tm_year + 1900, d.tm_mon + 1, d.tm_mday, d.tm_hour, d.tm_min, d.tm_sec,
+                                   j->prog->name, (unsigned)j->outside_at, (unsigned)(j->outside_pgs & 01777u));
+            if (n > 0 && (size_t)n < sizeof report)
+            {
+                s_rt.out(NULL, 1u, (const uint8_t *)report, (size_t)n);
+            }
+        }
+    }
     mon_rt_ended(j->prog, j->regs);
     const int slot = rt_slot(j->prog);
     if (slot >= 0)
@@ -1122,6 +1151,17 @@ static SxProgramEnd rt_run(void *state, SxProgram *p, char *msg, size_t msgn)
         Nd100Cpu *before = cpu_bind(j->cpu);
         nd100_run_registers(j->regs);
         (void)cpu_bind(before);
+        /* A page fault on a page its segments do not hold: SINTRAN III's level 14 routine takes it as "Outside
+         * segment bounds" and the RT program ends with P at the faulting instruction (it decrements P to restart
+         * it; lane 2, UEXPS: report 47326B, LIST-RT-DESCRIPTION P 047326; nd-lang
+         * docs/measurements/rt-loader-ueseg-lane2-2026-12-18.md). The run library maps every page of the
+         * segments, so a page fault is always outside them. */
+        if (end == SX_END_FAULT && j->run.result.end == ND100_RUN_FAULT && j->run.result.fault_pgs != 0u)
+        {
+            j->outside_pgs = j->run.result.fault_pgs;
+            j->outside_at = j->run.result.at;
+            j->regs[0] = j->run.result.at;
+        }
     }
     if (end != SX_END_ENDED)
     {

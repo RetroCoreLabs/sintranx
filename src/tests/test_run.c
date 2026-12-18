@@ -5030,6 +5030,130 @@ static void test_rt_two_banks(void)
     remove_tree(dir);
 }
 
+/* An RT program that reads a page outside its segment. Lane 2, RT UEXPS typed on the console (nd-lang
+ * docs/measurements/rt-loader-ueseg-lane2-2026-12-18.md runs UE1, UE3 and UE5): the read at 47326B of 177777B
+ * (page table 2, page 77B) printed on the console, after the @, CR LF and "ERROR   * 15B:16B * <date> *
+ * UEXPS.47326B", "          SINTRAN III Runtime System", "          Outside segment bounds",
+ * "          Page number...........277B"; afterwards LIST-RT-DESCRIPTION showed it PASSIVE with P 047326, the
+ * faulting instruction. Here BANKS (as above) holds LDA ,X 0 and MON 0B at 2000B of its second bank and starts
+ * with X 177777B: the read goes to page table 2 page 77B, which its segment does not hold. */
+static int outside_start_call(void *arg)
+{
+    TwoSeg *t = arg;
+    char why[256] = "";
+    unsigned one = 0;
+    MonRtProgram *p = NULL;
+    if (mon_rt_declare("BANKO", &p, why, sizeof why) != 0 || mon_rt_segment_new(0144, 0, &one, why, sizeof why) != 0)
+    {
+        (void)snprintf(t->why, sizeof t->why, "set-up: %s", why);
+        return 0;
+    }
+    MonRtSegment *s = mon_rt_segment(one);
+    static const uint16_t data[] = {0555};
+    if (s == NULL || two_seg_image(s, 02003, data, 1, 02003) != 0 ||
+        (s->upper.words = calloc(0x10000u, sizeof *s->upper.words)) == NULL)
+    {
+        (void)snprintf(t->why, sizeof t->why, "set-up: no segment or no memory");
+        return 0;
+    }
+    s->upper.words[02000] = 0046000; /* LDA ,X 0 */
+    s->upper.words[02001] = 0153000; /* MON 0B */
+    s->upper.low = 02000;
+    s->upper.high = 02001;
+    s->upper.loaded = 1;
+    s->pit = 1;
+    p->initial.segment1 = one;
+    p->initial.npit = 2;
+    p->initial.apit = 1;
+    p->initial.ring = 0;
+    p->initial.priority = 0101;
+    p->start_address = 02000;
+    p->actual = p->initial;
+    memset(p->regs, 0, sizeof p->regs);
+    p->regs[0] = 02000;
+    p->regs[1] = 0177777;
+    const MonRtHost *h = &mon_system()->rt.host;
+    if (h->start == NULL || h->start(h->context, p, t->why, sizeof t->why) != 0)
+    {
+        return 0;
+    }
+    p->running = 1;
+    p->started = 1;
+    t->started = 1;
+    return 0;
+}
+
+static int outside_end_call(void *arg)
+{
+    TwoSeg *t = arg;
+    const MonRtProgram *p = mon_rt_find("BANKO");
+    t->a = (p != NULL) ? p->regs[0] : 0u;
+    return 0;
+}
+
+static void test_rt_outside_segment(void)
+{
+    char dir[SX_TEMP_DIR_MAX];
+    CHECK(sx_temp_dir_make(dir, sizeof dir, "sxrto") == 0);
+    char path[600];
+    (void)snprintf(path, sizeof path, "%s/SYSTEM", dir);
+    CHECK(sx_mkdir(path, 0755) == 0);
+    CHECK(write_users(dir) == 0);
+    SxKernel *k = sx_kernel_start();
+    CHECK(sx_core_start(k, dir) == 0);
+    char why[512] = "";
+    SxRunner *r = sx_runner_create(k, dir, why, sizeof why);
+    CHECK(r != NULL);
+    Procs procs;
+    procs_up(&procs, r);
+    SxConsole *c = sx_console_create();
+    SxSession *s = sx_session_create(r, c, "SYSTEM", 0);
+    CHECK(s != NULL);
+    ShellArgs a = {c, r, s};
+    SDL_Thread *th = SDL_CreateThread(shell_thread, "shell", &a);
+    CHECK(th != NULL);
+    char text[SX_CONSOLE_ROWS * (SX_CONSOLE_COLS + 1) + 1];
+    CHECK(screen_waits_for(c, "@", text, sizeof text));
+    TwoSeg t;
+    memset(&t, 0, sizeof t);
+    (void)sx_kernel_call(k, outside_start_call, &t, NULL);
+    CHECK(t.started == 1);
+    if (t.started != 1)
+    {
+        printf("RT BANKO not started: %s\n", t.why);
+    }
+    else
+    {
+        CHECK(rt_wait_ended(k, c, "BANKO"));
+        const bool shown = screen_waits_for(c, "Page number...........277B", text, sizeof text);
+        CHECK(shown);
+        CHECK(strstr(text, "ERROR   * 15B:16B * ") != NULL);
+        CHECK(strstr(text, " * BANKO.2000B") != NULL);
+        CHECK(strstr(text, "\n          SINTRAN III Runtime System") != NULL);
+        CHECK(strstr(text, "\n          Outside segment bounds") != NULL);
+        if (!shown)
+        {
+            printf("%s\n", text);
+        }
+        (void)sx_kernel_call(k, outside_end_call, &t, NULL);
+        CHECK(t.a == 02000u);
+        if (t.a != 02000u)
+        {
+            printf("BANKO ended with P %06o, not 002000 (the faulting instruction)\n", (unsigned)t.a);
+        }
+    }
+    sx_console_close(c);
+    SDL_WaitThread(th, NULL);
+    sx_session_destroy(r, s);
+    sx_console_destroy(c);
+    sx_programs_reap(sx_runner_subsystems(r), true);
+    sx_runner_destroy(r);
+    procs_check_and_free(&procs, (uint32_t)t.started);
+    CHECK(sx_core_stop(k) == 0);
+    sx_kernel_stop(k);
+    remove_tree(dir);
+}
+
 /* An RT program started again (REPEAT): nd-lang probe MONYJ on lane 2 (MONYJ ran XFRRH+XFWAK on its
  * empty port, then sent a message to that port; SINTRAN started it again after each MON 0 until
  * ABORT; docs/measurements/xmsg-rt-xfprv-xfwak-2026-12-06.md). REPTA does the same in short: XFOPN,
@@ -5438,6 +5562,7 @@ const TestCase run_tests[] = {
     {"rt_repeat", test_rt_repeat},
     {"rt_two_segments", test_rt_two_segments},
     {"rt_two_banks", test_rt_two_banks},
+    {"rt_outside_segment", test_rt_outside_segment},
     {"rt_repeat_ports", test_rt_repeat_ports},
     {"shell_mode_own_texts", test_shell_mode_own_texts},
     {"shell_mode_job", test_shell_mode_job},
