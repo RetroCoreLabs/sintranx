@@ -21,3 +21,6 @@
 [submodule "src/external/libwasmvm"]
 	path = src/external/libwasmvm
 	url = https://github.com/RetroCoreLabs/libwasmvm.git
+[submodule "src/external/norskdata-ndfs"]
+	path = src/external/norskdata-ndfs
+	url = https://github.com/RetroCoreLabs/norskdata-ndfs.git

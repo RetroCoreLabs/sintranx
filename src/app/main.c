@@ -52,6 +52,7 @@
 #include "batch.h"
 #include "admin.h"
 #include "core.h"
+#include "sx_discs.h"
 #include "kernel.h"
 #include "keyboard_setting.h"
 #include "keys_tool.h"
@@ -3979,6 +3980,62 @@ static int host_network(void *ctx, char *out, size_t outn)
     return sx_network_text(&s_network_host, out, outn);
 }
 
+/* MCP disc_*: the disc drives (host/sx_discs.h), changed on the kernel thread, where ndmonlib's file
+ * calls read them. */
+typedef struct
+{
+    const char *action;
+    const char *device;
+    int unit;
+    const char *image;
+    char *out;
+    size_t outn;
+} DiscRequest;
+
+static int disc_call(void *arg)
+{
+    DiscRequest *r = arg;
+    if (strcmp(r->action, "list") == 0)
+    {
+        return sx_discs_text(r->out, r->outn);
+    }
+    if (strcmp(r->action, "mount") == 0)
+    {
+        if (sx_disc_mount(r->device, r->unit, r->image, r->out, r->outn) != 0)
+        {
+            return -1;
+        }
+        (void)snprintf(r->out, r->outn, "%s unit %d: %s mounted", r->device, r->unit, r->image);
+        return 0;
+    }
+    if (strcmp(r->action, "unmount") == 0)
+    {
+        if (sx_disc_unmount(r->device, r->unit, r->out, r->outn) != 0)
+        {
+            return -1;
+        }
+        (void)snprintf(r->out, r->outn, "%s unit %d: the image is taken out", r->device, r->unit);
+        return 0;
+    }
+    (void)snprintf(r->out, r->outn, "no disc action %s", r->action);
+    return -1;
+}
+
+static int host_disc(void *ctx, const char *action, const char *device, int unit, const char *image, char *out,
+                     size_t outn)
+{
+    (void)ctx;
+    DiscRequest r = {.action = action, .device = device, .unit = unit, .image = image, .out = out, .outn = outn};
+    int rc = -1;
+    SxKernel *k = (s_runner != NULL) ? sx_runner_kernel(s_runner) : NULL;
+    if (k == NULL || sx_kernel_call(k, disc_call, &r, &rc) != 0)
+    {
+        (void)snprintf(out, outn, "%s", "the kernel is not running");
+        return -1;
+    }
+    return rc;
+}
+
 static int host_vm(void *ctx, const char *action, const char *name, const char *text, char *out,
                    size_t outn)
 {
@@ -5972,7 +6029,8 @@ int main(int argc, char *argv[])
                             .terminal_emulation = host_terminal_emulation,
                             .console_login = host_console_login,
                             .inspect = host_inspect,
-                            .network = host_network};
+                            .network = host_network,
+                            .disc = host_disc};
     s_ren = ren;
     sx_mcp_set_host(s_mcp, &host);
     if (s_mcp == NULL)

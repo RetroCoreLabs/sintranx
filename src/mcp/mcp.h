@@ -89,6 +89,10 @@ typedef struct
     int (*inspect)(void *ctx, const char *group, char *out, size_t outn);
     /* network: the Network window's text (apps/network_tool.h). 0, or -1 with out saying why. */
     int (*network)(void *ctx, char *out, size_t outn);
+    /* disc: the disc drives (host/sx_discs.h) on the kernel thread. action "mount" (device, unit,
+     * image), "unmount" (device, unit), "list". 0 and out what happened, or -1 with out saying why. */
+    int (*disc)(void *ctx, const char *action, const char *device, int unit, const char *image, char *out,
+                size_t outn);
 } SxMcpHost;
 
 /**

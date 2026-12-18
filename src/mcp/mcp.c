@@ -383,6 +383,22 @@ static const ToolInfo TOOLS[] = {
      "{\"type\":\"object\",\"properties\":{\"name\":{\"type\":\"string\"},"
      "\"answer\":{\"type\":\"string\",\"enum\":[\"stop\",\"cancel\"]}},"
      "\"required\":[\"name\"]}"},
+    {"disc_list",
+     "The disc drives with an image in them, one a line: device, unit, image file, the directory name "
+     "on the disc, and whether it is entered (ENTER-DIRECTORY) with its directory index.",
+     "{\"type\":\"object\",\"properties\":{}}"},
+    {"disc_mount",
+     "Put a disc image in a drive unit, as a floppy is put in the drive: FLOPPY-DISC-1 units 0 and 1, "
+     "or a hard disc DISC-SCSI-<n> with any unit. The image must be an NDFS image; it is read and "
+     "written in place. Then ENTER-DIRECTORY ,<device>,<unit> makes its directory available to programs.",
+     "{\"type\":\"object\",\"properties\":{\"device\":{\"type\":\"string\"},"
+     "\"unit\":{\"type\":\"integer\"},\"image\":{\"type\":\"string\"}},"
+     "\"required\":[\"device\",\"unit\",\"image\"]}"},
+    {"disc_unmount",
+     "Take the image out of a drive unit (the floppy taken out). Refused while its directory is "
+     "entered: RELEASE-DIRECTORY first. With disc_mount, this changes a floppy while programs run.",
+     "{\"type\":\"object\",\"properties\":{\"device\":{\"type\":\"string\"},"
+     "\"unit\":{\"type\":\"integer\"}},\"required\":[\"device\",\"unit\"]}"},
     {"vm_list",
      "The virtual machines, one a line: name, kind, state, CPU number and memory when set. Every "
      "machine is off: the VM engine is not built yet. The desktop's user must be SYSTEM.",
@@ -1270,6 +1286,27 @@ static cJSON *tool_vm(SxMcp *m, const char *n, const cJSON *args)
     return text_result(text, rc != 0);
 }
 
+/* disc_mount, disc_unmount, disc_list: the disc drives, through the host (host/sx_discs.h). */
+static cJSON *tool_disc(SxMcp *m, const char *n, const cJSON *args)
+{
+    SDL_LockMutex(m->lock);
+    const SxMcpHost host = m->host;
+    SDL_UnlockMutex(m->lock);
+    static char text[8192]; /* tool calls run one at a time (call_lock) */
+    (void)snprintf(text, sizeof text, "%s is not available", n);
+    const cJSON *unit = cJSON_GetObjectItemCaseSensitive(args, "unit");
+    if (strcmp(n, "disc_list") != 0 && !cJSON_IsNumber(unit))
+    {
+        return text_result("unit: a number is needed", true);
+    }
+    const int rc = (host.disc != NULL)
+                       ? host.disc(host.ctx, n + 5, string_arg(args, "device"),
+                                   cJSON_IsNumber(unit) ? unit->valueint : 0, string_arg(args, "image"), text,
+                                   sizeof text)
+                       : -1;
+    return text_result(text, rc != 0);
+}
+
 /* inspect and network: read-only text of ndmonlib's records, made by the host on the kernel
  * thread (apps/inspector.h, apps/network_tool.h). */
 static cJSON *tool_records(SxMcp *m, const char *n, const cJSON *args)
@@ -1393,6 +1430,10 @@ static cJSON *call_tool(SxMcp *m, const cJSON *params)
     else if (strcmp(n, "help_search") == 0 || strcmp(n, "help_show") == 0)
     {
         res = tool_help(n, args);
+    }
+    else if (strncmp(n, "disc_", 5) == 0)
+    {
+        res = tool_disc(m, n, args);
     }
     else if (strncmp(n, "vm_", 3) == 0)
     {

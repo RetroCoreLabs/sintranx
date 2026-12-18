@@ -1118,6 +1118,63 @@ def emulation_tool():
     return bad
 
 
+def disc_tool():
+    """disc_mount, ENTER-DIRECTORY, disc_list, RELEASE-DIRECTORY and disc_unmount in the real program
+    (host/sx_discs.h): a floppy image made here with norskdata-ndfs's Python port (never a real disc),
+    put in FLOPPY-DISC-1 unit 0 and entered at the @ prompt as lane 2 did (nothing printed, nd-lang
+    core-round29-2026-12-14.md section 4, FLE1 and FLE2)."""
+    sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "external",
+                                    "norskdata-ndfs", "ndfs-py", "src"))
+    from ndfs.filesystem import NdfsFileSystem
+    from ndfs.types import ImageCreationOptions, ImageTemplate
+    bad = []
+    root = make_root()
+    image = os.path.join(root, "FLOPPY-A.IMG")
+    fs = NdfsFileSystem.create_image(ImageCreationOptions(template=ImageTemplate.Floppy12MB,
+                                                          directory_name="TESTFLOPPY"))
+    with open(image, "wb") as f:
+        f.write(fs.to_buffer())
+    proc, sx = start(root, "--user", "SYSTEM")
+    try:
+        sx.waitfor(1, "@", 10000)
+        out = sx.call("disc_mount", device="FLOPPY-DISC-1", unit=0, image=image)
+        if out != f"FLOPPY-DISC-1 unit 0: {image} mounted":
+            bad.append("disc_mount gave: " + out)
+        if refused(lambda: sx.call("disc_mount", device="FLOPPY-DISC-1", unit=2, image=image)) is None:
+            bad.append("disc_mount of unit 2 was not refused")
+        sx.send(1, "ENTER-DIRECTORY ,FLOPPY-DISC-1,0\r")
+        sx.send(1, "ENTER-DIRECTORY ,FLOPPY-DISC-1,0\r")
+        try:
+            sx.waitfor(1, "UNIT OCCUPIED", 10000)
+        except SintranxError as e:
+            bad.append("the second ENTER-DIRECTORY did not answer UNIT OCCUPIED:\n" + str(e))
+        out = sx.call("disc_list")
+        if out != f"FLOPPY-DISC-1 UNIT 0 : {image} : TESTFLOPPY : ENTERED, DIR INDEX 1":
+            bad.append("disc_list gave: " + out)
+        if refused(lambda: sx.call("disc_unmount", device="FLOPPY-DISC-1", unit=0)) is None:
+            bad.append("disc_unmount of an entered floppy was not refused")
+        sx.send(1, "RELEASE-DIRECTORY TESTFLOPPY\r")
+        sx.send(1, "RELEASE-DIRECTORY TESTFLOPPY\r")
+        try:
+            sx.waitfor(1, "DIRECTORY NOT ENTERED", 10000)
+        except SintranxError as e:
+            bad.append("the second RELEASE-DIRECTORY did not answer DIRECTORY NOT ENTERED:\n" + str(e))
+        out = sx.call("disc_unmount", device="FLOPPY-DISC-1", unit=0)
+        if out != "FLOPPY-DISC-1 unit 0: the image is taken out":
+            bad.append("disc_unmount gave: " + out)
+        if sx.call("disc_list") != "no disc images mounted":
+            bad.append("disc_list after the unmount was not empty")
+        sx.quit()
+        if ends(proc) != 0:
+            bad.append(f"exit code {proc.returncode}")
+    finally:
+        proc.kill()
+        proc.wait()
+    for what in bad:
+        print("disc_tool: " + what)
+    return len(bad)
+
+
 def element(text, kind, label):
     """The line of window_read for an element of a kind and text: (x, y, w, h, the line);
     None when there is none."""
@@ -2637,6 +2694,9 @@ if __name__ == "__main__":
     # "panel": only control_panel.
     if len(sys.argv) > 3 and sys.argv[3] == "panel":
         sys.exit(control_panel())
+    # "discs": only disc_tool.
+    if len(sys.argv) > 3 and sys.argv[3] == "discs":
+        sys.exit(disc_tool())
     # "roots": only roots_removed_when_killed.
     if len(sys.argv) > 3 and sys.argv[3] == "roots":
         sys.exit(roots_removed_when_killed())

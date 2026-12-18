@@ -11,6 +11,7 @@
 #define _XOPEN_SOURCE 700 /* realpath */
 #include "sx_host.h"
 #include "core.h"
+#include "sx_discs.h"
 
 #include <errno.h>
 #include <limits.h>
@@ -25,6 +26,7 @@
 #include "mon.h"
 #include "mon_config.h"
 #include "mon_file_table.h"
+#include "mon_host_services.h"
 #include "mon_session.h"
 #include "mon_xmsg.h"
 
@@ -407,6 +409,17 @@ static int core_start_call(void *arg)
         return -1;
     }
     mon_config_set_sintran_root((const char *)arg); /* NULL: ndmonlib's default */
+    /* The file entry: files in the root's folders through ndmonlib's built-in, files on an entered disc
+     * through its image (host/sx_discs.h). Set once, before the first mon_init, so the scratch file
+     * mon_init opens is opened through it too. Once only: mon_host_services_set copies the whole table
+     * and hands its RT and slicer entries to mon_rt_set_host and mon_slicer_set_host, so a second set
+     * after the runner set those (run/run.c install_window_call) would take them away. */
+    if (mon_host_services()->directories != sx_discs_host())
+    {
+        MonHostServices services = *mon_host_services();
+        services.directories = sx_discs_host();
+        mon_host_services_set(&services);
+    }
     mon_init();
     /* ndmonlib holds it (262B answers from it); the nd100 subsystem makes its machine from the same values
      * (subsys/nd100/nd100.c nd100_bring_up). */
@@ -457,6 +470,8 @@ static int core_stop_call(void *arg)
         return -1;
     }
     mon_shutdown();
+    /* SINTRAN III stopped: its entered directories are gone, and the images are closed. */
+    sx_discs_reset();
     s_started = false;
     return 0;
 }

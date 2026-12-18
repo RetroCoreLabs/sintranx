@@ -3,6 +3,28 @@
 Each entry names what is not yet as real SINTRAN III does it, and how it gets settled. Lane 2
 is real SINTRAN III running on nd100x.
 
+## S110 - the directory index of an entered disc is not SINTRAN's rule - OPEN
+
+`host/sx_discs.c` (`d_enter_dir`) gives an entered disc the lowest directory index that no entered disc
+has, from 1. That rule is sintranx's own; how SINTRAN III picks the index was not measured. What lane 2
+gave (nd-lang `docs/measurements/core-round29-2026-12-14.md` section 4, and the SCSI page): its first SCSI
+pack DIR INDEX 1, and the floppy 210518C03-SW-01D DIR INDEX 40 after earlier tries, one of which
+(TRANSFER ERROR) used an index up. The index is seen by programs (GDIRI, LIST-DIRECTORIES-ENTERED).
+**Settled by:** a lane-2 probe that enters and releases discs in a known order and lists the indexes.
+
+## S109 - files on an entered disc have no dates - OPEN
+
+ndmonlib's host file entry (`MonHostStat`) carries host times; ndmonlib turns them into SINTRAN dates
+with its own rule (`mon_date_host_to_sintran`: local time unless the clock is pinned, and its year
+rule). A file on a disc image has SINTRAN dates already (object entry: created, last read, last
+written), and turning those back into host times needs the reverse of that rule, which is not written.
+So `host/sx_discs.c` (`d_stat`) gives 0 for the three times, and ndmonlib's `unix_to_nd_date` gives
+date 0 (none) for a time of 0 (with a pinned clock it gives the pinned time instead, as for every
+file). What happens to the dates on the image when a file there is read or written has not been
+checked.
+**Settled by:** the entry passing the disc's own SINTRAN dates through (an ndmonlib interface change), or
+the reverse rule written and tested against ndmonlib's forward one.
+
 ## S108 - core_xmsg_system_number failed in a build that mixed two ndmonlib versions of MonSystem - FIXED 2026-12-18
 
 **Fixed:** ndmonlib d277019 gives `mon_layout_check` / `MON_LAYOUT_CHECK` (the sizes of MonSystem,

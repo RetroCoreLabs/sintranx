@@ -264,6 +264,22 @@ target_link_libraries(sxnet PUBLIC sxrun sxsession sxsystem sxservices sxservice
 add_library(sxhost STATIC host/sx_net.c host/sx_files.c host/sx_md5.c)
 target_include_directories(sxhost PUBLIC host)
 target_link_libraries(sxhost PUBLIC SDL3::SDL3-static ${SX_PLATFORM_LIBS} PRIVATE house_warnings)
+# norskdata-ndfs (src/external/norskdata-ndfs): the C library that reads and writes NDFS disc images,
+# for the disc drives below. Only its library is built here, from its own source folder: its
+# CMakeLists.txt also adds its full test suite (ten minutes) and ndtool, which sintranx does not run.
+file(GLOB SX_NDFS_SOURCES CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/external/norskdata-ndfs/ndfs-c/src/*.c)
+add_library(sx_ndfs STATIC ${SX_NDFS_SOURCES})
+target_include_directories(sx_ndfs
+    PUBLIC  ${CMAKE_CURRENT_SOURCE_DIR}/external/norskdata-ndfs/ndfs-c/include
+    PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/external/norskdata-ndfs/ndfs-c/src)
+# The stdio backend (ndfs_open_file): an image opened in place on the host.
+target_compile_definitions(sx_ndfs PUBLIC NDFS_WITH_STDIO_BACKEND)
+set_target_properties(sx_ndfs PROPERTIES C_STANDARD 99 C_EXTENSIONS OFF)
+# The disc drives (host/sx_discs.h): images mounted in drive units, and the host file entry ndmonlib
+# reads and writes files through (nd-lang docs/entered-directories-2026-12-18.md).
+add_library(sxdiscs STATIC host/sx_discs.c)
+target_include_directories(sxdiscs PUBLIC host)
+target_link_libraries(sxdiscs PUBLIC mon sx_ndfs PRIVATE house_warnings)
 # The log-in sessions (session/session.h).
 add_library(sxsession STATIC session/session.c session/reaper.c)
 target_include_directories(sxsession PUBLIC session)
@@ -306,7 +322,7 @@ target_link_libraries(sxkernel PUBLIC SDL3::SDL3-static PRIVATE house_warnings)
 
 add_library(sxcore STATIC core/core.c)
 target_include_directories(sxcore PUBLIC core)
-target_link_libraries(sxcore PUBLIC sxkernel PRIVATE mon cjson_objects house_warnings)
+target_link_libraries(sxcore PUBLIC sxkernel PRIVATE mon sxdiscs cjson_objects house_warnings)
 
 add_library(sxdesktop STATIC desktop/wm.c)
 target_include_directories(sxdesktop PUBLIC desktop)
@@ -318,7 +334,7 @@ target_include_directories(sxpointer PUBLIC app)
 target_link_libraries(sxpointer PUBLIC SDL3::SDL3-static PRIVATE house_warnings)
 
 add_executable(sintranx app/main.c)
-target_link_libraries(sintranx PRIVATE sxnet sxproc sxwin sxapps sxui sxnative sxmcp sxcore sxkernel sxsystem sxdesktop sxshell sxconsole
+target_link_libraries(sintranx PRIVATE sxdiscs sxnet sxproc sxwin sxapps sxui sxnative sxmcp sxcore sxkernel sxsystem sxdesktop sxshell sxconsole
                       SDL3::SDL3-static ${SX_PLATFORM_LIBS} house_warnings)
 target_link_libraries(sintranx PRIVATE sxlogin sxservices sxservicefile sxpointer sxvm sxsysinfo)
 if(TARGET mon_xmsg_net AND TARGET xmsg::tcp)
@@ -382,13 +398,13 @@ set(SX_TEST_ENV "SX_TEST_SRC=${CMAKE_CURRENT_SOURCE_DIR}"
     "SX_TEST_DOM=${CMAKE_CURRENT_SOURCE_DIR}/tests/data/TRAP2.DOM"
     "SX_TEST_WINDOW_DOM=${CMAKE_CURRENT_SOURCE_DIR}/tests/data/WINDOW.DOM")
 
-list(APPEND SX_SUITES gfx draw admin svcadmin usertool termtool inspect keystool layout pointer snx vm help host about)
-target_sources(sintranx_unit_tests PRIVATE tests/test_gfx.c tests/test_draw.c tests/test_admin.c tests/test_svcadmin.c tests/test_usertool.c tests/test_termtool.c tests/test_inspect.c tests/test_keystool.c tests/test_layout.c tests/test_pointer.c tests/test_snx.c tests/test_vm.c tests/test_help.c tests/test_host.c tests/test_about.c)
+list(APPEND SX_SUITES gfx draw admin svcadmin usertool termtool inspect keystool layout pointer snx vm help host about discs)
+target_sources(sintranx_unit_tests PRIVATE tests/test_gfx.c tests/test_draw.c tests/test_admin.c tests/test_svcadmin.c tests/test_usertool.c tests/test_termtool.c tests/test_inspect.c tests/test_keystool.c tests/test_layout.c tests/test_pointer.c tests/test_snx.c tests/test_vm.c tests/test_help.c tests/test_host.c tests/test_about.c tests/test_discs.c)
 # test_help.c reads commands.json itself to compare each description with the manual page in it:
 # cJSON.h only (its objects come in through sxhelp once).
 target_include_directories(sintranx_unit_tests PRIVATE
     $<TARGET_PROPERTY:cjson_objects,INTERFACE_INCLUDE_DIRECTORIES>)
-target_link_libraries(sintranx_unit_tests PRIVATE sxgfx sxpointer sxvm sxhelp sxlookup sxsysinfo)
+target_link_libraries(sintranx_unit_tests PRIVATE sxgfx sxpointer sxvm sxhelp sxlookup sxsysinfo sxdiscs)
 
 foreach(suite IN LISTS SX_SUITES)
     add_test(NAME unit_${suite} COMMAND sintranx_unit_tests --suite ${suite})
@@ -446,6 +462,11 @@ if(Python3_Interpreter_FOUND)
                                   $<TARGET_FILE:sintranx> ${CMAKE_CURRENT_SOURCE_DIR}/tools)
     set_tests_properties(mcp_app PROPERTIES LABELS run TIMEOUT 120 RUN_SERIAL TRUE
                                              ENVIRONMENT PYTHONDONTWRITEBYTECODE=1)
+    # The disc drives through the real program (tests/test_mcp_app.py disc_tool, host/sx_discs.h).
+    add_test(NAME disc_app COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/test_mcp_app.py
+                                   $<TARGET_FILE:sintranx> ${CMAKE_CURRENT_SOURCE_DIR}/tools discs)
+    set_tests_properties(disc_app PROPERTIES LABELS run TIMEOUT 120 RUN_SERIAL TRUE
+                                              ENVIRONMENT PYTHONDONTWRITEBYTECODE=1)
     # Terminal 1, the console window (tests/test_mcp_app.py console_window), apart from mcp_app.
     add_test(NAME console_app COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/test_mcp_app.py
                                       $<TARGET_FILE:sintranx> ${CMAKE_CURRENT_SOURCE_DIR}/tools console)
