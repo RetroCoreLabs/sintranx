@@ -46,6 +46,23 @@ static bool s_started;
     "Read at the start of sintranx.\"\n"                                                      \
     "}\n"
 
+/* The ND-1xx machine setting (owner, 2026-12-18; nd-lang docs/nd1xx-machine-setting-2026-12-18.md): the
+ * CPU (100 = ND-100/CX, 110 = ND-110/CX, 120 = ND-120/CX) and the floating point (32 or 48 bits). Made
+ * with ND-100/CX and 48 bits when missing. No paging-system key: the lane-2 SINTRAN does not run on paging
+ * system I (its start-up code writes the paging control register in the 16-table layout), so the machine
+ * always has paging system II. */
+#define SX_ND100_SETTING_FILE "SINTRANX/settings/ND100.json"
+#define SX_ND100_SETTING_TEXT                                                                       \
+    "{\n"                                                                                           \
+    "  \"cpu\": 100,\n"                                                                             \
+    "  \"fpu\": 48,\n"                                                                              \
+    "  \"comment\": \"The ND-100 machine programs run on. cpu: 100 (ND-100/CX), 110 (ND-110/CX) or " \
+    "120 (ND-120/CX). fpu: the floating point, 48 or 32 bits; a program built for the other size "  \
+    "runs wrong (SPILL-48 on a 32-bit machine hangs). MON 262B answers as SINTRAN III does on "     \
+    "that machine. Always paging system II: this SINTRAN does not run on paging system I. Read at " \
+    "the start of sintranx.\"\n"                                                                    \
+    "}\n"
+
 /* The text of a small host file in buf; 0, or -1 when it cannot be read or is too long. */
 static int read_small_file(const char *path, char *buf, size_t n)
 {
@@ -110,6 +127,63 @@ static uint16_t xmsg_system_setting(const char *root)
         return 0u;
     }
     return (uint16_t)v;
+}
+
+/* The ND-100 machine from the setting record in root, made with the default when missing: 0 with
+ * *cpu and *fpu set, or -1 with the reason on stderr (the file and the value named) when the record
+ * is not one of the lists; the core then does not start. No silent default for a bad record. */
+static int nd100_machine_setting(const char *root, int *cpu, int *fpu)
+{
+    const char *r = (root != NULL) ? root : ".";
+    char path[PATH_MAX];
+    if (snprintf(path, sizeof path, "%s/" SX_ND100_SETTING_FILE, r) >= (int)sizeof path)
+    {
+        (void)fprintf(stderr, "sintranx: the path of %s in %s is too long\n", SX_ND100_SETTING_FILE, r);
+        return -1;
+    }
+    char text[2048];
+    if (read_small_file(path, text, sizeof text) != 0)
+    {
+        char dir[PATH_MAX];
+        (void)snprintf(dir, sizeof dir, "%s/SINTRANX", r);
+        (void)sx_mkdir(dir, 0755);
+        (void)snprintf(dir, sizeof dir, "%s/" SX_XMSG_SETTING_DIR, r);
+        if (sx_mkdir(dir, 0755) != 0 && errno != EEXIST)
+        {
+            (void)fprintf(stderr, "sintranx: cannot make %s for %s\n", dir, SX_ND100_SETTING_FILE);
+            return -1;
+        }
+        FILE *f = fopen(path, "w");
+        if (f == NULL)
+        {
+            (void)fprintf(stderr, "sintranx: cannot write %s\n", path);
+            return -1;
+        }
+        (void)fputs(SX_ND100_SETTING_TEXT, f);
+        (void)fclose(f);
+        *cpu = 100;
+        *fpu = 48;
+        return 0;
+    }
+    cJSON *j = cJSON_Parse(text);
+    const cJSON *c = cJSON_GetObjectItemCaseSensitive(j, "cpu");
+    const cJSON *p = cJSON_GetObjectItemCaseSensitive(j, "fpu");
+    const double cv = cJSON_IsNumber(c) ? c->valuedouble : -1.0;
+    const double pv = cJSON_IsNumber(p) ? p->valuedouble : -1.0;
+    cJSON_Delete(j);
+    if (cv != 100.0 && cv != 110.0 && cv != 120.0)
+    {
+        (void)fprintf(stderr, "sintranx: %s: \"cpu\" is not 100, 110 or 120; sintranx does not start\n", path);
+        return -1;
+    }
+    if (pv != 32.0 && pv != 48.0)
+    {
+        (void)fprintf(stderr, "sintranx: %s: \"fpu\" is not 32 or 48; sintranx does not start\n", path);
+        return -1;
+    }
+    *cpu = (int)cv;
+    *fpu = (int)pv;
+    return 0;
 }
 
 /* The XMSG system name (ndmonlib mon_xmsg_system_set_name; on lane 2 XMSG-COMMAND
@@ -237,8 +311,25 @@ static int core_start_call(void *arg)
     {
         return -1;
     }
+    /* The ND-100 machine (SINTRANX/settings/ND100.json), read once, before anything starts: a bad record
+     * stops the start, named on stderr. */
+    int cpu = 0;
+    int fpu = 0;
+    if (nd100_machine_setting((const char *)arg, &cpu, &fpu) != 0)
+    {
+        return -1;
+    }
     mon_config_set_sintran_root((const char *)arg); /* NULL: ndmonlib's default */
     mon_init();
+    /* ndmonlib holds it (262B answers from it); the nd100 subsystem makes its machine from the same values
+     * (subsys/nd100/nd100.c nd100_bring_up). */
+    char why[160];
+    if (mon_config_set_nd100_machine(cpu, fpu, why, sizeof why) != 0)
+    {
+        (void)fprintf(stderr, "sintranx: %s\n", why);
+        mon_shutdown();
+        return -1;
+    }
     /* The owner's decision (2026-12-09), not SINTRAN III's behaviour: a program name with no type
      * that finds no :PROG also finds a NAME:BPUN, then a NAME:SNX, then a NAME:DOM (same folders,
      * order and shortening as :PROG); the nd100 subsystem runs a :BPUN, the nd500 one a :DOM. On

@@ -45,6 +45,7 @@
 #include "run.h"
 #include "shell.h"
 #include "sx_files.h"
+#include "nd100.h"
 #include "test.h"
 
 /* The program: prints "OK" on the terminal, then leaves. Loaded and started at 1000B. */
@@ -1427,6 +1428,68 @@ static void test_nd100_70b_mode(void)
     if (!echo || f == NULL)
     {
         printf("rc %d terminal: %s\nfile: %s\n", rc, out, file);
+    }
+    sx_session_destroy(r, s);
+    sx_console_destroy(c);
+    sx_runner_destroy(r);
+    procs_check_and_free(&procs, 1);
+    CHECK(sx_core_stop(k) == 0);
+    sx_kernel_stop(k);
+    remove_tree(dir);
+}
+
+/* The ND-1xx machine setting reaches the nd100x machine (owner, 2026-12-18; nd-lang
+ * docs/nd1xx-machine-setting-2026-12-18.md): with SINTRANX/settings/ND100.json saying 120 and 32, a program
+ * run at the shell runs on nd100x's ND120CX model with the 32-bit floating point. (262B's bytes for each
+ * machine are ndmonlib's test, test_calling.c test_262B_machine.) */
+static void test_nd100_machine_setting(void)
+{
+    char dir[SX_TEMP_DIR_MAX];
+    CHECK(sx_temp_dir_make(dir, sizeof dir, "sxrun") == 0);
+    char path[600];
+    (void)snprintf(path, sizeof path, "%s/SYSTEM", dir);
+    CHECK(sx_mkdir(path, 0755) == 0);
+    static const uint16_t leave[] = {0153000}; /* MON 0 */
+    (void)snprintf(path, sizeof path, "%s/SYSTEM/LEAVE.BPUN", dir);
+    CHECK(write_bpun(path, leave, 1u) == 0);
+    (void)snprintf(path, sizeof path, "%s/SINTRANX", dir);
+    CHECK(sx_mkdir(path, 0755) == 0);
+    (void)snprintf(path, sizeof path, "%s/SINTRANX/settings", dir);
+    CHECK(sx_mkdir(path, 0755) == 0);
+    (void)snprintf(path, sizeof path, "%s/SINTRANX/settings/ND100.json", dir);
+    FILE *f = fopen(path, "w");
+    CHECK(f != NULL);
+    if (f != NULL)
+    {
+        (void)fputs("{ \"cpu\": 120, \"fpu\": 32 }\n", f);
+        (void)fclose(f);
+    }
+    CHECK(write_users(dir) == 0);
+    SxKernel *k = sx_kernel_start();
+    CHECK(k != NULL);
+    CHECK(sx_core_start(k, dir) == 0);
+    char why[512] = "";
+    SxRunner *r = sx_runner_create(k, dir, why, sizeof why);
+    CHECK(r != NULL);
+    Procs procs;
+    procs_up(&procs, r);
+    SxConsole *c = sx_console_create();
+    SxSession *s = sx_session_create(r, c, "SYSTEM", 0);
+    CHECK(s != NULL);
+    static const char typed[] = "leave:bpun\r";
+    for (size_t i = 0; i + 1 < sizeof typed; i++)
+    {
+        CHECK(sx_console_put_key(c, (uint16_t)typed[i]) == 0);
+    }
+    sx_console_close(c);
+    CHECK(sx_shell_run(c, r, s) == 0);
+    int cpu = 0;
+    int fpu = 0;
+    sx_nd100_machine(&cpu, &fpu);
+    CHECK(cpu == 120 && fpu == 32);
+    if (cpu != 120 || fpu != 32)
+    {
+        printf("nd100x machine: CPU %d, %d-bit floating point\n", cpu, fpu);
     }
     sx_session_destroy(r, s);
     sx_console_destroy(c);
@@ -5316,6 +5379,7 @@ const TestCase run_tests[] = {
     {"run_nd100_program", test_run_nd100_program},
     {"nd100_70b_logout", test_nd100_70b_logout},
     {"nd100_70b_mode", test_nd100_70b_mode},
+    {"nd100_machine_setting", test_nd100_machine_setting},
     {"nd100_70b_mode_stops", test_nd100_70b_mode_stops},
     {"nd100_error_end_crlf", test_nd100_error_end_crlf},
     {"prog_bank2_not_on_file", test_prog_bank2_not_on_file},

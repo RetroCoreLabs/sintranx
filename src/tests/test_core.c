@@ -185,7 +185,70 @@ static void test_core_xmsg_system_number(void)
     CHECK(sx_tree_remove(dir) == 0);
 }
 
+/* Runs on the kernel thread: the ND-100 machine ndmonlib holds, as cpu * 1000 + fpu. */
+static int read_nd100_machine(void *arg)
+{
+    (void)arg;
+    int cpu = 0, fpu = 0;
+    mon_config_get_nd100_machine(&cpu, &fpu);
+    return cpu * 1000 + fpu;
+}
+
+/* Start the core on dir and give the machine it read (cpu * 1000 + fpu), or -1 when the start was refused. */
+static int start_and_read_machine(const char *dir)
+{
+    SxKernel *k = sx_kernel_start();
+    CHECK(k != NULL);
+    int res = -1;
+    if (sx_core_start(k, dir) == 0)
+    {
+        CHECK(sx_kernel_call(k, read_nd100_machine, NULL, &res) == 0);
+        CHECK(sx_core_stop(k) == 0);
+    }
+    sx_kernel_stop(k);
+    return res;
+}
+
+/* The ND-1xx machine setting (owner, 2026-12-18; nd-lang docs/nd1xx-machine-setting-2026-12-18.md): the record
+ * SINTRANX/settings/ND100.json in the root, {cpu, fpu}, made with ND-100/CX and 48-bit floating point when
+ * missing; the core gives it to ndmonlib (mon_config_set_nd100_machine), which 262B answers from, and the nd100
+ * subsystem makes its machine from the same values. A value outside the lists, or a key not there, stops the
+ * start with the file named: no silent default. */
+static void test_core_nd100_machine(void)
+{
+    char dir[SX_TEMP_DIR_MAX];
+    CHECK(sx_temp_dir_make(dir, sizeof dir, "sxcore") == 0);
+    CHECK(start_and_read_machine(dir) == 100048);
+    char path[128];
+    (void)snprintf(path, sizeof path, "%s/SINTRANX/settings/ND100.json", dir);
+    FILE *f = fopen(path, "r");
+    CHECK(f != NULL);
+    char text[1024] = "";
+    if (f != NULL)
+    {
+        size_t n = fread(text, 1, sizeof text - 1, f);
+        text[n] = '\0';
+        CHECK(fclose(f) == 0);
+    }
+    CHECK(strstr(text, "\"cpu\": 100") != NULL && strstr(text, "\"fpu\": 48") != NULL);
+    CHECK(strstr(text, "\"comment\"") != NULL);
+    write_text(path, "{ \"cpu\": 120, \"fpu\": 32 }\n");
+    CHECK(start_and_read_machine(dir) == 120032);
+    write_text(path, "{ \"cpu\": 110, \"fpu\": 48 }\n");
+    CHECK(start_and_read_machine(dir) == 110048);
+    write_text(path, "{ \"cpu\": 105, \"fpu\": 48 }\n");
+    CHECK(start_and_read_machine(dir) == -1);
+    write_text(path, "{ \"cpu\": 100, \"fpu\": 40 }\n");
+    CHECK(start_and_read_machine(dir) == -1);
+    write_text(path, "{ \"cpu\": 100 }\n");
+    CHECK(start_and_read_machine(dir) == -1);
+    write_text(path, "not json\n");
+    CHECK(start_and_read_machine(dir) == -1);
+    CHECK(sx_tree_remove(dir) == 0);
+}
+
 const TestCase core_tests[] = {
+    {"core_nd100_machine", test_core_nd100_machine},
     {"core_xmsg_system_number", test_core_xmsg_system_number},
     {"core_start_stop", test_core_start_stop},
     {"core_starts_xmsg", test_core_starts_xmsg},

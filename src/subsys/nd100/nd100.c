@@ -276,6 +276,22 @@ static void *nd100_bring_up(SxKernel *k, char *why, size_t whyn)
     (void)k;
     Nd100MachineSettings ms;
     nd100_run_machine_defaults(&ms); /* the machine of `nd100x --shell` */
+    /* The CPU and the floating point of the ND-1xx machine setting (SINTRANX/settings/ND100.json), which the
+     * core read at its start and gave ndmonlib (core.c nd100_machine_setting): 262B answers from the same
+     * values. 100, 110, 120 are the CX models (owner, 2026-12-18). The paging system stays II. */
+    int cpu = 0;
+    int fpu = 0;
+    mon_config_get_nd100_machine(&cpu, &fpu);
+    switch (cpu)
+    {
+    case 100: ms.cpu_type = ND100CX; break;
+    case 110: ms.cpu_type = ND110CX; break;
+    case 120: ms.cpu_type = ND120CX; break;
+    default:
+        (void)snprintf(why, whyn, "ND-100 CPU %d in ndmonlib: not 100, 110 or 120 (SINTRANX/settings/ND100.json)", cpu);
+        return NULL;
+    }
+    ms.fpp_bits = fpu; /* 32 or 48; nd100_run_machine_start refuses any other value, naming it */
     if (s_kept_lock == NULL)
     {
         s_kept_lock = SDL_CreateMutex(); /* the terminals' memories (kept_take) */
@@ -708,6 +724,13 @@ static void rt_put(void *context, int ch)
 void sx_nd100_rt_set_mon_log(bool on)
 {
     SDL_SetAtomicInt(&s_rt.call_log_all, on ? 1 : 0);
+}
+
+/* nd100x's own record of the machine (the process-wide model and FPP that nd100_run_machine_start set). */
+void sx_nd100_machine(int *cpu, int *fpu)
+{
+    *cpu = (g_current_cpu_type == ND100CX) ? 100 : (g_current_cpu_type == ND110CX) ? 110 : (g_current_cpu_type == ND120CX) ? 120 : 0;
+    *fpu = (g_current_fpp_type == FPP32) ? 32 : 48;
 }
 
 /* ndmonlib's sink: the text of one call into the run's log file. */

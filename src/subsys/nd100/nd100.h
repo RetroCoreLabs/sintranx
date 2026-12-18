@@ -88,4 +88,12 @@ void sx_nd100_rt_wait_aborted(void);
  */
 void sx_nd100_rt_set_mon_log(bool on);
 
+/**
+ * @brief The machine nd100x was last set up as (by nd100_bring_up from the ND-1xx machine setting,
+ *        SINTRANX/settings/ND100.json): the CX model and the floating point width it runs programs on.
+ * @param cpu 100, 110 or 120 (ND-100/CX, ND-110/CX, ND-120/CX); 0 for any other model.
+ * @param fpu 32 or 48.
+ */
+void sx_nd100_machine(int *cpu, int *fpu);
+
 #endif /* SX_SUBSYS_ND100_H */
