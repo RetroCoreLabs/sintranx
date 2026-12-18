@@ -3,6 +3,18 @@
 Each entry names what is not yet as real SINTRAN III does it, and how it gets settled. Lane 2
 is real SINTRAN III running on nd100x.
 
+## S107 - A second terminal session in one process may have no scratch file
+
+Found 2026-12-18 by the unit test `nd100_user_break_running_files` (test_run.c). Run on its own, its session's
+LIST-OPEN-FILES,, lists `FILE NUMBER 000100 : (PACK-ONE:SCRATCH)SCRATCH01:DATA;1`, as on lane 2. Run in the same
+process right after `nd100_user_break_running` (another kernel, runner and session, all stopped and freed before),
+the scratch file is not listed, and the program's own OPEN got file number 100, the scratch file's number (seen
+three times of three, with and without the M162 change in subsys/nd100/nd100.c). On lane 2 every terminal has its
+scratch file. The cause is not found: which state outlives the first test (ndmonlib's session or file table
+statics, or sintranx's session setup) is NOT VALIDATED. The test therefore checks only the file the program
+opened. Settled by: finding what the first session leaves behind, then a test that the second session lists its
+scratch file.
+
 ## S1 - The command list is not SINTRAN III's own - FIXED 2026-12-02
 
 The shell's list is now made at build time from ndmonlib's `metadata/sintran_commands.txt`:

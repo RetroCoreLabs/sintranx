@@ -3480,6 +3480,109 @@ static void test_nd100_user_break_running(void)
     remove_tree(dir);
 }
 
+/* ESCAPE while the program computes closes its files, the scratch file not (ndmonlib BUGS M162). Lane 2, nd-lang
+ * probe MPEJ (2026-12-18): OPEN of its own file with T 3 (MON 50), then a JMP to itself; ESCAPE gave the user
+ * break (USER BREAK AT 17B), and LIST-OPEN-FILES,, at @ then listed only the scratch file. Here the program opens
+ * (SYSTEM)QQ:DATA the same way and loops; after ESCAPE, LIST-OPEN-FILES,, must not list it. Before: poll_break
+ * ended the run without ndmonlib, and the file stayed open (this test failed). */
+static void test_nd100_user_break_running_files(void)
+{
+    char dir[SX_TEMP_DIR_MAX];
+    CHECK(sx_temp_dir_make(dir, sizeof dir, "sxrun") == 0);
+    char path[600];
+    (void)snprintf(path, sizeof path, "%s/SYSTEM", dir);
+    CHECK(sx_mkdir(path, 0755) == 0);
+    (void)snprintf(path, sizeof path, "%s/SYSTEM/QQ.DATA", dir);
+    FILE *f = fopen(path, "wb");
+    CHECK(f != NULL);
+    if (f != NULL)
+    {
+        (void)fclose(f);
+    }
+    (void)snprintf(path, sizeof path, "%s/SYSTEM/SPINF.BPUN", dir);
+    static const uint16_t SPINF[] = {
+        0054006, /* 1000 LDX *+6   X = 1010B, the name */
+        0044006, /* 1001 LDA *+6   A = 1012B, the type */
+        0171003, /* 1002 SAT 3     T 3, as MPEH and UE-MEMAIN-C03 open */
+        0153050, /* 1003 MON 50    OPEN */
+        0124000, /* 1004 JMP *     the error return: loop */
+        0124000, /* 1005 JMP *     the skip return: loop, the file open */
+        0001010, /* 1006 */
+        0001012, /* 1007 */
+        0050521, /* 1010 'QQ' */
+        0023400, /* 1011 "'" */
+        0042101, /* 1012 'DA' */
+        0052101, /* 1013 'TA' */
+        0023400, /* 1014 "'" */
+    };
+    CHECK(write_bpun(path, SPINF, SDL_arraysize(SPINF)) == 0);
+    CHECK(write_users(dir) == 0);
+    SxKernel *k = sx_kernel_start();
+    CHECK(k != NULL);
+    CHECK(sx_core_start(k, dir) == 0);
+    char why[512] = "";
+    SxRunner *r = sx_runner_create(k, dir, why, sizeof why);
+    CHECK(r != NULL);
+    Procs procs;
+    procs_up(&procs, r);
+    SxConsole *c = sx_console_create();
+    SxSession *s = sx_session_create(r, c, "SYSTEM", 0);
+    CHECK(s != NULL);
+    ShellArgs a = {c, r, s};
+    SDL_Thread *t = SDL_CreateThread(shell_thread, "shell", &a);
+    CHECK(t != NULL);
+
+    SxLineResult before;
+    sx_session_result(s, &before);
+    static const char keys[] = "spinf:bpun\r";
+    for (size_t i = 0; i + 1 < sizeof keys; i++)
+    {
+        CHECK(sx_console_put_key(c, (uint16_t)(unsigned char)keys[i]) == 0);
+    }
+    const uint64_t deadline = SDL_GetTicks() + 20000u;
+    while (sx_procs_count(procs.t) == 0 && SDL_GetTicks() < deadline)
+    {
+        SDL_Delay(10);
+    }
+    CHECK(sx_procs_count(procs.t) == 1);
+    SDL_Delay(200); /* past the OPEN, into the loop */
+    CHECK(sx_console_put_key(c, 033) == 0);
+    for (;;)
+    {
+        SxLineResult now;
+        sx_session_result(s, &now);
+        if (now.lines > before.lines || SDL_GetTicks() >= deadline + 20000u)
+        {
+            break;
+        }
+        SDL_Delay(10);
+    }
+    char text[SX_CONSOLE_ROWS * (SX_CONSOLE_COLS + 1) + 1];
+    CHECK(strstr(screen_text(c, text, sizeof text), "USER BREAK AT    1005B") != NULL);
+
+    shell_line(c, s, "LIST-OPEN-FILES,,");
+    screen_text(c, text, sizeof text);
+    /* Only QQ:DATA is looked at: the scratch file is not always listed here. After another test's session in the same
+     * process this session has none at all, with or without this change (BUGS S107). */
+    const char *list = strstr(text, "@LIST-OPEN-FILES,,");
+    const bool closed = list != NULL && strstr(list, "QQ:DATA") == NULL;
+    CHECK(closed);
+    if (!closed)
+    {
+        printf("%s\n", text);
+    }
+
+    sx_console_close(c);
+    SDL_WaitThread(t, NULL);
+    sx_session_destroy(r, s);
+    sx_console_destroy(c);
+    sx_runner_destroy(r);
+    procs_check_and_free(&procs, 1);
+    CHECK(sx_core_stop(k) == 0);
+    sx_kernel_stop(k);
+    remove_tree(dir);
+}
+
 /* PLAN H20 (3): a program that writes a NUL byte to its terminal. SINTRAN III VSX/500 L sends no
  * NUL to the terminal: lane 2, SIMPLE-MAIN:PROG on user LANE2 (2026-12-11), gave MON 2B with A 0
  * before each of the 20 characters of "NO SUCH SEGMENT NAME" (each the skip return); the console
@@ -5175,6 +5278,7 @@ const TestCase run_tests[] = {
     {"nd100_abort_while_waiting", test_nd100_abort_while_waiting},
     {"nd100_user_break", test_nd100_user_break},
     {"nd100_user_break_running", test_nd100_user_break_running},
+    {"nd100_user_break_running_files", test_nd100_user_break_running_files},
     {"nd100_nul_not_written", test_nd100_nul_not_written},
     {"nd100_window", test_nd100_window},
     {"nd500_window", test_nd500_window},

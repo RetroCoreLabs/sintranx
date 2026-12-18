@@ -195,6 +195,19 @@ static int poll_break_call(void *arg)
     const MonJob *m = arg;
     MonSession *before = mon_session_serve(m->program->mon);
     const int brk = mon_console_poll_user_break();
+    if (brk != 0)
+    {
+        /* The user break ends the program: SINTRAN III closes its files then, the scratch file not, as for a
+         * break in a monitor call (ndmonlib BUGS M162). Lane 2, nd-lang probe MPEJ (2026-12-18): OPEN of its
+         * own file with T 3, then a JMP to itself; ESCAPE gave USER BREAK AT 17B, and LIST-OPEN-FILES,, at @
+         * listed only the scratch file. The context is this call's own: only its session and the ND-100 caller
+         * are read; the halt it notes is not used, the run ends through the stop flag below. */
+        MonContext ctx;
+        memset(&ctx, 0, sizeof ctx);
+        ctx.session = m->program->mon;
+        ctx.caller_nd100 = 1;
+        mon_end_program_user_break(&ctx);
+    }
     (void)mon_session_serve(before);
     return brk;
 }
