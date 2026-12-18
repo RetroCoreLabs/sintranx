@@ -247,8 +247,72 @@ static void test_core_nd100_machine(void)
     CHECK(sx_tree_remove(dir) == 0);
 }
 
+static int read_nd500_machine(void *arg)
+{
+    (void)arg;
+    int model = 0;
+    unsigned micro = 0;
+    mon_config_get_nd500_machine(&model, &micro);
+    return model * 100000 + (int)micro;
+}
+
+/* Start the core on dir and give the ND-500 machine it read (model * 100000 + microprogram), or -1 when the
+ * start was refused. */
+static int start_and_read_nd500(const char *dir)
+{
+    SxKernel *k = sx_kernel_start();
+    CHECK(k != NULL);
+    int res = -1;
+    if (sx_core_start(k, dir) == 0)
+    {
+        CHECK(sx_kernel_call(k, read_nd500_machine, NULL, &res) == 0);
+        CHECK(sx_core_stop(k) == 0);
+    }
+    sx_kernel_stop(k);
+    return res;
+}
+
+/* The ND-500 machine setting (nd-lang docs/measurements/xmsg-200b-plan-2026-12-18.md section 16; ndmonlib
+ * 23480fc): the record SINTRANX/settings/ND500.json in the root, {model, microprogram}, made with ND-5800 and
+ * 11930 (the lane-2 machine's 170B answer) when missing; the core gives it to ndmonlib
+ * (mon_config_set_nd500_machine), which 60B 23B, 25B and 170B answer from. A value ndmonlib refuses, a key
+ * not there, or a record that is not JSON stops the start with the file named: no silent default. */
+static void test_core_nd500_machine(void)
+{
+    char dir[SX_TEMP_DIR_MAX];
+    CHECK(sx_temp_dir_make(dir, sizeof dir, "sxcore") == 0);
+    CHECK(start_and_read_nd500(dir) == 580011930);
+    char path[128];
+    (void)snprintf(path, sizeof path, "%s/SINTRANX/settings/ND500.json", dir);
+    FILE *f = fopen(path, "r");
+    CHECK(f != NULL);
+    char text[1024] = "";
+    if (f != NULL)
+    {
+        size_t n = fread(text, 1, sizeof text - 1, f);
+        text[n] = '\0';
+        CHECK(fclose(f) == 0);
+    }
+    CHECK(strstr(text, "\"model\": 5800") != NULL && strstr(text, "\"microprogram\": 11930") != NULL);
+    CHECK(strstr(text, "\"comment\"") != NULL);
+    write_text(path, "{ \"model\": 5700, \"microprogram\": 1234 }\n");
+    CHECK(start_and_read_nd500(dir) == 570001234);
+    write_text(path, "{ \"model\": 5600, \"microprogram\": 1234 }\n");
+    CHECK(start_and_read_nd500(dir) == -1);
+    write_text(path, "{ \"model\": 5800, \"microprogram\": 0 }\n");
+    CHECK(start_and_read_nd500(dir) == -1);
+    write_text(path, "{ \"model\": 5800, \"microprogram\": 12.5 }\n");
+    CHECK(start_and_read_nd500(dir) == -1);
+    write_text(path, "{ \"model\": 5800 }\n");
+    CHECK(start_and_read_nd500(dir) == -1);
+    write_text(path, "not json\n");
+    CHECK(start_and_read_nd500(dir) == -1);
+    CHECK(sx_tree_remove(dir) == 0);
+}
+
 const TestCase core_tests[] = {
     {"core_nd100_machine", test_core_nd100_machine},
+    {"core_nd500_machine", test_core_nd500_machine},
     {"core_xmsg_system_number", test_core_xmsg_system_number},
     {"core_start_stop", test_core_start_stop},
     {"core_starts_xmsg", test_core_starts_xmsg},

@@ -63,6 +63,21 @@ static bool s_started;
     "the start of sintranx.\"\n"                                                                    \
     "}\n"
 
+/* The ND-500 machine setting (nd-lang docs/measurements/xmsg-200b-plan-2026-12-18.md section 16; ndmonlib
+ * 23480fc mon_config_set_nd500_machine): the ND-5000 model and the microprogram number, which 60B 23B, 25B and
+ * 170B answer from. Made with ND-5800 and 11930 (the lane-2 machine's 170B answer) when missing. ndmonlib says
+ * which values it takes. */
+#define SX_ND500_SETTING_FILE "SINTRANX/settings/ND500.json"
+#define SX_ND500_SETTING_TEXT                                                                           \
+    "{\n"                                                                                               \
+    "  \"model\": 5800,\n"                                                                              \
+    "  \"microprogram\": 11930,\n"                                                                      \
+    "  \"comment\": \"The ND-500 machine. model: the ND-5000 model, 5200, 5400, 5500, 5700, 5800, 5830 " \
+    "or 5850. microprogram: the microprogram number, 1 to 16383. MON 60B (ND-500 functions 23B, 25B "   \
+    "and 170B) answers from them; 5800 and 11930 are the lane-2 machine. Read at the start of "         \
+    "sintranx.\"\n"                                                                                     \
+    "}\n"
+
 /* The text of a small host file in buf; 0, or -1 when it cannot be read or is too long. */
 static int read_small_file(const char *path, char *buf, size_t n)
 {
@@ -183,6 +198,64 @@ static int nd100_machine_setting(const char *root, int *cpu, int *fpu)
     }
     *cpu = (int)cv;
     *fpu = (int)pv;
+    return 0;
+}
+
+/* The ND-500 machine from the setting record in root, made with the default when missing: 0 with *model and
+ * *micro set, or -1 with the reason on stderr (the file named) when a key is not there or not a whole number;
+ * whether ndmonlib takes the values is checked where it is given them. No silent default for a bad record. */
+static int nd500_machine_setting(const char *root, int *model, unsigned *micro)
+{
+    const char *r = (root != NULL) ? root : ".";
+    char path[PATH_MAX];
+    if (snprintf(path, sizeof path, "%s/" SX_ND500_SETTING_FILE, r) >= (int)sizeof path)
+    {
+        (void)fprintf(stderr, "sintranx: the path of %s in %s is too long\n", SX_ND500_SETTING_FILE, r);
+        return -1;
+    }
+    char text[2048];
+    if (read_small_file(path, text, sizeof text) != 0)
+    {
+        char dir[PATH_MAX];
+        (void)snprintf(dir, sizeof dir, "%s/SINTRANX", r);
+        (void)sx_mkdir(dir, 0755);
+        (void)snprintf(dir, sizeof dir, "%s/" SX_XMSG_SETTING_DIR, r);
+        if (sx_mkdir(dir, 0755) != 0 && errno != EEXIST)
+        {
+            (void)fprintf(stderr, "sintranx: cannot make %s for %s\n", dir, SX_ND500_SETTING_FILE);
+            return -1;
+        }
+        FILE *f = fopen(path, "w");
+        if (f == NULL)
+        {
+            (void)fprintf(stderr, "sintranx: cannot write %s\n", path);
+            return -1;
+        }
+        (void)fputs(SX_ND500_SETTING_TEXT, f);
+        (void)fclose(f);
+        *model = 5800;
+        *micro = 11930u;
+        return 0;
+    }
+    cJSON *j = cJSON_Parse(text);
+    const cJSON *m = cJSON_GetObjectItemCaseSensitive(j, "model");
+    const cJSON *p = cJSON_GetObjectItemCaseSensitive(j, "microprogram");
+    const double mv = cJSON_IsNumber(m) ? m->valuedouble : -1.0;
+    const double pv = cJSON_IsNumber(p) ? p->valuedouble : -1.0;
+    cJSON_Delete(j);
+    if (mv < 0.0 || mv > 65535.0 || mv != (double)(long)mv)
+    {
+        (void)fprintf(stderr, "sintranx: %s: \"model\" is not a whole number; sintranx does not start\n", path);
+        return -1;
+    }
+    if (pv < 0.0 || pv > 65535.0 || pv != (double)(long)pv)
+    {
+        (void)fprintf(stderr, "sintranx: %s: \"microprogram\" is not a whole number; sintranx does not start\n",
+                      path);
+        return -1;
+    }
+    *model = (int)mv;
+    *micro = (unsigned)pv;
     return 0;
 }
 
@@ -327,6 +400,12 @@ static int core_start_call(void *arg)
     {
         return -1;
     }
+    int nd500_model = 0;
+    unsigned nd500_micro = 0;
+    if (nd500_machine_setting((const char *)arg, &nd500_model, &nd500_micro) != 0)
+    {
+        return -1;
+    }
     mon_config_set_sintran_root((const char *)arg); /* NULL: ndmonlib's default */
     mon_init();
     /* ndmonlib holds it (262B answers from it); the nd100 subsystem makes its machine from the same values
@@ -335,6 +414,14 @@ static int core_start_call(void *arg)
     if (mon_config_set_nd100_machine(cpu, fpu, why, sizeof why) != 0)
     {
         (void)fprintf(stderr, "sintranx: %s\n", why);
+        mon_shutdown();
+        return -1;
+    }
+    /* ndmonlib holds the ND-500 machine (60B 23B, 25B and 170B answer from it) and names a value it does not
+     * take. */
+    if (mon_config_set_nd500_machine(nd500_model, nd500_micro, why, sizeof why) != 0)
+    {
+        (void)fprintf(stderr, "sintranx: %s (%s)\n", why, SX_ND500_SETTING_FILE);
         mon_shutdown();
         return -1;
     }
