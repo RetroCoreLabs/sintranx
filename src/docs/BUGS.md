@@ -3,7 +3,13 @@
 Each entry names what is not yet as real SINTRAN III does it, and how it gets settled. Lane 2
 is real SINTRAN III running on nd100x.
 
-## S108 - core_xmsg_system_number failed in a build that mixed two ndmonlib versions of MonSystem - cause found, guard not built (open)
+## S108 - core_xmsg_system_number failed in a build that mixed two ndmonlib versions of MonSystem - FIXED 2026-12-18
+
+**Fixed:** ndmonlib d277019 gives `mon_layout_check` / `MON_LAYOUT_CHECK` (the sizes of MonSystem,
+MonSession and MonProgram compiled into the library against the caller's; its test refuses sizes that
+differ, each record named). sintranx `core_start_call`, nd100x (`nd100x_ndmon_enable`, 05129f4) and nd500x
+(`main`, ec9fdc8) check it before `mon_init` and stop with the record and both sizes named. A mixed build
+now fails at start instead of reading the wrong field. The rule below for the sessions still holds.
 
 **Seen, 2026-12-18 (lane B):** `sintranx_unit_tests --suite core` failed twice with the binary of
 one build in the shared `build/` folder:
@@ -34,10 +40,8 @@ the submodule moved under a build in progress, in a checkout and a `build/` fold
 sessions use at once. Nothing in sintranx or ndmonlib checks that the program and the library agree on
 `MonSystem`, so the wrong field is read with no error.
 
-**To settle:**
-- a check that fails loudly: ndmonlib gives `sizeof(MonSystem)` as compiled into the library, and
-  sintranx (`core_start_call`, and the test program's start) stops by name if its own `sizeof`
-  differs. That is an ndmonlib change, then the pins;
+**Settled by:**
+- the check at the top of this entry (the unit tests start the core through `core_start_call` too);
 - and, for the people: never move submodules in a checkout where another session is building; build
   in a folder of your own (`make debug BUILD_DIR=<folder>`).
 

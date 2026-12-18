@@ -313,6 +313,14 @@ static int core_start_call(void *arg)
     }
     /* The ND-100 machine (SINTRANX/settings/ND100.json), read once, before anything starts: a bad record
      * stops the start, named on stderr. */
+    /* sintranx and ndmonlib must agree on MonSystem, MonSession and MonProgram: objects built from two
+     * versions of mon_session.h read fields at the wrong place with no error (BUGS S108). Stop, named. */
+    char layout_why[200];
+    if (MON_LAYOUT_CHECK(layout_why, sizeof layout_why) != 0)
+    {
+        (void)fprintf(stderr, "sintranx: %s\n", layout_why);
+        return -1;
+    }
     int cpu = 0;
     int fpu = 0;
     if (nd100_machine_setting((const char *)arg, &cpu, &fpu) != 0)
