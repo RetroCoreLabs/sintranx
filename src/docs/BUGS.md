@@ -3,6 +3,44 @@
 Each entry names what is not yet as real SINTRAN III does it, and how it gets settled. Lane 2
 is real SINTRAN III running on nd100x.
 
+## S108 - core_xmsg_system_number failed in a build that mixed two ndmonlib versions of MonSystem - cause found, guard not built (open)
+
+**Seen, 2026-12-18 (lane B):** `sintranx_unit_tests --suite core` failed twice with the binary of
+one build in the shared `build/` folder:
+- the whole suite: `test_core.c:165: CHECK failed: start_and_read_system(dir) == 900` and
+  `test_core.c:180: ... == 102`;
+- the test alone straight after: only line 180.
+
+The next build (only `test_core.c` changed) passed. So did 37 runs straight after, 40 runs of the test
+alone, 80 runs of the suite eight at a time, and two full ctest runs (116 of 116).
+
+**What was going on in that checkout (git reflog of `src/external/ndmonlib`):** lane B checked out
+ndmonlib 08097d1 at 13:13:14 and started `make`. At 13:14:11 another session moved the same checkout's
+submodules to ndmonlib 3382175 and nd100x c6c293a (sintranx 384364f). 3382175 adds
+`sintran_rt[MON_SINTRAN_RT_MAX]` to `MonSystem`, before `xmsg_system_number`. Measured with the
+compiler, `offsetof(MonSystem, xmsg_system_number)` is 376146 with 08097d1 and 377114 with 3382175
+(`sizeof(MonSystem)` 825320 and 826304).
+
+**Reproduced on purpose** in a build folder of its own: `test_core.c` compiled against the 08097d1
+headers and linked with everything else built against 3382175. The test reads `mon_system()->
+xmsg_system_number` at the old place and fails at lines 165 and 180, every run (3 of 3 for the suite,
+and alone). That matches the first failure exactly. The second (line 180 only, when alone) is not
+matched: built this way, the test fails at both lines when run alone too. NOT VALIDATED: which objects the
+failing binary held (it is gone), and whether Ninja kept an object compiled from the old header
+because it was written after the header changed.
+
+**Cause:** objects compiled against two versions of ndmonlib's headers linked into one program, because
+the submodule moved under a build in progress, in a checkout and a `build/` folder that several
+sessions use at once. Nothing in sintranx or ndmonlib checks that the program and the library agree on
+`MonSystem`, so the wrong field is read with no error.
+
+**To settle:**
+- a check that fails loudly: ndmonlib gives `sizeof(MonSystem)` as compiled into the library, and
+  sintranx (`core_start_call`, and the test program's start) stops by name if its own `sizeof`
+  differs. That is an ndmonlib change, then the pins;
+- and, for the people: never move submodules in a checkout where another session is building; build
+  in a folder of your own (`make debug BUILD_DIR=<folder>`).
+
 ## S107 - A second terminal session in one process had no scratch file - FIXED 2026-12-18
 
 Found by the unit test `nd100_user_break_running_files` (test_run.c): run right after `nd100_user_break_running` in
