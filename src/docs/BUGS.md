@@ -1507,7 +1507,12 @@ Fixed 2026-12-11 (sintranx, nd100x 3d30037):
   `docs/measurements/error-device-report-faults-lane2-2026-12-11.md`, probe ERDA): the same report with
   `15B:42B` and `Illegal instruction`. Built in `sx_session_error_report`; test
   `run/shell_illegal_bpun_console` (failed first: no report). Outside segment bounds (15B:16B, a fourth
-  line `Page number...........<n>B`) is measured there too but not printed: nd100x prints no ERROR 14 line.
+  line `Page number...........<n>B`) is measured there too. Printed since 2026-12-18 for an RT program that
+  ends on a page fault outside its segments (sintranx d244a98, nd100x 5b26c4a `Nd100RunResult.fault_pgs`;
+  nd-lang `docs/measurements/rt-loader-ueseg-lane2-2026-12-18.md` runs UE1, UE3, UE5; test
+  `run/rt_outside_segment`), on the console, P at the faulting instruction. Still not printed for a
+  background program on a terminal (nd100x prints no ERROR 14 line there), and not measured for an RT program
+  started from another terminal or after SET-ERROR-DEVICE.
 - The dump line after an ND-500 fault and after an ND-100 or ND-500 monitor-call stop is gone too (owner
   2026-12-11: users see no dump, as on SINTRAN III; the files go to a dump folder, ndmonlib B7): the name
   goes to the host log. Test `run/nd500_fault` (failed first). PLAN B8.
