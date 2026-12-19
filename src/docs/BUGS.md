@@ -3,7 +3,22 @@
 Each entry names what is not yet as real SINTRAN III does it, and how it gets settled. Lane 2
 is real SINTRAN III running on nd100x.
 
-## S116 - the UE installer: terminal type 0, then SET-TERMINAL-TYPE,,53 through 70B - OPEN
+## S117 - the UE installer: LIST-TERMINATION-HANDLING through 70B - OPEN
+
+Found 2026-12-20 rerunning the User Environment installer on sintranx 5bd6bb8 (S116 fixed; a Release build of
+that commit, private copy of the test root). After "Terminal type: 53" the installer prints its banner
+("Installation of User Environment Version C02 ... Language: English") and asks `Type "return" to continue`;
+after RETURN it gives 70B CallCommand `LIST-TERMINATION-HANDLING,B,(SYSTEM)TEMP-FILE-36D:TEMP`, which ndmonlib
+stops by name: "the command LIST-TERMINATION-HANDLING ... is not built here". COS-LIB-IN-B02 stops at the same
+command (nd-lang docs/measurements/sintranx-b2-sweep-2026-12-19.md). To settle on lane 2: what the command writes
+into the file for a background name B (and whether B is a terminal or batch process name here). For ndmonlib (the
+command lane). Until then the installer stops here.
+
+## S116 - the UE installer: terminal type 0, then SET-TERMINAL-TYPE,,53 through 70B - FIXED 2026-12-20
+
+**Fixed** in ndmonlib 9a5ffd4, sintranx 5bd6bb8 (measured on lane 2, nd-lang
+docs/measurements/set-terminal-type-70b-lane2-2026-12-19.md; type 0 on terminal 1 is what SINTRAN gives where
+nothing set it). Rerun 2026-12-20: the installer takes 53 and goes on to its banner (S117).
 
 Found 2026-12-19 rerunning the User Environment installer on sintranx 6e21846 (S115 fixed), private copy of the
 test root, SYSTEM on terminal 1. After the two COPY-FILEs (the copied :PROG is byte for byte the floppy's
