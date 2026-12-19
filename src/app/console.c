@@ -805,17 +805,21 @@ int sx_console_wait_keys_until(SxConsole *c, size_t seen, uint32_t timeout_ms)
     {
         return -1;
     }
-    const uint64_t deadline = SDL_GetTicks() + timeout_ms;
+    /* Timed in nanoseconds, each wait rounded up to whole milliseconds, as sx_console_wait_change: a key
+     * that is not enough (seen at or above the count: run.c waits with SIZE_MAX) wakes the wait, which goes
+     * on for the rest, and in whole milliseconds that rest lost up to 1 ms. */
+    const uint64_t deadline = SDL_GetTicksNS() + (uint64_t)timeout_ms * SDL_NS_PER_MS;
     SDL_LockMutex(c->lock);
     const uint64_t wakes = c->wakes;
     while (c->count <= seen && !c->closed && c->wakes == wakes)
     {
-        const uint64_t now = SDL_GetTicks();
+        const uint64_t now = SDL_GetTicksNS();
         if (now >= deadline)
         {
             break;
         }
-        (void)SDL_WaitConditionTimeout(c->key_ready, c->lock, (Sint32)(deadline - now));
+        const uint64_t rest_ms = (deadline - now + SDL_NS_PER_MS - 1u) / SDL_NS_PER_MS;
+        (void)SDL_WaitConditionTimeout(c->key_ready, c->lock, (Sint32)rest_ms);
     }
     const int rc = (c->count > seen) ? 1 : c->closed ? -1 : 0;
     SDL_UnlockMutex(c->lock);

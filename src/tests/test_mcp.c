@@ -166,6 +166,44 @@ static int SDLCALL nudge_waker(void *arg)
     return 0;
 }
 
+/* Types a key and takes it back again every 0.25 ms: each key wakes a waiter that waits for more keys than
+ * there are (run.c waits with SIZE_MAX), with nothing for it, so it waits again for the rest. */
+static int SDLCALL nudge_typer(void *arg)
+{
+    Nudge *n = arg;
+    while (SDL_GetAtomicInt(&n->stop) == 0)
+    {
+        (void)sx_console_put_key(n->con, 'A');
+        (void)sx_console_poll_key(n->con);
+        SDL_DelayNS(250000u);
+    }
+    return 0;
+}
+
+/* sx_console_wait_keys_until lasts its whole time, timed in nanoseconds, while keys keep waking it: a wait
+ * that goes on for the rest in whole milliseconds ends up to 1 ms early (the same fault as terminal_settle's
+ * wait, sx_console_wait_change). */
+static void test_console_wait_keys_until_whole_time(void)
+{
+    SxConsole *c = sx_console_create();
+    Nudge nudge = {c, {0}, {0}};
+    SDL_Thread *typer = SDL_CreateThread(nudge_typer, "nudge-typer", &nudge);
+    int short_waits = 0;
+    for (int k = 0; k < 200; k++)
+    {
+        const uint64_t from = SDL_GetTicksNS();
+        CHECK(sx_console_wait_keys_until(c, SIZE_MAX, 2u) == 0);
+        if (SDL_GetTicksNS() - from < 2000000u)
+        {
+            short_waits++;
+        }
+    }
+    SDL_SetAtomicInt(&nudge.stop, 1);
+    SDL_WaitThread(typer, NULL);
+    CHECK(short_waits == 0);
+    sx_console_destroy(c);
+}
+
 static void test_mcp_terminal_tools(void)
 {
     char why[256] = "";
@@ -615,6 +653,7 @@ const TestCase mcp_tests[] = {
     {"mcp_desktop_tools", test_mcp_desktop_tools},
     {"mcp_protocol", test_mcp_protocol},
     {"mcp_terminal_tools", test_mcp_terminal_tools},
+    {"console_wait_keys_until_whole_time", test_console_wait_keys_until_whole_time},
     {"mcp_port_taken", test_mcp_port_taken},
     {"mcp_start_at", test_mcp_start_at},
     {NULL, NULL},
