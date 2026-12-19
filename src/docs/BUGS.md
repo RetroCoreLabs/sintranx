@@ -3,6 +3,17 @@
 Each entry names what is not yet as real SINTRAN III does it, and how it gets settled. Lane 2
 is real SINTRAN III running on nd100x.
 
+## S114 - a root whose user holds more files than the user's object blocks - OPEN
+
+Found 2026-12-19 in the B2 sweep on a copy of the B1 root (`~/sintranx-b1/root`): SYSTEM's folder holds 834 files
+put there by hand (`src/tools/fill-run-root.sh`), USERS.JSON gives SYSTEM object indexes 0 to 830 and no
+`ndfs.object_blocks` (so 1 block, 256 entries, ndmonlib a516c9f as lane 2 measured). `CREATE-FILE SWEEPA:SYMB,0`
+then answers ATTEMPT TO CREATE TOO MANY FILES, so 6 of the 17 everyday checks fail (they passed on 2026-12-12,
+before the block rule). On real SINTRAN a user cannot hold more files than its blocks give, so this root state has
+no lane-2 answer. Open: whether ndmonlib gives a hand-put file an index past the user's blocks at all (it did, up
+to 830), and whether fill-run-root.sh gives the user the blocks its files need (GIVE-OBJECT-BLOCKS). Owner's
+decision; the B1 root is the owner's and was not changed.
+
 ## S113 - a program on an entered disc image does not start - OPEN
 
 Found 2026-12-19 running the User Environment installer: after `ENTER-DIRECTORY ,FLOPPY-DISC-1,0` with the
