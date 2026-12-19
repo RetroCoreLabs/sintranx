@@ -58,6 +58,16 @@ block, so no ND-100 program can make it yet (`src/core/mon_calling.c:24` in ndmo
 | 21 | 244B GetDirEntry from an ND-100 program for directory index 1 (lane 2 gave zeros, error indexes not measured; BUGS M105) | 2 | OEA-AREAS-A00, OEV-VERIF-A00 | ndmonlib `src/support/mon_file_table.c` mon_file_directory_entry |
 | 22 | 221B CreateFile from an ND-100 program with a start address and a page count, both not 0 | 1 | IN-COS-BAS-F03 | ndmonlib `src/handlers/mon_221B_CreateFile.c:71` |
 | 23 | 65B ErrorMessage for error number 127252B | 1 | SIBINTER-F00 | ndmonlib `src/handlers/mon_65B_ErrorMessage.c:50` |
+| 24 | 120B WriteToFile from an ND-100 program with a wait flag other than 0 (B2 sweep 2026-12-19, nd-lang `measurements/sintranx-b2-sweep-2026-12-19.md`; rows 24-33 the same) | 3 | DS-BSSEG-D04:BPUN, DS-BSSEG-D03:BPUN, DS-DSSEG-D04:BPUN | not looked up |
+| 25 | 245B GetNameEntry name index 23B (ndmonlib BUGS M153: 23B not measured) | 3 | INST-BASY-I05, INST-BASY-H00, INST-BASY-I04 | ndmonlib `src/handlers/mon_245B_GetNameEntry.c` |
+| 26 | 215B GetObjectEntry from an ND-100 program of `(SYSTEM)FIL-EXTR-2"32B:PROG`: file information needs a user name and NAME:TYPE in full (the name has a `"` in it: a file of the test root) | 5 | UE-RENAME-A01, UE-RENAME-A00, UEER-RENAME-D00, UE-INSTALL-C, XTRA-IN-S5-C06 | not looked up |
+| 27 | a name with a directory part (DIR:USER) (not measured); the call scrolled off the kept screen (row 20 names 237B SetFileAccess for DOC-IN-S5-C05) | 4 | DOC-IN-S5-C05, UNIQ-IN-S1-C06, UNIQ-IN-S5-C06, XTRA-IN-S1-C06 | not looked up |
+| 28 | a :DOM that runs an invalid instruction 0x00 at program address 0 (not handled by the program) | 4 | NFS-SERVICE-A00:DOM, NFS-FS-A00:DOM, NFS-PM-A00:DOM, NFS-PC-A00:DOM | nd500x, not looked up |
+| 29 | 200B XMSGFunction XROUT XSGNI whose parameter 1 is not a 16-bit 0 or a 32-bit number (not measured) | 1 | COS-COSPO-C01:BPUN | not looked up |
+| 30 | 336B TerminalFunction from an ND-100 program: function 100B of function 106B on device 44B, array length 20 (not measured or not kept) | 1 | OWS-MAIN-A01 | not looked up |
+| 31 | MON 305B from an ND-100 program is not built | 1 | SIB2-PROG-F02:BPUN | not looked up |
+| 32 | 54B DeleteFile of `()X-COM-36:SAVE`: an empty user name (not measured) | 1 | INSTALL-WP-100-L | not looked up |
+| 33 | 70B CallCommand RELEASE-DIRECTORY without one directory name (not measured); 217B GetAllFileIndexes when user SCRATCH is not in USERS.JSON | 2 | UE-INST-C07 (70B); COS-FA-SERV-E04 (217B) | not looked up |
 
 ## Loader refusals
 

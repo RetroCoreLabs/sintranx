@@ -131,6 +131,11 @@ Needs: A1.
   S85 254B row (7 programs) built in ndmonlib 5460fb9: nobody on terminal 1 gives A 1, D 0, P+1, as measured
   on lane 2 (nd-lang `docs/measurements/moncall-254b-no-user-on-1-lane2-2026-12-13.md`); pins moved in nd500x
   84a96ab and nd100x 8664157, the sintranx pin not moved.
+  Round 2026-12-19 (sintranx 8c8a038, 6 jobs, a copy of the B1 root filled by fill-run-root.sh, which now gives
+  SYSTEM the 4 object blocks its 834 files need, BUGS S114; nd-lang `docs/measurements/sintranx-b2-sweep-2026-12-19.md`):
+  everyday 17 of 17, desktop 17 of 17, MODE 14 of 14 with faults; commands 506 (282 not in sintranx yet, 31 not
+  done, 83 AMBIGUOUS COMMAND, 84 ask, 26 answer); programs 798 (152 stopped, of them 116 ERROR 24; 284 wait for
+  input, 127 no output after 20 s, 180 ended, 52 loader texts). New stop rows 24-33 in not-implemented-stops.md.
 - [X] **B3** The 83 stand-alone :BPUN programs not yet checked: run each on lane 2 and in sintranx, compare,
   and put each difference into nd-lang `docs/not-implemented-stops.md` or a BUGS entry. Repo: sintranx,
   nd-lang (docs). Needs: -. Lane: MEAS. from: owner's list 2026-12-10.
