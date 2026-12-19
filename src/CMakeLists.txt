@@ -609,6 +609,12 @@ if(Python3_Interpreter_FOUND)
                                            ${CMAKE_CURRENT_SOURCE_DIR}/tests/test_bak_compare.py
                                            ${CMAKE_CURRENT_SOURCE_DIR}/tools)
     set_tests_properties(bak_compare_tool PROPERTIES TIMEOUT 30 ENVIRONMENT PYTHONDONTWRITEBYTECODE=1)
+    # The users and object blocks a filled root gets (tools/root_users.py, used by fill-run-root.sh;
+    # BUGS S114).
+    add_test(NAME root_users_tool COMMAND ${Python3_EXECUTABLE}
+                                          ${CMAKE_CURRENT_SOURCE_DIR}/tests/test_root_users.py
+                                          ${CMAKE_CURRENT_SOURCE_DIR}/tools)
+    set_tests_properties(root_users_tool PROPERTIES TIMEOUT 30 ENVIRONMENT PYTHONDONTWRITEBYTECODE=1)
     # The parts of the Python MCP client (tools/sintranx_mcp.py) that need no running sintranx.
     add_test(NAME sintranx_mcp_client COMMAND ${Python3_EXECUTABLE}
                                               ${CMAKE_CURRENT_SOURCE_DIR}/tests/test_sintranx_mcp_client.py

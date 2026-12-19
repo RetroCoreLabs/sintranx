@@ -3,7 +3,7 @@
 Each entry names what is not yet as real SINTRAN III does it, and how it gets settled. Lane 2
 is real SINTRAN III running on nd100x.
 
-## S114 - a root whose user holds more files than the user's object blocks - OPEN
+## S114 - a root whose user holds more files than the user's object blocks - FIXED 2026-12-19
 
 Found 2026-12-19 in the B2 sweep on a copy of the B1 root (`~/sintranx-b1/root`): SYSTEM's folder holds 834 files
 put there by hand (`src/tools/fill-run-root.sh`), USERS.JSON gives SYSTEM object indexes 0 to 830 and no
@@ -13,6 +13,15 @@ before the block rule). On real SINTRAN a user cannot hold more files than its b
 no lane-2 answer. Open: whether ndmonlib gives a hand-put file an index past the user's blocks at all (it did, up
 to 830), and whether fill-run-root.sh gives the user the blocks its files need (GIVE-OBJECT-BLOCKS). Owner's
 decision; the B1 root is the owner's and was not changed.
+
+**Fixed** (owner's decision 2026-12-19: the fill tool gives each user the blocks its files need, as
+GIVE-OBJECT-BLOCKS would, 16 at most; ndmonlib keeps SINTRAN's limit): `src/tools/root_users.py` gives every user of
+USERS.JSON the object blocks its folder's files need (side files not counted), only raising, and refuses by name,
+writing nothing, a user with more than 4096 files. `fill-run-root.sh` calls it at the end, and puts each file it
+takes out of an image under the user it belongs to on that image when the root has that user (else SYSTEM, said on
+the line; the tool makes no user, since which slot CREATE-USER takes was not measured). Test root_users_tool
+(written before the tool). On a copy of the B1 root the tool gave SYSTEM 4 blocks; the B1 root itself was not
+changed (that needs the owner's OK).
 
 ## S113 - a program on an entered disc image does not start - OPEN
 

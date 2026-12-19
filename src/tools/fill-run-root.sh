@@ -12,6 +12,13 @@
 # Usage: fill-run-root.sh <root>. A program already in the root is left as it is. A source that
 # is missing is named and skipped; the script never fails the build for it.
 #
+# Each file taken out of an image goes to the user it belongs to on that image (SYSTEM/X:PROG to
+# SYSTEM, BPUN-FILES/X:BPUN to BPUN-FILES), as ~/sintranx-test/root is laid out, when the root's
+# USERS.JSON has that user; otherwise to SYSTEM, and the line says so (this script makes no user:
+# which slot CREATE-USER takes was not measured). At the end every user gets the object blocks its
+# files need, as GIVE-OBJECT-BLOCKS would (tools/root_users.py; ndmonlib keeps SINTRAN's limit of
+# 256 files a block, 16 blocks; BUGS S114, owner's decision 2026-12-19).
+#
 # SPDX-License-Identifier: GPL-2.0-only
 # Copyright (C) 2026 RetroCore Labs
 
@@ -68,7 +75,13 @@ else
     TMP=$(mktemp -d)
     while read -r image inside name; do
         [ -n "$image" ] || continue
-        [ -e "$DEST/$name" ] && continue
+        owner=${inside%%/*}
+        to="$ROOT/$owner"
+        if [ "$owner" != SYSTEM ] && ! python3 "$HERE/root_users.py" "$ROOT" --has "$owner"; then
+            echo "fill-run-root: no user $owner in $ROOT/USERS.JSON: $name goes to SYSTEM"
+            to="$DEST"
+        fi
+        [ -e "$to/$name" ] && continue
         if [ ! -e "$ND_ARCHIVE/$image" ]; then
             echo "fill-run-root: $image not in ND_ARCHIVE: $name skipped"
             continue
@@ -76,7 +89,8 @@ else
         (cd "$TMP" && ndtool -x -F "$inside" "$ND_ARCHIVE/$image" >/dev/null 2>&1)
         got=$(find "$TMP" -type f | head -1)
         if [ -n "$got" ]; then
-            mv "$got" "$DEST/$name"
+            mkdir -p "$to"
+            mv "$got" "$to/$name"
         else
             echo "fill-run-root: $inside not found in $image: $name skipped"
         fi
@@ -109,3 +123,9 @@ else
     echo "fill-run-root: ND500_SUPPORT ($ND500_SUPPORT) is not a folder: no terminal tables"
 fi
 echo "fill-run-root: programs in $DEST: $(ls "$DEST" | grep -ciE '\.(prog|bpun|dom)$')"
+# The object blocks every user's files need (refused by name past 16 blocks; nothing written then)
+if [ -e "$ROOT/USERS.JSON" ]; then
+    python3 "$HERE/root_users.py" "$ROOT" || echo "fill-run-root: the object blocks were not given"
+else
+    echo "fill-run-root: no $ROOT/USERS.JSON: no object blocks given"
+fi
