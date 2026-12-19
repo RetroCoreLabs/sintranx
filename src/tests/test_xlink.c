@@ -12,23 +12,22 @@
 #include "test.h"
 
 #include <stdio.h>
-#include <stdlib.h>
 #include <string.h>
-#include <sys/stat.h>
-#include <unistd.h>
 
+#include "sx_files.h"
+#include "sx_host.h"
 #include "xlink.h"
 
-/* A root folder of its own with XMSG.json holding `json`; the folder name in root. */
+/* A new root folder in the host's temporary folder (sx_temp_dir_make) with XMSG.json holding
+ * `json`; its name in root. */
 static void write_setting(char *root, size_t n, const char *json)
 {
     char path[512];
-    (void)snprintf(root, n, "/tmp/sx-xlink-test-%ld", (long)getpid());
+    CHECK(sx_temp_dir_make(root, n, "sxxlink") == 0);
     (void)snprintf(path, sizeof path, "%s/SINTRANX", root);
-    (void)mkdir(root, 0700);
-    (void)mkdir(path, 0700);
+    CHECK(sx_mkdir(path, 0700u) == 0);
     (void)snprintf(path, sizeof path, "%s/SINTRANX/settings", root);
-    (void)mkdir(path, 0700);
+    CHECK(sx_mkdir(path, 0700u) == 0);
     (void)snprintf(path, sizeof path, "%s/SINTRANX/settings/XMSG.json", root);
     FILE *f = fopen(path, "w");
     CHECK(f != NULL);
@@ -41,20 +40,13 @@ static void write_setting(char *root, size_t n, const char *json)
 
 static void remove_setting(const char *root)
 {
-    char path[512];
-    (void)snprintf(path, sizeof path, "%s/SINTRANX/settings/XMSG.json", root);
-    (void)remove(path);
-    (void)snprintf(path, sizeof path, "%s/SINTRANX/settings", root);
-    (void)rmdir(path);
-    (void)snprintf(path, sizeof path, "%s/SINTRANX", root);
-    (void)rmdir(path);
-    (void)rmdir(root);
+    CHECK(sx_tree_remove(root) == 0);
 }
 
 /* "hub": the ND Ethernet link through a hub (RetroServer, nd100x [controller.eth.0]). */
 static void test_hub_setting(void)
 {
-    char root[256];
+    char root[SX_TEMP_DIR_MAX];
     char why[512] = "";
     SxXlinkSetting s;
     write_setting(root, sizeof root,
@@ -75,7 +67,7 @@ static void test_hub_setting(void)
 /* Without "link_id" a hub link takes the default (SX_XLINK_DEFAULT_LINK_ID). */
 static void test_hub_setting_default_link_id(void)
 {
-    char root[256];
+    char root[SX_TEMP_DIR_MAX];
     char why[512] = "";
     SxXlinkSetting s;
     write_setting(root, sizeof root,
@@ -90,7 +82,7 @@ static void test_hub_setting_default_link_id(void)
 /* A wrong link id is refused by name: 0 is no link id (libxmsg), and it is a 16-bit number. */
 static void test_hub_setting_bad_link_id(void)
 {
-    char root[256];
+    char root[SX_TEMP_DIR_MAX];
     char why[512] = "";
     SxXlinkSetting s;
     write_setting(root, sizeof root,
@@ -105,7 +97,7 @@ static void test_hub_setting_bad_link_id(void)
 /* The HDLC modes read as before, and the mode message names all three. */
 static void test_modes_as_before(void)
 {
-    char root[256];
+    char root[SX_TEMP_DIR_MAX];
     char why[512] = "";
     SxXlinkSetting s;
     write_setting(root, sizeof root,
