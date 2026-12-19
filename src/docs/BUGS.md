@@ -3,6 +3,35 @@
 Each entry names what is not yet as real SINTRAN III does it, and how it gets settled. Lane 2
 is real SINTRAN III running on nd100x.
 
+## S118 - eleven tests say NOT RUN for missing files, and four of them fail when the files are given - OPEN
+
+`ctest` on build-20261219-r43 (sintranx 9bfe130), 2026-12-20: 0 failed, 11 skipped. Every skip is a test
+that ends with code 77 because a Norsk Data file it needs is not named in the environment. r41 skipped
+only 5 of them: the CONNECT-TO tests ran then because `src/local.mk` (this machine's settings, not in git)
+sets SX_COS_CONN_TO_PROG to a file in a test root of another session, and that file is gone since
+(the folder itself is not ours and was not touched). So a skip count can grow with no change to the
+code, and a "0 failed" says nothing about these tests.
+
+Run again with the files given (copies found on this machine; folders are machine-specific and not
+written here), on r43 and on master c0ecab5 with the submodule copies as checked out:
+
+| Test | Needs | Result with the files |
+|---|---|---|
+| connect_to_app, connect_timeout_app, connect_to_commands_app, link_app, link_cut_app | SX_COS_CONN_TO_PROG | passed |
+| link_real_app | SX_COS_CONN_TO_PROG, SX_ND100X, SX_ND100_PACK (nd100x ND5000.IMG) | passed (r43) |
+| owner_session_app | SX_ND_SYSTEM_DIR with XMSG-COMMAND-J00/-L03, XMSG-COMMAND, CONNECT-TO | FAILED: `XMSG-COMMAND ? and EXIT: no 'List-Version'` |
+| chat_app | SX_CHAT_DOMS, SX_ND_SYSTEM (DDBTABLES-D/E.VTM) | FAILED: the program asks `What is your terminal type?` again and again |
+| led_app | SX_LED_DOM, SX_ND_SYSTEM | FAILED: LED-NEW asks `What is your terminal type?`; `Main` never comes |
+| snx_apps_app | WASI_SDK | FAILED: `LANEB 200 is shown` (XMSG-SYSTEMS:SNX Add system dialog) |
+| real_s3cp_comab | SX_S3CP_BIN, SX_S3IMED_BIN (carved 003-S3CP.bin, 041-S3IMED.bin) | still NOT RUN: no copy found on this machine |
+
+Not checked yet (NOT VALIDATED): why chat and LED get no terminal type. S116 (2026-12-20) changed how
+SET-TERMINAL-TYPE and the terminal type reach 70B/16B; whether the test roots, which set no type, now
+read type 0 is a guess to check first. The cause of the owner_session and snx_apps failures is not read.
+
+Left to do: give every one of these tests a fixed place to find its files (so a skip means the file is
+truly absent on this machine), fix the four failures, and find the two S3CP binaries.
+
 ## S117 - the UE installer: LIST-TERMINATION-HANDLING through 70B - OPEN
 
 Found 2026-12-20 rerunning the User Environment installer on sintranx 5bd6bb8 (S116 fixed; a Release build of
