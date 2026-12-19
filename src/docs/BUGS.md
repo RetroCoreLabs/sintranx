@@ -3,6 +3,22 @@
 Each entry names what is not yet as real SINTRAN III does it, and how it gets settled. Lane 2
 is real SINTRAN III running on nd100x.
 
+## S115 - COPY-FILE from an entered disc: only PACK-ONE is taken as a directory - OPEN
+
+Found 2026-12-19 running the User Environment installer (BUGS S113 fixed, sintranx 148ff99 and later, on a private
+copy of the test root). `(210518C02-EN-01D:FLOPPY-USER)UE-INSTALL-C01` now starts, makes `UE-INSTALL-C:PROG` and
+`:COM` in SYSTEM, and then types through MON 317B ExecuteCommand (monitor-call log of the run):
+`COPY-FILE UE-INSTALL-C:PROG (210518:FL-US)UE-INSTALL:PROG`. sintranx prints the source name and DIRECTORY NOT
+ENTERED, the same for the :COM file, and the installer ends at `@`. The floppy is entered as 210518C02-EN-01D.
+Cause: ndmonlib `src/support/mon_command.c` copy_name_without_directory (line 1311 at ndmonlib 1ce2168) takes only
+an empty directory or the literal PACK-ONE and answers 026B for any other name, from before discs could be entered.
+The path layer already finds a directory in the entered list, whole or short (`mon_path.c` mon_translate_path,
+mon_directory_find), but builds the user folder from the user part as written; whether a short user name
+(FL-US for FLOPPY-USER) and a short file name (UE-INSTALL for UE-INSTALL-C01) are resolved before that on this
+path was not checked. The PACK-ONE literal is also no longer the main pack's name on every root (S112, PACK.json).
+To fix in ndmonlib (the file-layer lane): COPY-FILE hands a name with a directory part to the file layer, with
+the short directory, user and file names found as SINTRAN finds them. Until then the installer stops here.
+
 ## S114 - a root whose user holds more files than the user's object blocks - FIXED 2026-12-19
 
 Found 2026-12-19 in the B2 sweep on a copy of the B1 root (`~/sintranx-b1/root`): SYSTEM's folder holds 834 files
@@ -23,7 +39,11 @@ the line; the tool makes no user, since which slot CREATE-USER takes was not mea
 (written before the tool). On a copy of the B1 root the tool gave SYSTEM 4 blocks; the B1 root itself was not
 changed (that needs the owner's OK).
 
-## S113 - a program on an entered disc image does not start - OPEN
+## S113 - a program on an entered disc image does not start - FIXED 2026-12-19
+
+**Fixed** in ndmonlib a3c1cd2 (mon_hf_open_read_stream), nd100x f92ba8a and nd500x 200bf70, pins moved in sintranx
+148ff99. Seen working the same day on sintranx e797eeb: the installer below starts from the floppy and runs to
+its first COPY-FILE (S115).
 
 Found 2026-12-19 running the User Environment installer: after `ENTER-DIRECTORY ,FLOPPY-DISC-1,0` with the
 language floppy 210518C02-EN-01D, `(210518C02-EN-01D:FLOPPY-USER)UE-INSTALL-C01` answers "Cannot open the program
