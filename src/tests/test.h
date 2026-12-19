@@ -63,6 +63,7 @@ extern const TestCase admin_tests[];
 extern const TestCase services_tests[];
 extern const TestCase svcadmin_tests[];
 extern const TestCase fa_tests[]; /* only with SX_HAVE_FA */
+extern const TestCase xlink_tests[]; /* only with SX_HAVE_XLINK */
 extern const TestCase usertool_tests[];
 extern const TestCase termtool_tests[];
 extern const TestCase drivetool_tests[];

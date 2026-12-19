@@ -18,6 +18,7 @@
 #include <SDL3/SDL.h>
 
 #include "cJSON.h"
+#include "libxmsg_tcp/xmsg_reth.h"
 #include "libxmsg_tcp/xmsg_tcp.h"
 #include "mon_xmsg.h"
 #include "mon_xmsg_net.h"
@@ -35,6 +36,11 @@ struct SxXlink
     SxXlinkSetting set;
     XmsgTcp tcp;
     XmsgTransportPort port; /* xmsg_tcp_port(&tcp) */
+    XmsgReth reth;          /* "hub": the RETH stream on tcp (xmsg_reth.h) */
+    uint32_t frame_now_ms;  /* "hub": the time of this step, for on_hub_frame */
+    int frame_status;       /* "hub": 1, or the first mon_xmsg_net_input_frame failure this step */
+    const char *frame_why;
+    bool frame_got;
     MonXmsgNet *net;
     uint64_t next_dial_ms;
     bool started;           /* START-LINK done (after the connect, or after the accept) */
@@ -127,6 +133,7 @@ int sx_xlink_setting_read(const char *root, SxXlinkSetting *s, char *why, size_t
     const long port = number_of(o, "port", 1, 65535);
     const long lu = number_of(o, "logical_unit", 1, 65535);
     const long remote = number_of(o, "remote_number", 1, 65535);
+    long link_id = SX_XLINK_DEFAULT_LINK_ID;
     if (strcmp(m, "listen") == 0)
     {
         s->mode = SX_XLINK_LISTEN;
@@ -135,9 +142,22 @@ int sx_xlink_setting_read(const char *root, SxXlinkSetting *s, char *why, size_t
     {
         s->mode = SX_XLINK_CONNECT;
     }
+    else if (strcmp(m, "hub") == 0)
+    {
+        s->mode = SX_XLINK_HUB;
+        if (cJSON_GetObjectItemCaseSensitive(o, "link_id") != NULL)
+        {
+            /* 0 is no link id (libxmsg xmsg_node_init_ndeth refuses it). */
+            link_id = number_of(o, "link_id", 1, 65535);
+            if (link_id < 0)
+            {
+                bad = "\"link_id\" is not a whole number 1 to 65535";
+            }
+        }
+    }
     else
     {
-        bad = "\"mode\" is not \"listen\" or \"connect\"";
+        bad = "\"mode\" is not \"listen\", \"connect\" or \"hub\"";
     }
     if (bad == NULL && !text_of(o, "address", sizeof s->address - 1, s->address, sizeof s->address))
     {
@@ -170,6 +190,7 @@ int sx_xlink_setting_read(const char *root, SxXlinkSetting *s, char *why, size_t
     s->port = (uint16_t)port;
     s->logical_unit = (uint16_t)lu;
     s->remote_number = (uint16_t)remote;
+    s->link_id = (s->mode == SX_XLINK_HUB) ? (uint16_t)link_id : 0u;
     return 0;
 }
 
@@ -179,6 +200,27 @@ static int link_write(void *ctx, const uint8_t *bytes, size_t len)
 {
     SxXlink *x = ctx;
     return x->port.write(x->port.ctx, bytes, len);
+}
+
+/* "hub": one whole Ethernet frame out, as one RETH record (sent on the next xmsg_reth_poll). */
+static int hub_send_frame(void *ctx, const uint8_t *frame, size_t len)
+{
+    SxXlink *x = ctx;
+    return xmsg_reth_send(&x->reth, frame, len);
+}
+
+/* "hub": one whole Ethernet frame in, from xmsg_reth_poll. */
+static void on_hub_frame(void *ctx, const uint8_t *frame, size_t len)
+{
+    SxXlink *x = ctx;
+    const char *why = "";
+    const int r = mon_xmsg_net_input_frame(x->net, x->set.logical_unit, frame, len, x->frame_now_ms, &why);
+    if (r != 1 && x->frame_status == 1)
+    {
+        x->frame_status = r;
+        x->frame_why = why;
+    }
+    x->frame_got = true;
 }
 
 static void stop_with(SxXlink *x, const char *text)
@@ -284,7 +326,11 @@ static int start_call(void *arg)
         return -1;
     }
     const MonXmsgLinkIo io = {x, link_write};
-    if (mon_xmsg_net_link_add(x->net, x->set.logical_unit, &io) != 1)
+    const MonXmsgFrameIo fio = {x, hub_send_frame};
+    if ((x->set.mode == SX_XLINK_HUB)
+            ? mon_xmsg_net_link_add_ndeth(x->net, x->set.logical_unit, x->set.link_id, x->set.remote_number,
+                                          &fio) != 1
+            : mon_xmsg_net_link_add(x->net, x->set.logical_unit, &io) != 1)
     {
         (void)snprintf(x->stop, sizeof x->stop, "ndmonlib took no link on logical unit %u",
                        (unsigned)x->set.logical_unit);
@@ -310,6 +356,32 @@ static int start_call(void *arg)
         (void)snprintf(x->stop, sizeof x->stop, "cannot listen on %s port %u (in use?)",
                        x->set.address, (unsigned)x->set.port);
         return -1;
+    }
+    return 0;
+}
+
+/* "hub": send what waits and take every whole frame that came. A closed line is lost as on HDLC
+ * (the line is dialled again); 0, or -1 when ndmonlib stopped by name. */
+static int hub_poll(SxXlink *x, uint32_t now_ms, bool *got)
+{
+    x->frame_now_ms = now_ms;
+    x->frame_status = 1;
+    x->frame_why = "";
+    x->frame_got = false;
+    const int rc = xmsg_reth_poll(&x->reth, on_hub_frame, x);
+    *got = *got || x->frame_got;
+    if (x->frame_status != 1)
+    {
+        stop_with(x, x->frame_why);
+        return -1;
+    }
+    if (rc != XMSG_OK)
+    {
+        xmsg_tcp_close(&x->tcp);
+        (void)mon_xmsg_net_link_lost(x->net, x->set.logical_unit);
+        x->lost = true;
+        SDL_Log("XMSG link: the line to the hub was lost");
+        x->next_dial_ms = (uint64_t)SDL_GetTicks() + XLINK_REDIAL_MS;
     }
     return 0;
 }
@@ -370,7 +442,14 @@ static int poll_call(void *arg)
         }
         else if ((!x->started || x->lost) && now >= x->next_dial_ms)
         {
-            if (xmsg_tcp_connect(&x->tcp, x->set.address, x->set.port) == XMSG_OK && x->lost)
+            const bool now_up = xmsg_tcp_connect(&x->tcp, x->set.address, x->set.port) == XMSG_OK;
+            /* "hub": the RETH greeting goes first, before any frame (xmsg_reth.h). */
+            if (now_up && x->set.mode == SX_XLINK_HUB && xmsg_reth_start(&x->reth, &x->tcp) != XMSG_OK)
+            {
+                stop_with(x, "the RETH stream to the hub could not start");
+                return -1;
+            }
+            if (now_up && x->lost)
             {
                 /* The line is back (section 2 of the page above): SABM again, no START-LINK. */
                 if (mon_xmsg_net_link_back(x->net, x->set.logical_unit, now_ms) != 1)
@@ -399,7 +478,14 @@ static int poll_call(void *arg)
     }
     uint8_t buf[2048];
     bool got = false;
-    while (xmsg_tcp_connected(&x->tcp))
+    if (x->set.mode == SX_XLINK_HUB && xmsg_tcp_connected(&x->tcp))
+    {
+        if (hub_poll(x, now_ms, &got) != 0)
+        {
+            return -1;
+        }
+    }
+    while (x->set.mode != SX_XLINK_HUB && xmsg_tcp_connected(&x->tcp))
     {
         const int n = xmsg_tcp_recv(&x->tcp, buf, sizeof buf);
         if (n == 0)
@@ -431,6 +517,19 @@ static int poll_call(void *arg)
     {
         stop_with(x, why);
         return -1;
+    }
+    /* "hub": what the tick sent goes out now, not one step later. */
+    if (x->set.mode == SX_XLINK_HUB && xmsg_tcp_connected(&x->tcp))
+    {
+        bool more = false;
+        if (hub_poll(x, now_ms, &more) != 0)
+        {
+            return -1;
+        }
+        if (more && x->set.on_input != NULL)
+        {
+            x->set.on_input(x->set.on_input_ctx);
+        }
     }
     return 0;
 }

@@ -402,6 +402,13 @@ if(TARGET sxfa)
     target_link_libraries(sintranx_unit_tests PRIVATE sxfa mon_fa_service)
     list(APPEND SX_SUITES fa)
 endif()
+# The "link" setting of XMSG.json, the ND Ethernet "hub" mode included (tests/test_xlink.c).
+if(TARGET sxxlink)
+    target_sources(sintranx_unit_tests PRIVATE tests/test_xlink.c)
+    target_compile_definitions(sintranx_unit_tests PRIVATE SX_HAVE_XLINK)
+    target_link_libraries(sintranx_unit_tests PRIVATE sxxlink)
+    list(APPEND SX_SUITES xlink)
+endif()
 # Test data (tests/data/README.md), handed to the tests by environment.
 set(SX_TEST_ENV "SX_TEST_SRC=${CMAKE_CURRENT_SOURCE_DIR}"
     "SX_TEST_DOM=${CMAKE_CURRENT_SOURCE_DIR}/tests/data/TRAP2.DOM"

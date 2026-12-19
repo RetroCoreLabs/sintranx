@@ -16,6 +16,17 @@
  *   "link": { "mode": "listen" or "connect", "address": "127.0.0.1", "port": 1362,
  *             "logical_unit": 752, "remote_number": 901, "remote_name": "B" }
  *
+ * "mode": "hub" puts the link on the ND Ethernet link instead (libxmsg xmsg_link_ndeth, the link
+ * layer SINTRAN and COSMOS use on Ethernet; ndmonlib mon_xmsg_net_link_add_ndeth): sintranx
+ * connects to a hub at address:port (RetroServer's XMSG Ethernet hub, which nd100x's
+ * [controller.eth.0] net = tcp:... joins too) and speaks RETH there (libxmsg_tcp/xmsg_reth.h).
+ * "remote_number" is the system the connection is opened to. An optional "link_id" (1 to 65535,
+ * default SX_XLINK_DEFAULT_LINK_ID) is this side's link id. What SINTRAN's own START-LINK sends on
+ * an Ethernet line, and which link id it picks, are NOT VALIDATED (not measured on lane 2): here
+ * START-LINK sends libxmsg's connection request, which a real SINTRAN K accepted on a private hub
+ * once "Network server ENNS0 started" (libxmsg link/README.md, 2026-12-19); the default link id is
+ * the one used in those runs.
+ *
  * At the start, as SINTRAN's start-up commands do with XMSG-COMMAND, the other system is named
  * (DEF-REMOTE remote_name remote_number: ndmonlib mon_xrout_define_remote). The side that
  * connects starts the link (START-LINK logical_unit: mon_xrout_start_link, it sends SABM) once
@@ -37,12 +48,16 @@
 #include "kernel.h"
 
 #define SX_XLINK_POLL_MS 20u
+/* The link id of a "hub" link without "link_id" (0x2143, as in libxmsg's live runs; NOT VALIDATED
+ * as what SINTRAN itself would pick). */
+#define SX_XLINK_DEFAULT_LINK_ID 8515u
 
 typedef enum
 {
     SX_XLINK_NONE = 0, /* no "link" key: no link */
     SX_XLINK_LISTEN,
-    SX_XLINK_CONNECT
+    SX_XLINK_CONNECT,
+    SX_XLINK_HUB /* the ND Ethernet link through a hub, RETH over TCP */
 } SxXlinkMode;
 
 typedef struct
@@ -53,6 +68,7 @@ typedef struct
     uint16_t logical_unit;
     uint16_t remote_number;
     char remote_name[16];
+    uint16_t link_id; /* "hub" only: this side's ND Ethernet link id */
     /* Called on the kernel thread after input from the other system was given to ndmonlib (NULL: none).
      * sintranx wakes TADADM's thread with it (tad/tad.h sx_tad_wake), so the FD's XFSND (XFWTF) returns
      * when the acknowledgement arrives (BUGS.md S63). Not read from the file: the host sets it. */
