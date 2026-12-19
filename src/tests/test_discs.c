@@ -311,11 +311,25 @@ static void test_side_files(void)
     CHECK(mon_xat_get_u32(made, MON_XAT_OPEN_COUNT_KEY, &v, why, sizeof why) == 1 && v == 0u);
     CHECK(mon_xat_get_u32(made, MON_XAT_DATE_CREATED_KEY, &v, why, sizeof why) == 1 && v != 0u);
 
+    /* Another user makes a file in SYSTEM's area. Lane 2 (nd-lang docs/measurements/
+     * file-in-another-users-area-lane2-2026-12-19.md): user A, a friend of B with directory access, made
+     * (B)AFILE:DATA; its object entry is in B's object block, filed under B, and holds nothing of A. So the
+     * creator ndmonlib writes (rights.owner) is taken and kept nowhere, and the disc gives no creator. */
+    char made2[512];
+    char owner[64];
+    CHECK(mon_translate_path("(TESTFLOPPY:SYSTEM)MADE2", "DATA", made2, sizeof made2) == 0);
+    mon_config_set_current_user("OTHER");
+    CHECK(mon_file_create_empty(made2, false, why, sizeof why) == 0);
+    mon_config_set_current_user("SYSTEM");
+    CHECK(mon_xat_get_u32(made2, MON_XAT_OPEN_COUNT_KEY, &v, why, sizeof why) == 1 && v == 0u);
+    CHECK(mon_xat_get_string(made2, "rights.owner", owner, sizeof owner, why, sizeof why) == 0);
+
     /* Refused: keys the entry has no place for. */
     CHECK(mon_xat_set_bool(host, MON_XAT_PARITY_KEY, 1, why, sizeof why) == -1);
     CHECK(mon_xat_set_number(host, MON_XAT_PAGES_IN_FILE_KEY, 10, why, sizeof why) == -1);
-    CHECK(mon_xat_set_string(host, "rights.owner", "SYSTEM", why, sizeof why) == 0); /* the user it is under */
-    CHECK(mon_xat_set_string(host, "rights.owner", "OTHER", why, sizeof why) == -1);
+    /* The creator: taken, kept nowhere (no place in the entry, and SINTRAN keeps none: lane 2 above) */
+    CHECK(mon_xat_set_string(host, "rights.owner", "OTHER", why, sizeof why) == 0);
+    CHECK(mon_xat_get_string(host, "rights.owner", owner, sizeof owner, why, sizeof why) == 0);
     CHECK(mon_xat_set_number(host, "no.such.key", 1, why, sizeof why) == -1);
     CHECK(mon_xat_get_u32(host, MON_XAT_OPEN_COUNT_KEY, &v, why, sizeof why) == 1 && v == 5u);
 

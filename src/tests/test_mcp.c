@@ -133,6 +133,39 @@ static int SDLCALL echo_thread(void *arg)
     }
 }
 
+/* A reader that starts to wait for keys tells the screen's watchers (sx_console_wait_keys broadcasts the
+ * grid's change signal with no change of the grid), as the command processor does at every prompt. These
+ * two threads make that happen again and again: one waits for keys, the other wakes it every 0.25 ms. */
+typedef struct
+{
+    SxConsole *con;
+    SDL_AtomicInt stop;
+    SDL_AtomicInt reader_done;
+} Nudge;
+
+static int SDLCALL nudge_reader(void *arg)
+{
+    Nudge *n = arg;
+    while (SDL_GetAtomicInt(&n->stop) == 0)
+    {
+        (void)sx_console_wait_keys(n->con, SIZE_MAX);
+    }
+    SDL_SetAtomicInt(&n->reader_done, 1);
+    return 0;
+}
+
+static int SDLCALL nudge_waker(void *arg)
+{
+    Nudge *n = arg;
+    while (SDL_GetAtomicInt(&n->stop) == 0)
+    {
+        sx_console_wake(n->con);
+        SDL_DelayNS(250000u);
+    }
+    sx_console_wake(n->con);
+    return 0;
+}
+
 static void test_mcp_terminal_tools(void)
 {
     char why[256] = "";
@@ -189,6 +222,37 @@ static void test_mcp_terminal_tools(void)
                out, sizeof out) == 200);
     CHECK(strstr(out, "\"text\":\"settled\\nHELLO\\n") != NULL);
     CHECK(SDL_GetTicks() - settle_from >= 100u);
+    /* The wait under terminal_settle lasts the whole quiet time, timed in nanoseconds: a wait timed by
+     * whole milliseconds that starts late in one ends up to 1 ms early (Linux CI on 99e04b5: mcp_app's
+     * terminal_settle came back before its 0.4 s: after WHO-IS-ON's prompt the command processor waits for
+     * keys, which wakes the wait with no change, and the wait went on for the rest in whole milliseconds).
+     * Many short waits while a reader keeps waking it. */
+    {
+        static char screen[8192];
+        int short_waits = 0;
+        Nudge nudge = {c, {0}, {0}};
+        SDL_Thread *reader = SDL_CreateThread(nudge_reader, "nudge-reader", &nudge);
+        SDL_Thread *waker = SDL_CreateThread(nudge_waker, "nudge-waker", &nudge);
+        for (int k = 0; k < 200; k++)
+        {
+            const uint64_t gen = sx_console_read_text(c, screen, sizeof screen, NULL, NULL);
+            const uint64_t from = SDL_GetTicksNS();
+            CHECK(sx_console_wait_change(c, gen, 2u) == 1);
+            if (SDL_GetTicksNS() - from < 2000000u)
+            {
+                short_waits++;
+            }
+        }
+        SDL_SetAtomicInt(&nudge.stop, 1);
+        SDL_WaitThread(waker, NULL);
+        while (SDL_GetAtomicInt(&nudge.reader_done) == 0) /* it may have started one more wait */
+        {
+            sx_console_wake(c);
+            SDL_DelayNS(100000u);
+        }
+        SDL_WaitThread(reader, NULL);
+        CHECK(short_waits == 0);
+    }
     /* A time shorter than the quiet time: an error, at once. */
     memset(out, 0, sizeof out);
     CHECK(post(fd, "/mcp",

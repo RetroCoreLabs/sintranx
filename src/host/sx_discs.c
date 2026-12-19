@@ -10,7 +10,6 @@
  */
 #include "sx_discs.h"
 
-#include <ctype.h>
 #include <stdarg.h>
 #include <stdbool.h>
 #include <stdint.h>
@@ -501,9 +500,11 @@ static bool user_exists(ndfs_filesystem_t *fs, const char *user)
  *                             host time (d_stat) is its last-write date the same way, so a file is never taken as
  *                             edited on the host. When a write changes both forms of one date, the SINTRAN date
  *                             is kept.
- *   rights.owner              the user the file belongs to: the user its entry is filed under. Written with
- *                             that user (ndmonlib's new file, mon_rights_new_file) it is no change; another
- *                             user is refused (a file moves to another user by a rename, not by this key).
+ *   rights.owner              ndmonlib's creator (mon_rights_new_file). SINTRAN keeps none: lane 2, user A
+ *                             making (B)AFILE:DATA as B's friend, put the entry in B's object block, filed
+ *                             under B, with nothing of A in it (nd-lang docs/measurements/
+ *                             file-in-another-users-area-lane2-2026-12-19.md). So a written creator, any
+ *                             user, is taken and kept nowhere, and none is served.
  * No place, refused when set: ndfs.parity (ndmonlib's "only 7-bit bytes" flag; absent means not
  * flagged), ndfs.pages_in_file (ndmonlib's reserved pages of a contiguous file, counted against the
  * user's page quota in USERS.JSON, which a disc user is not in), and any other key. */
@@ -606,19 +607,6 @@ static void set_word(ndfs_object_update_t *u, uint32_t field, uint32_t v)
     }
 }
 
-/* Two names the same, letters of either case (a user name as SINTRAN takes it). */
-static bool same_name(const char *a, const char *b)
-{
-    for (; *a != '\0' && *b != '\0'; a++, b++)
-    {
-        if (toupper((unsigned char)*a) != toupper((unsigned char)*b))
-        {
-            return false;
-        }
-    }
-    return *a == *b;
-}
-
 /* The object entry of a parsed file path (kinds 3, 4, 5). 0, or -1 when the file is not on the disc. */
 static int entry_of(const DiscPath *d, ndfs_object_entry_t *e)
 {
@@ -658,7 +646,7 @@ static char *xat_text(const DiscPath *d, size_t *len)
                                   k->host ? (long long)h : (long long)w);
         }
     }
-    n += (size_t)snprintf(t + n, 1024u - n, ",\n\t\"rights.owner\":\t\"%s\"\n}\n", d->user);
+    n += (size_t)snprintf(t + n, 1024u - n, "\n}\n"); /* no rights.owner: the disc keeps no creator */
     *len = n;
     return t;
 }
@@ -701,17 +689,9 @@ static int xat_apply(const DiscPath *d, const char *text, size_t len)
                 {
                     continue; /* parity not flagged: what the disc holds; an unknown key is named in round 0 */
                 }
-                if (strcmp(it->string, "rights.owner") == 0)
+                if (strcmp(it->string, "rights.owner") == 0 && cJSON_IsString(it))
                 {
-                    if (cJSON_IsString(it) && same_name(it->valuestring, d->user))
-                    {
-                        continue; /* the user the entry is filed under: no change */
-                    }
-                    mon_log(MON_LOG_WARN, "disc %s: %s: rights.owner %s is not the user the file is filed under "
-                            "on the disc: refused", d->m->name, d->ndfs_path,
-                            cJSON_IsString(it) ? it->valuestring : "(not text)");
-                    rc = -1;
-                    break;
+                    continue; /* the creator: SINTRAN keeps none in the entry (lane 2, see the key list) */
                 }
                 mon_log(MON_LOG_WARN, "disc %s: %s: the side file key %s has no place in the file's object entry "
                         "on the disc: refused", d->m->name, d->ndfs_path, it->string);

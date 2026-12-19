@@ -934,18 +934,23 @@ int sx_console_wait_change(SxConsole *c, uint64_t seen, uint32_t timeout_ms)
     {
         return -1;
     }
-    const uint64_t deadline = SDL_GetTicks() + timeout_ms;
+    /* Timed in nanoseconds, each wait rounded up to whole milliseconds. The signal also comes with no
+     * change (sx_console_wait_keys tells watchers that a reader waits: the command processor at every
+     * prompt), and the wait then goes on for the rest; timed in whole milliseconds that rest lost up to
+     * 1 ms, so terminal_settle came back before its quiet time (Linux CI, mcp_app, 2026-12-19). */
+    const uint64_t deadline = SDL_GetTicksNS() + (uint64_t)timeout_ms * SDL_NS_PER_MS;
     SDL_LockMutex(c->lock);
     int rc = 0;
     while (c->generation == seen && !c->closed)
     {
-        const uint64_t now = SDL_GetTicks();
+        const uint64_t now = SDL_GetTicksNS();
         if (now >= deadline)
         {
             rc = 1;
             break;
         }
-        (void)SDL_WaitConditionTimeout(c->grid_changed, c->lock, (Sint32)(deadline - now));
+        const uint64_t rest_ms = (deadline - now + SDL_NS_PER_MS - 1u) / SDL_NS_PER_MS;
+        (void)SDL_WaitConditionTimeout(c->grid_changed, c->lock, (Sint32)rest_ms);
     }
     if (rc == 0 && c->generation == seen)
     {

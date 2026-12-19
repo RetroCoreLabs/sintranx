@@ -34,12 +34,15 @@ turned by ndmonlib's one date rule (`mon_clock.h`, 30 years back, fixed: `mon_nd
 `mon_date_sintran_to_host` the other). Read, the two keys and the file's own host time come from the dates;
 written, a host time goes into its date - unless the same write changed that date's SINTRAN key, which is then
 kept. A date word that is no date is given as text, so ndmonlib stops by name. So a new file can be made on a
-disc. `rights.owner` (ndmonlib writes the creating user there; nothing in ndmonlib reads it) is taken as the user
-the file is filed under: the same user is no change, another user is refused by name - so a user making a file
-in another user's area on a disc is stopped; what that should keep was not decided. Tests: discs_side_files
-(the host-time and new-file checks failed on the previous disc host). Left: with
-the clock pinned, ndmonlib's host times are the real clock while its SINTRAN dates are the pinned one, so a
-host time written alone puts the real clock's date into the entry.
+disc. `rights.owner` (ndmonlib writes the creating user there; nothing in ndmonlib reads it): the owner's answer was
+to measure SINTRAN and copy it. Lane 2 (nd-lang docs/measurements/file-in-another-users-area-lane2-2026-12-19.md):
+user A, B's friend with directory access, made (B)AFILE:DATA; the entry went into B's object block, filed under B,
+the pages charged to B, and nothing of A is in it. So a written creator, any user, is taken and kept nowhere, and
+the disc serves none; a user can make a file in another user's area on a disc. Tests: discs_side_files (the
+host-time and new-file checks failed on the previous disc host; the other-user file failed on 99e04b5). With the
+clock pinned, ndmonlib wrote the PC time of a file's making from the real clock while CREATED came from the pinned
+one, so the disc's created date became the real clock's: fixed at the root in ndmonlib 518a769 (both from
+mon_clock_now; test_file_info failed first), pinned here.
 
 ## S110 - the directory index of an entered disc is not SINTRAN's rule - OPEN
 
