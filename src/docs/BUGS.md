@@ -3,6 +3,16 @@
 Each entry names what is not yet as real SINTRAN III does it, and how it gets settled. Lane 2
 is real SINTRAN III running on nd100x.
 
+## S113 - a program on an entered disc image does not start - OPEN
+
+Found 2026-12-19 running the User Environment installer: after `ENTER-DIRECTORY ,FLOPPY-DISC-1,0` with the
+language floppy 210518C02-EN-01D, `(210518C02-EN-01D:FLOPPY-USER)UE-INSTALL-C01` answers "Cannot open the program
+file: No such file or directory". The program loader in nd100x (ndlib `ndlib_open_image`, used by `load_prog.c`,
+`load_bpun.c` and `nd100_run_can_open`) opens the program through ndmonlib's `mon_host_open`, which is a plain host
+`open()` of a host path. A file on an entered disc image is not a host file: host/sx_discs serves its bytes from the
+image through the host file calls (`mon_hf_open`, `mon_hf_pread`). Fix: the loader reads the program through the host
+file calls, in nd100x (moved here by the pin). Until then the installer stops at its first command.
+
 ## S112 - the main pack is set per root - FIXED 2026-12-19
 
 The owner's decision (ndmonlib BUGS M153, 2026-12-19): which drive unit and directory name the root folder is,
