@@ -650,8 +650,9 @@ static void test_initial_commands(void)
                 f) >= 0 &&
           fclose(f) == 0);
     CHECK(sx_initial_commands_run(r, NULL, &done, &total) == 0);
-    /* ENTER-DIRECTORY and APPEND-BATCH are not built: refused by name (BUGS S41). */
-    CHECK(total == 4 && done == 2);
+    /* ENTER-DIRECTORY of the main pack is carried out (the root folder is it; nothing printed, as at lane 2's
+     * boot: host/sx_discs.c, ndmonlib BUGS M153); APPEND-BATCH is not built: refused by name (BUGS S41). */
+    CHECK(total == 4 && done == 3);
     InitialSeen seen;
     memset(&seen, 0, sizeof seen);
     int rc = -1;

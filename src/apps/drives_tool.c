@@ -140,7 +140,7 @@ size_t sx_drives_rows(SxRunner *r, char rows[][SX_DRIVES_ROW_MAX], size_t max)
         {
             if (strncmp(lines[i], want, strlen(want)) == 0)
             {
-                (void)snprintf(rows[n++], SX_DRIVES_ROW_MAX, "%s", lines[i]);
+                memcpy(rows[n++], lines[i], SX_DRIVES_ROW_MAX); /* the same size, NUL ended */
                 used[i] = true;
                 found = true;
             }
@@ -154,7 +154,7 @@ size_t sx_drives_rows(SxRunner *r, char rows[][SX_DRIVES_ROW_MAX], size_t max)
     {
         if (!used[i])
         {
-            (void)snprintf(rows[n++], SX_DRIVES_ROW_MAX, "%s", lines[i]);
+            memcpy(rows[n++], lines[i], SX_DRIVES_ROW_MAX); /* the same size, NUL ended */
         }
     }
     return n;

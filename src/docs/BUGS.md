@@ -3,15 +3,33 @@
 Each entry names what is not yet as real SINTRAN III does it, and how it gets settled. Lane 2
 is real SINTRAN III running on nd100x.
 
-## S111 - a new file cannot be made on an entered disc - OPEN
+## S112 - the main pack is set per root - FIXED 2026-12-19
 
-When ndmonlib makes a file it writes the side-file key `ndfs.host_created` with the host clock's time
-(`mon_file_table.c` `file_dates_new`). A file on a disc keeps its side-file keys in its object entry
-(S109 below), which has no word for a host time, so `host/sx_discs.c` refuses that key by name in the
-log and ndmonlib stops the command. Read in the code, not run: no test makes a file on a disc through
-ndmonlib's create path yet.
-**Settled by:** the owner's decision on what a host time means for a file on a disc (none kept, or the
-key left out by ndmonlib when the folder is a disc), then a test that makes a file there.
+The owner's decision (ndmonlib BUGS M153, 2026-12-19): which drive unit and directory name the root folder is,
+is set per root in `SINTRANX/settings/PACK.json` (`device`, `unit`, `name`; made with DISC-75MB-1, unit 0,
+PACK-ONE, the lane-2 reference pack, when missing; a bad record stops the start by name). The main directory is
+listed under that name and drive. ENTER-DIRECTORY of that unit: the first one since the start, with the pack's
+own name, is carried out and prints nothing (at boot SINTRAN enters the pack with it; lane 2,
+initial-command-fails-lane2-2026-12-10.md); after that `UNIT OCCUPIED` for any name (measured,
+nd-lang docs/measurements/enter-main-pack-lane2-2026-12-19.md). Not measured, stopped by name: another name
+before the first enter, and another unit of the main pack's drive (lane 2's empty unit 1 gave TRANSFER ERROR and
+a disc error report). Tests: discs_main_pack (failed with the answer switched off), unit_services
+initial_commands (the reference pack's ENTER-DIRECTORY now carried out).
+
+## S111 - a new file on an entered disc, and host times there - FIXED 2026-12-19
+
+ndmonlib writes `ndfs.host_created` and `ndfs.host_written` (host times) beside the SINTRAN dates. The owner's
+decision 2026-12-19: a disc keeps no host times; they are the object entry's created and last-write dates
+turned by ndmonlib's one date rule (`mon_clock.h`, 30 years back, fixed: `mon_nd_date_of` one way,
+`mon_date_sintran_to_host` the other). Read, the two keys and the file's own host time come from the dates;
+written, a host time goes into its date - unless the same write changed that date's SINTRAN key, which is then
+kept. A date word that is no date is given as text, so ndmonlib stops by name. So a new file can be made on a
+disc. `rights.owner` (ndmonlib writes the creating user there; nothing in ndmonlib reads it) is taken as the user
+the file is filed under: the same user is no change, another user is refused by name - so a user making a file
+in another user's area on a disc is stopped; what that should keep was not decided. Tests: discs_side_files
+(the host-time and new-file checks failed on the previous disc host). Left: with
+the clock pinned, ndmonlib's host times are the real clock while its SINTRAN dates are the pinned one, so a
+host time written alone puts the real clock's date into the entry.
 
 ## S110 - the directory index of an entered disc is not SINTRAN's rule - OPEN
 

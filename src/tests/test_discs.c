@@ -154,9 +154,12 @@ static void test_enter_release(void)
           strcmp(s_out, "\r\nNO SUCH LOGICAL UNIT\r\n") == 0);
     CHECK(type("ENTER-DIRECTORY ,NO-SUCH-DEVICE,0") == MON_COMMAND_DONE &&
           strcmp(s_out, "\r\nNO SUCH DEVICE NAME\r\n") == 0);
-    /* The lane-2 pack's initial command: a SINTRAN disc sintranx has no drive for, which may be the main
-     * directory's (ndmonlib BUGS M153): stopped by name, nothing printed. */
-    CHECK(type("ENTER-DIRECTORY PACK-ONE,DISC-75MB-1,0") == MON_COMMAND_NOT_SUPPORTED && s_n == 0u);
+    /* The lane-2 pack's initial command, the main pack's own unit (the root folder, by default DISC-75MB-1
+     * unit 0, PACK-ONE): the first time nothing printed, as at lane 2's boot; then UNIT OCCUPIED
+     * (enter-main-pack-lane2-2026-12-19.md). */
+    CHECK(type("ENTER-DIRECTORY PACK-ONE,DISC-75MB-1,0") == MON_COMMAND_DONE && s_n == 0u);
+    CHECK(type("ENTER-DIRECTORY PACK-ONE,DISC-75MB-1,0") == MON_COMMAND_DONE &&
+          strcmp(s_out, "\r\nUNIT OCCUPIED\r\n") == 0);
     CHECK(type("ENTER-DIRECTORY ,FLOPPY-DISC-1,0") == MON_COMMAND_DONE && s_n == 0u);
     CHECK(type("ENTER-DIRECTORY ,FLOPPY-DISC-1,0") == MON_COMMAND_DONE &&
           strcmp(s_out, "\r\nUNIT OCCUPIED\r\n") == 0);
@@ -243,6 +246,14 @@ static void test_side_files(void)
     (void)snprintf(img, sizeof img, "%s/FLOPPY-A.IMG", s_dir);
     CHECK(make_floppy(img, "TESTFLOPPY", "hello") == 0);
 
+    /* Host times at whole seconds, and their SINTRAN dates by ndmonlib's one date rule (mon_clock.h). */
+    struct tm h1 = {.tm_year = 126, .tm_mon = 2, .tm_mday = 10, .tm_hour = 8, .tm_min = 30, .tm_sec = 15, .tm_isdst = -1};
+    struct tm h3 = {.tm_year = 126, .tm_mon = 3, .tm_mday = 2, .tm_hour = 17, .tm_min = 45, .tm_sec = 50, .tm_isdst = -1};
+    struct tm h4 = {.tm_year = 126, .tm_mon = 4, .tm_mday = 20, .tm_hour = 6, .tm_min = 5, .tm_sec = 4, .tm_isdst = -1};
+    const time_t t1 = mktime(&h1);
+    const time_t t3 = mktime(&h3);
+    const time_t t4 = mktime(&h4);
+
     /* The object entry of HELLO:DATA given known words. */
     ndfs_filesystem_t *fs = NULL;
     ndfs_object_update_t u;
@@ -251,9 +262,9 @@ static void test_side_files(void)
     u.access_bits = 0x04FFu;
     u.file_type_flags = 0u;
     u.total_open_count = 4u;
-    u.date_created = 0x11111111u;
+    u.date_created = mon_nd_date_of(t1);
     u.last_read_date = 0x22222222u;
-    u.last_write_date = 0x33333333u;
+    u.last_write_date = mon_nd_date_of(t3);
     CHECK(ndfs_open_file(img, false, &fs) == NDFS_OK);
     CHECK(ndfs_update_object(fs, "SYSTEM/HELLO:DATA", &u) == NDFS_OK);
     ndfs_close(fs);
@@ -265,15 +276,17 @@ static void test_side_files(void)
     CHECK(mon_hf_stat(xat, &st) == 0 && st.exists && st.is_plain && st.size > 0u);
 
     /* Read: the words of the entry. */
-    CHECK(mon_xat_get_u32(host, MON_XAT_DATE_CREATED_KEY, &v, why, sizeof why) == 1 && v == 0x11111111u);
+    CHECK(mon_xat_get_u32(host, MON_XAT_DATE_CREATED_KEY, &v, why, sizeof why) == 1 && v == mon_nd_date_of(t1));
     CHECK(mon_xat_get_u32(host, MON_XAT_LAST_READ_KEY, &v, why, sizeof why) == 1 && v == 0x22222222u);
-    CHECK(mon_xat_get_u32(host, MON_XAT_LAST_WRITE_KEY, &v, why, sizeof why) == 1 && v == 0x33333333u);
+    CHECK(mon_xat_get_u32(host, MON_XAT_LAST_WRITE_KEY, &v, why, sizeof why) == 1 && v == mon_nd_date_of(t3));
     CHECK(mon_xat_get_u32(host, MON_XAT_OPEN_COUNT_KEY, &v, why, sizeof why) == 1 && v == 4u);
     CHECK(mon_xat_get_number(host, MON_XAT_RIGHTS_KEY, &n, why, sizeof why) == 1 && n == 0x04FF);
     CHECK(mon_xat_get_number(host, MON_XAT_FILE_TYPE_FLAGS_KEY, &n, why, sizeof why) == 1 && n == 0);
-    /* A disc has no host times: 0, the same as the file's own host time, so nothing counts as a host edit. */
-    CHECK(mon_xat_get_time(host, MON_XAT_HOST_WRITTEN_KEY, &t, why, sizeof why) == 1 && t == 0);
-    CHECK(mon_hf_stat(host, &st) == 0 && st.exists && st.mtime == 0);
+    /* A disc keeps no host times: they are the entry's SINTRAN dates turned back by the same rule (the owner's
+     * decision 2026-12-19, BUGS S111), and the file's own host time is its last-write date the same way. */
+    CHECK(mon_xat_get_time(host, MON_XAT_HOST_CREATED_KEY, &t, why, sizeof why) == 1 && t == (int64_t)t1);
+    CHECK(mon_xat_get_time(host, MON_XAT_HOST_WRITTEN_KEY, &t, why, sizeof why) == 1 && t == (int64_t)t3);
+    CHECK(mon_hf_stat(host, &st) == 0 && st.exists && st.mtime == (int64_t)t3);
     CHECK(mon_xat_get_bool(host, MON_XAT_PARITY_KEY, why, sizeof why) == 0);
     CHECK(mon_xat_get_number(host, MON_XAT_PAGES_IN_FILE_KEY, &n, why, sizeof why) == 0);
 
@@ -283,14 +296,26 @@ static void test_side_files(void)
     CHECK(mon_xat_set_number(host, MON_XAT_RIGHTS_KEY, 0x0421, why, sizeof why) == 0);
     CHECK(mon_xat_get_u32(host, MON_XAT_OPEN_COUNT_KEY, &v, why, sizeof why) == 1 && v == 5u);
     /* The same value again writes nothing; a value the same as the entry's is no change. */
-    CHECK(mon_xat_set_time(host, MON_XAT_HOST_WRITTEN_KEY, 0, why, sizeof why) == 0);
+    CHECK(mon_xat_set_time(host, MON_XAT_HOST_WRITTEN_KEY, (int64_t)t3, why, sizeof why) == 0);
     CHECK(mon_xat_set_bool(host, MON_XAT_PARITY_KEY, 0, why, sizeof why) == 0);
 
+    /* A host time written: the entry's date by the rule. */
+    CHECK(mon_xat_set_time(host, MON_XAT_HOST_WRITTEN_KEY, (int64_t)t4, why, sizeof why) == 0);
+    CHECK(mon_xat_get_u32(host, MON_XAT_LAST_WRITE_KEY, &v, why, sizeof why) == 1 && v == mon_nd_date_of(t4));
+
+    /* A new file made on the disc through ndmonlib's create path (it writes ndfs.host_created). */
+    char made[512];
+    CHECK(mon_translate_path("(TESTFLOPPY:SYSTEM)MADE", "DATA", made, sizeof made) == 0);
+    mon_config_set_current_user("SYSTEM"); /* the creator: ndmonlib keeps it as rights.owner */
+    CHECK(mon_file_create_empty(made, false, why, sizeof why) == 0);
+    CHECK(mon_xat_get_u32(made, MON_XAT_OPEN_COUNT_KEY, &v, why, sizeof why) == 1 && v == 0u);
+    CHECK(mon_xat_get_u32(made, MON_XAT_DATE_CREATED_KEY, &v, why, sizeof why) == 1 && v != 0u);
+
     /* Refused: keys the entry has no place for. */
-    CHECK(mon_xat_set_time(host, MON_XAT_HOST_WRITTEN_KEY, 12345, why, sizeof why) == -1);
     CHECK(mon_xat_set_bool(host, MON_XAT_PARITY_KEY, 1, why, sizeof why) == -1);
     CHECK(mon_xat_set_number(host, MON_XAT_PAGES_IN_FILE_KEY, 10, why, sizeof why) == -1);
-    CHECK(mon_xat_set_string(host, "rights.owner", "SYSTEM", why, sizeof why) == -1);
+    CHECK(mon_xat_set_string(host, "rights.owner", "SYSTEM", why, sizeof why) == 0); /* the user it is under */
+    CHECK(mon_xat_set_string(host, "rights.owner", "OTHER", why, sizeof why) == -1);
     CHECK(mon_xat_set_number(host, "no.such.key", 1, why, sizeof why) == -1);
     CHECK(mon_xat_get_u32(host, MON_XAT_OPEN_COUNT_KEY, &v, why, sizeof why) == 1 && v == 5u);
 
@@ -302,12 +327,54 @@ static void test_side_files(void)
     CHECK(ndfs_open_file(img, true, &fs) == NDFS_OK);
     CHECK(ndfs_get_object_entry(fs, "HELLO:DATA", "SYSTEM", &e) == NDFS_OK);
     CHECK(e.total_open_count == 5u && e.last_read_date == 0x44444444u && e.access_bits == 0x0421u);
-    CHECK(e.date_created == 0x11111111u && e.last_write_date == 0x33333333u);
+    CHECK(e.date_created == mon_nd_date_of(t1) && e.last_write_date == mon_nd_date_of(t4));
     ndfs_close(fs);
     stop();
 }
 
+/* The main pack (the root folder) is the drive unit and name the root's setting says (ndmonlib BUGS M153,
+ * the owner's decision 2026-12-19); the default is the lane-2 reference pack. ENTER-DIRECTORY of its unit
+ * answers as lane 2 did (nd-lang docs/measurements/initial-command-fails-lane2-2026-12-10.md and
+ * enter-main-pack-lane2-2026-12-19.md). */
+static void test_main_pack(void)
+{
+    char why[200];
+    MonDirectoryInfo d;
+    CHECK(start() == 0);
+    CHECK(mon_directory_find("PACK-ONE", &d) == 0 && d.is_main && strcmp(d.device, "DISC-75MB-1") == 0 && d.unit == 0);
+    /* Before the main pack's first ENTER-DIRECTORY (as at boot): another name is not measured. */
+    CHECK(type("ENTER-DIRECTORY NOPACK DISC-75MB-1 0") == MON_COMMAND_NOT_SUPPORTED && s_n == 0u);
+    CHECK(type("ENTER-DIRECTORY PACK-ONE DISC-75MB-1 0") == MON_COMMAND_DONE && s_n == 0u);
+    CHECK(mon_directory_find("PACK-ONE", &d) == 0 && d.is_main); /* still the one main directory */
+    CHECK(type("ENTER-DIRECTORY NOPACK DISC-75MB-1 0") == MON_COMMAND_DONE &&
+          strcmp(s_out, "\r\nUNIT OCCUPIED\r\n") == 0);
+    CHECK(type("ENTER-DIRECTORY PACK-ONE,DISC-75MB-1,0") == MON_COMMAND_DONE && strcmp(s_out, "\r\nUNIT OCCUPIED\r\n") == 0);
+    /* Another SINTRAN disc sintranx has no drive for: still stopped by name. */
+    CHECK(type("ENTER-DIRECTORY ,DISC-75MB-1,0") == MON_COMMAND_DONE && strcmp(s_out, "\r\nUNIT OCCUPIED\r\n") == 0);
+    CHECK(type("ENTER-DIRECTORY PACK,DISC-75MB-1,0") == MON_COMMAND_DONE && strcmp(s_out, "\r\nUNIT OCCUPIED\r\n") == 0);
+    /* Another unit of that drive, and a SINTRAN disc sintranx has no drive for: still stopped by name. */
+    CHECK(type("ENTER-DIRECTORY PACK-ONE,DISC-75MB-1,1") == MON_COMMAND_NOT_SUPPORTED && s_n == 0u);
+    CHECK(type("ENTER-DIRECTORY X,DISC-75MB-2,0") == MON_COMMAND_NOT_SUPPORTED && s_n == 0u);
+    stop();
+
+    /* Another setting: the main pack is called what it says. */
+    CHECK(sx_discs_set_main_pack("DISC-FLOPPY-1", 0, "X", why, sizeof why) == -1);
+    CHECK(sx_discs_set_main_pack("DISC-75MB-1", 8, "X", why, sizeof why) == -1);
+    CHECK(sx_discs_set_main_pack("DISC-75MB-1", 0, "bad name", why, sizeof why) == -1);
+    CHECK(sx_discs_set_main_pack("DISC-75MB-2", 1, "MYPACK", why, sizeof why) == 0);
+    CHECK(start() == 0);
+    CHECK(mon_directory_find("MYPACK", &d) == 0 && d.is_main && strcmp(d.device, "DISC-75MB-2") == 0 && d.unit == 1);
+    CHECK(type("ENTER-DIRECTORY MYPACK,DISC-75MB-2,1") == MON_COMMAND_DONE && s_n == 0u);
+    CHECK(type("ENTER-DIRECTORY OTHER,DISC-75MB-2,1") == MON_COMMAND_DONE &&
+          strcmp(s_out, "\r\nUNIT OCCUPIED\r\n") == 0);
+    stop(); /* sx_discs_reset: the default again */
+    CHECK(start() == 0);
+    CHECK(mon_directory_find("PACK-ONE", &d) == 0 && d.is_main);
+    stop();
+}
+
 const TestCase discs_tests[] = {
+    {"discs_main_pack", test_main_pack},
     {"discs_enter_release", test_enter_release},
     {"discs_files_on_floppy", test_files_on_floppy},
     {"discs_side_files", test_side_files},

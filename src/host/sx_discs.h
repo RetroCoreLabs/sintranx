@@ -68,6 +68,22 @@ const char *sx_disc_image(const char *device, int unit);
  */
 int sx_discs_text(char *out, size_t outn);
 
+/* The main pack by default: the lane-2 reference pack, entered as PACK-ONE on DISC-75MB-1 unit 0. */
+#define SX_DISC_MAIN_DEVICE "DISC-75MB-1"
+#define SX_DISC_MAIN_UNIT 0
+#define SX_DISC_MAIN_NAME "PACK-ONE"
+
+/**
+ * @brief Which drive unit and directory name the root folder is (the owner's decision 2026-12-19: set per
+ *        root, SINTRANX/settings/PACK.json). The main directory is listed under that name and drive, and
+ *        ENTER-DIRECTORY of that unit answers as SINTRAN does for a unit already in use.
+ * @param device A SINTRAN disc name with a number, e.g. "DISC-75MB-1" (not the floppy, not DISC-SCSI-<n>).
+ * @param unit 0 to 7.
+ * @param name The directory name: 1 to 16 characters, letters, digits and '-'.
+ * @return 0, or -1 and why (nothing changed).
+ */
+int sx_discs_set_main_pack(const char *device, int unit, const char *name, char *why, size_t why_max);
+
 /**
  * @brief The file entry for ndmonlib (MonHostServices.directories). Set it before mon_init.
  */

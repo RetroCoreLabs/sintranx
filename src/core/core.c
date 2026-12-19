@@ -261,6 +261,75 @@ static int nd500_machine_setting(const char *root, int *model, unsigned *micro)
     return 0;
 }
 
+/* The main pack (the owner's decision 2026-12-19, ndmonlib BUGS M153): which drive unit and directory name the
+ * root folder is. Made with the lane-2 reference pack (DISC-75MB-1 unit 0, PACK-ONE) when missing. The main
+ * directory is listed under that name; ENTER-DIRECTORY of that unit answers as SINTRAN does for a unit in use. */
+#define SX_PACK_SETTING_FILE "SINTRANX/settings/PACK.json"
+#define SX_PACK_SETTING_TEXT                                                                              \
+    "{\n"                                                                                                 \
+    "  \"device\": \"" SX_DISC_MAIN_DEVICE "\",\n"                                                        \
+    "  \"unit\": 0,\n"                                                                                    \
+    "  \"name\": \"" SX_DISC_MAIN_NAME "\",\n"                                                            \
+    "  \"comment\": \"The main pack: the drive unit and directory name this root folder is. device: a "   \
+    "SINTRAN disc name with a number, unit: 0 to 7, name: the directory name. DISC-75MB-1 unit 0 "        \
+    "PACK-ONE is the lane-2 reference pack. Read at the start of sintranx.\"\n"                          \
+    "}\n"
+
+/* The main pack from the setting record in root, made with the default when missing, given to the disc
+ * host: 0, or -1 with the reason on stderr (the file named). No silent default for a bad record. */
+static int main_pack_setting(const char *root)
+{
+    const char *r = (root != NULL) ? root : ".";
+    char path[PATH_MAX];
+    if (snprintf(path, sizeof path, "%s/" SX_PACK_SETTING_FILE, r) >= (int)sizeof path)
+    {
+        (void)fprintf(stderr, "sintranx: the path of %s in %s is too long\n", SX_PACK_SETTING_FILE, r);
+        return -1;
+    }
+    char text[2048];
+    char why[200];
+    if (read_small_file(path, text, sizeof text) != 0)
+    {
+        char dir[PATH_MAX];
+        (void)snprintf(dir, sizeof dir, "%s/SINTRANX", r);
+        (void)sx_mkdir(dir, 0755);
+        (void)snprintf(dir, sizeof dir, "%s/" SX_XMSG_SETTING_DIR, r);
+        if (sx_mkdir(dir, 0755) != 0 && errno != EEXIST)
+        {
+            (void)fprintf(stderr, "sintranx: cannot make %s for %s\n", dir, SX_PACK_SETTING_FILE);
+            return -1;
+        }
+        FILE *f = fopen(path, "w");
+        if (f == NULL)
+        {
+            (void)fprintf(stderr, "sintranx: cannot write %s\n", path);
+            return -1;
+        }
+        (void)fputs(SX_PACK_SETTING_TEXT, f);
+        (void)fclose(f);
+        (void)snprintf(text, sizeof text, "%s", SX_PACK_SETTING_TEXT);
+    }
+    cJSON *j = cJSON_Parse(text);
+    const cJSON *d = cJSON_GetObjectItemCaseSensitive(j, "device");
+    const cJSON *u = cJSON_GetObjectItemCaseSensitive(j, "unit");
+    const cJSON *n = cJSON_GetObjectItemCaseSensitive(j, "name");
+    const double uv = cJSON_IsNumber(u) ? u->valuedouble : -1.0;
+    int rc = 0;
+    if (!cJSON_IsString(d) || !cJSON_IsString(n) || uv < 0.0 || uv > 7.0 || uv != (double)(int)uv)
+    {
+        (void)fprintf(stderr, "sintranx: %s: \"device\" and \"name\" must be texts and \"unit\" a whole number 0 to "
+                      "7; sintranx does not start\n", path);
+        rc = -1;
+    }
+    else if (sx_discs_set_main_pack(d->valuestring, (int)uv, n->valuestring, why, sizeof why) != 0)
+    {
+        (void)fprintf(stderr, "sintranx: %s: %s; sintranx does not start\n", path, why);
+        rc = -1;
+    }
+    cJSON_Delete(j);
+    return rc;
+}
+
 /* The XMSG system name (ndmonlib mon_xmsg_system_set_name; on lane 2 XMSG-COMMAND
  * DEFINE-LOCAL-SYSTEM gives LANE2): the key "system_name" of the same record as the number. Not
  * there, or not a text of 1 to SX_XMSG_NAME_MAX printable characters: no name (""), and a
@@ -405,6 +474,10 @@ static int core_start_call(void *arg)
     int nd500_model = 0;
     unsigned nd500_micro = 0;
     if (nd500_machine_setting((const char *)arg, &nd500_model, &nd500_micro) != 0)
+    {
+        return -1;
+    }
+    if (main_pack_setting((const char *)arg) != 0)
     {
         return -1;
     }

@@ -10,6 +10,7 @@
  */
 #include "sx_discs.h"
 
+#include <ctype.h>
 #include <stdarg.h>
 #include <stdbool.h>
 #include <stdint.h>
@@ -20,6 +21,8 @@
 #include "ndfs/filesystem.h"
 #include "ndfs/image_creator.h" /* ndfs_disk_type_get */
 #include "cJSON.h"
+#include "mon_clock.h"
+#include "mon_file_table.h" /* mon_nd_date_of, mon_nd_date_unpack */
 #include "mon_log.h"
 
 /* One drive unit with an image in it. */
@@ -77,6 +80,15 @@ static void pending_drop(Pending *p)
 }
 
 static Mount s_mounts[SX_DISC_MOUNTS_MAX];
+
+/* The drive unit and directory name the root folder is (sx_discs_set_main_pack). */
+static char s_main_device[32] = SX_DISC_MAIN_DEVICE;
+static int s_main_unit = SX_DISC_MAIN_UNIT;
+static char s_main_name[NDFS_NAME_MAX + 1] = SX_DISC_MAIN_NAME;
+/* The main pack entered by an ENTER-DIRECTORY since the start: at boot SINTRAN enters it with the pack's
+ * first initial command, which printed nothing on lane 2; sintranx has the root folder as the main directory
+ * from the start, so that first command finds it already there. */
+static bool s_main_entered;
 static DiscFile s_files[FILES_MAX];
 static unsigned s_order;
 
@@ -301,6 +313,36 @@ void sx_discs_reset(void)
     }
     memset(s_mounts, 0, sizeof s_mounts);
     s_order = 0u;
+    (void)snprintf(s_main_device, sizeof s_main_device, "%s", SX_DISC_MAIN_DEVICE);
+    s_main_unit = SX_DISC_MAIN_UNIT;
+    (void)snprintf(s_main_name, sizeof s_main_name, "%s", SX_DISC_MAIN_NAME);
+    s_main_entered = false;
+}
+
+int sx_discs_set_main_pack(const char *device, int unit, const char *name, char *why, size_t why_max)
+{
+    if (device == NULL || drive_kind(device) != 0 || !sintran_disc_name(device) || strlen(device) >= sizeof s_main_device)
+    {
+        say(why, why_max, "the main pack's device %s is not a SINTRAN disc name with a number (e.g. DISC-75MB-1)",
+            device != NULL ? device : "");
+        return -1;
+    }
+    if (unit < 0 || unit > 7)
+    {
+        say(why, why_max, "the main pack's unit %d is not 0 to 7", unit);
+        return -1;
+    }
+    const size_t n = (name != NULL) ? strlen(name) : 0u;
+    if (n == 0u || n > NDFS_NAME_MAX || strspn(name, "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-") != n)
+    {
+        say(why, why_max, "the main pack's name %s is not 1 to %d of A-Z, 0-9 and '-'", name != NULL ? name : "",
+            NDFS_NAME_MAX);
+        return -1;
+    }
+    (void)snprintf(s_main_device, sizeof s_main_device, "%s", device);
+    s_main_unit = unit;
+    (void)snprintf(s_main_name, sizeof s_main_name, "%s", name);
+    return 0;
 }
 
 /* ---- paths ---- */
@@ -452,29 +494,38 @@ static bool user_exists(ndfs_filesystem_t *fs, const char *user)
  *   ndfs.file_type_flags      offset 28
  *   ndfs.total_open_count     offset 38
  *   ndfs.date_created, ndfs.last_read_date, ndfs.last_write_date   offsets 40, 44, 48 (packed ND dates)
- *   ndfs.host_created, ndfs.host_written   0: a disc has no host times. The file's own host time
- *                             (d_stat) is 0 too, so ndmonlib never takes the file as edited on the host.
+ *   ndfs.host_created, ndfs.host_written   the created and last-write dates again, as host times: a disc
+ *                             keeps no host times, so they are the SINTRAN dates turned by ndmonlib's one date
+ *                             rule (mon_clock.h: 30 years back, fixed), both ways - the owner's decision
+ *                             2026-12-19 (sintranx BUGS S111). A date of 0 (none) is host time 0. The file's own
+ *                             host time (d_stat) is its last-write date the same way, so a file is never taken as
+ *                             edited on the host. When a write changes both forms of one date, the SINTRAN date
+ *                             is kept.
+ *   rights.owner              the user the file belongs to: the user its entry is filed under. Written with
+ *                             that user (ndmonlib's new file, mon_rights_new_file) it is no change; another
+ *                             user is refused (a file moves to another user by a rename, not by this key).
  * No place, refused when set: ndfs.parity (ndmonlib's "only 7-bit bytes" flag; absent means not
  * flagged), ndfs.pages_in_file (ndmonlib's reserved pages of a contiguous file, counted against the
- * user's page quota in USERS.JSON, which a disc user is not in), rights.owner, and any other key. */
+ * user's page quota in USERS.JSON, which a disc user is not in), and any other key. */
 
 typedef struct
 {
     const char *key;
-    uint32_t field; /* NDFS_OBJ_*; 0 for a host time */
-    uint32_t max;
+    uint32_t field; /* NDFS_OBJ_* */
+    uint32_t max;   /* for a word */
+    bool host;      /* the date of field as a host time */
 } XatKey;
 
 static const XatKey XAT_KEYS[] = {
-    {"ndfs.access_bits", NDFS_OBJ_ACCESS, 0x7FFFu},
-    {"rights", NDFS_OBJ_ACCESS, 0x7FFFu},
-    {"ndfs.file_type_flags", NDFS_OBJ_FILE_TYPE_FLAGS, 0xFFFFu},
-    {"ndfs.total_open_count", NDFS_OBJ_TOTAL_OPEN_COUNT, 0xFFFFu},
-    {"ndfs.date_created", NDFS_OBJ_DATE_CREATED, 0xFFFFFFFFu},
-    {"ndfs.last_read_date", NDFS_OBJ_LAST_READ, 0xFFFFFFFFu},
-    {"ndfs.last_write_date", NDFS_OBJ_LAST_WRITE, 0xFFFFFFFFu},
-    {"ndfs.host_created", 0u, 0u},
-    {"ndfs.host_written", 0u, 0u},
+    {"ndfs.access_bits", NDFS_OBJ_ACCESS, 0x7FFFu, false},
+    {"rights", NDFS_OBJ_ACCESS, 0x7FFFu, false},
+    {"ndfs.file_type_flags", NDFS_OBJ_FILE_TYPE_FLAGS, 0xFFFFu, false},
+    {"ndfs.total_open_count", NDFS_OBJ_TOTAL_OPEN_COUNT, 0xFFFFu, false},
+    {"ndfs.date_created", NDFS_OBJ_DATE_CREATED, 0xFFFFFFFFu, false},
+    {"ndfs.last_read_date", NDFS_OBJ_LAST_READ, 0xFFFFFFFFu, false},
+    {"ndfs.last_write_date", NDFS_OBJ_LAST_WRITE, 0xFFFFFFFFu, false},
+    {"ndfs.host_created", NDFS_OBJ_DATE_CREATED, 0u, true},
+    {"ndfs.host_written", NDFS_OBJ_LAST_WRITE, 0u, true},
 };
 #define XAT_KEY_COUNT (sizeof XAT_KEYS / sizeof XAT_KEYS[0])
 
@@ -492,11 +543,41 @@ static uint32_t entry_word(const ndfs_object_entry_t *e, uint32_t field)
         return e->date_created;
     case NDFS_OBJ_LAST_READ:
         return e->last_read_date;
-    case NDFS_OBJ_LAST_WRITE:
-        return e->last_write_date;
     default:
-        return 0u; /* a host time */
+        return e->last_write_date;
     }
+}
+
+/* A packed SINTRAN date as a host time by ndmonlib's rule (mon_date_sintran_to_host). 0 for the date 0;
+ * -1 when the word is no date (a month or day out of range). */
+static int64_t host_of_date(uint32_t word)
+{
+    if (word == 0u)
+    {
+        return 0;
+    }
+    MonNdDate d;
+    mon_nd_date_unpack(word, &d);
+    struct tm s;
+    memset(&s, 0, sizeof s);
+    s.tm_year = d.year - 1900;
+    s.tm_mon = d.month - 1;
+    s.tm_mday = d.day;
+    s.tm_hour = d.hour;
+    s.tm_min = d.minute;
+    s.tm_sec = d.second;
+    time_t t = 0;
+    if (d.hour > 23 || d.minute > 59 || d.second > 59 || mon_date_sintran_to_host(&s, &t) != 0 || t <= 0)
+    {
+        return -1;
+    }
+    return (int64_t)t;
+}
+
+/* A host time as a packed SINTRAN date by the same rule (mon_nd_date_of); 0 for host time 0. */
+static uint32_t date_of_host(int64_t t)
+{
+    return t == 0 ? 0u : mon_nd_date_of((time_t)t);
 }
 
 static void set_word(ndfs_object_update_t *u, uint32_t field, uint32_t v)
@@ -525,6 +606,19 @@ static void set_word(ndfs_object_update_t *u, uint32_t field, uint32_t v)
     }
 }
 
+/* Two names the same, letters of either case (a user name as SINTRAN takes it). */
+static bool same_name(const char *a, const char *b)
+{
+    for (; *a != '\0' && *b != '\0'; a++, b++)
+    {
+        if (toupper((unsigned char)*a) != toupper((unsigned char)*b))
+        {
+            return false;
+        }
+    }
+    return *a == *b;
+}
+
 /* The object entry of a parsed file path (kinds 3, 4, 5). 0, or -1 when the file is not on the disc. */
 static int entry_of(const DiscPath *d, ndfs_object_entry_t *e)
 {
@@ -548,10 +642,23 @@ static char *xat_text(const DiscPath *d, size_t *len)
     n += (size_t)snprintf(t + n, 1024u - n, "{");
     for (size_t i = 0; i < XAT_KEY_COUNT; i++)
     {
-        n += (size_t)snprintf(t + n, 1024u - n, "%s\n\t\"%s\":\t%lu", i == 0u ? "" : ",", XAT_KEYS[i].key,
-                              (unsigned long)entry_word(&e, XAT_KEYS[i].field));
+        const XatKey *k = &XAT_KEYS[i];
+        const uint32_t w = entry_word(&e, k->field);
+        const int64_t h = k->host ? host_of_date(w) : 0;
+        if (k->host && h < 0)
+        {
+            /* A date word that is no date: given as text, so ndmonlib stops by name ("is not a whole number")
+             * instead of reading a made-up time. */
+            n += (size_t)snprintf(t + n, 1024u - n, "%s\n\t\"%s\":\t\"no date: %lu\"", i == 0u ? "" : ",", k->key,
+                                  (unsigned long)w);
+        }
+        else
+        {
+            n += (size_t)snprintf(t + n, 1024u - n, "%s\n\t\"%s\":\t%lld", i == 0u ? "" : ",", k->key,
+                                  k->host ? (long long)h : (long long)w);
+        }
     }
-    n += (size_t)snprintf(t + n, 1024u - n, "\n}\n");
+    n += (size_t)snprintf(t + n, 1024u - n, ",\n\t\"rights.owner\":\t\"%s\"\n}\n", d->user);
     *len = n;
     return t;
 }
@@ -576,52 +683,82 @@ static int xat_apply(const DiscPath *d, const char *text, size_t len)
     ndfs_object_update_t u;
     memset(&u, 0, sizeof u);
     int rc = 0;
-    for (const cJSON *it = root->child; it != NULL && rc == 0; it = it->next)
+    /* Two rounds: the SINTRAN words first, then the host times, which change a date only when its SINTRAN key
+     * did not. */
+    uint32_t set_by_word = 0u;
+    for (int round = 0; round < 2 && rc == 0; round++)
     {
-        const XatKey *k = NULL;
-        for (size_t i = 0; i < XAT_KEY_COUNT && k == NULL; i++)
+        for (const cJSON *it = root->child; it != NULL && rc == 0; it = it->next)
         {
-            k = strcmp(it->string, XAT_KEYS[i].key) == 0 ? &XAT_KEYS[i] : NULL;
-        }
-        if (k == NULL)
-        {
-            if (strcmp(it->string, "ndfs.parity") == 0 && cJSON_IsFalse(it))
+            const XatKey *k = NULL;
+            for (size_t i = 0; i < XAT_KEY_COUNT && k == NULL; i++)
             {
-                continue; /* not flagged: what the disc holds */
+                k = strcmp(it->string, XAT_KEYS[i].key) == 0 ? &XAT_KEYS[i] : NULL;
             }
-            mon_log(MON_LOG_WARN, "disc %s: %s: the side file key %s has no place in the file's object entry on "
-                    "the disc: refused", d->m->name, d->ndfs_path, it->string);
-            rc = -1;
-            break;
+            if (k == NULL)
+            {
+                if (round == 1 || (strcmp(it->string, "ndfs.parity") == 0 && cJSON_IsFalse(it)))
+                {
+                    continue; /* parity not flagged: what the disc holds; an unknown key is named in round 0 */
+                }
+                if (strcmp(it->string, "rights.owner") == 0)
+                {
+                    if (cJSON_IsString(it) && same_name(it->valuestring, d->user))
+                    {
+                        continue; /* the user the entry is filed under: no change */
+                    }
+                    mon_log(MON_LOG_WARN, "disc %s: %s: rights.owner %s is not the user the file is filed under "
+                            "on the disc: refused", d->m->name, d->ndfs_path,
+                            cJSON_IsString(it) ? it->valuestring : "(not text)");
+                    rc = -1;
+                    break;
+                }
+                mon_log(MON_LOG_WARN, "disc %s: %s: the side file key %s has no place in the file's object entry "
+                        "on the disc: refused", d->m->name, d->ndfs_path, it->string);
+                rc = -1;
+                break;
+            }
+            if (k->host != (round == 1))
+            {
+                continue;
+            }
+            const double v = cJSON_IsNumber(it) ? it->valuedouble : -1.0;
+            const double max = k->host ? 9007199254740991.0 : (double)k->max;
+            if (v < 0.0 || v > max || v != (double)(int64_t)v)
+            {
+                mon_log(MON_LOG_WARN, "disc %s: %s: the side file key %s is not a whole number from 0 to %.0f: "
+                        "refused", d->m->name, d->ndfs_path, it->string, max);
+                rc = -1;
+                break;
+            }
+            const uint32_t old = entry_word(&e, k->field);
+            uint32_t w;
+            if (k->host)
+            {
+                if ((set_by_word & k->field) != 0u || (int64_t)v == host_of_date(old))
+                {
+                    continue; /* the SINTRAN key of this date was written too, or no change */
+                }
+                w = date_of_host((int64_t)v);
+            }
+            else
+            {
+                w = (uint32_t)v;
+                if (w == old)
+                {
+                    continue; /* no change */
+                }
+                set_by_word |= k->field;
+            }
+            if (k->field == NDFS_OBJ_ACCESS && (u.fields & NDFS_OBJ_ACCESS) && u.access_bits != w)
+            {
+                mon_log(MON_LOG_WARN, "disc %s: %s: the side file keys rights and ndfs.access_bits give two access "
+                        "words: refused", d->m->name, d->ndfs_path);
+                rc = -1;
+                break;
+            }
+            set_word(&u, k->field, w);
         }
-        const double v = cJSON_IsNumber(it) ? it->valuedouble : -1.0;
-        if (v < 0.0 || v > (double)k->max || v != (double)(uint32_t)v)
-        {
-            mon_log(MON_LOG_WARN, "disc %s: %s: the side file key %s is not a whole number from 0 to %lu: refused",
-                    d->m->name, d->ndfs_path, it->string, (unsigned long)k->max);
-            rc = -1;
-            break;
-        }
-        const uint32_t w = (uint32_t)v;
-        if (w == entry_word(&e, k->field))
-        {
-            continue; /* no change */
-        }
-        if (k->field == 0u)
-        {
-            mon_log(MON_LOG_WARN, "disc %s: %s: the side file key %s set to %lu, but a disc has no host times: "
-                    "refused", d->m->name, d->ndfs_path, it->string, (unsigned long)w);
-            rc = -1;
-            break;
-        }
-        if (k->field == NDFS_OBJ_ACCESS && (u.fields & NDFS_OBJ_ACCESS) && u.access_bits != w)
-        {
-            mon_log(MON_LOG_WARN, "disc %s: %s: the side file keys rights and ndfs.access_bits give two access "
-                    "words: refused", d->m->name, d->ndfs_path);
-            rc = -1;
-            break;
-        }
-        set_word(&u, k->field, w);
     }
     /* A key the side file had that the new text leaves out: the entry has the word, so it cannot go. */
     for (size_t i = 0; i < XAT_KEY_COUNT && rc == 0; i++)
@@ -681,8 +818,14 @@ static int d_stat(void *ctx, const char *path, MonHostStat *out)
         {
             out->exists = out->is_plain = true;
             out->size = e.size;
-            /* The host times stay 0: a disc has none. The file's SINTRAN dates are its object entry's,
-             * given to ndmonlib as the side file's keys (see "side files" above). */
+            /* Its host time: the last-write date by ndmonlib's date rule (see "side files" above); 0 when the
+             * file has none or the word is no date (its side file then names that). */
+            ndfs_object_entry_t oe;
+            if (entry_of(&d, &oe) == 0)
+            {
+                const int64_t h = host_of_date(oe.last_write_date);
+                out->mtime = h > 0 ? h : 0;
+            }
         }
     }
     else if (d.kind == 4)
@@ -892,7 +1035,15 @@ static int d_dir_entry(void *ctx, int i, MonDirectoryInfo *out)
     }
     if (i < main)
     {
-        return builtin()->dir_entry(builtin()->ctx, i, out);
+        const int rc = builtin()->dir_entry(builtin()->ctx, i, out);
+        if (rc == 0 && out->is_main)
+        {
+            /* The root folder is the main pack named by the root's setting (sx_discs_set_main_pack). */
+            (void)snprintf(out->name, sizeof out->name, "%s", s_main_name);
+            (void)snprintf(out->device, sizeof out->device, "%s", s_main_device);
+            out->unit = s_main_unit;
+        }
+        return rc;
     }
     /* the (i - main)th entered disc, by the order entered */
     int want = i - main;
@@ -936,12 +1087,38 @@ static bool index_used(int index)
 static int d_enter_dir(void *ctx, const char *name, const char *device, int unit, MonDirectoryInfo *out)
 {
     (void)ctx;
+    if (strcmp(device, s_main_device) == 0 && unit == s_main_unit)
+    {
+        if (!s_main_entered)
+        {
+            /* The first ENTER-DIRECTORY of the main pack since the start: SINTRAN's boot enters the pack with
+             * it and printed nothing (lane 2, initial-command-fails-lane2-2026-12-10.md boots 1 and 2: the
+             * pack's initial command ENTER-DIRECTORY PACK-ONE DISC-75MB-1 0). The root folder is that directory
+             * already. Another name first: not measured, stopped by name. */
+            if (strcmp(name, s_main_name) != 0)
+            {
+                return -1;
+            }
+            s_main_entered = true;
+            memset(out, 0, sizeof *out);
+            (void)snprintf(out->name, sizeof out->name, "%s", s_main_name);
+            (void)snprintf(out->device, sizeof out->device, "%s", s_main_device);
+            out->unit = s_main_unit;
+            out->is_main = true;
+            out->is_default = true;
+            return 0;
+        }
+        /* After that: UNIT OCCUPIED for its own name, an empty name, a short name and another name alike
+         * (lane 2, nd-lang docs/measurements/enter-main-pack-lane2-2026-12-19.md and
+         * initial-command-fails-lane2-2026-12-10.md). */
+        return 034;
+    }
     const int kind = drive_kind(device);
     if (kind == 0 && sintran_disc_name(device))
     {
-        /* A SINTRAN disc name sintranx has no drive for (DISC-75MB-1, the lane-2 pack's ENTER-DIRECTORY
-         * PACK-ONE DISC-75MB-1 0): it may be the main directory's own drive, and what that is called is
-         * the owner's decision, not made (ndmonlib BUGS M153). -1: ndmonlib stops the command by name. */
+        /* A SINTRAN disc name sintranx has no drive for, or another unit of the main pack's drive: lane 2
+         * answered TRANSFER ERROR and a disc error report for its empty unit 1 (enter-main-pack-lane2-2026-12-19.md);
+         * what an empty unit of another drive gives was not measured. -1: ndmonlib stops the command by name. */
         return -1;
     }
     if (kind == 0)
