@@ -3,6 +3,16 @@
 Each entry names what is not yet as real SINTRAN III does it, and how it gets settled. Lane 2
 is real SINTRAN III running on nd100x.
 
+## S111 - a new file cannot be made on an entered disc - OPEN
+
+When ndmonlib makes a file it writes the side-file key `ndfs.host_created` with the host clock's time
+(`mon_file_table.c` `file_dates_new`). A file on a disc keeps its side-file keys in its object entry
+(S109 below), which has no word for a host time, so `host/sx_discs.c` refuses that key by name in the
+log and ndmonlib stops the command. Read in the code, not run: no test makes a file on a disc through
+ndmonlib's create path yet.
+**Settled by:** the owner's decision on what a host time means for a file on a disc (none kept, or the
+key left out by ndmonlib when the folder is a disc), then a test that makes a file there.
+
 ## S110 - the directory index of an entered disc is not SINTRAN's rule - OPEN
 
 `host/sx_discs.c` (`d_enter_dir`) gives an entered disc the lowest directory index that no entered disc
@@ -12,18 +22,18 @@ pack DIR INDEX 1, and the floppy 210518C03-SW-01D DIR INDEX 40 after earlier tri
 (TRANSFER ERROR) used an index up. The index is seen by programs (GDIRI, LIST-DIRECTORIES-ENTERED).
 **Settled by:** a lane-2 probe that enters and releases discs in a known order and lists the indexes.
 
-## S109 - files on an entered disc have no dates - OPEN
+## S109 - files on an entered disc have no dates - FIXED 2026-12-19
 
-ndmonlib's host file entry (`MonHostStat`) carries host times; ndmonlib turns them into SINTRAN dates
-with its own rule (`mon_date_host_to_sintran`: local time unless the clock is pinned, and its year
-rule). A file on a disc image has SINTRAN dates already (object entry: created, last read, last
-written), and turning those back into host times needs the reverse of that rule, which is not written.
-So `host/sx_discs.c` (`d_stat`) gives 0 for the three times, and ndmonlib's `unix_to_nd_date` gives
-date 0 (none) for a time of 0 (with a pinned clock it gives the pinned time instead, as for every
-file). What happens to the dates on the image when a file there is read or written has not been
-checked.
-**Settled by:** the entry passing the disc's own SINTRAN dates through (an ndmonlib interface change), or
-the reverse rule written and tested against ndmonlib's forward one.
+ndmonlib keeps a file's SINTRAN dates, open count, file type flags and access word as side-file keys
+(`NAME.TYPE.xat`). For a file on an entered disc, `host/sx_discs.c` now makes that side file from the
+file's object entry when it is read, and puts the keys the entry has a word for back into the entry when
+it is written (norskdata-ndfs `ndfs_update_object`). Every other key is refused by name in the log:
+`ndfs.parity` set, `ndfs.pages_in_file`, `rights.owner`, a host time other than 0, an unknown key, or a
+key the entry has taken out. A disc has no host times: the side file's `ndfs.host_created` and
+`ndfs.host_written` are 0, and so is the file's own host time, so ndmonlib never counts the file as
+edited on the host. Test: suite discs, `discs_side_files` (failed with the side-file paths switched off).
+Not checked: whether every place in ndmonlib that shows a file's date reads the keys rather than the
+host time.
 
 ## S108 - core_xmsg_system_number failed in a build that mixed two ndmonlib versions of MonSystem - FIXED 2026-12-18
 

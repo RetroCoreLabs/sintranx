@@ -1521,7 +1521,7 @@ def drag_and_menu():
     return len(bad)
 
 
-CONTROL_PANEL_AREAS = (("Directories & images", None), ("Network", "Network"), ("Users", "Users"),
+CONTROL_PANEL_AREAS = (("Directories & images", "Disc drives"), ("Network", "Network"), ("Users", "Users"),
                        ("Services", "Services"), ("Terminals", "Terminals"), ("Printers", None),
                        ("Desktop", "Desktop settings"), ("Time & date", "Time & date"),
                        ("Keyboard", "Keyboard"),

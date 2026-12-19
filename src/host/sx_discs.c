@@ -19,6 +19,8 @@
 
 #include "ndfs/filesystem.h"
 #include "ndfs/image_creator.h" /* ndfs_disk_type_get */
+#include "cJSON.h"
+#include "mon_log.h"
 
 /* One drive unit with an image in it. */
 typedef struct
@@ -40,10 +42,39 @@ typedef struct
 {
     bool used;
     int slot;
-    ndfs_file_t *f;
+    ndfs_file_t *f; /* NULL for a side file */
+    /* A side file (kinds 4 and 5 of parse()): its text in memory. Read: made from the object entry at the
+     * open. Written: kept here and put into the object entry at the close (kind 4) or at the rename of
+     * the write copy over the side file (kind 5). */
+    int kind;
+    bool writing;
+    char *buf;
+    size_t len;
+    size_t cap;
+    char path[300]; /* the path ndmonlib opened, parsed again at the close */
 } DiscFile;
 
 #define FILES_MAX 128
+
+/* A side file's write copy closed and not yet renamed over the side file (mon_xat.c save_json writes
+ * NAME.TYPE.xat.tmp whole, closes it, then renames it). */
+typedef struct
+{
+    bool used;
+    int slot;
+    char ndfs_path[NDFS_NAME_MAX * 3 + 4];
+    char *text;
+    size_t len;
+} Pending;
+
+#define PENDING_MAX 8
+static Pending s_pending[PENDING_MAX];
+
+static void pending_drop(Pending *p)
+{
+    free(p->text);
+    memset(p, 0, sizeof *p);
+}
 
 static Mount s_mounts[SX_DISC_MOUNTS_MAX];
 static DiscFile s_files[FILES_MAX];
@@ -228,6 +259,13 @@ int sx_disc_unmount(const char *device, int unit, char *why, size_t why_max)
         say(why, why_max, "a file on %s is open", m->name);
         return -1;
     }
+    for (int i = 0; i < PENDING_MAX; i++)
+    {
+        if (s_pending[i].used && s_pending[i].slot == (int)(m - s_mounts))
+        {
+            pending_drop(&s_pending[i]); /* a write copy never renamed: it goes with its disc */
+        }
+    }
     ndfs_close(m->fs);
     memset(m, 0, sizeof *m);
     return 0;
@@ -243,12 +281,17 @@ void sx_discs_reset(void)
 {
     for (int i = 0; i < FILES_MAX; i++)
     {
-        if (s_files[i].used)
+        if (s_files[i].used && s_files[i].f != NULL)
         {
             ndfs_file_close(s_files[i].f);
         }
+        free(s_files[i].buf);
     }
     memset(s_files, 0, sizeof s_files);
+    for (int i = 0; i < PENDING_MAX; i++)
+    {
+        pending_drop(&s_pending[i]);
+    }
     for (int i = 0; i < SX_DISC_MOUNTS_MAX; i++)
     {
         if (s_mounts[i].used)
@@ -263,8 +306,9 @@ void sx_discs_reset(void)
 /* ---- paths ---- */
 
 /* A path ndmonlib gave, taken apart. kind: 0 not a disc path (the built-in's), 1 the disc's own
- * folder, 2 a user's folder, 3 a file, -1 a disc path that names no entered disc or has a form no
- * file has. ndfs_path: "USER/NAME:TYPE" (kind 3) or "USER" (kind 2). */
+ * folder, 2 a user's folder, 3 a file, 4 a file's side file, 5 the side file's write copy, -1 a disc
+ * path that names no entered disc or has a form no file has. ndfs_path: "USER/NAME:TYPE" (kinds 3, 4
+ * and 5: the file itself) or "USER" (kind 2). */
 typedef struct
 {
     int kind;
@@ -338,21 +382,45 @@ static void parse(const char *path, DiscPath *out)
         return;
     }
     p++;
-    /* "NAME.TYPE": the type after the last dot (ndmonlib's mon_translate_path). A side file
-     * "NAME.TYPE.xat" or a name with no type is no file on the disc. */
-    const char *dot = strrchr(p, '.');
-    if (dot == NULL || dot == p || dot[1] == '\0' || strchr(p, '/') != NULL || strchr(p, '\\') != NULL)
+    if (strchr(p, '/') != NULL || strchr(p, '\\') != NULL)
     {
         return;
     }
-    const size_t name_len = (size_t)(dot - p);
-    if (memchr(p, '.', name_len) != NULL || name_len > NDFS_NAME_MAX || strlen(dot + 1) > NDFS_NAME_MAX)
+    /* "NAME.TYPE": the type after the last dot (ndmonlib's mon_translate_path). "NAME.TYPE.xat" is the
+     * side file of NAME:TYPE (kind 4), "NAME.TYPE.xat.tmp" the copy ndmonlib writes before it renames it
+     * over the side file (kind 5, mon_xat.c save_json). A name with no type is no file on the disc. */
+    char base[NDFS_NAME_MAX * 2 + 2];
+    size_t len = strlen(p);
+    int kind = 3;
+    if (len > 8u && strcmp(p + len - 8u, ".xat.tmp") == 0)
+    {
+        kind = 5;
+        len -= 8u;
+    }
+    else if (len > 4u && strcmp(p + len - 4u, ".xat") == 0)
+    {
+        kind = 4;
+        len -= 4u;
+    }
+    if (len >= sizeof base)
     {
         return;
     }
-    (void)snprintf(out->object, sizeof out->object, "%.*s:%s", (int)name_len, p, dot + 1);
+    memcpy(base, p, len);
+    base[len] = '\0';
+    const char *dot = strrchr(base, '.');
+    if (dot == NULL || dot == base || dot[1] == '\0')
+    {
+        return;
+    }
+    const size_t name_len = (size_t)(dot - base);
+    if (memchr(base, '.', name_len) != NULL || name_len > NDFS_NAME_MAX || strlen(dot + 1) > NDFS_NAME_MAX)
+    {
+        return;
+    }
+    (void)snprintf(out->object, sizeof out->object, "%.*s:%s", (int)name_len, base, dot + 1);
     (void)snprintf(out->ndfs_path, sizeof out->ndfs_path, "%s/%s", out->user, out->object);
-    out->kind = 3;
+    out->kind = kind;
 }
 
 static bool user_exists(ndfs_filesystem_t *fs, const char *user)
@@ -370,6 +438,220 @@ static bool user_exists(ndfs_filesystem_t *fs, const char *user)
     }
     ndfs_free_users(users);
     return found;
+}
+
+/* ---- side files ---- */
+
+/* A file on a disc keeps no side file: the keys ndmonlib keeps in NAME.TYPE.xat for a host file are
+ * words of the file's object entry on the disc. Read, the side file is made from the entry; written, the
+ * keys the entry has a word for go into it, and every other key is refused by name in the log (the
+ * owner's decision 2026-12-19, passed on by the coordinator: "a key with no place on the disc is refused
+ * by name"). The keys and their words:
+ *   ndfs.access_bits, rights  the access word (offset 26); "rights" is RetroIO's name for the same word,
+ *                             read first by mon_file_rights.c, so both are given and either may change it
+ *   ndfs.file_type_flags      offset 28
+ *   ndfs.total_open_count     offset 38
+ *   ndfs.date_created, ndfs.last_read_date, ndfs.last_write_date   offsets 40, 44, 48 (packed ND dates)
+ *   ndfs.host_created, ndfs.host_written   0: a disc has no host times. The file's own host time
+ *                             (d_stat) is 0 too, so ndmonlib never takes the file as edited on the host.
+ * No place, refused when set: ndfs.parity (ndmonlib's "only 7-bit bytes" flag; absent means not
+ * flagged), ndfs.pages_in_file (ndmonlib's reserved pages of a contiguous file, counted against the
+ * user's page quota in USERS.JSON, which a disc user is not in), rights.owner, and any other key. */
+
+typedef struct
+{
+    const char *key;
+    uint32_t field; /* NDFS_OBJ_*; 0 for a host time */
+    uint32_t max;
+} XatKey;
+
+static const XatKey XAT_KEYS[] = {
+    {"ndfs.access_bits", NDFS_OBJ_ACCESS, 0x7FFFu},
+    {"rights", NDFS_OBJ_ACCESS, 0x7FFFu},
+    {"ndfs.file_type_flags", NDFS_OBJ_FILE_TYPE_FLAGS, 0xFFFFu},
+    {"ndfs.total_open_count", NDFS_OBJ_TOTAL_OPEN_COUNT, 0xFFFFu},
+    {"ndfs.date_created", NDFS_OBJ_DATE_CREATED, 0xFFFFFFFFu},
+    {"ndfs.last_read_date", NDFS_OBJ_LAST_READ, 0xFFFFFFFFu},
+    {"ndfs.last_write_date", NDFS_OBJ_LAST_WRITE, 0xFFFFFFFFu},
+    {"ndfs.host_created", 0u, 0u},
+    {"ndfs.host_written", 0u, 0u},
+};
+#define XAT_KEY_COUNT (sizeof XAT_KEYS / sizeof XAT_KEYS[0])
+
+static uint32_t entry_word(const ndfs_object_entry_t *e, uint32_t field)
+{
+    switch (field)
+    {
+    case NDFS_OBJ_ACCESS:
+        return e->access_bits;
+    case NDFS_OBJ_FILE_TYPE_FLAGS:
+        return e->file_type_flags;
+    case NDFS_OBJ_TOTAL_OPEN_COUNT:
+        return e->total_open_count;
+    case NDFS_OBJ_DATE_CREATED:
+        return e->date_created;
+    case NDFS_OBJ_LAST_READ:
+        return e->last_read_date;
+    case NDFS_OBJ_LAST_WRITE:
+        return e->last_write_date;
+    default:
+        return 0u; /* a host time */
+    }
+}
+
+static void set_word(ndfs_object_update_t *u, uint32_t field, uint32_t v)
+{
+    u->fields |= field;
+    switch (field)
+    {
+    case NDFS_OBJ_ACCESS:
+        u->access_bits = (uint16_t)v;
+        break;
+    case NDFS_OBJ_FILE_TYPE_FLAGS:
+        u->file_type_flags = (uint16_t)v;
+        break;
+    case NDFS_OBJ_TOTAL_OPEN_COUNT:
+        u->total_open_count = (uint16_t)v;
+        break;
+    case NDFS_OBJ_DATE_CREATED:
+        u->date_created = v;
+        break;
+    case NDFS_OBJ_LAST_READ:
+        u->last_read_date = v;
+        break;
+    default:
+        u->last_write_date = v;
+        break;
+    }
+}
+
+/* The object entry of a parsed file path (kinds 3, 4, 5). 0, or -1 when the file is not on the disc. */
+static int entry_of(const DiscPath *d, ndfs_object_entry_t *e)
+{
+    return ndfs_get_object_entry(d->m->fs, d->object, d->user, e) == NDFS_OK ? 0 : -1;
+}
+
+/* The side file's text, made from the entry; malloc'd, *len its length. NULL when the file is not there. */
+static char *xat_text(const DiscPath *d, size_t *len)
+{
+    ndfs_object_entry_t e;
+    if (entry_of(d, &e) != 0)
+    {
+        return NULL;
+    }
+    char *t = malloc(1024u);
+    if (t == NULL)
+    {
+        return NULL;
+    }
+    size_t n = 0;
+    n += (size_t)snprintf(t + n, 1024u - n, "{");
+    for (size_t i = 0; i < XAT_KEY_COUNT; i++)
+    {
+        n += (size_t)snprintf(t + n, 1024u - n, "%s\n\t\"%s\":\t%lu", i == 0u ? "" : ",", XAT_KEYS[i].key,
+                              (unsigned long)entry_word(&e, XAT_KEYS[i].field));
+    }
+    n += (size_t)snprintf(t + n, 1024u - n, "\n}\n");
+    *len = n;
+    return t;
+}
+
+/* The side file's new text put into the object entry. 0 done, -1 refused (the reason in the log). */
+static int xat_apply(const DiscPath *d, const char *text, size_t len)
+{
+    ndfs_object_entry_t e;
+    if (entry_of(d, &e) != 0)
+    {
+        mon_log(MON_LOG_WARN, "disc %s: the side file of %s written, but the file is not on the disc", d->m->name,
+                d->ndfs_path);
+        return -1;
+    }
+    cJSON *root = cJSON_ParseWithLength(text, len);
+    if (!cJSON_IsObject(root))
+    {
+        cJSON_Delete(root);
+        mon_log(MON_LOG_WARN, "disc %s: the side file written for %s is not a JSON object", d->m->name, d->ndfs_path);
+        return -1;
+    }
+    ndfs_object_update_t u;
+    memset(&u, 0, sizeof u);
+    int rc = 0;
+    for (const cJSON *it = root->child; it != NULL && rc == 0; it = it->next)
+    {
+        const XatKey *k = NULL;
+        for (size_t i = 0; i < XAT_KEY_COUNT && k == NULL; i++)
+        {
+            k = strcmp(it->string, XAT_KEYS[i].key) == 0 ? &XAT_KEYS[i] : NULL;
+        }
+        if (k == NULL)
+        {
+            if (strcmp(it->string, "ndfs.parity") == 0 && cJSON_IsFalse(it))
+            {
+                continue; /* not flagged: what the disc holds */
+            }
+            mon_log(MON_LOG_WARN, "disc %s: %s: the side file key %s has no place in the file's object entry on "
+                    "the disc: refused", d->m->name, d->ndfs_path, it->string);
+            rc = -1;
+            break;
+        }
+        const double v = cJSON_IsNumber(it) ? it->valuedouble : -1.0;
+        if (v < 0.0 || v > (double)k->max || v != (double)(uint32_t)v)
+        {
+            mon_log(MON_LOG_WARN, "disc %s: %s: the side file key %s is not a whole number from 0 to %lu: refused",
+                    d->m->name, d->ndfs_path, it->string, (unsigned long)k->max);
+            rc = -1;
+            break;
+        }
+        const uint32_t w = (uint32_t)v;
+        if (w == entry_word(&e, k->field))
+        {
+            continue; /* no change */
+        }
+        if (k->field == 0u)
+        {
+            mon_log(MON_LOG_WARN, "disc %s: %s: the side file key %s set to %lu, but a disc has no host times: "
+                    "refused", d->m->name, d->ndfs_path, it->string, (unsigned long)w);
+            rc = -1;
+            break;
+        }
+        if (k->field == NDFS_OBJ_ACCESS && (u.fields & NDFS_OBJ_ACCESS) && u.access_bits != w)
+        {
+            mon_log(MON_LOG_WARN, "disc %s: %s: the side file keys rights and ndfs.access_bits give two access "
+                    "words: refused", d->m->name, d->ndfs_path);
+            rc = -1;
+            break;
+        }
+        set_word(&u, k->field, w);
+    }
+    /* A key the side file had that the new text leaves out: the entry has the word, so it cannot go. */
+    for (size_t i = 0; i < XAT_KEY_COUNT && rc == 0; i++)
+    {
+        if (cJSON_GetObjectItemCaseSensitive(root, XAT_KEYS[i].key) == NULL)
+        {
+            mon_log(MON_LOG_WARN, "disc %s: %s: the side file key %s taken out, but the object entry keeps the "
+                    "word: refused", d->m->name, d->ndfs_path, XAT_KEYS[i].key);
+            rc = -1;
+        }
+    }
+    cJSON_Delete(root);
+    if (rc == 0 && u.fields != 0u && ndfs_update_object(d->m->fs, d->ndfs_path, &u) != NDFS_OK)
+    {
+        mon_log(MON_LOG_WARN, "disc %s: %s: the object entry could not be written", d->m->name, d->ndfs_path);
+        rc = -1;
+    }
+    return rc;
+}
+
+static Pending *pending_find(const DiscPath *d)
+{
+    for (int i = 0; i < PENDING_MAX; i++)
+    {
+        if (s_pending[i].used && s_pending[i].slot == d->slot && strcmp(s_pending[i].ndfs_path, d->ndfs_path) == 0)
+        {
+            return &s_pending[i];
+        }
+    }
+    return NULL;
 }
 
 /* ---- the entry's functions ---- */
@@ -399,9 +681,28 @@ static int d_stat(void *ctx, const char *path, MonHostStat *out)
         {
             out->exists = out->is_plain = true;
             out->size = e.size;
-            /* The file's dates stay 0 (none): the entry carries host times, and turning the disc's ND
-             * dates into them needs the reverse of ndmonlib's host-to-SINTRAN date rule, which is not
-             * written (sintranx BUGS.md S109). */
+            /* The host times stay 0: a disc has none. The file's SINTRAN dates are its object entry's,
+             * given to ndmonlib as the side file's keys (see "side files" above). */
+        }
+    }
+    else if (d.kind == 4)
+    {
+        size_t len = 0;
+        char *t = xat_text(&d, &len);
+        if (t != NULL)
+        {
+            out->exists = out->is_plain = true;
+            out->size = len;
+            free(t);
+        }
+    }
+    else if (d.kind == 5)
+    {
+        const Pending *p = pending_find(&d);
+        if (p != NULL)
+        {
+            out->exists = out->is_plain = true;
+            out->size = p->len;
         }
     }
     return 0;
@@ -488,6 +789,23 @@ static int d_remove(void *ctx, const char *path)
         return builtin()->remove(builtin()->ctx, path);
     }
     (void)ctx;
+    if (d.kind == 5)
+    {
+        Pending *p = pending_find(&d);
+        if (p != NULL)
+        {
+            pending_drop(p);
+        }
+        return 0;
+    }
+    if (d.kind == 4)
+    {
+        /* The object entry goes with its file only (ndmonlib deletes the file first, and then finds no
+         * side file, mon_file_table.c). */
+        mon_log(MON_LOG_WARN, "disc %s: the side file of %s cannot be deleted: its keys are the file's object "
+                "entry", d.m->name, d.ndfs_path);
+        return -1;
+    }
     if (d.kind != 3)
     {
         return -1;
@@ -506,8 +824,20 @@ static int d_rename(void *ctx, const char *from, const char *to)
         return builtin()->rename(builtin()->ctx, from, to);
     }
     (void)ctx;
+    /* A side file's write copy renamed over the side file: its keys go into the object entry. */
+    if (a.kind == 5 && b.kind == 4 && a.m == b.m && strcmp(a.ndfs_path, b.ndfs_path) == 0)
+    {
+        Pending *p = pending_find(&a);
+        if (p == NULL)
+        {
+            return -1;
+        }
+        const int rc = xat_apply(&b, p->text, p->len);
+        pending_drop(p);
+        return rc;
+    }
     /* Within one disc only; a move between a disc and a folder or another disc is a copy, not a
-     * rename. */
+     * rename. A side file is not renamed: its keys moved with the file's object entry. */
     if (a.kind != 3 || b.kind != 3 || a.m != b.m)
     {
         return -1;
@@ -695,7 +1025,7 @@ static int d_open(void *ctx, const char *path, const char *mode, MonHostFile **o
     }
     (void)ctx;
     *out = NULL;
-    if (d.kind != 3)
+    if (d.kind != 3 && d.kind != 4 && d.kind != 5)
     {
         return -1;
     }
@@ -710,6 +1040,54 @@ static int d_open(void *ctx, const char *path, const char *mode, MonHostFile **o
     if (slot == NULL)
     {
         return -1;
+    }
+    if (d.kind != 3)
+    {
+        /* A side file in memory: read whole ("rb") or written whole ("wb", "w+b"), as mon_xat.c does. */
+        const bool write = mode[0] == 'w';
+        if (!write && mode[0] != 'r')
+        {
+            return -1;
+        }
+        if (strlen(path) >= sizeof slot->path)
+        {
+            return -1;
+        }
+        char *buf = NULL;
+        size_t len = 0;
+        if (!write && d.kind == 4)
+        {
+            buf = xat_text(&d, &len);
+        }
+        else if (!write)
+        {
+            const Pending *p = pending_find(&d);
+            buf = p != NULL ? malloc(p->len + 1u) : NULL;
+            if (buf != NULL)
+            {
+                memcpy(buf, p->text, p->len);
+                len = p->len;
+            }
+        }
+        else
+        {
+            buf = malloc(256u);
+        }
+        if (buf == NULL)
+        {
+            return -1; /* a side file not there, or no memory */
+        }
+        memset(slot, 0, sizeof *slot);
+        slot->used = true;
+        slot->slot = d.slot;
+        slot->kind = d.kind;
+        slot->writing = write;
+        slot->buf = buf;
+        slot->len = len;
+        slot->cap = write ? 256u : len;
+        (void)snprintf(slot->path, sizeof slot->path, "%s", path);
+        *out = (MonHostFile *)(void *)slot;
+        return 0;
     }
     const bool make = mode[0] == 'w' || mode[0] == 'a'; /* "wb", "w+b", "ab": made when not there */
     const bool empty = mode[0] == 'w';                  /* "wb", "w+b": emptied */
@@ -740,10 +1118,34 @@ static int d_open(void *ctx, const char *path, const char *mode, MonHostFile **o
         ndfs_file_close(f);
         return -1;
     }
+    memset(slot, 0, sizeof *slot);
     slot->used = true;
     slot->slot = d.slot;
     slot->f = f;
+    slot->kind = 3;
     *out = (MonHostFile *)(void *)slot;
+    return 0;
+}
+
+/* Room for `need` bytes in a side file being written. 0, or -1 with no memory. */
+static int room(DiscFile *df, size_t need)
+{
+    if (need <= df->cap)
+    {
+        return 0;
+    }
+    size_t cap = df->cap * 2u;
+    while (cap < need)
+    {
+        cap *= 2u;
+    }
+    char *b = realloc(df->buf, cap);
+    if (b == NULL)
+    {
+        return -1;
+    }
+    df->buf = b;
+    df->cap = cap;
     return 0;
 }
 
@@ -755,6 +1157,17 @@ static long d_pread(void *ctx, MonHostFile *f, uint64_t pos, void *buf, size_t n
         return builtin()->pread(builtin()->ctx, f, pos, buf, n);
     }
     (void)ctx;
+    if (df->f == NULL)
+    {
+        /* a side file in memory */
+        if (pos >= df->len)
+        {
+            return 0;
+        }
+        const size_t got = (df->len - (size_t)pos) < n ? (df->len - (size_t)pos) : n;
+        memcpy(buf, df->buf + pos, got);
+        return (long)got;
+    }
     size_t got = 0;
     return ndfs_file_pread(df->f, pos, buf, n, &got) == NDFS_OK ? (long)got : -1;
 }
@@ -767,6 +1180,23 @@ static long d_pwrite(void *ctx, MonHostFile *f, uint64_t pos, const void *buf, s
         return builtin()->pwrite(builtin()->ctx, f, pos, buf, n);
     }
     (void)ctx;
+    if (df->f == NULL)
+    {
+        if (!df->writing || pos > 65536u || room(df, (size_t)pos + n) != 0)
+        {
+            return -1; /* opened for read, or a side file far larger than any ndmonlib writes */
+        }
+        if (pos > df->len)
+        {
+            memset(df->buf + df->len, 0, (size_t)pos - df->len);
+        }
+        memcpy(df->buf + pos, buf, n);
+        if ((size_t)pos + n > df->len)
+        {
+            df->len = (size_t)pos + n;
+        }
+        return (long)n;
+    }
     return ndfs_file_pwrite(df->f, pos, buf, n) == NDFS_OK ? (long)n : -1;
 }
 
@@ -778,7 +1208,7 @@ static int d_size(void *ctx, MonHostFile *f, uint64_t *out)
         return builtin()->size(builtin()->ctx, f, out);
     }
     (void)ctx;
-    *out = ndfs_file_size(df->f);
+    *out = df->f != NULL ? ndfs_file_size(df->f) : df->len;
     return 0;
 }
 
@@ -790,6 +1220,15 @@ static int d_truncate(void *ctx, MonHostFile *f, uint64_t size)
         return builtin()->truncate(builtin()->ctx, f, size);
     }
     (void)ctx;
+    if (df->f == NULL)
+    {
+        if (!df->writing || size > df->len)
+        {
+            return -1; /* ndmonlib only empties a side file it writes; growing one was never asked for */
+        }
+        df->len = (size_t)size;
+        return 0;
+    }
     if (size > UINT32_MAX)
     {
         return -1;
@@ -819,9 +1258,50 @@ static int d_close(void *ctx, MonHostFile *f)
         return builtin()->close(builtin()->ctx, f);
     }
     (void)ctx;
-    ndfs_file_close(df->f);
+    int rc = 0;
+    if (df->f != NULL)
+    {
+        ndfs_file_close(df->f);
+    }
+    else if (df->writing)
+    {
+        DiscPath d;
+        parse(df->path, &d);
+        if (d.kind == 4)
+        {
+            rc = xat_apply(&d, df->buf, df->len); /* the side file written in place */
+        }
+        else if (d.kind == 5)
+        {
+            /* the write copy: kept until it is renamed over the side file */
+            Pending *p = pending_find(&d);
+            for (int i = 0; i < PENDING_MAX && p == NULL; i++)
+            {
+                p = s_pending[i].used ? NULL : &s_pending[i];
+            }
+            if (p == NULL)
+            {
+                rc = -1;
+            }
+            else
+            {
+                free(p->text);
+                p->used = true;
+                p->slot = d.slot;
+                (void)snprintf(p->ndfs_path, sizeof p->ndfs_path, "%s", d.ndfs_path);
+                p->text = df->buf;
+                p->len = df->len;
+                df->buf = NULL;
+            }
+        }
+        else
+        {
+            rc = -1; /* its disc was released while it was open */
+        }
+    }
+    free(df->buf);
     memset(df, 0, sizeof *df);
-    return 0;
+    return rc;
 }
 
 static const MonDirectoryHost s_host = {

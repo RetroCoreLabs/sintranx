@@ -18,10 +18,10 @@
 #include "control_icons.h"
 #include "wincalls.h"
 
-/* The areas of PLAN J1. Users, Services, Terminals, Network, Desktop, Time & date and Keyboard are today's tools, opened through their
+/* The areas of PLAN J1. Directories & images (the Disc drives window), Users, Services, Terminals, Network, Desktop, Time & date and Keyboard are today's tools, opened through their
  * start menu rows; the others have no window yet. */
 static const SxControlPanelArea AREAS[SX_CONTROL_PANEL_AREAS] = {
-    {"Directories & images", NULL}, {"Network", "Network"},  {"Users", "Users"},
+    {"Directories & images", "Disc drives"}, {"Network", "Network"},  {"Users", "Users"},
     {"Services", "Services"},       {"Terminals", "Terminals"}, {"Printers", NULL},
     {"Desktop", "Desktop settings"},              {"Time & date", "Time & date"}, {"Keyboard", "Keyboard"},
     {"Sound", NULL}};

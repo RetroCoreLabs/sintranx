@@ -27,6 +27,8 @@
 #include "mon_host_files.h"
 #include "mon_host_services.h"
 #include "mon_path.h"
+#include "mon_file_rights.h"
+#include "mon_xat.h"
 #include "ndfs/filesystem.h"
 #include "ndfs/image_creator.h"
 #include "sx_discs.h"
@@ -225,8 +227,89 @@ static void test_files_on_floppy(void)
     stop();
 }
 
+/* The side file of a file on a disc: its keys read from the file's object entry, and written into it for
+ * the words the entry has; a key the entry has no place for refused (sintranx BUGS.md S109 settled). */
+static void test_side_files(void)
+{
+    char img[SX_TEMP_DIR_MAX + 32];
+    char why[300];
+    char host[512];
+    char xat[540];
+    uint32_t v = 0;
+    long n = 0;
+    int64_t t = -1;
+    MonHostStat st;
+    CHECK(start() == 0);
+    (void)snprintf(img, sizeof img, "%s/FLOPPY-A.IMG", s_dir);
+    CHECK(make_floppy(img, "TESTFLOPPY", "hello") == 0);
+
+    /* The object entry of HELLO:DATA given known words. */
+    ndfs_filesystem_t *fs = NULL;
+    ndfs_object_update_t u;
+    memset(&u, 0, sizeof u);
+    u.fields = NDFS_OBJ_ALL_FIELDS;
+    u.access_bits = 0x04FFu;
+    u.file_type_flags = 0u;
+    u.total_open_count = 4u;
+    u.date_created = 0x11111111u;
+    u.last_read_date = 0x22222222u;
+    u.last_write_date = 0x33333333u;
+    CHECK(ndfs_open_file(img, false, &fs) == NDFS_OK);
+    CHECK(ndfs_update_object(fs, "SYSTEM/HELLO:DATA", &u) == NDFS_OK);
+    ndfs_close(fs);
+
+    CHECK(sx_disc_mount("FLOPPY-DISC-1", 0, img, why, sizeof why) == 0);
+    CHECK(type("ENTER-DIRECTORY ,FLOPPY-DISC-1,0") == MON_COMMAND_DONE && s_n == 0u);
+    CHECK(mon_translate_path("(TESTFLOPPY:SYSTEM)HELLO", "DATA", host, sizeof host) == 0);
+    CHECK(mon_xat_path(host, xat, sizeof xat) == 0);
+    CHECK(mon_hf_stat(xat, &st) == 0 && st.exists && st.is_plain && st.size > 0u);
+
+    /* Read: the words of the entry. */
+    CHECK(mon_xat_get_u32(host, MON_XAT_DATE_CREATED_KEY, &v, why, sizeof why) == 1 && v == 0x11111111u);
+    CHECK(mon_xat_get_u32(host, MON_XAT_LAST_READ_KEY, &v, why, sizeof why) == 1 && v == 0x22222222u);
+    CHECK(mon_xat_get_u32(host, MON_XAT_LAST_WRITE_KEY, &v, why, sizeof why) == 1 && v == 0x33333333u);
+    CHECK(mon_xat_get_u32(host, MON_XAT_OPEN_COUNT_KEY, &v, why, sizeof why) == 1 && v == 4u);
+    CHECK(mon_xat_get_number(host, MON_XAT_RIGHTS_KEY, &n, why, sizeof why) == 1 && n == 0x04FF);
+    CHECK(mon_xat_get_number(host, MON_XAT_FILE_TYPE_FLAGS_KEY, &n, why, sizeof why) == 1 && n == 0);
+    /* A disc has no host times: 0, the same as the file's own host time, so nothing counts as a host edit. */
+    CHECK(mon_xat_get_time(host, MON_XAT_HOST_WRITTEN_KEY, &t, why, sizeof why) == 1 && t == 0);
+    CHECK(mon_hf_stat(host, &st) == 0 && st.exists && st.mtime == 0);
+    CHECK(mon_xat_get_bool(host, MON_XAT_PARITY_KEY, why, sizeof why) == 0);
+    CHECK(mon_xat_get_number(host, MON_XAT_PAGES_IN_FILE_KEY, &n, why, sizeof why) == 0);
+
+    /* Write: the words the entry has. */
+    CHECK(mon_xat_set_u32(host, MON_XAT_OPEN_COUNT_KEY, 5u, why, sizeof why) == 0);
+    CHECK(mon_xat_set_u32(host, MON_XAT_LAST_READ_KEY, 0x44444444u, why, sizeof why) == 0);
+    CHECK(mon_xat_set_number(host, MON_XAT_RIGHTS_KEY, 0x0421, why, sizeof why) == 0);
+    CHECK(mon_xat_get_u32(host, MON_XAT_OPEN_COUNT_KEY, &v, why, sizeof why) == 1 && v == 5u);
+    /* The same value again writes nothing; a value the same as the entry's is no change. */
+    CHECK(mon_xat_set_time(host, MON_XAT_HOST_WRITTEN_KEY, 0, why, sizeof why) == 0);
+    CHECK(mon_xat_set_bool(host, MON_XAT_PARITY_KEY, 0, why, sizeof why) == 0);
+
+    /* Refused: keys the entry has no place for. */
+    CHECK(mon_xat_set_time(host, MON_XAT_HOST_WRITTEN_KEY, 12345, why, sizeof why) == -1);
+    CHECK(mon_xat_set_bool(host, MON_XAT_PARITY_KEY, 1, why, sizeof why) == -1);
+    CHECK(mon_xat_set_number(host, MON_XAT_PAGES_IN_FILE_KEY, 10, why, sizeof why) == -1);
+    CHECK(mon_xat_set_string(host, "rights.owner", "SYSTEM", why, sizeof why) == -1);
+    CHECK(mon_xat_set_number(host, "no.such.key", 1, why, sizeof why) == -1);
+    CHECK(mon_xat_get_u32(host, MON_XAT_OPEN_COUNT_KEY, &v, why, sizeof why) == 1 && v == 5u);
+
+    CHECK(type("RELEASE-DIRECTORY TESTFLOPPY") == MON_COMMAND_DONE && s_n == 0u);
+    CHECK(sx_disc_unmount("FLOPPY-DISC-1", 0, why, sizeof why) == 0);
+
+    /* The image itself holds the written words. */
+    ndfs_object_entry_t e;
+    CHECK(ndfs_open_file(img, true, &fs) == NDFS_OK);
+    CHECK(ndfs_get_object_entry(fs, "HELLO:DATA", "SYSTEM", &e) == NDFS_OK);
+    CHECK(e.total_open_count == 5u && e.last_read_date == 0x44444444u && e.access_bits == 0x0421u);
+    CHECK(e.date_created == 0x11111111u && e.last_write_date == 0x33333333u);
+    ndfs_close(fs);
+    stop();
+}
+
 const TestCase discs_tests[] = {
     {"discs_enter_release", test_enter_release},
     {"discs_files_on_floppy", test_files_on_floppy},
+    {"discs_side_files", test_side_files},
     {NULL, NULL},
 };

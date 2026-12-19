@@ -225,9 +225,9 @@ target_link_libraries(sxgfx PUBLIC sxwin PRIVATE house_warnings)
 add_library(sxproc STATIC proc/proc.c)
 target_include_directories(sxproc PUBLIC proc)
 target_link_libraries(sxproc PUBLIC sxwin sxsystem SDL3::SDL3-static PRIVATE house_warnings)
-add_library(sxapps STATIC apps/files.c apps/windemo.c apps/drawdemo.c apps/wincalls.c apps/editdialogs.c apps/editor.c apps/notice.c apps/services_tool.c apps/users_tool.c apps/keys_tool.c apps/vm_tool.c apps/help_tool.c apps/control_panel.c apps/control_icons.c apps/terminals_tool.c apps/inspector.c apps/network_tool.c apps/time_tool.c apps/desktop_tool.c apps/about_tool.c)
+add_library(sxapps STATIC apps/files.c apps/windemo.c apps/drawdemo.c apps/wincalls.c apps/editdialogs.c apps/editor.c apps/notice.c apps/services_tool.c apps/users_tool.c apps/keys_tool.c apps/vm_tool.c apps/help_tool.c apps/control_panel.c apps/control_icons.c apps/terminals_tool.c apps/inspector.c apps/network_tool.c apps/time_tool.c apps/desktop_tool.c apps/about_tool.c apps/drives_tool.c)
 target_include_directories(sxapps PUBLIC apps)
-target_link_libraries(sxapps PUBLIC sxnativesub sxproc sxwin sxgfx sxui sxnative sxrun sxconsole sxservices sxvm sxhelp sxsysinfo PRIVATE mon house_warnings)
+target_link_libraries(sxapps PUBLIC sxnativesub sxproc sxwin sxgfx sxui sxnative sxrun sxconsole sxservices sxvm sxhelp sxsysinfo sxdiscs PRIVATE mon house_warnings)
 
 # The log-in page (login/page.h).
 add_library(sxlogin STATIC login/page.c login/logout.c)
@@ -267,11 +267,20 @@ target_link_libraries(sxhost PUBLIC SDL3::SDL3-static ${SX_PLATFORM_LIBS} PRIVAT
 # norskdata-ndfs (src/external/norskdata-ndfs): the C library that reads and writes NDFS disc images,
 # for the disc drives below. Only its library is built here, from its own source folder: its
 # CMakeLists.txt also adds its full test suite (ten minutes) and ndtool, which sintranx does not run.
-file(GLOB SX_NDFS_SOURCES CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/external/norskdata-ndfs/ndfs-c/src/*.c)
+# SX_NDFS_DIR: the norskdata-ndfs folder used, the pinned submodule by default; another checkout tests
+# sintranx against it without moving the pin, as SX_NDMONLIB_DIR does for ndmonlib.
+set(SX_NDFS_DIR "${CMAKE_CURRENT_SOURCE_DIR}/external/norskdata-ndfs" CACHE PATH
+    "norskdata-ndfs source folder (default: the pinned submodule)")
+get_filename_component(SX_NDFS_DIR "${SX_NDFS_DIR}" ABSOLUTE)
+if(NOT EXISTS "${SX_NDFS_DIR}/ndfs-c/include/ndfs/filesystem.h")
+    message(FATAL_ERROR "SX_NDFS_DIR: no norskdata-ndfs in ${SX_NDFS_DIR} (no ndfs-c/include/ndfs/filesystem.h)")
+endif()
+message(STATUS "norskdata-ndfs: ${SX_NDFS_DIR}")
+file(GLOB SX_NDFS_SOURCES CONFIGURE_DEPENDS ${SX_NDFS_DIR}/ndfs-c/src/*.c)
 add_library(sx_ndfs STATIC ${SX_NDFS_SOURCES})
 target_include_directories(sx_ndfs
-    PUBLIC  ${CMAKE_CURRENT_SOURCE_DIR}/external/norskdata-ndfs/ndfs-c/include
-    PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/external/norskdata-ndfs/ndfs-c/src)
+    PUBLIC  ${SX_NDFS_DIR}/ndfs-c/include
+    PRIVATE ${SX_NDFS_DIR}/ndfs-c/src)
 # The stdio backend (ndfs_open_file): an image opened in place on the host.
 target_compile_definitions(sx_ndfs PUBLIC NDFS_WITH_STDIO_BACKEND)
 set_target_properties(sx_ndfs PROPERTIES C_STANDARD 99 C_EXTENSIONS OFF)
@@ -279,7 +288,7 @@ set_target_properties(sx_ndfs PROPERTIES C_STANDARD 99 C_EXTENSIONS OFF)
 # reads and writes files through (nd-lang docs/entered-directories-2026-12-18.md).
 add_library(sxdiscs STATIC host/sx_discs.c)
 target_include_directories(sxdiscs PUBLIC host)
-target_link_libraries(sxdiscs PUBLIC mon sx_ndfs PRIVATE house_warnings)
+target_link_libraries(sxdiscs PUBLIC mon sx_ndfs PRIVATE cjson_objects house_warnings)
 # The log-in sessions (session/session.h).
 add_library(sxsession STATIC session/session.c session/reaper.c)
 target_include_directories(sxsession PUBLIC session)
@@ -399,7 +408,7 @@ set(SX_TEST_ENV "SX_TEST_SRC=${CMAKE_CURRENT_SOURCE_DIR}"
     "SX_TEST_WINDOW_DOM=${CMAKE_CURRENT_SOURCE_DIR}/tests/data/WINDOW.DOM")
 
 list(APPEND SX_SUITES gfx draw admin svcadmin usertool termtool inspect keystool layout pointer snx vm help host about discs)
-target_sources(sintranx_unit_tests PRIVATE tests/test_gfx.c tests/test_draw.c tests/test_admin.c tests/test_svcadmin.c tests/test_usertool.c tests/test_termtool.c tests/test_inspect.c tests/test_keystool.c tests/test_layout.c tests/test_pointer.c tests/test_snx.c tests/test_vm.c tests/test_help.c tests/test_host.c tests/test_about.c tests/test_discs.c)
+target_sources(sintranx_unit_tests PRIVATE tests/test_gfx.c tests/test_draw.c tests/test_admin.c tests/test_svcadmin.c tests/test_usertool.c tests/test_termtool.c tests/test_inspect.c tests/test_keystool.c tests/test_layout.c tests/test_pointer.c tests/test_snx.c tests/test_vm.c tests/test_help.c tests/test_host.c tests/test_about.c tests/test_discs.c tests/test_drivetool.c)
 # test_help.c reads commands.json itself to compare each description with the manual page in it:
 # cJSON.h only (its objects come in through sxhelp once).
 target_include_directories(sintranx_unit_tests PRIVATE

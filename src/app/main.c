@@ -34,6 +34,7 @@
 #include "service_file.h"
 #include "services_tool.h"
 #include "terminals_tool.h"
+#include "drives_tool.h"
 #include "about_tool.h"
 #include "sysinfo.h"
 #include "inspector.h"
@@ -3980,60 +3981,13 @@ static int host_network(void *ctx, char *out, size_t outn)
     return sx_network_text(&s_network_host, out, outn);
 }
 
-/* MCP disc_*: the disc drives (host/sx_discs.h), changed on the kernel thread, where ndmonlib's file
- * calls read them. */
-typedef struct
-{
-    const char *action;
-    const char *device;
-    int unit;
-    const char *image;
-    char *out;
-    size_t outn;
-} DiscRequest;
-
-static int disc_call(void *arg)
-{
-    DiscRequest *r = arg;
-    if (strcmp(r->action, "list") == 0)
-    {
-        return sx_discs_text(r->out, r->outn);
-    }
-    if (strcmp(r->action, "mount") == 0)
-    {
-        if (sx_disc_mount(r->device, r->unit, r->image, r->out, r->outn) != 0)
-        {
-            return -1;
-        }
-        (void)snprintf(r->out, r->outn, "%s unit %d: %s mounted", r->device, r->unit, r->image);
-        return 0;
-    }
-    if (strcmp(r->action, "unmount") == 0)
-    {
-        if (sx_disc_unmount(r->device, r->unit, r->out, r->outn) != 0)
-        {
-            return -1;
-        }
-        (void)snprintf(r->out, r->outn, "%s unit %d: the image is taken out", r->device, r->unit);
-        return 0;
-    }
-    (void)snprintf(r->out, r->outn, "no disc action %s", r->action);
-    return -1;
-}
-
+/* MCP disc_*: the disc drives (host/sx_discs.h), changed on the kernel thread through the same function
+ * as the Disc drives window (drives_tool.h). */
 static int host_disc(void *ctx, const char *action, const char *device, int unit, const char *image, char *out,
                      size_t outn)
 {
     (void)ctx;
-    DiscRequest r = {.action = action, .device = device, .unit = unit, .image = image, .out = out, .outn = outn};
-    int rc = -1;
-    SxKernel *k = (s_runner != NULL) ? sx_runner_kernel(s_runner) : NULL;
-    if (k == NULL || sx_kernel_call(k, disc_call, &r, &rc) != 0)
-    {
-        (void)snprintf(out, outn, "%s", "the kernel is not running");
-        return -1;
-    }
-    return rc;
+    return sx_drives_call(s_runner, action, device, unit, image, out, outn);
 }
 
 static int host_vm(void *ctx, const char *action, const char *name, const char *text, char *out,
@@ -4693,6 +4647,7 @@ static bool subsystems_up(void)
            sx_native_add(s_subsystems, sx_services_tool_program(), &s_svc_host) == 0 &&
            sx_native_add(s_subsystems, sx_users_tool_program(), s_runner) == 0 &&
            sx_native_add(s_subsystems, sx_terminals_tool_program(), s_runner) == 0 &&
+           sx_native_add(s_subsystems, sx_drives_tool_program(), s_runner) == 0 &&
            sx_native_add(s_subsystems, sx_inspector_program(), s_runner) == 0 &&
            sx_native_add(s_subsystems, sx_network_tool_program(), &s_network_host) == 0 &&
            sx_native_add(s_subsystems, sx_time_tool_program(), s_runner) == 0 &&
@@ -4814,6 +4769,14 @@ static void menu_about(SxWm *wm, int *next_number)
     (void)wm;
     (void)next_number;
     (void)start_native(sx_about_tool_program(), "");
+}
+
+/* Disc drives, any user's window that changes floppies and disc images (drives_tool.h). */
+static void menu_disc_drives(SxWm *wm, int *next_number)
+{
+    (void)wm;
+    (void)next_number;
+    (void)start_native(sx_drives_tool_program(), "");
 }
 
 /* Terminals, any user's window on the terminals (terminals_tool.h, PLAN J5). */
@@ -4965,6 +4928,7 @@ static const MenuEntry MENU[] = {
     {"Services", menu_services, false, true},
     {"Users", menu_users, false, true},
     {"Terminals", menu_terminals, false, false},
+    {"Disc drives", menu_disc_drives, false, false},
     {"Network", menu_network, false, false},
     {"Time & date", menu_time_date, false, false},
     {"Inspector", menu_inspector, false, true},
