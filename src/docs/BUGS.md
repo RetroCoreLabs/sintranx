@@ -3,7 +3,21 @@
 Each entry names what is not yet as real SINTRAN III does it, and how it gets settled. Lane 2
 is real SINTRAN III running on nd100x.
 
-## S115 - COPY-FILE from an entered disc: only PACK-ONE is taken as a directory - OPEN
+## S116 - the UE installer: terminal type 0, then SET-TERMINAL-TYPE,,53 through 70B - OPEN
+
+Found 2026-12-19 rerunning the User Environment installer on sintranx 6e21846 (S115 fixed), private copy of the
+test root, SYSTEM on terminal 1. After the two COPY-FILEs (the copied :PROG is byte for byte the floppy's
+UE-INSTALL-C01:PROG), MON 16B GetTerminalType answers A=0 for terminal 1 (monitor-call log, call #819), so the
+installer prints "Unknown terminal type", lists some types and asks "Terminal type:". Answered 53, it gives
+70B CallCommand `SET-TERMINAL-TYPE,,53`, which ndmonlib stops by name: "the command SET-TERMINAL-TYPE (line
+SET-TERMINAL-TYPE,,53) is not built here". Two things to settle on lane 2: what 16B gives for terminal 1 there
+(so whether the question is asked at all), and SET-TERMINAL-TYPE through 70B with the terminal number left empty.
+For ndmonlib (the command lane). Until then the installer stops here.
+
+## S115 - COPY-FILE from an entered disc: only PACK-ONE is taken as a directory - FIXED 2026-12-19
+
+**Fixed** in ndmonlib f1cd2c1 (mon_name_owner: the directory whole or short from the entered list, the user by
+SINTRAN's name comparison), in sintranx through 6e21846. Rerun the same day: both COPY-FILEs copy from the floppy.
 
 Found 2026-12-19 running the User Environment installer (BUGS S113 fixed, sintranx 148ff99 and later, on a private
 copy of the test root). `(210518C02-EN-01D:FLOPPY-USER)UE-INSTALL-C01` now starts, makes `UE-INSTALL-C:PROG` and
