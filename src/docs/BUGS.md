@@ -32,7 +32,24 @@ read type 0 is a guess to check first. The cause of the owner_session and snx_ap
 Left to do: give every one of these tests a fixed place to find its files (so a skip means the file is
 truly absent on this machine), fix the four failures, and find the two S3CP binaries.
 
-## S117 - the UE installer: LIST-TERMINATION-HANDLING through 70B - OPEN
+## S118 - the UE installer: DEFINE- and ENABLE-TERMINATION-HANDLING in its MODE job - OPEN
+
+Found 2026-12-20 rerunning the User Environment installer on sintranx b22f731 (S117 fixed; a private copy of the
+`~/m2-sxpin` build, private copy of the test root). After the banner and RETURN the installer's program writes
+`(SYSTEM)X-COM-036:MODE`, calls MON 206B TerminationHandling (answer: error 174B), gives 70B
+`MODE (SYSTEM)X-COM-036:MODE,UE-TEMP:SYMB` (job set up, ok) and ends with 0B; the screen shows only `@`. The job's
+lines run after the program, their output in UE-TEMP:SYMB:
+`@DEFINE-TERMINATION-HANDLING,B,UE-INSTALL-C ?/CONT` - "DEFINE-TERMINATION-HANDLING: not in sintranx yet";
+`@ENABLE-TERMINATION-HANDLING,B,,,` - "not done: TERMINATION-HANDLING with a third parameter: not measured".
+So nothing starts `UE-INSTALL-C /CONT` again and the installation goes no further. To settle on lane 2: 206B
+with the installer's parameters (error 174B here), DEFINE-TERMINATION-HANDLING for B with a program and a
+parameter, ENABLE-TERMINATION-HANDLING,B,,, and when the defined program then runs (at the end of the MODE job?).
+For ndmonlib (the command lane). Until then the installer stops here, silently.
+
+## S117 - the UE installer: LIST-TERMINATION-HANDLING through 70B - FIXED 2026-12-20
+
+**Fixed** in ndmonlib 75f0ce4, sintranx b22f731 (lane 2, nd-lang
+docs/measurements/list-termination-70b-lane2-2026-12-20.md). Rerun the same day: the installer gets past it (S118).
 
 Found 2026-12-20 rerunning the User Environment installer on sintranx 5bd6bb8 (S116 fixed; a Release build of
 that commit, private copy of the test root). After "Terminal type: 53" the installer prints its banner
