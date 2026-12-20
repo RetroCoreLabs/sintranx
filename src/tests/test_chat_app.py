@@ -63,6 +63,11 @@ def make_root(number, name, link):
               "ndfs.pages_reserved": 24750, "ndfs.pages_used": 0, "ndfs.default_file_access": 1271}
     with open(os.path.join(root, "USERS.JSON"), "w", encoding="ascii") as f:
         json.dump({"users": [system]}, f)
+    # The terminal type is read from the root's DEVICES.JSON (sintranx 5c874e0, owner 2026-12-12); with none it
+    # is 0 and the program asks "What is your terminal type?", as SINTRAN III does. 93: TDV 2200/9S ND-NOTIS,
+    # the type make run gives a fresh root.
+    with open(os.path.join(root, "DEVICES.JSON"), "w", encoding="ascii") as f:
+        json.dump({"terminal_type": 93}, f)
     for folder in ("SYSTEM", "SCRATCH", os.path.join("SINTRANX", "settings")):
         os.makedirs(os.path.join(root, folder))
     with open(os.path.join(root, "SINTRANX", "settings", "XMSG.json"), "w", encoding="ascii") as f:

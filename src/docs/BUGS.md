@@ -17,7 +17,7 @@ with the installer's parameters (error 174B here), DEFINE-TERMINATION-HANDLING f
 parameter, ENABLE-TERMINATION-HANDLING,B,,, and when the defined program then runs (at the end of the MODE job?).
 For ndmonlib (the command lane). Until then the installer stops here, silently.
 
-## S118 - eleven tests say NOT RUN for missing files, and four of them fail when the files are given - OPEN
+## S118 - eleven tests say NOT RUN for missing files, and four of them failed when the files were given - OPEN
 
 `ctest` on build-20261219-r43 (sintranx 9bfe130), 2026-12-20: 0 failed, 11 skipped. Every skip is a test
 that ends with code 77 because a Norsk Data file it needs is not named in the environment. r41 skipped
@@ -39,12 +39,15 @@ written here), on r43 and on master c0ecab5 with the submodule copies as checked
 | snx_apps_app | WASI_SDK | FAILED: `LANEB 200 is shown` (XMSG-SYSTEMS:SNX Add system dialog) |
 | real_s3cp_comab | SX_S3CP_BIN, SX_S3IMED_BIN (carved 003-S3CP.bin, 041-S3IMED.bin) | still NOT RUN: no copy found on this machine |
 
-Not checked yet (NOT VALIDATED): why chat and LED get no terminal type. S116 (2026-12-20) changed how
-SET-TERMINAL-TYPE and the terminal type reach 70B/16B; whether the test roots, which set no type, now
-read type 0 is a guess to check first. The cause of the owner_session and snx_apps failures is not read.
+chat_app and led_app, cause read in the code: since 5c874e0 (2026-12-14, owner decision of 2026-12-12) a
+terminal window takes its type from the root's DEVICES.JSON, 0 when there is none, and with type 0 LED-NEW
+and CHAT ask the type as SINTRAN III does. The two tests' roots had no DEVICES.JSON; nobody saw it because
+both tests said NOT RUN. Fixed: both roots now get DEVICES.JSON with type 93, as `make run` gives a fresh
+root; both pass on r43. (S116 is not the cause; that guess was wrong.) The cause of the owner_session and
+snx_apps failures is not read yet.
 
 Left to do: give every one of these tests a fixed place to find its files (so a skip means the file is
-truly absent on this machine), fix the four failures, and find the two S3CP binaries.
+truly absent on this machine), fix owner_session_app and snx_apps_app, and find the two S3CP binaries.
 
 ## S117 - the UE installer: LIST-TERMINATION-HANDLING through 70B - FIXED 2026-12-20
 

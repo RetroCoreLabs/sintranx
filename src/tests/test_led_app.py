@@ -44,6 +44,11 @@ def make_root():
     with open(os.path.join(root, "USERS.JSON"), "w", encoding="ascii") as f:
         json.dump({"users": [{"name": "SYSTEM", "directory_index": 0, "user_index": 0},
                              {"name": "GUEST", "directory_index": 0, "user_index": 9}]}, f)
+    # The terminal type is read from the root's DEVICES.JSON (sintranx 5c874e0, owner 2026-12-12); with none it
+    # is 0 and the program asks "What is your terminal type?", as SINTRAN III does. 93: TDV 2200/9S ND-NOTIS,
+    # the type make run gives a fresh root.
+    with open(os.path.join(root, "DEVICES.JSON"), "w", encoding="ascii") as f:
+        json.dump({"terminal_type": 93}, f)
     for user in ("SYSTEM", "GUEST"):
         os.mkdir(os.path.join(root, user))
     shutil.copyfile(LED, os.path.join(root, "SYSTEM", "LED-NEW.DOM"))
