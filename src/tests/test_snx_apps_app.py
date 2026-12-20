@@ -45,14 +45,16 @@ def wait_for_port(proc):
             return int(line.rsplit(" ", 1)[1])
 
 
-def until(what, check, seconds=20):
-    """check() becomes true within seconds; returns its last value."""
+def until(what, check, seconds=20, show=None):
+    """check() becomes true within seconds; returns its last value. show: what to print on a failure."""
     end = time.monotonic() + seconds
     got = check()
     while not got and time.monotonic() < end:
         time.sleep(0.05)
         got = check()
     if not got:
+        if show is not None:
+            print(show())
         raise SystemExit(f"FAIL: {what}")
     return got
 
@@ -94,7 +96,8 @@ def make_root(built):
 def changes(sx, root, bad):
     """The dialogs, as SYSTEM; returns the rows shown after them."""
     dialog(sx, "A", "Add system", [("LANEB", ["Tab"]), ("200", ["Return"])])
-    until("LANEB 200 is shown", lambda: ["200", "LANEB", "UNAVAIL."] in rows_of(sx))
+    until("LANEB 200 is shown", lambda: ["200", "LANEB", "UNAVAIL."] in rows_of(sx),
+          show=lambda: "\n".join(sx.read_window(w) for w in (TITLE, "Add system") if w in sx.windows()))
     dialog(sx, "A", "Add system", [("LANE2", ["Tab"]), ("100", ["Return"])])
     until("LANE2 100 is shown", lambda: ["100", "LANE2", "UNAVAIL."] in rows_of(sx))
     dialog(sx, "A", "Add system", [("LANEB", ["Tab"]), ("300", ["Return"])])

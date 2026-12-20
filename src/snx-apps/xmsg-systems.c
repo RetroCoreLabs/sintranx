@@ -342,6 +342,7 @@ enum
     XFREA = 6,
     XFWRI = 7,
     XFOPN = 10,
+    XFPRV = 30,
     XFSND = 12,
     XFRCV = 13,
     /* XFSND to XROUT as the real programs send their letters: T 023014B on the ND-100
@@ -368,10 +369,28 @@ static uint32_t xmsg(uint32_t mon_no, uint32_t fn, uint32_t n, const uint32_t *m
     return mon(mon_no, 1u + n, ops);
 }
 
+/* XFPRV with A -1, before XFOPN, as XMSG-COMMAND does it: XROUT answers XSDRN (DEFINE-REMOTE-NAME,
+ * the Add system dialog) only for a privileged port and gives any other XRPRV 10 (ndmonlib
+ * mon_xmsg.h mon_xmsg_set_privileged; nd-lang probes MONZL and MONZM on lane 2,
+ * docs/measurements/xsdrn-take-away-lane2-2026-12-13.md). XFPRV is refused (XEPVR) to a user other
+ * than SYSTEM; the program is for SYSTEM only. Returns 1 when XFPRV answered 1. */
+static int xmsg_privileged(void)
+{
+    const uint32_t ops[3] = {addr(&c_a), addr(&c_b), addr(&c_c)};
+    put32((uint8_t *)&c_a, 0xFFFFu); /* A -1 (TADADM's and XMSG-COMMAND's form) */
+    put32((uint8_t *)&c_b, 0u);
+    put32((uint8_t *)&c_c, 0u);
+    return xmsg(MON_XMSG, XFPRV, 3u, ops) == XMSG_OK;
+}
+
 /* XFOPN: one port for the program's life. */
 static int xmsg_open(void)
 {
     const uint32_t ops[1] = {addr(&c_a)};
+    if (!xmsg_privileged())
+    {
+        return 0;
+    }
     put32((uint8_t *)&c_a, 0u);
     if (xmsg(MON_XMSG, XFOPN, 1u, ops) != XMSG_OK)
     {

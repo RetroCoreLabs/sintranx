@@ -63,7 +63,11 @@ pass - real_s3cp_comab, the CONNECT-TO tests, link_app, link_cut_app, link_real_
 owner_session_app. With SX_TESTDATA naming a folder that does not exist, each test fails and names the files.
 
 Still open:
-- snx_apps_app fails: `LANEB 200 is shown` (XMSG-SYSTEMS:SNX Add system dialog); cause not read yet.
+- snx_apps_app (`LANEB 200 is shown`): FIXED. The Add system dialog stayed open with "XROUT answered code
+  012B": XROUT's XSDRN gives XRPRV (10) to a port whose task has not given XFPRV, measured on lane 2 and
+  built in ndmonlib d758338 (probes MONZL, MONZM) after the test last passed. XMSG-SYSTEMS:SNX now gives
+  XFPRV with A -1 before its XFOPN, as XMSG-COMMAND does (src/snx-apps/xmsg-systems.c xmsg_privileged);
+  the test passes. A failing wait in the test now prints the window and the open dialog.
 - Not Norsk Data files, so not in the folder: SX_ND100X (link_real_app) must be set, and snx_apps_app still
   ends with 77 (skip) when WASI_SDK names no wasi-sdk. commands_console (77 when ndmonlib has no command
   data) and ssh_app (77 with no ssh client) are left as they were: their missing piece is not an ND file.
