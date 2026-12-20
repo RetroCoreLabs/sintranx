@@ -4355,6 +4355,58 @@ static void test_shell_mode_job(void)
     remove_tree(dir);
 }
 
+/* The background termination commands after a MODE job (ndmonlib BUGS M172, mon_mode_termination_next; lane 2: nd-lang
+ * probe MTRX and command file TRM3, docs/measurements/termination-handling-lane2-2026-12-20.md section 7): a job
+ * that defines one and enables user break and fatal error, as the UE installer's X-COM-036:MODE does, runs it on
+ * the terminal after the job's last line. sintranx S119. */
+static void test_shell_mode_termination(void)
+{
+    char dir[SX_TEMP_DIR_MAX];
+    CHECK(sx_temp_dir_make(dir, sizeof dir, "sxtrm") == 0);
+    char path[600];
+    (void)snprintf(path, sizeof path, "%s/SYSTEM", dir);
+    CHECK(sx_mkdir(path, 0755) == 0);
+    CHECK(write_users(dir) == 0);
+    CHECK(write_text(
+              dir, "SYSTEM/TRJ.MODE",
+              "@DEFINE-TERMINATION-HANDLING,B,WHO-IS-ON\r@ENABLE-TERMINATION-HANDLING,B,,,\r") ==
+          0);
+    SxKernel *k = sx_kernel_start();
+    CHECK(sx_core_start(k, dir) == 0);
+    char why[512] = "";
+    SxRunner *r = sx_runner_create(k, dir, why, sizeof why);
+    Procs procs;
+    procs_up(&procs, r);
+    SxConsole *c = sx_console_create();
+    SxSession *s = sx_session_create(r, c, "SYSTEM", 0);
+    CHECK(s != NULL);
+    ShellArgs a = {c, r, s};
+    SDL_Thread *t = SDL_CreateThread(shell_thread, "shell", &a);
+    CHECK(t != NULL);
+    char text[SX_CONSOLE_ROWS * (SX_CONSOLE_COLS + 1) + 1];
+
+    shell_line(c, s, "MODE TRJ,TERMINAL");
+    screen_text(c, text, sizeof text);
+    const char *enabled = strstr(text, "FATAL-ERROR TERMINATION ENABLED");
+    const bool ran = enabled != NULL && strstr(enabled, "SYSTEM") != NULL &&
+                     strstr(text, "not carried out") == NULL;
+    CHECK(ran);
+    if (!ran)
+    {
+        printf("%s\n", text);
+    }
+
+    sx_console_close(c);
+    SDL_WaitThread(t, NULL);
+    sx_session_destroy(r, s);
+    sx_console_destroy(c);
+    sx_runner_destroy(r);
+    procs_check_and_free(&procs, 0); /* no program ran */
+    CHECK(sx_core_stop(k) == 0);
+    sx_kernel_stop(k);
+    remove_tree(dir);
+}
+
 /* RT-LOADER typed at the shell: each line after it goes to ndmonlib's loader (mon_rt_loader.h)
  * until EXIT-LOADER; the texts are ndmonlib's, from lane 2 (nd-lang
  * docs/measurements/rt-loader-dialogue-2026-12-06.md, rt-brf-load-lane2-2026-12-06.md). The BRF file
@@ -5566,6 +5618,7 @@ const TestCase run_tests[] = {
     {"rt_repeat_ports", test_rt_repeat_ports},
     {"shell_mode_own_texts", test_shell_mode_own_texts},
     {"shell_mode_job", test_shell_mode_job},
+    {"shell_mode_termination", test_shell_mode_termination},
     {"shell_rt_loader", test_shell_rt_loader},
     {"time_used_after_nd100", test_time_used_after_nd100},
     {"shell_session_commands", test_shell_session_commands},

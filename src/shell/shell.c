@@ -800,6 +800,7 @@ static void explain(SxConsole *con, SxRunner *runner, SxSession *session, const 
 }
 
 static bool run_job(SxConsole *con, SxRunner *runner, SxSession *session);
+static bool run_termination(SxConsole *con, SxRunner *runner, SxSession *session);
 static void run_loader(SxConsole *con, SxRunner *runner, SxSession *session);
 
 /* One line through ndmonlib's command list (mon_command_line.h): the lookup, the parameters, the
@@ -884,6 +885,10 @@ static bool run_line(SxConsole *con, SxRunner *runner, SxSession *session, const
         {
             return run_job(con, runner, session);
         }
+        if (!job_before)
+        {
+            return run_termination(con, runner, session); /* after a user break, when enabled */
+        }
         return false;
     }
     case MON_COMMAND_NO_ROW: {
@@ -961,6 +966,33 @@ static bool run_line(SxConsole *con, SxRunner *runner, SxSession *session, const
  * is the job around it, or the window (sx_session_mode_end). Returns true when a line of the job
  * logged out. The file is read whole when the job begins (mon_mode.h), so the job ends by itself;
  * a program in it ends when the window closes, as at the prompt. */
+/* The background termination commands that wait (ndmonlib mon_mode_termination_next): after a MODE job read its
+ * file to the end with termination handling enabled, and after a user break with user break enabled, lane 2 carried
+ * each out on the terminal as if typed, without printing it (nd-lang
+ * docs/measurements/termination-handling-lane2-2026-12-20.md sections 5 and 7; the UE installer, S119). Returns true
+ * when one logged out. */
+static bool run_termination(SxConsole *con, SxRunner *runner, SxSession *session)
+{
+    char line[SX_EDIT_MAX + 1];
+    char why[300];
+    char msg[sizeof why + 64];
+    int next = 0;
+    while ((next = sx_session_termination_next(runner, session, line, sizeof line, why,
+                                               sizeof why)) == 1)
+    {
+        if (run_line(con, runner, session, line))
+        {
+            return true;
+        }
+    }
+    if (next < 0)
+    {
+        (void)snprintf(msg, sizeof msg, "termination commands: not carried out (%s)\r\n", why);
+        say(con, runner, session, msg);
+    }
+    return false;
+}
+
 static bool run_job(SxConsole *con, SxRunner *runner, SxSession *session)
 {
     char line[SX_EDIT_MAX + 1];
@@ -979,6 +1011,10 @@ static bool run_job(SxConsole *con, SxRunner *runner, SxSession *session)
         say(con, runner, session, msg);
     }
     sx_session_mode_end(runner, session);
+    if (!out && !sx_session_mode_running(runner, session))
+    {
+        out = run_termination(con, runner, session); /* after the outermost job */
+    }
     return out;
 }
 

@@ -16,6 +16,10 @@ So nothing starts `UE-INSTALL-C /CONT` again and the installation goes no furthe
 with the installer's parameters (error 174B here), DEFINE-TERMINATION-HANDLING for B with a program and a
 parameter, ENABLE-TERMINATION-HANDLING,B,,, and when the defined program then runs (at the end of the MODE job?).
 For ndmonlib (the command lane). Until then the installer stops here, silently.
+2026-12-20, measured on lane 2 (nd-lang termination-handling-lane2-2026-12-20.md section 7): the defined commands run
+on the terminal when the MODE job reaches the end of its file, also when a program started it through 70B and ended
+with MON 0. Built: ndmonlib c144524 (mon_mode_termination_next) and the sintranx shell runs them after the outermost
+job and after a user break (test shell_mode_termination). Open until lane B's rerun confirms the installer goes on.
 
 ## S120 - an ESCAPE that does not break the program is echoed on the first terminal - FIXED in ndmonlib 5b267b1, pin not moved
 

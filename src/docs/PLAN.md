@@ -1275,6 +1275,10 @@ Needs: A1. Rows that need terminals, XMSG or RT name it.
 - [ ] **H17** S28 and S39: CPU time of ND-500 programs has no rate (owner question: what one second of the
   machine is), and a .snx program reports no instruction count, its 64 MiB memory limit not a setting.
   Repo: sintranx, nd500x. Needs: -. Lane: SX. from: BUGS S28, S39.
+- [ ] **H18** nd100x pins for the termination commands (ndmonlib c144524) and the nd100x shell running them after
+  a user break with no MODE job (ndmonlib BUGS M172): WAITING, ~/repos/nd100x is checked out on another
+  session's branch hdlc-refactor with uncommitted files; main must be free first. Repo: nd100x. Needs: -.
+  Lane: MON. from: ndmonlib M172, sintranx S119.
 
 ## Phase I - Directories, disc images and the file apps
 

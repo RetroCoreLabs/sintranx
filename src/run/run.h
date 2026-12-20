@@ -594,6 +594,21 @@ void sx_session_mode_end(SxRunner *r, SxSession *s);
 int sx_session_mode_next(SxRunner *r, SxSession *s, char *line, size_t max, char *why,
                          size_t why_max);
 
+/**
+ * @brief The next background termination command waiting in the session (ndmonlib mon_mode_termination_next), on the
+ *        kernel thread. They wait after a MODE job read its file to the end with termination handling enabled, and
+ *        after a user break with user break enabled; the shell carries each out as if typed, without its echo.
+ * @param r The runner.
+ * @param s The session.
+ * @param line Gets the command.
+ * @param max Size of line.
+ * @param why Gets the reason with -1.
+ * @param why_max Size of why.
+ * @return 1 and the command in line, 0 when none waits (also when the call was not made), -1 not measured.
+ */
+int sx_session_termination_next(SxRunner *r, SxSession *s, char *line, size_t max, char *why,
+                                size_t why_max);
+
 /** @brief Does a MODE job run in the session (mon_mode_running)? false when r or s is NULL. */
 bool sx_session_mode_running(SxRunner *r, SxSession *s);
 

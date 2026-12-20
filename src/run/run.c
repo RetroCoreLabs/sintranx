@@ -2532,6 +2532,42 @@ static int mode_running_call(void *arg)
     return running;
 }
 
+typedef struct
+{
+    SxSession *s;
+    char *line;
+    size_t max;
+    char *why;
+    size_t why_max;
+} TerminationJob;
+
+static int termination_call(void *arg)
+{
+    TerminationJob *j = arg;
+    MonSession *before = mon_session_serve(j->s->mon);
+    const int rc = mon_mode_termination_next(j->line, j->max, j->why, j->why_max);
+    (void)mon_session_serve(before);
+    return rc;
+}
+
+int sx_session_termination_next(SxRunner *r, SxSession *s, char *line, size_t max, char *why,
+                                size_t why_max)
+{
+    if (line == NULL || max == 0 || why == NULL || why_max == 0)
+    {
+        return 0;
+    }
+    line[0] = '\0';
+    why[0] = '\0';
+    TerminationJob j = {s, line, max, why, why_max};
+    int rc = 0;
+    if (r == NULL || s == NULL || sx_kernel_call(r->kernel, termination_call, &j, &rc) != 0)
+    {
+        return 0;
+    }
+    return rc;
+}
+
 bool sx_session_mode_running(SxRunner *r, SxSession *s)
 {
     int running = 0;
