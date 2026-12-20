@@ -17,7 +17,7 @@ with the installer's parameters (error 174B here), DEFINE-TERMINATION-HANDLING f
 parameter, ENABLE-TERMINATION-HANDLING,B,,, and when the defined program then runs (at the end of the MODE job?).
 For ndmonlib (the command lane). Until then the installer stops here, silently.
 
-## S119 - an ESCAPE that does not break the program is echoed on the first terminal - FIXED in ndmonlib 5b267b1, pin not moved
+## S120 - an ESCAPE that does not break the program is echoed on the first terminal - FIXED in ndmonlib 5b267b1, pin not moved
 
 ESCAPE item 2 of nd-lang docs/measurements/escape-user-break-lane2-2026-12-20.md: in a program that loops on
 27B/323B/33B/34B (TLX-RP1-B00, OR-INVEDIT-C00, PG-BATCH-2-K66, PG-UTILITY-K66) an ESCAPE that is not taken
