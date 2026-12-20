@@ -342,7 +342,8 @@ static void testdata_folder(char *out, size_t n)
 }
 
 /* The file the variable var names, else name in the test-data folder. */
-static void testdata_path(const char *var, const char *name, const char *folder, char *out, size_t n)
+static void testdata_path(const char *var, const char *name, const char *folder, char *out,
+                          size_t n)
 {
     const char *v = getenv(var);
     if (v != NULL && v[0] != '\0')
@@ -366,7 +367,8 @@ int main(void)
     FILE *probe2 = fopen(im, "rb");
     if (probe == NULL || probe2 == NULL)
     {
-        printf("FAILED: missing %s%s%s. Copy the carved L07 segments 003-S3CP.bin and 041-S3IMED.bin into %s "
+        printf("FAILED: missing %s%s%s. Copy the carved L07 segments 003-S3CP.bin and "
+               "041-S3IMED.bin into %s "
                "(its README.txt lists each file) or set SX_S3CP_BIN and SX_S3IMED_BIN.\n",
                (probe == NULL) ? cp : "", (probe == NULL && probe2 == NULL) ? ", " : "",
                (probe2 == NULL) ? im : "", folder);

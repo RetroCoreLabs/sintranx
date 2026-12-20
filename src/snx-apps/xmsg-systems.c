@@ -336,7 +336,8 @@ static int wait_event(int32_t ms, uint32_t mask, Event *e)
 enum
 {
     MON_XMSG = 0513,
-    MON_XMSG_W = 0512, /* XFWRI goes through 512B, as the real XMP-500-B02 XMPFWRI (runtime/xmp_snx.c) */
+    MON_XMSG_W =
+        0512, /* XFWRI goes through 512B, as the real XMP-500-B02 XMPFWRI (runtime/xmp_snx.c) */
     XFGET = 2,
     XFREL = 3,
     XFREA = 6,
