@@ -2273,6 +2273,83 @@ static void test_shell_privileged_bpun_console(void)
     privileged_bpun(true);
 }
 
+/* 65B ErrorMessage with A 56B from a :BPUN (SAA 56B at 1000B, MON 65B at 1001B, so the return address is
+ * 1002B). Lane 2 on terminal 1 (new-planc docs/measurements/p2-3-to-p2-7-lane2-2026-12-20.md, P2-4): CR LF,
+ * NO SUCH FILE NAME, CR LF, the command loop's CR LF and @, then the error device's block after the @:
+ * "ERROR   * 15B:35B * <date> * BAK01.<return address>B", and three lines indented 10 (ndmonlib M173). On
+ * another terminal the block is the console's and is printed nowhere (BUGS S75). */
+static void errormessage_bpun(bool console)
+{
+    char dir[SX_TEMP_DIR_MAX];
+    CHECK(sx_temp_dir_make(dir, sizeof dir, "sx65b") == 0);
+    CHECK(write_users(dir) == 0);
+    char path[600];
+    (void)snprintf(path, sizeof path, "%s/SYSTEM", dir);
+    CHECK(sx_mkdir(path, 0755) == 0);
+    const uint16_t words[] = {0170456, 0153065}; /* SAA 56B, MON 65B */
+    (void)snprintf(path, sizeof path, "%s/SYSTEM/E65.BPUN", dir);
+    CHECK(write_bpun(path, words, 2) == 0);
+    SxKernel *k = sx_kernel_start();
+    CHECK(sx_core_start(k, dir) == 0);
+    char why[512] = "";
+    SxRunner *r = sx_runner_create(k, dir, why, sizeof why);
+    CHECK(r != NULL);
+    Procs procs;
+    procs_up(&procs, r);
+    SxConsole *c = sx_console_create();
+    if (console)
+    {
+        sx_runner_set_console(r, c);
+    }
+    SxSession *s =
+        console ? sx_session_create_console(r, "SYSTEM", 0) : sx_session_create(r, c, "SYSTEM", 0);
+    CHECK(s != NULL);
+    mon_clock_set_deterministic((time_t)598268083); /* 1988-12-16 09:34:43 */
+    ShellArgs a = {c, r, s};
+    SDL_Thread *t = SDL_CreateThread(shell_thread, "shell", &a);
+    CHECK(t != NULL);
+    shell_line(c, s, "E65:BPUN");
+    char text[SX_CONSOLE_ROWS * (SX_CONSOLE_COLS + 1) + 1];
+    (void)screen_text(c, text, sizeof text);
+    char want[5 * (SX_CONSOLE_COLS + 1) + 1];
+    (void)snprintf(want, sizeof want, "%-*s\n%-*s\n%-*s\n%-*s\n@", SX_CONSOLE_COLS, "@E65:BPUN",
+                   SX_CONSOLE_COLS, "", SX_CONSOLE_COLS, "NO SUCH FILE NAME", SX_CONSOLE_COLS, "");
+    char report[5 * (SX_CONSOLE_COLS + 1) + 1];
+    (void)snprintf(report, sizeof report, "%-*s\n%-*s\n%-*s\n%-*s\n%-*s\n", SX_CONSOLE_COLS, "@",
+                   SX_CONSOLE_COLS, "ERROR   * 15B:35B * 1988-12-16 09:34:43 * BAK01.1002B",
+                   SX_CONSOLE_COLS, "          SINTRAN III Runtime System", SX_CONSOLE_COLS,
+                   "          File-system error", SX_CONSOLE_COLS, "          No such file name");
+    const bool same = strstr(text, want) != NULL;
+    const bool has_report = strstr(text, report) != NULL;
+    if (!same || has_report != console)
+    {
+        printf("%s\n", text);
+    }
+    CHECK(same);
+    CHECK(has_report == console);
+    CHECK(console || strstr(text, "Runtime System") == NULL);
+    mon_clock_clear_deterministic();
+    sx_console_close(c);
+    SDL_WaitThread(t, NULL);
+    sx_session_destroy(r, s);
+    sx_runner_destroy(r); /* before the console: terminal 1's console is the runner's */
+    sx_console_destroy(c);
+    procs_check_and_free(&procs, 1);
+    CHECK(sx_core_stop(k) == 0);
+    sx_kernel_stop(k);
+    remove_tree(dir);
+}
+
+static void test_shell_errormessage_bpun(void)
+{
+    errormessage_bpun(false);
+}
+
+static void test_shell_errormessage_bpun_console(void)
+{
+    errormessage_bpun(true);
+}
+
 /* PLAN B9: an illegal instruction (140177B, nd-lang probe ERDA) on terminal 1. Lane 2 printed
  * 15B:42B and "Illegal instruction" (nd-lang docs/measurements/error-device-report-faults-lane2-2026-12-11.md). */
 static void test_shell_illegal_bpun_console(void)
@@ -5661,6 +5738,8 @@ const TestCase run_tests[] = {
     {"shell_privileged_bpun", test_shell_privileged_bpun},
     {"shell_privileged_bpun_console", test_shell_privileged_bpun_console},
     {"shell_illegal_bpun_console", test_shell_illegal_bpun_console},
+    {"shell_errormessage_bpun", test_shell_errormessage_bpun},
+    {"shell_errormessage_bpun_console", test_shell_errormessage_bpun_console},
     {"console_login", test_console_login},
     {"terminal_logout_relogin", test_terminal_logout_relogin},
     {"shell_user_commands", test_shell_user_commands},

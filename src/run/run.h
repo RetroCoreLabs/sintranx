@@ -491,6 +491,20 @@ int sx_session_escape_break(SxRunner *r, SxSession *s, int key);
  */
 int sx_session_error_report(const SxSession *s, const char *msg, char *out, size_t outn);
 
+/**
+ * @brief The error device's report ndmonlib left for the program that just ended (65B ErrorMessage: CR LF,
+ *        "ERROR   * 15B:35B * <date> * BAKnn.<address>B" and three lines indented 10; ndmonlib BUGS M173,
+ *        mon_error_report_take), taken on the kernel thread and cleared there. Printed only by the
+ *        console's session, terminal 1, which is the error device; on another terminal it is cleared
+ *        and printed nowhere, as for the ERROR 24 report (BUGS S75: terminal 39).
+ * @param r    The runner.
+ * @param s    The session whose program ended.
+ * @param out  Gets the report.
+ * @param outn The size of out.
+ * @return 0 and out; -1 when there is none for this session to print.
+ */
+int sx_session_take_mon_report(SxRunner *r, SxSession *s, char *out, size_t outn);
+
 /** The terminal type of a terminal window: 103, "TDV 2200/9S 25 ND-NOTIS" (25 lines) in the
  *  system's VTM list (owner, 2026-12-03). */
 #define SX_WINDOW_TERMINAL_TYPE 103

@@ -358,7 +358,7 @@ static void command_word(const char *line, char *word, size_t size)
 
 /* The error device's report of the last program's fault, printed after the next @ (lane 2 prints
  * it there on terminal 1, the console; sx_session_error_report); "" none. One per shell thread. */
-static _Thread_local char error_report[256];
+static _Thread_local char error_report[512];
 
 /* True when the terminal's session is no longer logged in: a program logged it out through 70B
  * LOGOUT (ndmonlib mon_command_logout, then the program ended). Lane 2 (nd-lang probe MPBS,
@@ -482,6 +482,15 @@ static void program_said(SxConsole *con, SxRunner *runner, SxSession *session, i
         {
             error_report[0] = '\0';
         }
+    }
+    /* The report ndmonlib left for the error device (65B ErrorMessage, ndmonlib M173): lane 2 printed it
+     * after the @ on terminal 1 (new-planc docs/measurements/p2-3-to-p2-7-lane2-2026-12-20.md, P2-4). Taken
+     * after every program, so one left by a program is never printed after a later one. */
+    static _Thread_local char mon_report[sizeof error_report];
+    if (sx_session_take_mon_report(runner, session, mon_report, sizeof mon_report) == 0 &&
+        error_report[0] == '\0')
+    {
+        (void)snprintf(error_report, sizeof error_report, "%s", mon_report);
     }
 }
 

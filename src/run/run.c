@@ -1942,6 +1942,40 @@ int sx_session_escape_break(SxRunner *r, SxSession *s, int key)
     return (sx_session_kernel_call(r, s, escape_break_call, &key, &rc) == 0) ? rc : -1;
 }
 
+/* On the kernel thread, the session served: take ndmonlib's report (mon_error_report_take). */
+typedef struct
+{
+    char *out;
+    size_t outn;
+} MonReportTake;
+
+static int mon_report_take_call(void *arg)
+{
+    MonReportTake *t = arg;
+    return mon_error_report_take(t->out, t->outn) > 0u ? 0 : -1;
+}
+
+int sx_session_take_mon_report(SxRunner *r, SxSession *s, char *out, size_t outn)
+{
+    if (r == NULL || s == NULL || out == NULL || outn == 0u)
+    {
+        return -1;
+    }
+    MonReportTake t = {out, outn};
+    int rc = -1;
+    if (sx_session_kernel_call(r, s, mon_report_take_call, &t, &rc) != 0 || rc != 0)
+    {
+        out[0] = '\0';
+        return -1;
+    }
+    if (!s->on_terminal || s->terminal_want != SX_CONSOLE_TERMINAL)
+    {
+        out[0] = '\0'; /* the console's, and this is not the console: printed nowhere (BUGS S75) */
+        return -1;
+    }
+    return 0;
+}
+
 int sx_session_error_report(const SxSession *s, const char *msg, char *out, size_t outn)
 {
     if (s == NULL || msg == NULL || out == NULL || outn == 0u || !s->on_terminal ||
