@@ -214,7 +214,8 @@ static void on_hub_frame(void *ctx, const uint8_t *frame, size_t len)
 {
     SxXlink *x = ctx;
     const char *why = "";
-    const int r = mon_xmsg_net_input_frame(x->net, x->set.logical_unit, frame, len, x->frame_now_ms, &why);
+    const int r =
+        mon_xmsg_net_input_frame(x->net, x->set.logical_unit, frame, len, x->frame_now_ms, &why);
     if (r != 1 && x->frame_status == 1)
     {
         x->frame_status = r;
@@ -328,8 +329,8 @@ static int start_call(void *arg)
     const MonXmsgLinkIo io = {x, link_write};
     const MonXmsgFrameIo fio = {x, hub_send_frame};
     if ((x->set.mode == SX_XLINK_HUB)
-            ? mon_xmsg_net_link_add_ndeth(x->net, x->set.logical_unit, x->set.link_id, x->set.remote_number,
-                                          &fio) != 1
+            ? mon_xmsg_net_link_add_ndeth(x->net, x->set.logical_unit, x->set.link_id,
+                                          x->set.remote_number, &fio) != 1
             : mon_xmsg_net_link_add(x->net, x->set.logical_unit, &io) != 1)
     {
         (void)snprintf(x->stop, sizeof x->stop, "ndmonlib took no link on logical unit %u",
@@ -444,7 +445,8 @@ static int poll_call(void *arg)
         {
             const bool now_up = xmsg_tcp_connect(&x->tcp, x->set.address, x->set.port) == XMSG_OK;
             /* "hub": the RETH greeting goes first, before any frame (xmsg_reth.h). */
-            if (now_up && x->set.mode == SX_XLINK_HUB && xmsg_reth_start(&x->reth, &x->tcp) != XMSG_OK)
+            if (now_up && x->set.mode == SX_XLINK_HUB &&
+                xmsg_reth_start(&x->reth, &x->tcp) != XMSG_OK)
             {
                 stop_with(x, "the RETH stream to the hub could not start");
                 return -1;

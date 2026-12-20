@@ -49,10 +49,11 @@ static void test_hub_setting(void)
     char root[SX_TEMP_DIR_MAX];
     char why[512] = "";
     SxXlinkSetting s;
-    write_setting(root, sizeof root,
-                  "{\"system_number\": 102, \"link\": {\"mode\": \"hub\", \"address\": \"127.0.0.1\", "
-                  "\"port\": 21000, \"logical_unit\": 752, \"remote_number\": 100, "
-                  "\"remote_name\": \"K100\", \"link_id\": 8515}}");
+    write_setting(
+        root, sizeof root,
+        "{\"system_number\": 102, \"link\": {\"mode\": \"hub\", \"address\": \"127.0.0.1\", "
+        "\"port\": 21000, \"logical_unit\": 752, \"remote_number\": 100, "
+        "\"remote_name\": \"K100\", \"link_id\": 8515}}");
     CHECK(sx_xlink_setting_read(root, &s, why, sizeof why) == 0);
     CHECK(s.mode == SX_XLINK_HUB);
     CHECK(strcmp(s.address, "127.0.0.1") == 0);
@@ -87,7 +88,8 @@ static void test_hub_setting_bad_link_id(void)
     SxXlinkSetting s;
     write_setting(root, sizeof root,
                   "{\"link\": {\"mode\": \"hub\", \"address\": \"127.0.0.1\", \"port\": 21000, "
-                  "\"logical_unit\": 752, \"remote_number\": 100, \"remote_name\": \"K100\", \"link_id\": 0}}");
+                  "\"logical_unit\": 752, \"remote_number\": 100, \"remote_name\": \"K100\", "
+                  "\"link_id\": 0}}");
     CHECK(sx_xlink_setting_read(root, &s, why, sizeof why) == -1);
     CHECK(strstr(why, "\"link_id\"") != NULL);
     CHECK(s.mode == SX_XLINK_NONE);
