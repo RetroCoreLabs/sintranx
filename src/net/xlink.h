@@ -21,11 +21,13 @@
  * connects to a hub at address:port (RetroServer's XMSG Ethernet hub, which nd100x's
  * [controller.eth.0] net = tcp:... joins too) and speaks RETH there (libxmsg_tcp/xmsg_reth.h).
  * "remote_number" is the system the connection is opened to. An optional "link_id" (1 to 65535,
- * default SX_XLINK_DEFAULT_LINK_ID) is this side's link id. What SINTRAN's own START-LINK sends on
- * an Ethernet line, and which link id it picks, are NOT VALIDATED (not measured on lane 2): here
- * START-LINK sends libxmsg's connection request, which a real SINTRAN K accepted on a private hub
- * once "Network server ENNS0 started" (libxmsg link/README.md, 2026-12-19); the default link id is
- * the one used in those runs.
+ * default SX_XLINK_DEFAULT_LINK_ID) is this side's first link id. START-LINK opens the connection
+ * with libxmsg's request, repeated as a SINTRAN K repeats its own: MEASURED on a private hub,
+ * 2026-12-19 (libxmsg link/README.md "How a SINTRAN K opens a connection on Ethernet"): the K opens
+ * to a known system by itself once "Network server ENNS0 started", eleven requests per burst,
+ * bursts 15 s apart and doubling, its link id one up per burst. Its first id differs from boot to
+ * boot (04C0, 04C6, 04BF, 03E4) and where it comes from is NOT known; the default here is the id
+ * used in the live runs.
  *
  * At the start, as SINTRAN's start-up commands do with XMSG-COMMAND, the other system is named
  * (DEF-REMOTE remote_name remote_number: ndmonlib mon_xrout_define_remote). The side that
@@ -48,8 +50,8 @@
 #include "kernel.h"
 
 #define SX_XLINK_POLL_MS 20u
-/* The link id of a "hub" link without "link_id" (0x2143, as in libxmsg's live runs; NOT VALIDATED
- * as what SINTRAN itself would pick). */
+/* The first link id of a "hub" link without "link_id" (0x2143, as in libxmsg's live runs). A
+ * SINTRAN K's first id differs per boot and its source is NOT known (xlink.h top). */
 #define SX_XLINK_DEFAULT_LINK_ID 8515u
 
 typedef enum
