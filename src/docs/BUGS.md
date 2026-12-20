@@ -17,6 +17,28 @@ with the installer's parameters (error 174B here), DEFINE-TERMINATION-HANDLING f
 parameter, ENABLE-TERMINATION-HANDLING,B,,, and when the defined program then runs (at the end of the MODE job?).
 For ndmonlib (the command lane). Until then the installer stops here, silently.
 
+## S119 - an ESCAPE that does not break the program is echoed on the first terminal - FIXED in ndmonlib 5b267b1, pin not moved
+
+ESCAPE item 2 of nd-lang docs/measurements/escape-user-break-lane2-2026-12-20.md: in a program that loops on
+27B/323B/33B/34B (TLX-RP1-B00, OR-INVEDIT-C00, PG-BATCH-2-K66, PG-UTILITY-K66) an ESCAPE that is not taken
+came back as the byte `\x1b` on the terminal; lane 2 writes nothing. Lane B reproduced it 10 of 12
+(`~/laneB-esc-echo`). Measured here: on the first terminal window (MCP terminal 1) the ESC was echoed, on a
+second window opened later nothing was, same program, same small root.
+
+Cause, read in ndmonlib: mon_session_add_why gave the session its terminal (mon_session_set_terminal, which
+clears 5ECHO) while the device records were not read yet, so only the session's own copy was cleared; the
+next line read the terminal's record, the first read of the records, which fills every record with the
+start value 5ECHO on and takes it off only for sessions already on the list - and this one was put on the
+list after. So the first session started with the driver's echo on, and a byte typed while escape was off
+(323B sets 5IESC) went through the echo test as SINTRAN's driver does only with 5ECHO set
+(MP-P2-TERM-DRIV.NPL 054756B CALL ESCAPE, then 055026B IF DFLAG BIT 5ECHO). The ESCAPE handling itself was
+right; the echo state was wrong.
+
+Fix (ndmonlib 5b267b1): the record is read before the session takes the terminal. Test test_sessions
+echo_off_first_session failed first; ndmonlib ctest 57 of 57. sintranx built on that ndmonlib: TLX-RP1-B00
+on terminal 1, ESCAPE after 25 s, nothing written, 3 of 3 (before: `\x1b` every time). The sintranx and
+nd100x/nd500x pins are not moved (the pin lanes own them).
+
 ## S118 - eleven tests say NOT RUN for missing files, and four of them failed when the files were given - OPEN
 
 `ctest` on build-20261219-r43 (sintranx 9bfe130), 2026-12-20: 0 failed, 11 skipped. Every skip is a test
