@@ -26,9 +26,10 @@ jobs:
         run: cmake --build build -j4
       # Every ctest entry: the unit suites, a real 2-second run of the app with SDL's dummy
       # video driver, and both again under valgrind memcheck (label memcheck): any memory
-      # error, or memory definitely or indirectly lost, fails the run.
+      # error, or memory definitely or indirectly lost, fails the run. Not the tests labelled ndfiles:
+      # they need Norsk Data files that are never in the repository (BUGS S118).
       - name: Unit tests, real run, valgrind
-        run: ctest --test-dir build --output-on-failure -LE lane2 </dev/null
+        run: ctest --test-dir build --output-on-failure -LE "lane2|ndfiles" </dev/null
       - name: Docs checker
         run: python3 src/tools/check-docs.py .
       # sintranx is one host process for every user (src/docs/os-design.md): the address and
@@ -39,7 +40,7 @@ jobs:
       - name: Build with sanitizers
         run: cmake --build build-san -j4
       - name: Unit tests and real run with sanitizers
-        run: ctest --test-dir build-san --output-on-failure -LE lane2 </dev/null
+        run: ctest --test-dir build-san --output-on-failure -LE "lane2|ndfiles" </dev/null
 
   # Windows x64: MinGW-w64 GCC in MSYS2 MINGW64, as nd100x, nd500x and libxmsg make their Windows
   # builds (src/cmake/platform.cmake). One sintranx.exe: SDL3 and the MinGW runtime linked in.

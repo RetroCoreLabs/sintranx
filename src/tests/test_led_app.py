@@ -6,7 +6,7 @@
 # Copyright (C) 2026 RetroCore Labs
 #
 # Usage: test_led_app.py <path of sintranx> <path of tools/sintranx_mcp.py's folder>
-# Needs files that are not in this repository; without them the test says NOT RUN, code 77:
+# Needs files that are not in this repository; without them the test FAILS and names the file (sx_testdata.py, BUGS S118):
 #   SX_LED_DOM    the Norsk Data program LED-NEW.DOM
 #   SX_ND_SYSTEM  the SYSTEM folder of an ND-500 root holding the Norsk Data VTM table
 #                 DDBTABLES-E.VTM (DDBTABLES-D.VTM too when it is there), copied into the root's SYSTEM.
@@ -26,14 +26,13 @@ import threading
 
 sys.path.insert(0, sys.argv[2])
 from sintranx_mcp import Sintranx  # noqa: E402
+import sx_testdata  # noqa: E402
 
-LED = os.environ.get("SX_LED_DOM", "")
-NDSYS = os.environ.get("SX_ND_SYSTEM", "")
+LED = sx_testdata.path("SX_LED_DOM", "LED-NEW.DOM")
+NDSYS = sx_testdata.folder("SX_ND_SYSTEM")
 TABLE_E = os.path.join(NDSYS, "DDBTABLES-E.VTM")
 TABLE_D = os.path.join(NDSYS, "DDBTABLES-D.VTM")
-if not LED or not os.path.isfile(LED) or not NDSYS or not os.path.isfile(TABLE_E):
-    print("NOT RUN: set SX_LED_DOM (LED-NEW.DOM) and SX_ND_SYSTEM (a folder with DDBTABLES-E.VTM)")
-    sys.exit(77)
+sx_testdata.need([LED, TABLE_E])
 
 ENV = dict(os.environ, SDL_VIDEO_DRIVER="dummy", SDL_RENDER_DRIVER="software")
 CR = chr(13)

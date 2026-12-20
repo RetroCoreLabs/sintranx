@@ -30,6 +30,7 @@ import time
 
 sys.path.insert(0, sys.argv[2])
 from sintranx_mcp import Sintranx, SintranxError  # noqa: E402
+import sx_testdata  # noqa: E402
 
 ENV = dict(os.environ, SDL_VIDEO_DRIVER="dummy", SDL_RENDER_DRIVER="software")
 TITLE = "XMSG systems and routes"
@@ -176,8 +177,8 @@ def main():
         shown_rows, saved = changes(sx, root, bad)
         sx.close_window(TITLE)
         until("the close box ends the program", lambda: TITLE not in sx.windows())
-        prog = os.environ.get("SINTRANX_XMSG_COMMAND",
-                              os.path.expanduser("~/sintranx-test/root/SYSTEM/XMSG-COMMAND.PROG"))
+        prog = sx_testdata.path("SINTRANX_XMSG_COMMAND", "XMSG-COMMAND.PROG")
+        sx_testdata.need([prog])
         if os.path.isfile(prog):
             fresh = make_root(built)
             shutil.copy(prog, os.path.join(fresh, "SYSTEM", "XMSG-COMMAND.PROG"))
@@ -198,8 +199,6 @@ def main():
             finally:
                 proc2.kill()
                 proc2.wait()
-        else:
-            print("round trip NOT RUN: no XMSG-COMMAND.PROG at", prog)
         for b in bad:
             print("FAIL:", b)
         print("snx_apps_app:", "failed" if bad else "passed")

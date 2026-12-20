@@ -7,7 +7,7 @@
 #
 # Usage: test_link_app.py <path of sintranx> <path of tools/sintranx_mcp.py's folder>
 # The program COS-CONN-TO-E02:PROG is a Norsk Data file that is not in this repository: its path is
-# taken from SX_COS_CONN_TO_PROG. Without it the test says NOT RUN and ends with code 77.
+# taken from SX_COS_CONN_TO_PROG. Without it the test FAILS and names the file and the folder (sx_testdata.py, BUGS S118).
 #
 # System SXA (number 100) listens, system SXB (number 901) connects; each names the other in the key
 # "link" of SINTRANX/settings/XMSG.json (net/xlink.h). Each has its own root, made for this run, and
@@ -29,11 +29,10 @@ import time
 
 sys.path.insert(0, sys.argv[2])
 from sintranx_mcp import Sintranx  # noqa: E402
+import sx_testdata  # noqa: E402
 
-PROG = os.environ.get("SX_COS_CONN_TO_PROG", "")
-if not PROG or not os.path.isfile(PROG):
-    print("NOT RUN: set SX_COS_CONN_TO_PROG to the path of COS-CONN-TO-E02:PROG")
-    sys.exit(77)
+PROG = sx_testdata.path("SX_COS_CONN_TO_PROG", "COS-CONN-TO-E02.PROG")
+sx_testdata.need([PROG])
 
 ENV = dict(os.environ, SDL_VIDEO_DRIVER="dummy", SDL_RENDER_DRIVER="software")
 CR = chr(13)

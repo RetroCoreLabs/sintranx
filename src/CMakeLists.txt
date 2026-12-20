@@ -431,14 +431,15 @@ endforeach()
 
 # SINTRAN III's real command processor code (carved segments 003-S3CP and 041-S3IMED) run on
 # nd100x (subsys/nd100/tests/test_s3cp_real.c). The segments are Norsk Data files, never in the repository:
-# SX_S3CP_BIN and SX_S3IMED_BIN name them; without them the test exits 77 and ctest reports it
-# as not run, never as passed. Label "real".
+# SX_S3CP_BIN and SX_S3IMED_BIN name them, else they are taken from the test-data folder (SX_TESTDATA or
+# ~/sintranx-testdata, BUGS S118); without them the test FAILS and names the file and the folder. Labels "real"
+# and "ndfiles" (every test that needs Norsk Data files; CI, which has none, leaves that label out).
 # The test lives under subsys/nd100/: only that folder may include nd100x headers (test_subsys).
 add_executable(s3cp_real_tests subsys/nd100/tests/test_s3cp_real.c)
 # cpu, machine and devices call each other (static libraries): machine is named again after them.
 target_link_libraries(s3cp_real_tests PRIVATE nd100_run cpu machine devices machine house_warnings)
 add_test(NAME real_s3cp_comab COMMAND s3cp_real_tests)
-set_tests_properties(real_s3cp_comab PROPERTIES LABELS real SKIP_RETURN_CODE 77 TIMEOUT 120)
+set_tests_properties(real_s3cp_comab PROPERTIES LABELS "real;ndfiles" TIMEOUT 120)
 
 # A real run of the program: start it with SDL's dummy video driver (no display needed), with
 # a SINTRAN root, and let it end by itself after 2 seconds. Label "run". In a sanitizer build
@@ -524,42 +525,40 @@ if(Python3_Interpreter_FOUND)
                                                      ENVIRONMENT PYTHONDONTWRITEBYTECODE=1)
     # The real CONNECT-TO on this machine through MCP (tests/test_connect_to_app.py, PLAN.md Phase 1):
     # ESCAPE, log-in on TAD 768, WHO-IS-ON, LOGOUT and back. It needs COS-CONN-TO-E02:PROG, a Norsk
-    # Data file not in this repository, named in SX_COS_CONN_TO_PROG; without it the test is NOT RUN.
+    # Data file not in this repository, named in SX_COS_CONN_TO_PROG; without it the test FAILS and names the file (BUGS S118).
     add_test(NAME connect_to_app COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/test_connect_to_app.py
                                          $<TARGET_FILE:sintranx> ${CMAKE_CURRENT_SOURCE_DIR}/tools)
-    set_tests_properties(connect_to_app PROPERTIES LABELS run TIMEOUT 300 RUN_SERIAL TRUE SKIP_RETURN_CODE 77
+    set_tests_properties(connect_to_app PROPERTIES LABELS "run;ndfiles" TIMEOUT 300 RUN_SERIAL TRUE
                                                    ENVIRONMENT PYTHONDONTWRITEBYTECODE=1)
     # The same with no LOCAL character after LOGOUT: the TAD's idle minute runs out and the six lines
-    # lane 2 printed follow (PLAN G9, CT8). Same Norsk Data program; without it NOT RUN.
+    # lane 2 printed follow (PLAN G9, CT8). Same Norsk Data program; without it the test FAILS and names the file (BUGS S118).
     add_test(NAME connect_timeout_app COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/test_connect_to_app.py
                                               $<TARGET_FILE:sintranx> ${CMAKE_CURRENT_SOURCE_DIR}/tools timeout)
-    set_tests_properties(connect_timeout_app PROPERTIES LABELS run TIMEOUT 300 RUN_SERIAL TRUE SKIP_RETURN_CODE 77
+    set_tests_properties(connect_timeout_app PROPERTIES LABELS "run;ndfiles" TIMEOUT 300 RUN_SERIAL TRUE
                                                         ENVIRONMENT PYTHONDONTWRITEBYTECODE=1)
     # The same program's C-T: commands and the local character (tests/test_connect_to_commands_app.py): HELP,,,,
     # LIST-LOCAL-CHARACTER, LIST-TIMEOUT-VALUES, EXIT, the connect lines, one local character (stays) and two
     # (disconnects), with the texts lane 2 printed (nd-lang docs/measurements/cosmos-user-commands-lane2-2026-12-09.md).
-    # Same Norsk Data program as connect_to_app; without it NOT RUN.
+    # Same Norsk Data program as connect_to_app; without it the test FAILS and names the file (BUGS S118).
     add_test(NAME connect_to_commands_app COMMAND ${Python3_EXECUTABLE}
                   ${CMAKE_CURRENT_SOURCE_DIR}/tests/test_connect_to_commands_app.py
                   $<TARGET_FILE:sintranx> ${CMAKE_CURRENT_SOURCE_DIR}/tools)
-    set_tests_properties(connect_to_commands_app PROPERTIES LABELS run TIMEOUT 300 RUN_SERIAL TRUE
-                         SKIP_RETURN_CODE 77 ENVIRONMENT PYTHONDONTWRITEBYTECODE=1)
+    set_tests_properties(connect_to_commands_app PROPERTIES LABELS "run;ndfiles" TIMEOUT 300 RUN_SERIAL TRUE ENVIRONMENT PYTHONDONTWRITEBYTECODE=1)
     # The lines a user types in a first session (tests/test_owner_session_app.py, nd-lang
     # docs/measurements/owner-style-test-2026-12-13.md): every XMSG-COMMAND version with LIST-SYSTEMS and
     # LIST-PORTS, CONNECT-TO, the common @ commands. Needs the Norsk Data programs in SX_ND_SYSTEM_DIR;
-    # without them NOT RUN. Cases that fail today are XFAIL with their BUGS entry; an XPASS fails the test.
+    # without them the test FAILS (BUGS S118). Cases that fail today are XFAIL with their BUGS entry; an XPASS fails the test.
     add_test(NAME owner_session_app COMMAND ${Python3_EXECUTABLE}
                   ${CMAKE_CURRENT_SOURCE_DIR}/tests/test_owner_session_app.py
                   $<TARGET_FILE:sintranx> ${CMAKE_CURRENT_SOURCE_DIR}/tools)
-    set_tests_properties(owner_session_app PROPERTIES LABELS run TIMEOUT 600 RUN_SERIAL TRUE
-                         SKIP_RETURN_CODE 77 ENVIRONMENT PYTHONDONTWRITEBYTECODE=1)
+    set_tests_properties(owner_session_app PROPERTIES LABELS "run;ndfiles" TIMEOUT 600 RUN_SERIAL TRUE ENVIRONMENT PYTHONDONTWRITEBYTECODE=1)
     # Two sintranx linked over TCP on 127.0.0.1 (net/xlink.h, tests/test_link_app.py, PLAN.md Phase 2):
     # the real CONNECT-TO from each to the other. Same Norsk Data program as connect_to_app; without
-    # it NOT RUN. BUGS.md S62 (fixed 2026-12-08).
+    # it the test FAILS and names the file (BUGS S118). BUGS.md S62 (fixed 2026-12-08).
     if(TARGET sxxlink)
         add_test(NAME link_app COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/test_link_app.py
                                        $<TARGET_FILE:sintranx> ${CMAKE_CURRENT_SOURCE_DIR}/tools)
-        set_tests_properties(link_app PROPERTIES LABELS run TIMEOUT 400 RUN_SERIAL TRUE SKIP_RETURN_CODE 77
+        set_tests_properties(link_app PROPERTIES LABELS "run;ndfiles" TIMEOUT 400 RUN_SERIAL TRUE
                                                  ENVIRONMENT PYTHONDONTWRITEBYTECODE=1)
         # LIST-FILES with a name on the other sintranx, which runs the COSMOS file server (tests/
         # test_fa_link_app.py; ndmonlib mon_fa_client.h, BUGS.md M91). Needs no Norsk Data file.
@@ -569,31 +568,31 @@ if(Python3_Interpreter_FOUND)
                                                     ENVIRONMENT PYTHONDONTWRITEBYTECODE=1)
         # The line between two sintranx cut and given back by the test's own relay (tests/
         # test_link_cut_app.py, PLAN.md G2; nd-lang xmsg-link-drop-lane2-2026-12-12.md). Same Norsk Data
-        # program as connect_to_app; without it NOT RUN.
+        # program as connect_to_app; without it the test FAILS and names the file (BUGS S118).
         add_test(NAME link_cut_app COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/test_link_cut_app.py
                                            $<TARGET_FILE:sintranx> ${CMAKE_CURRENT_SOURCE_DIR}/tools)
-        set_tests_properties(link_cut_app PROPERTIES LABELS run TIMEOUT 400 RUN_SERIAL TRUE SKIP_RETURN_CODE 77
+        set_tests_properties(link_cut_app PROPERTIES LABELS "run;ndfiles" TIMEOUT 400 RUN_SERIAL TRUE
                                                      ENVIRONMENT PYTHONDONTWRITEBYTECODE=1)
         # sintranx linked with a real SINTRAN III on nd100x (tests/test_link_real_app.py, PLAN.md Phase 2): the
         # real CONNECT-TO from each into the other. Needs Norsk Data files not in this repository
-        # (SX_COS_CONN_TO_PROG, SX_ND100X, SX_ND100_PACK, ndtool on PATH); without them NOT RUN.
+        # (SX_COS_CONN_TO_PROG, SX_ND100X, SX_ND100_PACK, ndtool on PATH); without them the test FAILS and names the files (BUGS S118).
         add_test(NAME link_real_app COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/test_link_real_app.py
                                             $<TARGET_FILE:sintranx> ${CMAKE_CURRENT_SOURCE_DIR}/tools)
-        set_tests_properties(link_real_app PROPERTIES LABELS run TIMEOUT 900 RUN_SERIAL TRUE SKIP_RETURN_CODE 77
+        set_tests_properties(link_real_app PROPERTIES LABELS "run;ndfiles" TIMEOUT 900 RUN_SERIAL TRUE
                                                       ENVIRONMENT PYTHONDONTWRITEBYTECODE=1)
         # The ndchat chat over that link (tests/test_chat_app.py, PLAN.md Phase 2): CHATSV, CHAT-MON's
         # START-TRUNK and CHAT on two sintranx, a typed line crossing both ways. Needs the chat DOMs built
-        # from ndchat (SX_CHAT_DOMS) and the Norsk Data VTM tables (SX_ND_SYSTEM); without them NOT RUN.
+        # from ndchat (SX_CHAT_DOMS) and the Norsk Data VTM tables (SX_ND_SYSTEM); without them the test FAILS and names the files (BUGS S118).
         add_test(NAME chat_app COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/test_chat_app.py
                                        $<TARGET_FILE:sintranx> ${CMAKE_CURRENT_SOURCE_DIR}/tools)
-        set_tests_properties(chat_app PROPERTIES LABELS run TIMEOUT 400 RUN_SERIAL TRUE SKIP_RETURN_CODE 77
+        set_tests_properties(chat_app PROPERTIES LABELS "run;ndfiles" TIMEOUT 400 RUN_SERIAL TRUE
                                                  ENVIRONMENT PYTHONDONTWRITEBYTECODE=1)
     endif()
     # LED-NEW:DOM draws its screen in a terminal window (tests/test_led_app.py; BUGS S15, PLAN O7), on a
-    # free port. Needs LED-NEW.DOM (SX_LED_DOM) and the VTM table (SX_ND_SYSTEM); without them NOT RUN.
+    # free port. Needs LED-NEW.DOM (SX_LED_DOM) and the VTM table (SX_ND_SYSTEM); without them the test FAILS and names the files (BUGS S118).
     add_test(NAME led_app COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/test_led_app.py
                                   $<TARGET_FILE:sintranx> ${CMAKE_CURRENT_SOURCE_DIR}/tools)
-    set_tests_properties(led_app PROPERTIES LABELS run TIMEOUT 180 SKIP_RETURN_CODE 77
+    set_tests_properties(led_app PROPERTIES LABELS "run;ndfiles" TIMEOUT 180
                                             ENVIRONMENT PYTHONDONTWRITEBYTECODE=1)
     # The VM manager in the real program through MCP (tests/test_vm_app.py), on a free port.
     add_test(NAME vm_app COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/test_vm_app.py
@@ -605,7 +604,7 @@ if(Python3_Interpreter_FOUND)
     add_test(NAME snx_apps_app COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/test_snx_apps_app.py
                                        $<TARGET_FILE:sintranx> ${CMAKE_CURRENT_SOURCE_DIR}/tools
                                        ${CMAKE_CURRENT_SOURCE_DIR}/snx-apps)
-    set_tests_properties(snx_apps_app PROPERTIES LABELS run TIMEOUT 120 SKIP_RETURN_CODE 77
+    set_tests_properties(snx_apps_app PROPERTIES LABELS "run;ndfiles" TIMEOUT 120 SKIP_RETURN_CODE 77
                                                  ENVIRONMENT PYTHONDONTWRITEBYTECODE=1)
     # The command-line comparison with lane 2 (tools/bak_compare.py, tests/bak-corpus): the tool's
     # own parts, then each corpus typed at a headless sintranx and compared byte for byte with the

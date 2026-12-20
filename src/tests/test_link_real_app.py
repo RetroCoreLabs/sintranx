@@ -6,8 +6,8 @@
 # Copyright (C) 2026 RetroCore Labs
 #
 # Usage: test_link_real_app.py <path of sintranx> <path of tools/sintranx_mcp.py's folder>
-# Needs Norsk Data files that are not in this repository; without any of them the test says NOT RUN and
-# ends with code 77:
+# Needs Norsk Data files that are not in this repository; without any of them the test FAILS and names
+# the file and the folder (sx_testdata.py, BUGS S118):
 #   SX_COS_CONN_TO_PROG  COS-CONN-TO-E02:PROG
 #   SX_ND100X            the nd100x program (the run-one-machine emulator)
 #   SX_ND100_PACK        the SMD pack with SINTRAN III VSX/500 L (ND5000.IMG of the nd100x repository)
@@ -37,17 +37,15 @@ import time
 
 sys.path.insert(0, sys.argv[2])
 from sintranx_mcp import Sintranx  # noqa: E402
+import sx_testdata  # noqa: E402
 
-PROG = os.environ.get("SX_COS_CONN_TO_PROG", "")
+PROG = sx_testdata.path("SX_COS_CONN_TO_PROG", "COS-CONN-TO-E02.PROG")
 ND100X = os.environ.get("SX_ND100X", "")
-PACK = os.environ.get("SX_ND100_PACK", "")
-missing = [name for name, path in (("SX_COS_CONN_TO_PROG", PROG), ("SX_ND100X", ND100X), ("SX_ND100_PACK", PACK))
-           if not path or not os.path.isfile(path)]
+PACK = sx_testdata.path("SX_ND100_PACK", "ND5000.IMG")
+more = [] if ND100X and os.path.isfile(ND100X) else ["SX_ND100X (the nd100x program)"]
 if shutil.which("ndtool") is None:
-    missing.append("ndtool on PATH")
-if missing:
-    print("NOT RUN: missing " + ", ".join(missing))
-    sys.exit(77)
+    more.append("ndtool on PATH")
+sx_testdata.need([PROG, PACK], more)
 
 ENV = dict(os.environ, SDL_VIDEO_DRIVER="dummy", SDL_RENDER_DRIVER="software")
 CR = "\r"

@@ -6,7 +6,7 @@
 # Copyright (C) 2026 RetroCore Labs
 #
 # Usage: test_chat_app.py <path of sintranx> <path of tools/sintranx_mcp.py's folder>
-# Needs files that are not in this repository; without any of them the test says NOT RUN, code 77:
+# Needs files that are not in this repository; without any of them the test FAILS and names the file (sx_testdata.py, BUGS S118):
 #   SX_CHAT_DOMS  folder with CHATSV.DOM, CHAT-MON.DOM and CHAT.DOM, built for the ND-500 from the
 #                 ndchat repository (src/build/build-all.sh and link-500.sh)
 #   SX_ND_SYSTEM  the SYSTEM folder of an ND-500 root holding the Norsk Data VTM tables
@@ -30,14 +30,13 @@ import time
 
 sys.path.insert(0, sys.argv[2])
 from sintranx_mcp import Sintranx  # noqa: E402
+import sx_testdata  # noqa: E402
 
-DOMS = os.environ.get("SX_CHAT_DOMS", "")
-NDSYS = os.environ.get("SX_ND_SYSTEM", "")
+DOMS = sx_testdata.folder("SX_CHAT_DOMS")
+NDSYS = sx_testdata.folder("SX_ND_SYSTEM")
 NEEDED = [os.path.join(DOMS, n) for n in ("CHATSV.DOM", "CHAT-MON.DOM", "CHAT.DOM")] + \
          [os.path.join(NDSYS, n) for n in ("DDBTABLES-D.VTM", "DDBTABLES-E.VTM")]
-if not DOMS or not NDSYS or not all(os.path.isfile(p) for p in NEEDED):
-    print("NOT RUN: set SX_CHAT_DOMS (CHATSV/CHAT-MON/CHAT .DOM) and SX_ND_SYSTEM (DDBTABLES-D/E.VTM)")
-    sys.exit(77)
+sx_testdata.need(NEEDED)
 
 ENV = dict(os.environ, SDL_VIDEO_DRIVER="dummy", SDL_RENDER_DRIVER="software")
 CR = chr(13)

@@ -12,10 +12,10 @@
  * See the LICENSE file in the repository root.
  *
  * The segments are Norsk Data files and are never in this repository. They are read from the
- * paths in SX_S3CP_BIN and SX_S3IMED_BIN (the carved files 003-S3CP.bin and 041-S3IMED.bin of
- * SINTRAN III L07, VSX/500 L: big-endian words, S3CP loaded at 030000B, S3IMED at 026000B). When
- * either is missing the program prints NOT RUN and exits 77, which ctest reports as not run
- * (SKIP_RETURN_CODE), never as passed.
+ * paths in SX_S3CP_BIN and SX_S3IMED_BIN, else from the test-data folder (SX_TESTDATA or
+ * ~/sintranx-testdata; the carved files 003-S3CP.bin and 041-S3IMED.bin of SINTRAN III L07,
+ * VSX/500 L: big-endian words, S3CP loaded at 030000B, S3IMED at 026000B). When either is missing
+ * the test FAILS and names the file and the folder; it is never skipped (BUGS.md S118).
  *
  * No C stands in for SINTRAN code. Every instruction is the carved code run by nd100x. The run
  * stops, and the test fails naming the address, when the code:
@@ -82,7 +82,9 @@
 #define SX_RETURN 0000400u /* below both segments: reaching it is the return */
 #define SX_MAX_STEPS 400000
 
-#define SX_SKIP 77
+/* A missing segment file is a failed test that names the file and the folder, never a skip (BUGS.md S118:
+ * a skipped test is not a passing one). */
+#define SX_MISSING_FILE 1
 
 static int g_failures;
 
@@ -325,21 +327,49 @@ static void print_typed(const char *s)
     }
 }
 
+/* The folder that holds the Norsk Data test files: SX_TESTDATA, else ~/sintranx-testdata (its README.txt
+ * lists each file, where it was copied from and its sha256; src/tests/sx_testdata.py has the same rule). */
+static void testdata_folder(char *out, size_t n)
+{
+    const char *d = getenv("SX_TESTDATA");
+    if (d != NULL && d[0] != '\0')
+    {
+        (void)snprintf(out, n, "%s", d);
+        return;
+    }
+    const char *home = getenv("HOME");
+    (void)snprintf(out, n, "%s/sintranx-testdata", (home != NULL) ? home : "");
+}
+
+/* The file the variable var names, else name in the test-data folder. */
+static void testdata_path(const char *var, const char *name, const char *folder, char *out, size_t n)
+{
+    const char *v = getenv(var);
+    if (v != NULL && v[0] != '\0')
+    {
+        (void)snprintf(out, n, "%s", v);
+        return;
+    }
+    (void)snprintf(out, n, "%s/%s", folder, name);
+}
+
 int main(void)
 {
-    const char *cp = getenv("SX_S3CP_BIN");
-    const char *im = getenv("SX_S3IMED_BIN");
-    if (cp == NULL || im == NULL || cp[0] == '\0' || im[0] == '\0')
-    {
-        printf("NOT RUN: SX_S3CP_BIN and SX_S3IMED_BIN must name the carved 003-S3CP.bin and "
-               "041-S3IMED.bin\n");
-        return SX_SKIP;
-    }
+    char folder[512];
+    char cp[600];
+    char im[600];
+    testdata_folder(folder, sizeof folder);
+    /* the L07 (SINTRAN III VSX/500 L) carve: NDInsight tools/sintran-segment-carver/versions/L-VSX-500 */
+    testdata_path("SX_S3CP_BIN", "003-S3CP.bin", folder, cp, sizeof cp);
+    testdata_path("SX_S3IMED_BIN", "041-S3IMED.bin", folder, im, sizeof im);
     FILE *probe = fopen(cp, "rb");
     FILE *probe2 = fopen(im, "rb");
     if (probe == NULL || probe2 == NULL)
     {
-        printf("NOT RUN: cannot open %s or %s\n", cp, im);
+        printf("FAILED: missing %s%s%s. Copy the carved L07 segments 003-S3CP.bin and 041-S3IMED.bin into %s "
+               "(its README.txt lists each file) or set SX_S3CP_BIN and SX_S3IMED_BIN.\n",
+               (probe == NULL) ? cp : "", (probe == NULL && probe2 == NULL) ? ", " : "",
+               (probe2 == NULL) ? im : "", folder);
         if (probe != NULL)
         {
             (void)fclose(probe);
@@ -348,7 +378,7 @@ int main(void)
         {
             (void)fclose(probe2);
         }
-        return SX_SKIP;
+        return SX_MISSING_FILE;
     }
     (void)fclose(probe);
     (void)fclose(probe2);

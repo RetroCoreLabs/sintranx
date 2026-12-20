@@ -40,10 +40,12 @@ ROOT ?= $(BUILD_DIR)/root
 # This machine's own settings, not in git (src/local.mk): ND_ARCHIVE (the folder of SINTRAN disk
 # images) and ND500_DOMS (a folder of :DOM files), which src/tools/fill-run-root.sh takes real
 # Norsk Data programs from for `make run`. Without them the root gets only TRAP2.DOM.
-# SX_COS_CONN_TO_PROG (the path of COS-CONN-TO-E02:PROG, also in src/local.mk) makes `make test` run
-# the CONNECT-TO tests (connect_to_app and the others); without it they say NOT RUN (BUGS S80 hid so).
+# The tests' Norsk Data files (COS-CONN-TO-E02:PROG and the others) are taken from ~/sintranx-testdata or
+# the variables of src/local.mk (src/local.mk.example lists them); a missing one makes its test FAIL and
+# name the file and the folder, never skip (BUGS S118; S80 was hidden by a skip).
 -include src/local.mk
-export ND_ARCHIVE ND500_DOMS SX_COS_CONN_TO_PROG
+export ND_ARCHIVE ND500_DOMS SX_TESTDATA SX_COS_CONN_TO_PROG SX_ND_SYSTEM_DIR SX_ND_SYSTEM SX_CHAT_DOMS SX_LED_DOM \
+       SX_ND100_PACK SX_S3CP_BIN SX_S3IMED_BIN SX_ND100X WASI_SDK
 
 # ctest runs with standard input from /dev/null: a program that waits on standard input must
 # never hang a test run.

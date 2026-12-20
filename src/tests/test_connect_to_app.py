@@ -7,7 +7,7 @@
 #
 # Usage: test_connect_to_app.py <path of sintranx> <path of tools/sintranx_mcp.py's folder>
 # The program COS-CONN-TO-E02:PROG is a Norsk Data file that is not in this repository: its path is
-# taken from SX_COS_CONN_TO_PROG. Without it the test says NOT RUN and ends with code 77.
+# taken from SX_COS_CONN_TO_PROG. Without it the test FAILS and names the file and the folder (sx_testdata.py, BUGS S118).
 #
 # On a root made for this run (SYSTEM with its lane-2 user entry, XMSG system_name LANE2), terminal 1
 # types START-TADADM, COS-CONN-TO-E02 LANE2, ESCAPE, ENTER SYSTEM with no password, WHO-IS-ON, LOGOUT
@@ -36,11 +36,10 @@ import time
 
 sys.path.insert(0, sys.argv[2])
 from sintranx_mcp import Sintranx  # noqa: E402
+import sx_testdata  # noqa: E402
 
-PROG = os.environ.get("SX_COS_CONN_TO_PROG", "")
-if not PROG or not os.path.isfile(PROG):
-    print("NOT RUN: set SX_COS_CONN_TO_PROG to the path of COS-CONN-TO-E02:PROG")
-    sys.exit(77)
+PROG = sx_testdata.path("SX_COS_CONN_TO_PROG", "COS-CONN-TO-E02.PROG")
+sx_testdata.need([PROG])
 
 # What lane 2 printed from LOGOUT on (nd-lang docs/measurements/tad-logout-lane2-2026-12-08.md section 3):
 # "LOGOUT", the date line " 09.34.47     16 DECEMBER   1988", "--EXIT--", "(Allowed idle time: 1 minute)".

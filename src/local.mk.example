@@ -1,0 +1,29 @@
+# src/local.mk.example - copy to src/local.mk (git ignores that file) and change it for this machine.
+#
+# The Norsk Data files the tests need are never in this repository. They live in ONE lasting folder,
+# ~/sintranx-testdata (SX_TESTDATA names another); its README.txt lists each file, where it was copied
+# from and its sha256 (BUGS.md S118). The tests take a file from there when their own variable below is
+# not set; a file found in neither place makes the test FAIL and name the file and the folder - it is
+# never skipped. Tests that need these files have the ctest label "ndfiles".
+
+# The folder of SINTRAN disk images and the folder of :DOM files that fill-run-root.sh takes programs
+# from for `make run`.
+ND_ARCHIVE = /path/to/the/ND/disk/images
+ND500_DOMS = /path/to/a/folder/of/DOM/files
+
+# The test-data folder (this line is the default and may be left out).
+SX_TESTDATA = $(HOME)/sintranx-testdata
+
+# Each test's own variable, here pointing at the test-data folder (also the defaults):
+SX_COS_CONN_TO_PROG = $(SX_TESTDATA)/COS-CONN-TO-E02.PROG
+SX_ND_SYSTEM_DIR = $(SX_TESTDATA)
+SX_ND_SYSTEM = $(SX_TESTDATA)
+SX_CHAT_DOMS = $(SX_TESTDATA)
+SX_LED_DOM = $(SX_TESTDATA)/LED-NEW.DOM
+SX_ND100_PACK = $(SX_TESTDATA)/ND5000.IMG
+SX_S3CP_BIN = $(SX_TESTDATA)/003-S3CP.bin
+SX_S3IMED_BIN = $(SX_TESTDATA)/041-S3IMED.bin
+
+# Not Norsk Data files, so not in the test-data folder; link_real_app and snx_apps_app need them:
+SX_ND100X = /path/to/nd100x/build/bin/nd100x
+WASI_SDK = /path/to/wasi-sdk

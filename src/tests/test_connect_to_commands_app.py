@@ -7,7 +7,7 @@
 #
 # Usage: test_connect_to_commands_app.py <path of sintranx> <path of tools/sintranx_mcp.py's folder>
 # Needs COS-CONN-TO-E02:PROG (a Norsk Data file not in this repository) named in SX_COS_CONN_TO_PROG;
-# without it the test says NOT RUN and ends with code 77. SX_TEST_SHOW=1 prints every output.
+# without it the test FAILS and names the file and the folder (sx_testdata.py, BUGS S118). SX_TEST_SHOW=1 prints every output.
 #
 # The items are those of the COSMOS User Guide ND-60.163.4 (ids as in NDInsight
 # Operations/Cosmos/COSMOS-USER-COMMANDS-COMPACT.md and nd-lang docs/cosmos-coverage.md). The texts
@@ -24,7 +24,7 @@
 #   CT17 CONNECT-TO a system no link reaches (LANEB 200 named with the real XMSG-COMMAND, no link
 #        started): "UNSUCCESSFUL CONNECT:" / "Remote system LANEB not available", as lane 2 printed
 #        (nd-lang docs/measurements/xmsg-command-lane2-2026-12-09.md section 5). Needs XMSG-COMMAND.PROG
-#        (SX_XMSG_COMMAND_PROG, default beside COS-CONN-TO-E02.PROG); without it this item says NOT RUN.
+#        (SX_XMSG_COMMAND_PROG, default beside COS-CONN-TO-E02.PROG); without it the test FAILS (sx_testdata.py).
 #   CT14 SERVICE-PROGRAM: CT-SERV:, HELP asks COMMAND:, CHANGE-LOCAL-CHARACTER 0 prints nothing,
 #        EXIT back to C-T: (nd-lang docs/measurements/connect-to-g9-lane2-2026-12-12.md);
 #   CT15 SCRIPT at CT-SERV: is Illegal command (same page);
@@ -49,11 +49,10 @@ import time
 
 sys.path.insert(0, sys.argv[2])
 from sintranx_mcp import Sintranx  # noqa: E402
+import sx_testdata  # noqa: E402
 
-PROG = os.environ.get("SX_COS_CONN_TO_PROG", "")
-if not PROG or not os.path.isfile(PROG):
-    print("NOT RUN: set SX_COS_CONN_TO_PROG to the path of COS-CONN-TO-E02:PROG")
-    sys.exit(77)
+PROG = sx_testdata.path("SX_COS_CONN_TO_PROG", "COS-CONN-TO-E02.PROG")
+sx_testdata.need([PROG])
 
 XMSG_COMMAND = os.environ.get("SX_XMSG_COMMAND_PROG",
                               os.path.join(os.path.dirname(PROG), "XMSG-COMMAND.PROG"))
@@ -135,7 +134,7 @@ def main():
             t.step("DEFINE-REMOTE-NAME,,LANEB,200" + CR, want="Ok")
             t.step("EXIT" + CR, want="@")
         else:
-            print("connect_to_commands: CT17 NOT RUN: no XMSG-COMMAND.PROG at", XMSG_COMMAND)
+            sx_testdata.need([XMSG_COMMAND])
         t.step("START-TADADM" + CR)
         out = t.step("COS-CONN-TO-E02" + CR, want="C-T:")
         expect(out, "CT1", ["COSMOS CONNECT-TO PROGRAM VERSION - E02", "C-T:"])

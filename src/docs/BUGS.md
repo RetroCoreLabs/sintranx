@@ -46,8 +46,27 @@ both tests said NOT RUN. Fixed: both roots now get DEVICES.JSON with type 93, as
 root; both pass on r43. (S116 is not the cause; that guess was wrong.) The cause of the owner_session and
 snx_apps failures is not read yet.
 
-Left to do: give every one of these tests a fixed place to find its files (so a skip means the file is
-truly absent on this machine), fix owner_session_app and snx_apps_app, and find the two S3CP binaries.
+Owner decision (2026-12-20, through the coordinator): one lasting folder for these files, `~/sintranx-testdata`
+in WSL (SX_TESTDATA names another). Done:
+- Every file was COPIED there from where it was found; its README.txt lists each file, its source and its
+  sha256. The S3CP pair is the L07 carve (NDInsight tools/sintran-segment-carver/versions/L-VSX-500), the
+  version real_s3cp_comab is written for. XMSG-COMMAND.PROG is 210373M: the 210373O copy first taken made
+  owner_session_app fail (its `?` lists no new commands), so that failure was the file, not sintranx.
+- src/tests/sx_testdata.py: a test takes its file from its own variable, else from the folder. A missing
+  file makes the test FAIL with a message naming the file and the folder; no test of this list returns 77
+  any more for an ND file (test_s3cp_real.c the same in C). src/local.mk.example (tracked) lists the
+  variables pointing at the folder; the Makefile exports them.
+- The tests have the ctest label `ndfiles`. CI has none of these files and runs `-LE "lane2|ndfiles"`.
+
+Result with the folder in place (build from master 60472b2 plus this change), `ctest -L ndfiles`: 10 of 11
+pass - real_s3cp_comab, the CONNECT-TO tests, link_app, link_cut_app, link_real_app, chat_app, led_app and
+owner_session_app. With SX_TESTDATA naming a folder that does not exist, each test fails and names the files.
+
+Still open:
+- snx_apps_app fails: `LANEB 200 is shown` (XMSG-SYSTEMS:SNX Add system dialog); cause not read yet.
+- Not Norsk Data files, so not in the folder: SX_ND100X (link_real_app) must be set, and snx_apps_app still
+  ends with 77 (skip) when WASI_SDK names no wasi-sdk. commands_console (77 when ndmonlib has no command
+  data) and ssh_app (77 with no ssh client) are left as they were: their missing piece is not an ND file.
 
 ## S117 - the UE installer: LIST-TERMINATION-HANDLING through 70B - FIXED 2026-12-20
 

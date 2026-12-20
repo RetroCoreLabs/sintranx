@@ -10,8 +10,8 @@
 #
 # The programs are Norsk Data files that are not in this repository. SX_ND_SYSTEM_DIR names a folder
 # that holds them (a sintranx root's SYSTEM folder): XMSG-COMMAND-J00.PROG, XMSG-COMMAND-L03.PROG,
-# XMSG-COMMAND.PROG and CONNECT-TO.PROG. Without the folder or one of them the test says NOT RUN and
-# ends with code 77.
+# XMSG-COMMAND.PROG and CONNECT-TO.PROG. Without the folder or one of them the test FAILS and names
+# the file and the folder (sx_testdata.py, BUGS S118).
 #
 # The cases come from nd-lang docs/measurements/owner-style-test-2026-12-13.md. A case that fails
 # today is marked XFAIL with the BUGS entry that names it. An XFAIL case that passes is reported as
@@ -31,13 +31,11 @@ import threading
 
 sys.path.insert(0, sys.argv[2])
 from sintranx_mcp import Sintranx, SintranxError  # noqa: E402
+import sx_testdata  # noqa: E402
 
 PROGRAMS = ["XMSG-COMMAND-J00.PROG", "XMSG-COMMAND-L03.PROG", "XMSG-COMMAND.PROG", "CONNECT-TO.PROG"]
-ND_DIR = os.environ.get("SX_ND_SYSTEM_DIR", "")
-MISSING = [p for p in PROGRAMS if not ND_DIR or not os.path.isfile(os.path.join(ND_DIR, p))]
-if MISSING:
-    print("NOT RUN: set SX_ND_SYSTEM_DIR to a folder that holds " + ", ".join(MISSING))
-    sys.exit(77)
+ND_DIR = sx_testdata.folder("SX_ND_SYSTEM_DIR")
+sx_testdata.need([os.path.join(ND_DIR, p) for p in PROGRAMS])
 
 ENV = dict(os.environ, SDL_VIDEO_DRIVER="dummy", SDL_RENDER_DRIVER="software")
 CR = chr(13)
