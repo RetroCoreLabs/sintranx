@@ -85,6 +85,15 @@ int sx_discs_text(char *out, size_t outn);
 int sx_discs_set_main_pack(const char *device, int unit, const char *name, char *why, size_t why_max);
 
 /**
+ * @brief The main pack's size in pages (the owner's decision 2026-12-21: set per root, the key "size_pages" of
+ *        SINTRANX/settings/PACK.json). ndmonlib gives it as the directory's size (MonDirectoryInfo.size_pages):
+ *        DIRECTORY-STATISTICS prints it after OUT OF, and 245B gives it. Without one, both stop by name.
+ * @param pages 1 to MON_DIRECTORY_MAX_PAGES (2^30 - 1, read in the L07 DIRST carve). Lane 2's PACK-ONE: 36945.
+ * @return 0, or -1 and why (nothing changed).
+ */
+int sx_discs_set_main_size(uint32_t pages, char *why, size_t why_max);
+
+/**
  * @brief The file entry for ndmonlib (MonHostServices.directories). Set it before mon_init.
  */
 const MonDirectoryHost *sx_discs_host(void);

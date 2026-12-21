@@ -34,6 +34,13 @@ typedef struct
 } ListJob;
 
 /* On the kernel thread: ndmonlib's list replaced by the file's lines. */
+/* On the kernel thread: mon_initial_commands_set_running(*arg). */
+static int set_running_call(void *arg)
+{
+    mon_initial_commands_set_running(*(const bool *)arg);
+    return 0;
+}
+
 static int fill_call(void *arg)
 {
     ListJob *j = arg;
@@ -226,6 +233,11 @@ int sx_initial_commands_run(SxRunner *r, SxConsole *console, size_t *done, size_
         }
         return -1;
     }
+    /* From the first initial command to the last, ndmonlib knows they are running: a BATCH among them starts a
+     * process whose TERMINAL-STATUS row shows OUT OF, as the boot's does on lane 2 (TSB4); a typed BATCH's does
+     * not (TSB5 to TSB8). Set and cleared on the kernel thread, as every ndmonlib call is. */
+    bool on = true;
+    (void)sx_session_kernel_call(r, s, set_running_call, &on, NULL);
     size_t ok = 0;
     uint64_t seen = 0;
     static char text[SX_CONSOLE_OUTPUT_KEEP]; /* one line's text; not on the stack */
@@ -240,6 +252,8 @@ int sx_initial_commands_run(SxRunner *r, SxConsole *console, size_t *done, size_
             (void)sx_console_write(console, text, sx_initial_commands_boot_text(text, n));
         }
     }
+    on = false;
+    (void)sx_session_kernel_call(r, s, set_running_call, &on, NULL);
     SDL_Log("initial commands: %" SDL_PRIu64 " of %" SDL_PRIu64 " carried out as SYSTEM",
             (Uint64)ok, (Uint64)job.n);
     sx_console_close(own);

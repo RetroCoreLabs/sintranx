@@ -387,10 +387,30 @@ static void test_main_pack(void)
     stop();
 }
 
+/* The main pack's size in pages (ndmonlib MonDirectoryInfo.size_pages, BUGS M174; the owner's decision 2026-12-21:
+ * set per root in SINTRANX/settings/PACK.json). 36945 is what DIRECTORY-STATISTICS printed after OUT OF for PACK-ONE
+ * on lane 2. At most 2^30 - 1 (MON_DIRECTORY_MAX_PAGES, read in the L07 DIRST carve); no size given: 0. */
+static void test_main_size(void)
+{
+    char why[200];
+    MonDirectoryInfo d;
+    CHECK(start() == 0);
+    CHECK(mon_directory_find("PACK-ONE", &d) == 0 && d.is_main && d.size_pages == 0u);
+    stop();
+    CHECK(sx_discs_set_main_size(MON_DIRECTORY_MAX_PAGES + 1u, why, sizeof why) == -1 &&
+          strstr(why, "size") != NULL);
+    CHECK(sx_discs_set_main_size(0u, why, sizeof why) == -1);
+    CHECK(sx_discs_set_main_size(MON_DIRECTORY_MAX_PAGES, why, sizeof why) == 0);
+    CHECK(sx_discs_set_main_size(36945u, why, sizeof why) == 0);
+    CHECK(start() == 0);
+    CHECK(mon_directory_find("PACK-ONE", &d) == 0 && d.is_main && d.size_pages == 36945u);
+    CHECK(type("ENTER-DIRECTORY PACK-ONE DISC-75MB-1 0") == MON_COMMAND_DONE && s_n == 0u);
+    CHECK(mon_directory_find("PACK-ONE", &d) == 0 && d.size_pages == 36945u);
+    stop(); /* sx_discs_reset: no size again */
+}
+
 const TestCase discs_tests[] = {
-    {"discs_main_pack", test_main_pack},
-    {"discs_enter_release", test_enter_release},
-    {"discs_files_on_floppy", test_files_on_floppy},
-    {"discs_side_files", test_side_files},
-    {NULL, NULL},
+    {"discs_main_pack", test_main_pack},         {"discs_main_size", test_main_size},
+    {"discs_enter_release", test_enter_release}, {"discs_files_on_floppy", test_files_on_floppy},
+    {"discs_side_files", test_side_files},       {NULL, NULL},
 };

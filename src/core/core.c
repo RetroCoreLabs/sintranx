@@ -265,14 +265,20 @@ static int nd500_machine_setting(const char *root, int *model, unsigned *micro)
  * root folder is. Made with the lane-2 reference pack (DISC-75MB-1 unit 0, PACK-ONE) when missing. The main
  * directory is listed under that name; ENTER-DIRECTORY of that unit answers as SINTRAN does for a unit in use. */
 #define SX_PACK_SETTING_FILE "SINTRANX/settings/PACK.json"
-#define SX_PACK_SETTING_TEXT                                                                              \
-    "{\n"                                                                                                 \
-    "  \"device\": \"" SX_DISC_MAIN_DEVICE "\",\n"                                                        \
-    "  \"unit\": 0,\n"                                                                                    \
-    "  \"name\": \"" SX_DISC_MAIN_NAME "\",\n"                                                            \
-    "  \"comment\": \"The main pack: the drive unit and directory name this root folder is. device: a "   \
-    "SINTRAN disc name with a number, unit: 0 to 7, name: the directory name. DISC-75MB-1 unit 0 "        \
-    "PACK-ONE is the lane-2 reference pack. Read at the start of sintranx.\"\n"                          \
+#define SX_PACK_SETTING_TEXT                                                                       \
+    "{\n"                                                                                          \
+    "  \"device\": \"" SX_DISC_MAIN_DEVICE "\",\n"                                                 \
+    "  \"unit\": 0,\n"                                                                             \
+    "  \"name\": \"" SX_DISC_MAIN_NAME "\",\n"                                                     \
+    "  \"size_pages\": 36945,\n"                                                                   \
+    "  \"comment\": \"The main pack: the drive unit and directory name this root folder is. "      \
+    "device: a "                                                                                   \
+    "SINTRAN disc name with a number, unit: 0 to 7, name: the directory name. DISC-75MB-1 unit 0 " \
+    "PACK-ONE is the lane-2 reference pack. size_pages: the pack's size in pages, 1 to "           \
+    "1073741823, as "                                                                              \
+    "DIRECTORY-STATISTICS prints it after OUT OF (lane 2: 36945); without it "                     \
+    "DIRECTORY-STATISTICS stops. "                                                                 \
+    "Read at the start of sintranx.\"\n"                                                           \
     "}\n"
 
 /* The main pack from the setting record in root, made with the default when missing, given to the disc
@@ -313,6 +319,8 @@ static int main_pack_setting(const char *root)
     const cJSON *d = cJSON_GetObjectItemCaseSensitive(j, "device");
     const cJSON *u = cJSON_GetObjectItemCaseSensitive(j, "unit");
     const cJSON *n = cJSON_GetObjectItemCaseSensitive(j, "name");
+    /* the pack's size (no key: no size, and DIRECTORY-STATISTICS and 245B stop by name in ndmonlib) */
+    const cJSON *s = cJSON_GetObjectItemCaseSensitive(j, "size_pages");
     const double uv = cJSON_IsNumber(u) ? u->valuedouble : -1.0;
     int rc = 0;
     if (!cJSON_IsString(d) || !cJSON_IsString(n) || uv < 0.0 || uv > 7.0 || uv != (double)(int)uv)
@@ -322,6 +330,23 @@ static int main_pack_setting(const char *root)
         rc = -1;
     }
     else if (sx_discs_set_main_pack(d->valuestring, (int)uv, n->valuestring, why, sizeof why) != 0)
+    {
+        (void)fprintf(stderr, "sintranx: %s: %s; sintranx does not start\n", path, why);
+        rc = -1;
+    }
+    else if (s != NULL && (!cJSON_IsNumber(s) || s->valuedouble < 1.0 ||
+                           s->valuedouble > (double)MON_DIRECTORY_MAX_PAGES ||
+                           s->valuedouble != (double)(uint32_t)s->valuedouble))
+    {
+        /* the size the emulated counts allow: 2^30 - 1 (ndmonlib MON_DIRECTORY_MAX_PAGES, read in the L07 carve) */
+        (void)fprintf(
+            stderr,
+            "sintranx: %s: \"size_pages\" is not a whole number 1 to %lu (2^30 - 1); sintranx "
+            "does not start\n",
+            path, (unsigned long)MON_DIRECTORY_MAX_PAGES);
+        rc = -1;
+    }
+    else if (s != NULL && sx_discs_set_main_size((uint32_t)s->valuedouble, why, sizeof why) != 0)
     {
         (void)fprintf(stderr, "sintranx: %s: %s; sintranx does not start\n", path, why);
         rc = -1;

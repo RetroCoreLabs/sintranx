@@ -21,6 +21,7 @@
 #include "initial_commands.h"
 #include "kernel.h"
 #include "mon_batch.h"
+#include "mon_session.h"
 #include "run.h"
 #include "services.h"
 #include "tasks.h"
@@ -599,6 +600,9 @@ typedef struct
     bool batch2;
     bool device_set;
     uint16_t device;
+    bool
+        inlog1; /* batch process 1 started by the initial commands (ndmonlib MonSystem.batch_inlog) */
+    bool running; /* ndmonlib still holds the initial commands as running */
     char first[MON_INITIAL_LEN];
 } InitialSeen;
 
@@ -610,6 +614,8 @@ static int initial_seen_call(void *arg)
     v->batch1 = mon_batch_running(1);
     v->batch2 = mon_batch_running(2);
     v->device_set = mon_error_device_get(&v->device);
+    v->inlog1 = mon_system()->batch_inlog[0];
+    v->running = mon_system()->initial_running;
     const char *first = mon_initial_commands_at(0);
     (void)snprintf(v->first, sizeof v->first, "%s", (first != NULL) ? first : "");
     return 0;
@@ -659,6 +665,9 @@ static void test_initial_commands(void)
     CHECK(sx_kernel_call(k, initial_seen_call, &seen, &rc) == 0 && rc == 0);
     CHECK(seen.count == 4 && strcmp(seen.first, "ENTER-DIRECTORY PACK-ONE DISC-75MB-1 0") == 0);
     CHECK(seen.batch1 && !seen.batch2); /* batch process 1: WHO-IS-ON's 670 SYSTEM */
+    /* The BATCH among the initial commands started process 1 as the boot's (its TERMINAL-STATUS row shows OUT OF,
+     * lane 2 TSB4; ndmonlib mon_initial_commands_set_running), and the flag is off after the last line. */
+    CHECK(seen.inlog1 && !seen.running);
     CHECK(seen.device_set && seen.device == 1u);
     /* A line too long for ndmonlib's list: nothing carried out. */
     f = fopen(path, "w");

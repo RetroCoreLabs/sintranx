@@ -88,6 +88,8 @@ static char s_main_name[NDFS_NAME_MAX + 1] = SX_DISC_MAIN_NAME;
  * first initial command, which printed nothing on lane 2; sintranx has the root folder as the main directory
  * from the start, so that first command finds it already there. */
 static bool s_main_entered;
+/* The main pack's size in pages (sx_discs_set_main_size); 0: none given. */
+static uint32_t s_main_size;
 static DiscFile s_files[FILES_MAX];
 static unsigned s_order;
 
@@ -316,6 +318,7 @@ void sx_discs_reset(void)
     s_main_unit = SX_DISC_MAIN_UNIT;
     (void)snprintf(s_main_name, sizeof s_main_name, "%s", SX_DISC_MAIN_NAME);
     s_main_entered = false;
+    s_main_size = 0u;
 }
 
 int sx_discs_set_main_pack(const char *device, int unit, const char *name, char *why, size_t why_max)
@@ -977,6 +980,18 @@ static int d_rename(void *ctx, const char *from, const char *to)
     return ndfs_rename(a.m->fs, a.ndfs_path, b.ndfs_path) == NDFS_OK ? 0 : -1;
 }
 
+int sx_discs_set_main_size(uint32_t pages, char *why, size_t why_max)
+{
+    if (pages == 0u || pages > MON_DIRECTORY_MAX_PAGES)
+    {
+        say(why, why_max, "the main pack's size %lu is not 1 to %lu pages (2^30 - 1)",
+            (unsigned long)pages, (unsigned long)MON_DIRECTORY_MAX_PAGES);
+        return -1;
+    }
+    s_main_size = pages;
+    return 0;
+}
+
 /* The entered list: entry 0 the main directory (the built-in's), then the entered discs in the order
  * they were entered. */
 static int d_dir_count(void *ctx)
@@ -1022,6 +1037,7 @@ static int d_dir_entry(void *ctx, int i, MonDirectoryInfo *out)
             (void)snprintf(out->name, sizeof out->name, "%s", s_main_name);
             (void)snprintf(out->device, sizeof out->device, "%s", s_main_device);
             out->unit = s_main_unit;
+            out->size_pages = s_main_size;
         }
         return rc;
     }
@@ -1084,6 +1100,7 @@ static int d_enter_dir(void *ctx, const char *name, const char *device, int unit
             (void)snprintf(out->name, sizeof out->name, "%s", s_main_name);
             (void)snprintf(out->device, sizeof out->device, "%s", s_main_device);
             out->unit = s_main_unit;
+            out->size_pages = s_main_size;
             out->is_main = true;
             out->is_default = true;
             return 0;
