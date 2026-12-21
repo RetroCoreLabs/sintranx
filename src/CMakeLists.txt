@@ -140,7 +140,7 @@ target_link_libraries(sxsubsys PUBLIC sxkernel sxproc SDL3::SDL3-static PRIVATE 
 # The ND-100: the only library that uses nd100x (subsys/nd100/nd100.h).
 add_library(sxnd100 STATIC subsys/nd100/nd100.c subsys/nd100/nd100_window.c)
 target_include_directories(sxnd100 PUBLIC subsys/nd100)
-target_link_libraries(sxnd100 PUBLIC sxsubsys PRIVATE nd100_run mon house_warnings)
+target_link_libraries(sxnd100 PUBLIC sxsubsys PRIVATE sxcore nd100_run mon house_warnings)
 
 # The ND-500: the only library that uses nd500x (subsys/nd500/nd500.h).
 add_library(sxnd500 STATIC subsys/nd500/nd500.c subsys/nd500/nd500_window.c)

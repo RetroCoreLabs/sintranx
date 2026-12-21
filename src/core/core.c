@@ -49,20 +49,26 @@ static bool s_started;
     "}\n"
 
 /* The ND-1xx machine setting (owner, 2026-12-18; nd-lang docs/nd1xx-machine-setting-2026-12-18.md): the
- * CPU (100 = ND-100/CX, 110 = ND-110/CX, 120 = ND-120/CX) and the floating point (32 or 48 bits). Made
- * with ND-100/CX and 48 bits when missing. No paging-system key: the lane-2 SINTRAN does not run on paging
- * system I (its start-up code writes the paging control register in the 16-table layout), so the machine
- * always has paging system II. */
+ * CPU (100 = ND-100/CX, 110 = ND-110/CX, 120 = ND-120/CX), the floating point (32 or 48 bits) and, since
+ * 2026-12-21 (owner), the paging system (mmu: 1 = paging system I, 4 page tables; 2 = paging system II, 16
+ * page tables). Made with ND-100/CX, 48 bits and paging system II when missing. sintranx runs programs, not
+ * SINTRAN itself; the lane-2 SINTRAN would not start on paging system I (its start-up code writes the paging
+ * control register in the 16-table layout), which is why 2 is the default. nd100x takes the value as its
+ * [machine] mms key does (machine_setup.c nd100_run_machine_start, Nd100MachineSettings.mms_type). */
 #define SX_ND100_SETTING_FILE "SINTRANX/settings/ND100.json"
-#define SX_ND100_SETTING_TEXT                                                                       \
-    "{\n"                                                                                           \
-    "  \"cpu\": 100,\n"                                                                             \
-    "  \"fpu\": 48,\n"                                                                              \
-    "  \"comment\": \"The ND-100 machine programs run on. cpu: 100 (ND-100/CX), 110 (ND-110/CX) or " \
-    "120 (ND-120/CX). fpu: the floating point, 48 or 32 bits; a program built for the other size "  \
-    "runs wrong (SPILL-48 on a 32-bit machine hangs). MON 262B answers as SINTRAN III does on "     \
-    "that machine. Always paging system II: this SINTRAN does not run on paging system I. Read at " \
-    "the start of sintranx.\"\n"                                                                    \
+#define SX_ND100_SETTING_TEXT                                                                      \
+    "{\n"                                                                                          \
+    "  \"cpu\": 100,\n"                                                                            \
+    "  \"fpu\": 48,\n"                                                                             \
+    "  \"mmu\": 2,\n"                                                                              \
+    "  \"comment\": \"The ND-100 machine programs run on. cpu: 100 (ND-100/CX), 110 (ND-110/CX) "  \
+    "or "                                                                                          \
+    "120 (ND-120/CX). fpu: the floating point, 48 or 32 bits; a program built for the other size " \
+    "runs wrong (SPILL-48 on a 32-bit machine hangs). mmu: the paging system, 2 (paging system "   \
+    "II, "                                                                                         \
+    "16 page tables) or 1 (paging system I, 4 page tables). MON 262B answers as SINTRAN III does " \
+    "on "                                                                                          \
+    "that machine. Read at the start of sintranx.\"\n"                                             \
     "}\n"
 
 /* The ND-500 machine setting (nd-lang docs/measurements/xmsg-200b-plan-2026-12-18.md section 16; ndmonlib
@@ -146,10 +152,19 @@ static uint16_t xmsg_system_setting(const char *root)
     return (uint16_t)v;
 }
 
+/* The paging system of the ND-1xx machine setting, read at the core's start (sx_core_nd100_mmu). */
+static int s_nd100_mmu;
+
+int sx_core_nd100_mmu(void)
+{
+    return s_nd100_mmu;
+}
+
 /* The ND-100 machine from the setting record in root, made with the default when missing: 0 with
- * *cpu and *fpu set, or -1 with the reason on stderr (the file and the value named) when the record
- * is not one of the lists; the core then does not start. No silent default for a bad record. */
-static int nd100_machine_setting(const char *root, int *cpu, int *fpu)
+ * *cpu, *fpu and *mmu set, or -1 with the reason on stderr (the file and the value named) when the record
+ * is not one of the lists or "cpu" or "fpu" is not there; the core then does not start. No silent default for
+ * a bad record. A record with no "mmu" is one written before that key existed and means paging system II. */
+static int nd100_machine_setting(const char *root, int *cpu, int *fpu, int *mmu)
 {
     const char *r = (root != NULL) ? root : ".";
     char path[PATH_MAX];
@@ -180,13 +195,18 @@ static int nd100_machine_setting(const char *root, int *cpu, int *fpu)
         (void)fclose(f);
         *cpu = 100;
         *fpu = 48;
+        *mmu = 2;
         return 0;
     }
     cJSON *j = cJSON_Parse(text);
     const cJSON *c = cJSON_GetObjectItemCaseSensitive(j, "cpu");
     const cJSON *p = cJSON_GetObjectItemCaseSensitive(j, "fpu");
+    const cJSON *m = cJSON_GetObjectItemCaseSensitive(j, "mmu");
     const double cv = cJSON_IsNumber(c) ? c->valuedouble : -1.0;
     const double pv = cJSON_IsNumber(p) ? p->valuedouble : -1.0;
+    /* No "mmu" key: a record written before 2026-12-21, when the format said "always paging system II" and had
+     * no such key; it means 2, as written. A key that is there must be 1 or 2. */
+    const double mv = (m == NULL) ? 2.0 : cJSON_IsNumber(m) ? m->valuedouble : -1.0;
     cJSON_Delete(j);
     if (cv != 100.0 && cv != 110.0 && cv != 120.0)
     {
@@ -198,8 +218,15 @@ static int nd100_machine_setting(const char *root, int *cpu, int *fpu)
         (void)fprintf(stderr, "sintranx: %s: \"fpu\" is not 32 or 48; sintranx does not start\n", path);
         return -1;
     }
+    if (mv != 1.0 && mv != 2.0)
+    {
+        (void)fprintf(stderr, "sintranx: %s: \"mmu\" is not 1 or 2; sintranx does not start\n",
+                      path);
+        return -1;
+    }
     *cpu = (int)cv;
     *fpu = (int)pv;
+    *mmu = (int)mv;
     return 0;
 }
 
@@ -492,10 +519,12 @@ static int core_start_call(void *arg)
     }
     int cpu = 0;
     int fpu = 0;
-    if (nd100_machine_setting((const char *)arg, &cpu, &fpu) != 0)
+    int mmu = 0;
+    if (nd100_machine_setting((const char *)arg, &cpu, &fpu, &mmu) != 0)
     {
         return -1;
     }
+    s_nd100_mmu = mmu; /* the nd100 subsystem makes its machine with it (sx_core_nd100_mmu) */
     int nd500_model = 0;
     unsigned nd500_micro = 0;
     if (nd500_machine_setting((const char *)arg, &nd500_model, &nd500_micro) != 0)

@@ -1439,8 +1439,8 @@ static void test_nd100_70b_mode(void)
 }
 
 /* The ND-1xx machine setting reaches the nd100x machine (owner, 2026-12-18; nd-lang
- * docs/nd1xx-machine-setting-2026-12-18.md): with SINTRANX/settings/ND100.json saying 120 and 32, a program
- * run at the shell runs on nd100x's ND120CX model with the 32-bit floating point. (262B's bytes for each
+ * docs/nd1xx-machine-setting-2026-12-18.md): with SINTRANX/settings/ND100.json saying 120, 32 and 1, a program
+ * run at the shell runs on nd100x's ND120CX model with the 32-bit floating point and paging system I (MMS1). (262B's bytes for each
  * machine are ndmonlib's test, test_calling.c test_262B_machine.) */
 static void test_nd100_machine_setting(void)
 {
@@ -1461,7 +1461,7 @@ static void test_nd100_machine_setting(void)
     CHECK(f != NULL);
     if (f != NULL)
     {
-        (void)fputs("{ \"cpu\": 120, \"fpu\": 32 }\n", f);
+        (void)fputs("{ \"cpu\": 120, \"fpu\": 32, \"mmu\": 1 }\n", f);
         (void)fclose(f);
     }
     CHECK(write_users(dir) == 0);
@@ -1485,11 +1485,12 @@ static void test_nd100_machine_setting(void)
     CHECK(sx_shell_run(c, r, s) == 0);
     int cpu = 0;
     int fpu = 0;
-    sx_nd100_machine(&cpu, &fpu);
-    CHECK(cpu == 120 && fpu == 32);
-    if (cpu != 120 || fpu != 32)
+    int mmu = 0;
+    sx_nd100_machine(&cpu, &fpu, &mmu);
+    CHECK(cpu == 120 && fpu == 32 && mmu == 1);
+    if (cpu != 120 || fpu != 32 || mmu != 1)
     {
-        printf("nd100x machine: CPU %d, %d-bit floating point\n", cpu, fpu);
+        printf("nd100x machine: CPU %d, %d-bit floating point, paging system %d\n", cpu, fpu, mmu);
     }
     sx_session_destroy(r, s);
     sx_console_destroy(c);

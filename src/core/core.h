@@ -46,6 +46,16 @@ int sx_core_root_forbidden(const char *root, char *why, size_t why_size);
 int sx_core_start(SxKernel *k, const char *root);
 
 /**
+ * @brief The paging system of the ND-1xx machine setting (SINTRANX/settings/ND100.json "mmu"), which the core read
+ *        at its start: 1 = paging system I (MMS1, 4 page tables), 2 = paging system II (MMS2, 16 page tables).
+ *        The nd100 subsystem makes its machine with it (subsys/nd100/nd100.c nd100_bring_up). ndmonlib does not
+ *        hold it: no MON call answers from it (read in ndmonlib, 2026-12-21: 262B answers the CPU and the
+ *        floating point only).
+ * @return 1 or 2; 0 before the first core start.
+ */
+int sx_core_nd100_mmu(void);
+
+/**
  * @brief Stop the core on the kernel thread (mon_shutdown()).
  * @param k The kernel thread.
  * @return 0, or -1 when the kernel refused the call or the core is not started.

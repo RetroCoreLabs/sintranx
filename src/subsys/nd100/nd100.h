@@ -93,7 +93,8 @@ void sx_nd100_rt_set_mon_log(bool on);
  *        SINTRANX/settings/ND100.json): the CX model and the floating point width it runs programs on.
  * @param cpu 100, 110 or 120 (ND-100/CX, ND-110/CX, ND-120/CX); 0 for any other model.
  * @param fpu 32 or 48.
+ * @param mmu 1 or 2: the paging system (nd100x g_mms_type, MMS1 or MMS2).
  */
-void sx_nd100_machine(int *cpu, int *fpu);
+void sx_nd100_machine(int *cpu, int *fpu, int *mmu);
 
 #endif /* SX_SUBSYS_ND100_H */

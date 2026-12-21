@@ -185,16 +185,18 @@ static void test_core_xmsg_system_number(void)
     CHECK(sx_tree_remove(dir) == 0);
 }
 
-/* Runs on the kernel thread: the ND-100 machine ndmonlib holds, as cpu * 1000 + fpu. */
+/* Runs on the kernel thread: the ND-100 machine ndmonlib holds and the paging system the core read, as
+ * cpu * 10000 + fpu * 10 + mmu. */
 static int read_nd100_machine(void *arg)
 {
     (void)arg;
     int cpu = 0, fpu = 0;
     mon_config_get_nd100_machine(&cpu, &fpu);
-    return cpu * 1000 + fpu;
+    return cpu * 10000 + fpu * 10 + sx_core_nd100_mmu();
 }
 
-/* Start the core on dir and give the machine it read (cpu * 1000 + fpu), or -1 when the start was refused. */
+/* Start the core on dir and give the machine it read (cpu * 10000 + fpu * 10 + mmu), or -1 when the start was
+ * refused. */
 static int start_and_read_machine(const char *dir)
 {
     SxKernel *k = sx_kernel_start();
@@ -210,15 +212,15 @@ static int start_and_read_machine(const char *dir)
 }
 
 /* The ND-1xx machine setting (owner, 2026-12-18; nd-lang docs/nd1xx-machine-setting-2026-12-18.md): the record
- * SINTRANX/settings/ND100.json in the root, {cpu, fpu}, made with ND-100/CX and 48-bit floating point when
- * missing; the core gives it to ndmonlib (mon_config_set_nd100_machine), which 262B answers from, and the nd100
+ * SINTRANX/settings/ND100.json in the root, {cpu, fpu, mmu}, made with ND-100/CX, 48-bit floating point and
+ * paging system II when missing (the defaults, owner 2026-12-21: cpu 100, fpu 48, mmu 2); the core gives it to ndmonlib (mon_config_set_nd100_machine), which 262B answers from, and the nd100
  * subsystem makes its machine from the same values. A value outside the lists, or a key not there, stops the
  * start with the file named: no silent default. */
 static void test_core_nd100_machine(void)
 {
     char dir[SX_TEMP_DIR_MAX];
     CHECK(sx_temp_dir_make(dir, sizeof dir, "sxcore") == 0);
-    CHECK(start_and_read_machine(dir) == 100048);
+    CHECK(start_and_read_machine(dir) == 1000482);
     char path[128];
     (void)snprintf(path, sizeof path, "%s/SINTRANX/settings/ND100.json", dir);
     FILE *f = fopen(path, "r");
@@ -231,17 +233,27 @@ static void test_core_nd100_machine(void)
         CHECK(fclose(f) == 0);
     }
     CHECK(strstr(text, "\"cpu\": 100") != NULL && strstr(text, "\"fpu\": 48") != NULL);
+    CHECK(strstr(text, "\"mmu\": 2") != NULL);
     CHECK(strstr(text, "\"comment\"") != NULL);
-    write_text(path, "{ \"cpu\": 120, \"fpu\": 32 }\n");
-    CHECK(start_and_read_machine(dir) == 120032);
-    write_text(path, "{ \"cpu\": 110, \"fpu\": 48 }\n");
-    CHECK(start_and_read_machine(dir) == 110048);
-    write_text(path, "{ \"cpu\": 105, \"fpu\": 48 }\n");
+    write_text(path, "{ \"cpu\": 120, \"fpu\": 32, \"mmu\": 2 }\n");
+    CHECK(start_and_read_machine(dir) == 1200322);
+    write_text(path, "{ \"cpu\": 110, \"fpu\": 48, \"mmu\": 1 }\n");
+    CHECK(start_and_read_machine(dir) == 1100481);
+    write_text(path, "{ \"cpu\": 105, \"fpu\": 48, \"mmu\": 2 }\n");
     CHECK(start_and_read_machine(dir) == -1);
-    write_text(path, "{ \"cpu\": 100, \"fpu\": 40 }\n");
+    write_text(path, "{ \"cpu\": 100, \"fpu\": 40, \"mmu\": 2 }\n");
     CHECK(start_and_read_machine(dir) == -1);
-    write_text(path, "{ \"cpu\": 100 }\n");
+    write_text(path, "{ \"cpu\": 100, \"mmu\": 2 }\n");
     CHECK(start_and_read_machine(dir) == -1);
+    write_text(path, "{ \"cpu\": 100, \"fpu\": 48, \"mmu\": 3 }\n");
+    CHECK(start_and_read_machine(dir) == -1);
+    write_text(path, "{ \"cpu\": 100, \"fpu\": 48, \"mmu\": 1.5 }\n");
+    CHECK(start_and_read_machine(dir) == -1);
+    write_text(path, "{ \"cpu\": 100, \"fpu\": 48, \"mmu\": \"2\" }\n");
+    CHECK(start_and_read_machine(dir) == -1);
+    /* no mmu: a record written before the key existed, when the format said "always paging system II" */
+    write_text(path, "{ \"cpu\": 110, \"fpu\": 32 }\n");
+    CHECK(start_and_read_machine(dir) == 1100322);
     write_text(path, "not json\n");
     CHECK(start_and_read_machine(dir) == -1);
     CHECK(sx_tree_remove(dir) == 0);

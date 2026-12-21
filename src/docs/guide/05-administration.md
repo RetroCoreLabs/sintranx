@@ -181,6 +181,31 @@ the start-up job"). Not yet: XMSG-COMMAND's own
 `LIST-SYSTEMS` (stops by name, XMSG function XFSIN), a route via a system with no name, and a second
 route for the same system.
 
+## The ND-100 machine
+
+Programs run on the ND-100 machine described by `SINTRANX/settings/ND100.json` in the root. sintranx reads it
+when it starts, and writes it with the defaults when it is not there:
+
+```
+{
+  "cpu": 100,
+  "fpu": 48,
+  "mmu": 2
+}
+```
+
+| Key | Values | Default | What it sets |
+|---|---|---|---|
+| `cpu` | 100, 110, 120 | 100 | the CPU model: ND-100/CX, ND-110/CX or ND-120/CX (which instructions exist) |
+| `fpu` | 32, 48 | 48 | the floating point width. A program built for the other width runs wrong |
+| `mmu` | 1, 2 | 2 | the paging system: 1 = paging system I (4 page tables), 2 = paging system II (16 page tables) |
+
+A value outside its list, or no `cpu` or `fpu`, stops sintranx at start with the file and the key named.
+A file with no `mmu` was written before that key existed (2026-12-21), when the machine always had paging
+system II, so it means 2. MON 262B (GetSystemInfo) answers from `cpu` and `fpu` as
+SINTRAN III does on that machine. The lane-2 SINTRAN III would not start on paging system I, so keep `mmu` at 2
+unless a program needs the other.
+
 ## Log in over ssh
 
 `--ssh` (or starting the SSH service) runs an ssh server inside sintranx, on 127.0.0.1:2222 unless
