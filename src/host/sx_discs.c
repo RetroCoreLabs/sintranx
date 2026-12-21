@@ -508,6 +508,20 @@ static bool user_exists(ndfs_filesystem_t *fs, const char *user)
  *                             under B, with nothing of A in it (nd-lang docs/measurements/
  *                             file-in-another-users-area-lane2-2026-12-19.md). So a written creator, any
  *                             user, is taken and kept nowhere, and none is served.
+ * Read only (served from the entry; written back unchanged they are taken, changed they are refused by name),
+ * for ndmonlib's FILE-STATISTICS on a disc file, the names agreed with the second MON lane 2026-12-21:
+ *   ndfs.file_number          the FILE number SINTRAN prints (norskdata-ndfs file_number, its measured
+ *                             placement rule), not the raw slot: the two are equal only in a user's first
+ *                             object block
+ *   ndfs.disc_pages_in_file   the pages the file holds on the disc (pages_in_file)
+ *   ndfs.next_version, ndfs.prev_version   the version links, offsets 22 and 24, as raw words. Measured on
+ *                             lane 2 (lane B, nd-lang ue-installer-commands-lane2-2026-12-21.md section 5.16):
+ *                             next points to the next higher version, prev to the next lower one, each end
+ *                             to itself; a single-version file has both pointing to itself. No version number
+ *                             is stored. Whether the words hold the slot or the FILE number past the first
+ *                             object block is not measured.
+ *   ndfs.object_slot          the entry's own raw slot (object_index, page * 32 + slot), so a link can be
+ *                             compared with it
  * No place, refused when set: ndfs.parity (ndmonlib's "only 7-bit bytes" flag; absent means not
  * flagged), ndfs.pages_in_file (ndmonlib's reserved pages of a contiguous file, counted against the
  * user's page quota in USERS.JSON, which a disc user is not in), and any other key. */
@@ -518,18 +532,31 @@ typedef struct
     uint32_t field; /* NDFS_OBJ_* */
     uint32_t max;   /* for a word */
     bool host;      /* the date of field as a host time */
+    bool ro;        /* read only: served from the entry, a changed value refused */
 } XatKey;
 
+/* The read-only words: not NDFS_OBJ_* fields (ndfs_update_object has no field for them), so never written. */
+#define XAT_FILE_NUMBER  0x01000000u
+#define XAT_DISC_PAGES   0x02000000u
+#define XAT_NEXT_VERSION 0x04000000u
+#define XAT_PREV_VERSION 0x08000000u
+#define XAT_OBJECT_SLOT  0x10000000u
+
 static const XatKey XAT_KEYS[] = {
-    {"ndfs.access_bits", NDFS_OBJ_ACCESS, 0x7FFFu, false},
-    {"rights", NDFS_OBJ_ACCESS, 0x7FFFu, false},
-    {"ndfs.file_type_flags", NDFS_OBJ_FILE_TYPE_FLAGS, 0xFFFFu, false},
-    {"ndfs.total_open_count", NDFS_OBJ_TOTAL_OPEN_COUNT, 0xFFFFu, false},
-    {"ndfs.date_created", NDFS_OBJ_DATE_CREATED, 0xFFFFFFFFu, false},
-    {"ndfs.last_read_date", NDFS_OBJ_LAST_READ, 0xFFFFFFFFu, false},
-    {"ndfs.last_write_date", NDFS_OBJ_LAST_WRITE, 0xFFFFFFFFu, false},
-    {"ndfs.host_created", NDFS_OBJ_DATE_CREATED, 0u, true},
-    {"ndfs.host_written", NDFS_OBJ_LAST_WRITE, 0u, true},
+    {"ndfs.access_bits", NDFS_OBJ_ACCESS, 0x7FFFu, false, false},
+    {"rights", NDFS_OBJ_ACCESS, 0x7FFFu, false, false},
+    {"ndfs.file_type_flags", NDFS_OBJ_FILE_TYPE_FLAGS, 0xFFFFu, false, false},
+    {"ndfs.total_open_count", NDFS_OBJ_TOTAL_OPEN_COUNT, 0xFFFFu, false, false},
+    {"ndfs.date_created", NDFS_OBJ_DATE_CREATED, 0xFFFFFFFFu, false, false},
+    {"ndfs.last_read_date", NDFS_OBJ_LAST_READ, 0xFFFFFFFFu, false, false},
+    {"ndfs.last_write_date", NDFS_OBJ_LAST_WRITE, 0xFFFFFFFFu, false, false},
+    {"ndfs.host_created", NDFS_OBJ_DATE_CREATED, 0u, true, false},
+    {"ndfs.host_written", NDFS_OBJ_LAST_WRITE, 0u, true, false},
+    {"ndfs.file_number", XAT_FILE_NUMBER, 0xFFFFFFFFu, false, true},
+    {"ndfs.disc_pages_in_file", XAT_DISC_PAGES, 0xFFFFFFFFu, false, true},
+    {"ndfs.next_version", XAT_NEXT_VERSION, 0xFFFFu, false, true},
+    {"ndfs.prev_version", XAT_PREV_VERSION, 0xFFFFu, false, true},
+    {"ndfs.object_slot", XAT_OBJECT_SLOT, 0xFFFFFFFFu, false, true},
 };
 #define XAT_KEY_COUNT (sizeof XAT_KEYS / sizeof XAT_KEYS[0])
 
@@ -547,6 +574,16 @@ static uint32_t entry_word(const ndfs_object_entry_t *e, uint32_t field)
         return e->date_created;
     case NDFS_OBJ_LAST_READ:
         return e->last_read_date;
+    case XAT_FILE_NUMBER:
+        return e->file_number;
+    case XAT_DISC_PAGES:
+        return e->pages_in_file;
+    case XAT_NEXT_VERSION:
+        return e->next_version;
+    case XAT_PREV_VERSION:
+        return e->prev_version;
+    case XAT_OBJECT_SLOT:
+        return e->object_index;
     default:
         return e->last_write_date;
     }
@@ -715,6 +752,20 @@ static int xat_apply(const DiscPath *d, const char *text, size_t len)
                 break;
             }
             const uint32_t old = entry_word(&e, k->field);
+            if (k->ro)
+            {
+                if ((uint32_t)v == old)
+                {
+                    continue; /* written back as served */
+                }
+                mon_log(
+                    MON_LOG_WARN,
+                    "disc %s: %s: the side file key %s is read only (the disc's own word, %lu): "
+                    "refused",
+                    d->m->name, d->ndfs_path, it->string, (unsigned long)old);
+                rc = -1;
+                break;
+            }
             uint32_t w;
             if (k->host)
             {

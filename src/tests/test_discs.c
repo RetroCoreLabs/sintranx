@@ -267,6 +267,10 @@ static void test_side_files(void)
     u.last_write_date = mon_nd_date_of(t3);
     CHECK(ndfs_open_file(img, false, &fs) == NDFS_OK);
     CHECK(ndfs_update_object(fs, "SYSTEM/HELLO:DATA", &u) == NDFS_OK);
+    /* The entry as norskdata-ndfs reads it: the words served read only below come from here. */
+    ndfs_object_entry_t oe;
+    memset(&oe, 0, sizeof oe);
+    CHECK(ndfs_get_object_entry(fs, "HELLO:DATA", "SYSTEM", &oe) == NDFS_OK);
     ndfs_close(fs);
 
     CHECK(sx_disc_mount("FLOPPY-DISC-1", 0, img, why, sizeof why) == 0);
@@ -289,6 +293,34 @@ static void test_side_files(void)
     CHECK(mon_hf_stat(host, &st) == 0 && st.exists && st.mtime == (int64_t)t3);
     CHECK(mon_xat_get_bool(host, MON_XAT_PARITY_KEY, why, sizeof why) == 0);
     CHECK(mon_xat_get_number(host, MON_XAT_PAGES_IN_FILE_KEY, &n, why, sizeof why) == 0);
+    /* Read only, for ndmonlib's FILE-STATISTICS (agreed with the second MON lane, 2026-12-21): the FILE number,
+     * the pages the file holds on the disc, the two version links and the entry's own slot, in the units the
+     * links use. ndfs.pages_in_file stays out: ndmonlib gives those pages back to a USERS.JSON quota on a delete
+     * (mon_file_table.c mon_file_release_pages). */
+    CHECK(mon_xat_get_number(host, "ndfs.file_number", &n, why, sizeof why) == 1 &&
+          n == (long)oe.file_number);
+    CHECK(mon_xat_get_number(host, "ndfs.disc_pages_in_file", &n, why, sizeof why) == 1 &&
+          n == (long)oe.pages_in_file && n > 0);
+    CHECK(mon_xat_get_number(host, "ndfs.next_version", &n, why, sizeof why) == 1 &&
+          n == (long)oe.next_version);
+    CHECK(mon_xat_get_number(host, "ndfs.prev_version", &n, why, sizeof why) == 1 &&
+          n == (long)oe.prev_version);
+    CHECK(mon_xat_get_number(host, "ndfs.object_slot", &n, why, sizeof why) == 1 &&
+          n == (long)oe.object_index);
+    /* Written back unchanged: taken. Changed: refused by name, the entry left as it was. */
+    CHECK(mon_xat_set_number(host, "ndfs.file_number", (long)oe.file_number, why, sizeof why) == 0);
+    CHECK(mon_xat_set_number(host, "ndfs.file_number", (long)oe.file_number + 1, why, sizeof why) ==
+          -1);
+    CHECK(mon_xat_set_number(host, "ndfs.disc_pages_in_file", (long)oe.pages_in_file + 1, why,
+                             sizeof why) == -1);
+    CHECK(mon_xat_set_number(host, "ndfs.next_version", (long)oe.next_version + 1, why,
+                             sizeof why) == -1);
+    CHECK(mon_xat_set_number(host, "ndfs.prev_version", (long)oe.prev_version + 1, why,
+                             sizeof why) == -1);
+    CHECK(mon_xat_set_number(host, "ndfs.object_slot", (long)oe.object_index + 1, why,
+                             sizeof why) == -1);
+    CHECK(mon_xat_get_number(host, "ndfs.file_number", &n, why, sizeof why) == 1 &&
+          n == (long)oe.file_number);
 
     /* Write: the words the entry has. */
     CHECK(mon_xat_set_u32(host, MON_XAT_OPEN_COUNT_KEY, 5u, why, sizeof why) == 0);
@@ -310,6 +342,9 @@ static void test_side_files(void)
     CHECK(mon_file_create_empty(made, false, why, sizeof why) == 0);
     CHECK(mon_xat_get_u32(made, MON_XAT_OPEN_COUNT_KEY, &v, why, sizeof why) == 1 && v == 0u);
     CHECK(mon_xat_get_u32(made, MON_XAT_DATE_CREATED_KEY, &v, why, sizeof why) == 1 && v != 0u);
+    /* The disc's own page count is served for a file just made too: ndmonlib takes the pages from it (second MON
+     * lane, ndmonlib 3166562: then it keeps no "no page yet" mark for a disc file). A new empty file holds none. */
+    CHECK(mon_xat_get_number(made, "ndfs.disc_pages_in_file", &n, why, sizeof why) == 1 && n == 0);
 
     /* Another user makes a file in SYSTEM's area. Lane 2 (nd-lang docs/measurements/
      * file-in-another-users-area-lane2-2026-12-19.md): user A, a friend of B with directory access, made
