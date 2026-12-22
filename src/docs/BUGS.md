@@ -3,6 +3,29 @@
 Each entry names what is not yet as real SINTRAN III does it, and how it gets settled. Lane 2
 is real SINTRAN III running on nd100x.
 
+## S121 - macOS CI: unit_ssh's test_refusals saw two different client texts - OPEN
+
+Found 2026-12-22 in the CI of sintranx 45bf843 (a pin move; no ssh code changed): run 50965842375, job
+macos 157339155802, `unit_ssh` failed ("98% tests passed, 1 tests failed out of 42", exit code 8). Read in its
+log:
+- `tests/test_ssh_client.py` `test_refusals` (called from `test_ssh.c` line 731, `run_client`) makes six refused
+  log-ins and checks that the host ssh client's stderr, with the user name taken out, is one and the same text.
+- It got two texts. Both end `USER@127.0.0.1: Permission denied (password).` One of them also has
+  `/var/folders/.../askpass: line 2: printf: write error: Broken pipe` before it.
+- The server side was the same as always: the log shows the refusals with their reasons ("no such user",
+  "the user has no password, which is not enough over the network", "wrong password").
+
+So the extra line comes from the test's own askpass helper: its `printf` wrote the password into a pipe the
+client had already closed. Which of the six log-ins it was, and why the client closed the pipe first on that
+runner, was not read. The same job passed on c56e252, 270b2ed and 3c539f3 the same day. NOT VALIDATED: that this
+is only a timing race in the test's client side and not a server-side change in when the password is asked
+for. The job was rerun once, on the same commit: it passed (run 50965842375, second attempt). A green rerun does
+not close this entry.
+
+How it gets settled: make the askpass helper's write failure not reach the compared text, or compare only the
+client's own `Permission denied` line, and show with a test that a closed pipe in askpass no longer changes
+the text. Then run the macOS job several times.
+
 ## S119 - the UE installer: DEFINE- and ENABLE-TERMINATION-HANDLING in its MODE job - OPEN
 
 Found 2026-12-20 rerunning the User Environment installer on sintranx b22f731 (S117 fixed; a private copy of the
