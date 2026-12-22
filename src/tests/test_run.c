@@ -2889,11 +2889,13 @@ static void test_shell_user_commands(void)
     screen_text(c, text, sizeof text);
     CHECK(strstr(text, "USER 1 : PACK-ONE:SXNEW") != NULL);
 
+    /* With no stored unreserved count, ndmonlib works it out from the directory's size and the
+     * users' reserves, as DIRECTORY-STATISTICS does (ndmonlib 367d849, BUGS M60 and M174). This
+     * test's USERS.JSON gives SYSTEM no page counts, so the count cannot be worked out and the
+     * command stops by name, giving nothing. */
     shell_line(c, s, "GIVE-USER-SPACE SXNEW,10");
     screen_text(c, text, sizeof text);
-    /* The line is longer than the 80 columns; the console keeps the first 79 and writes the rest
-     * over the last column, so only the start of the key name is on the screen. */
-    CHECK(strstr(text, "GIVE-USER-SPACE: not done: GIVE-USER-SPACE: USERS.JSON has no ndfs.dir") !=
+    CHECK(strstr(text, "GIVE-USER-SPACE: not done: the page counts of user SYSTEM are not known") !=
           NULL);
     CHECK(strstr(users_text(dir, users, sizeof users), "ndfs.pages_reserved\":10") == NULL);
 
