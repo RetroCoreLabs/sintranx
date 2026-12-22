@@ -685,15 +685,33 @@ static int execute_command_hook(void *host, void *cpu, void *machine, const char
     return 0;
 }
 
+/* ndmonlib's 70B runner for this session (MonSessionHooks.call_command; kernel thread, the session
+ * served): an ND-500 program's 70B CallCommand line. It is carried out by ndmonlib's own
+ * mon_command_run, as nd500x's shell does (nd500x_shell.c, shell_call_command): no second command
+ * processor. ndmonlib's 70B turns the answer into what SINTRAN III gave (174B for a name that is no
+ * command, a stop by name for a command not built). Without it ndmonlib stopped the caller with
+ * "no command runner in this frontend" (LINKAGE-LOAD-H02, SET-FI-ACC, 2026-12-22). */
+static int call_command_hook(void *host, void *cpu, void *machine, const char *command, char *why,
+                             size_t why_max)
+{
+    (void)host;
+    (void)cpu;
+    (void)machine;
+    return mon_command_run(command, why, why_max);
+}
+
 static int session_init_call(void *arg)
 {
     SxSession *s = arg;
     mon_session_init(s->mon);
     s->mon->console = &s->io;
-    /* A program this session's programs start through 70B or 317B is run by sx_run_program; the
-     * other hooks stay the process-wide ones (NULL). */
-    const MonSessionHooks hooks = {
-        .host = s, .execute_command = execute_command_hook, .start_program = start_program_hook};
+    /* A program this session's programs start through 70B or 317B is run by sx_run_program, and an
+     * ND-500 program's 70B line by ndmonlib's mon_command_run; the other hooks stay the
+     * process-wide ones (NULL). */
+    const MonSessionHooks hooks = {.host = s,
+                                   .execute_command = execute_command_hook,
+                                   .call_command = call_command_hook,
+                                   .start_program = start_program_hook};
     mon_session_set_hooks(s->mon, &hooks);
     /* BACKSPACE (010, CTRL-H, as a VT100 sends it) rubs out the last character in every line a
      * program reads through SINTRAN's editor, as at the @ prompt (owner, 2026-12-13); SINTRAN's

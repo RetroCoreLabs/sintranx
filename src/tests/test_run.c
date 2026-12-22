@@ -37,6 +37,7 @@
 #include "ndmon/mon_clock.h"
 #include "mon_rt.h"
 #include "mon_xmsg.h"
+#include "ndmon/mon_command.h"
 #include "ndmon/mon_command_line.h"
 #include "own_commands.h"
 #include "proc.h"
@@ -989,6 +990,48 @@ static void test_317b_starts_program(void)
     sx_session_destroy(m.r, s);
     sx_console_destroy(c);
     m.started_by_programs = 2u; /* the caller and the program it started */
+    many_down(&m);
+}
+
+typedef struct
+{
+    MonSession *mon;
+    const char *line;
+    int rc;
+} CallJob;
+
+/* On the kernel thread, the session served, as ndmonlib's mon_70B_CallCommand calls it: the
+ * session's own 70B runner with the command text. -9: the session has no runner. */
+static int call_hook_call(void *arg)
+{
+    CallJob *j = arg;
+    MonSession *before = mon_session_serve(j->mon);
+    MonSessionHooks h;
+    mon_session_hooks_of(j->mon, &h);
+    char why[120] = "";
+    j->rc = (h.call_command != NULL) ? h.call_command(h.host, NULL, NULL, j->line, why, sizeof why)
+                                     : -9;
+    (void)mon_session_serve(before);
+    return 0;
+}
+
+/* 70B from an ND-500 program: the session has a runner, and it is ndmonlib's mon_command_run
+ * (no second command processor). A name that is no command comes back as MON_COMMAND_NO_SUCH,
+ * which 70B turns into 174B as measured (ndmonlib mon_70B_CallCommand.c). Before the session had
+ * a runner, ndmonlib stopped the caller with "no command runner in this frontend"
+ * (LINKAGE-LOAD-H02 with SET-FI-ACC, application lane, 2026-12-22). */
+static void test_70b_has_command_runner(void)
+{
+    static Many m;
+    many_up(&m, true);
+    SxConsole *c = sx_console_create();
+    SxSession *s = sx_session_create(m.r, c, "SYSTEM", 0);
+    CHECK(s != NULL);
+    CallJob j = {.mon = sx_session_mon(s), .line = "XYZZY-NO-COMMAND", .rc = -1};
+    CHECK(sx_kernel_call(m.k, call_hook_call, &j, NULL) == 0);
+    CHECK(j.rc == MON_COMMAND_NO_SUCH);
+    sx_session_destroy(m.r, s);
+    sx_console_destroy(c);
     many_down(&m);
 }
 
@@ -5723,6 +5766,7 @@ const TestCase run_tests[] = {
     {"nd100_70b_starts_program", test_nd100_70b_starts_program},
     {"nd100_ended_session_not_loaded", test_nd100_ended_session_not_loaded},
     {"317b_starts_program", test_317b_starts_program},
+    {"70b_has_command_runner", test_70b_has_command_runner},
     {"nd100_fault", test_nd100_fault},
     {"nd100_two_windows", test_nd100_two_windows},
     {"nd100_limit", test_nd100_limit},
