@@ -3,6 +3,36 @@
 Each entry names what is not yet as real SINTRAN III does it, and how it gets settled. Lane 2
 is real SINTRAN III running on nd100x.
 
+## S122 - Linux sanitizer CI: unit_usertool found GUEST's old password word after CLEAR-PASSWORD - FIXED (the test)
+
+Found 2026-12-22 in the CI of sintranx 318e298 (a pin move: ndmonlib fc02a06, nd100x 44438d4; no users or
+password code changed, read in `git diff af4c373 fc02a06` of ndmonlib: only 205B, 323B, 412B, 422B and
+`mon_types.h`). Run 50980947680, first attempt, job linux, step "Unit tests and real run with sanitizers":
+`unit_usertool` failed ("98% tests passed, 1 tests failed out of 63", exit code 8). Read in its log:
+- `tests/test_usertool.c:203: CHECK failed: strstr(text, "4660") == NULL && strstr(text, "\"GUEST\"") != NULL`,
+  in test `actions`. The test's other three cases passed.
+- The two checks before it passed: CLEAR-PASSWORD GUEST answered "The password of GUEST is cleared." So
+  `mon_command_clear_password` reported a written file (`mon_password_store` returns an error when
+  `mon_users_save` fails).
+- No sanitizer report (AddressSanitizer, UndefinedBehaviorSanitizer or LeakSanitizer) is in the log.
+
+Run here, the same day: the Debug suite 30 times, then `make sanitize` (build-san, address and
+undefined-behaviour sanitizers) and the suite 20 times: no failure.
+
+The cause, found the same day: the test looked for the DIGITS 4660, not for the password key. The file also holds
+SYSTEM's `ndfs.last_entered`, the log-in time as an ND date word (ndmonlib `mon_nd_date_of`: year, month, day,
+hour, minute and second in bit fields), and that number changes with the clock. Read from a local run with the
+check made to fail on purpose (the file printed): `"ndfs.last_entered": 3140252919` at 07:19:55 on 2026-12-22.
+Worked out from the same fields for the runner's time, 05:49 on 2026-12-22 (the job's log says 05:49:16Z; that the
+runner's local time is UTC is NOT VALIDATED, it is the usual setting there): 3140246592 plus the second, so 3140246600 to 3140246655 for seconds 8 to 63. Every
+one of those holds the digits 4660. So the check failed whenever the test ran in that minute after second 7,
+on any build. The sanitizers had nothing to do with it. The password was cleared.
+
+Fixed in the test (`tests/test_usertool.c`): the check looks for the key `"ndfs.password"`, and the file text
+is printed to stderr when the check fails. Run: the Debug and sanitizer builds, the suite passes; with the
+check made to fail on purpose, the file was printed. Not done: a test pinned to that clock minute (the test
+cannot set the clock it reads).
+
 ## S121 - macOS CI: unit_ssh's test_refusals saw two different client texts - OPEN
 
 Found 2026-12-22 in the CI of sintranx 45bf843 (a pin move; no ssh code changed): run 50965842375, job

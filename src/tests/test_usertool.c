@@ -200,7 +200,16 @@ static void test_actions(void)
     CHECK(sx_users_act(d, SX_USERS_CLEAR, "GUEST", "", true, why, sizeof why) == 0);
     CHECK(strstr(why, "password of GUEST is cleared") != NULL);
     users_file(&w, text, sizeof text);
-    CHECK(strstr(text, "4660") == NULL && strstr(text, "\"GUEST\"") != NULL);
+    /* BUGS S122: the password word's key is looked for, not the digits 4660: SYSTEM's
+     * ndfs.last_entered (the log-in time as an ND date word) held 31402466xx at 05:49 on the CI
+     * runner. The file text is printed when the check fails. */
+    const bool cleared =
+        strstr(text, "\"ndfs.password\"") == NULL && strstr(text, "\"GUEST\"") != NULL;
+    if (!cleared)
+    {
+        (void)fprintf(stderr, "USERS.JSON after CLEAR-PASSWORD GUEST:\n%s\n", text);
+    }
+    CHECK(cleared);
     CHECK(sx_users_act(d, SX_USERS_CLEAR, "NOSUCHU", "", true, why, sizeof why) == -1);
     CHECK(strstr(why, "NO SUCH USER NAME IN MAIN DIRECTORY") != NULL);
 
