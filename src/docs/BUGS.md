@@ -1811,6 +1811,18 @@ Fixed 2026-12-11 (sintranx, nd100x 3d30037):
   `shell_privileged_bpun`, `shell_privileged_bpun_console`, `shell_illegal_bpun_console` failed first (they
   looked in the user's folder) and now check the new place; the tests' `remove_tree` also removes the dump
   folder, which they left in /tmp before.
+- The report ndmonlib leaves for the error device (65B ErrorMessage and the other callers of
+  `mon_error_report_set`) from a program on a terminal other than 1: until now printed nowhere
+  (`sx_session_take_mon_report`, run.c, "printed nowhere"). Lane 2 printed only the text on the program's own
+  terminal 39 and the block, with BAK02.10B, on the console (probe QERB; new-planc
+  `docs/measurements/test-system-layout-2026-12-13.md`, question 41). The owner's answer to question 41
+  (2026-12-22): the console window shows it. Built 2026-12-22: the report goes to terminal 1's output (the session
+  on terminal 1, or the console window's kept screen when none has it), and the program's own window keeps only its
+  own text. Test `run/error_report_to_console` (failed first: the console's screen did not have the block). Not
+  measured: whether lane 2 prints it on the console at once or after the console's next `@`. Unchanged: ERROR 24
+  from a program on another terminal has no report anywhere, as lane 2 (`sx_session_error_report`).
+  Still printed nowhere: a session with no terminal, and one that took terminal 1 because no console window was
+  set (tests without `sx_runner_set_console`); what SINTRAN does there was not measured.
 
 ## S79 - ESCAPE stops FM-SIN-EN-C01 and WP-CMD-N05 in sintranx; on lane 2 it does not
 

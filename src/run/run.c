@@ -1965,12 +1965,31 @@ typedef struct
 {
     char *out;
     size_t outn;
+    bool to_console1; /* the session is not terminal 1: the report goes to terminal 1's output */
 } MonReportTake;
 
 static int mon_report_take_call(void *arg)
 {
     MonReportTake *t = arg;
-    return mon_error_report_take(t->out, t->outn) > 0u ? 0 : -1;
+    const size_t n = mon_error_report_take(t->out, t->outn);
+    if (n == 0u)
+    {
+        return -1;
+    }
+    if (t->to_console1)
+    {
+        /* The error device is terminal 1, the console, whichever terminal the program ran on: lane 2 printed only
+         * the text on a program's own terminal 39 and the block, with BAK02.10B, on the console (probe QERB;
+         * new-planc docs/measurements/test-system-layout-2026-12-13.md, question 41). The owner's answer to
+         * question 41 (2026-12-22): the console window shows it. Terminal 1's output goes to the session on
+         * terminal 1, or to the console window's kept screen when none has it (sx_runner_terminal_output); on
+         * this thread, the kernel thread, as that function wants. When lane 2 prints it on the console (at once,
+         * or after the console's next @) was measured only for a program on terminal 1. */
+        sx_runner_terminal_output(NULL, SX_CONSOLE_TERMINAL, (const uint8_t *)t->out, n);
+        t->out[0] = '\0';
+        return -1;
+    }
+    return 0;
 }
 
 int sx_session_take_mon_report(SxRunner *r, SxSession *s, char *out, size_t outn)
@@ -1979,16 +1998,19 @@ int sx_session_take_mon_report(SxRunner *r, SxSession *s, char *out, size_t outn
     {
         return -1;
     }
-    MonReportTake t = {out, outn};
+    /* Three cases. The console (terminal 1, sx_session_create_console): the shell prints the report. A session on
+     * another terminal: the report is written to terminal 1 there (mon_report_take_call) and nothing is given back
+     * for its own window. A session with no terminal, or one that got terminal 1 because no console was set (a
+     * runner without sx_runner_set_console: create() then takes the first free terminal, 1): printed nowhere, as
+     * before (BUGS S75); which of those SINTRAN would print was not measured. */
+    const bool console = s->on_terminal && s->terminal_want == SX_CONSOLE_TERMINAL;
+    const bool other =
+        s->on_terminal && !console && s->mon != NULL && s->mon->terminal_no != SX_CONSOLE_TERMINAL;
+    MonReportTake t = {out, outn, other};
     int rc = -1;
-    if (sx_session_kernel_call(r, s, mon_report_take_call, &t, &rc) != 0 || rc != 0)
+    if (sx_session_kernel_call(r, s, mon_report_take_call, &t, &rc) != 0 || rc != 0 || !console)
     {
         out[0] = '\0';
-        return -1;
-    }
-    if (!s->on_terminal || s->terminal_want != SX_CONSOLE_TERMINAL)
-    {
-        out[0] = '\0'; /* the console's, and this is not the console: printed nowhere (BUGS S75) */
         return -1;
     }
     return 0;

@@ -4219,6 +4219,51 @@ static void test_console_terminal(void)
     remove_tree(dir);
 }
 
+static int report_set_call(void *arg)
+{
+    mon_error_report_set((const char *)arg);
+    return 0;
+}
+
+/* The error device's report of a program that did not run on terminal 1 goes to terminal 1, the console, and not
+ * to the program's own terminal (the owner's answer to question 41, 2026-12-22). Lane 2: 65B from a program on
+ * terminal 39 printed only its text on terminal 39, and the console got the block with BAK02.10B (probe QERB,
+ * new-planc docs/measurements/test-system-layout-2026-12-13.md, question 41). Before, sintranx printed it nowhere
+ * (BUGS S75). Here: a window session leaves a report; it is not given to that session, and terminal 1's console
+ * shows it. */
+static void test_error_report_to_console(void)
+{
+    char dir[SX_TEMP_DIR_MAX];
+    CHECK(sx_temp_dir_make(dir, sizeof dir, "sxerd") == 0);
+    CHECK(write_users(dir) == 0);
+    SxKernel *k = sx_kernel_start();
+    CHECK(sx_core_start(k, dir) == 0);
+    char why[512] = "";
+    SxRunner *r = sx_runner_create(k, dir, why, sizeof why);
+    CHECK(r != NULL);
+    SxConsole *console1 = sx_console_create();
+    sx_runner_set_console(r, console1);
+    SxConsole *c = sx_console_create();
+    SxSession *s = sx_session_create(r, c, "GUEST", 0);
+    CHECK(s != NULL);
+    static const char BLOCK[] = "\r\nERROR   * 15B:35B * 2026-12-22 20:00:00 * BAK02.10B\r\n";
+    int rc = -1;
+    CHECK(sx_session_kernel_call(r, s, report_set_call, (void *)BLOCK, &rc) == 0 && rc == 0);
+    char out[256];
+    CHECK(sx_session_take_mon_report(r, s, out, sizeof out) != 0); /* not for the window */
+    char text[SX_CONSOLE_ROWS * (SX_CONSOLE_COLS + 1) + 1];
+    CHECK(strstr(screen_text(console1, text, sizeof text), "BAK02.10B") !=
+          NULL); /* the console has it */
+    CHECK(strstr(screen_text(c, text, sizeof text), "BAK02") == NULL);
+    sx_session_destroy(r, s);
+    sx_console_destroy(c);
+    sx_runner_destroy(r);
+    sx_console_destroy(console1);
+    CHECK(sx_core_stop(k) == 0);
+    sx_kernel_stop(k);
+    remove_tree(dir);
+}
+
 static void line_room(void *ctx, const volatile int *stop)
 {
     (void)ctx;
@@ -5748,6 +5793,7 @@ const TestCase run_tests[] = {
     {"terminal_numbers", test_terminal_numbers},
     {"terminal_is_line", test_terminal_is_line},
     {"console_terminal", test_console_terminal},
+    {"error_report_to_console", test_error_report_to_console},
     {"nd100_reads_keyboard", test_nd100_reads_keyboard},
     {"mon_log", test_mon_log},
     {"nd100_key_parity", test_nd100_key_parity},
