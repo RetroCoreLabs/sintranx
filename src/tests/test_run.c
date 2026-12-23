@@ -1218,15 +1218,61 @@ static void test_nd500_domain_host(void)
     j.name = "(SYSTEM)ONE";
     CHECK(sx_kernel_call(m.k, dom_place_call, &j, NULL) == 0);
     CHECK(j.rc == -1 && strstr(j.why, "(SYSTEM)ONE") != NULL);
-    /* A standard domain (60B 127B): placing it from its :PSEG and :DSEG is not built (BUGS S123),
-     * so it stops by name. */
-    static const MonNd500StandardDomain ADA = {"ADA", "(PACK-ONE:ADA-COMMON)ADA-COMPILER-A00:PSEG",
+    /* A standard domain of one :PSEG and :DSEG pair (60B 127B): placed at segment P >> 27 with P and THA
+     * from the record, OTE 0, TEMM1 FFFFFA00, TEMM2 1F and every other register 0, as lane 2 showed at
+     * Ada's, COBOL's and FORTRAN's 12B (nd-lang nd500-registers-2026-12-23.md sections 16, 19). The DESC
+     * entry's interrupt word (OTE FC015800 1F above) is not used: the record has none. */
+    static const MonNd500StandardDomain PAIR = {"ONEP",     "(SYSTEM)ONE:PSEG", "(SYSTEM)ONE:DSEG",
+                                                DOMT_STADR, DOMT_THA,           NULL};
+    j.std = &PAIR;
+    j.name = "(SYSTEM)ONE";
+    CHECK(sx_kernel_call(m.k, dom_place_call, &j, NULL) == 0);
+    if (j.rc != 0)
+    {
+        printf("place the pair: %s\n", j.why);
+    }
+    CHECK(j.rc == 0 && j.regs[0] == DOMT_STADR && j.regs[22] == DOMT_THA);
+    CHECK(j.regs[29] == 0 && j.regs[30] == 0 && j.regs[35] == 0xFFFFFA00u && j.regs[36] == 0x1Fu);
+    int pair_others = 0;
+    for (int n = 0; n < MON_ND500_REGS; n++)
+    {
+        if (n != 0 && n != 18 && n != 22 && n != 35 && n != 36 && j.regs[n] != 0)
+        {
+            pair_others++;
+        }
+    }
+    CHECK(pair_others == 0);
+    /* A standard domain that is one :DOM file (60B 161B, ndmonlib 0dcfe8c: dom set, pseg and dseg NULL):
+     * placed from that file. PLANC-500 G00 on lane 2: P and THA at the 12B are the record's (section 19). */
+    const MonNd500StandardDomain DOMSTD = {"KEYS", NULL, NULL, p, tha, "(SYSTEM)KEYD:DOM"};
+    j.std = &DOMSTD;
+    j.name = "(SYSTEM)KEYD";
+    CHECK(sx_kernel_call(m.k, dom_place_call, &j, NULL) == 0);
+    if (j.rc != 0)
+    {
+        printf("place the :DOM standard domain: %s\n", j.why);
+    }
+    CHECK(j.rc == 0 && j.regs[0] == p && j.regs[22] == tha);
+    /* A record whose P is not the file's: which one SINTRAN takes is not measured, so it stops by name. */
+    const MonNd500StandardDomain DOMBAD = {"KEYS", NULL, NULL, p + 4u, tha, "(SYSTEM)KEYD:DOM"};
+    j.std = &DOMBAD;
+    CHECK(sx_kernel_call(m.k, dom_place_call, &j, NULL) == 0);
+    CHECK(j.rc == -1 && strstr(j.why, "KEYD") != NULL);
+    /* Ada's files are not in this root: it stops by name, the file name only (BUGS S76). */
+    static const MonNd500StandardDomain ADA = {"ADA",
+                                               "(PACK-ONE:ADA-COMMON)ADA-COMPILER-A00:PSEG",
                                                "(PACK-ONE:ADA-COMMON)ADA-COMPILER-A00:DSEG",
-                                               0x08003F69u, 0x0804224Eu};
+                                               0x08003F69u,
+                                               0x0804224Eu,
+                                               NULL};
     j.std = &ADA;
     j.name = "(PACK-ONE:ADA-COMMON)ADA-COMPILER-A00";
     CHECK(sx_kernel_call(m.k, dom_place_call, &j, NULL) == 0);
-    CHECK(j.rc == -1 && strstr(j.why, "S123") != NULL);
+    CHECK(j.rc == -1 && strstr(j.why, "ADA-COMPILER-A00") != NULL && strstr(j.why, "/") == NULL);
+    if (j.rc != -1 || strstr(j.why, "/") != NULL)
+    {
+        printf("place ADA: rc %d, %s\n", j.rc, j.why);
+    }
     j.std = NULL;
     sx_session_destroy(m.r, s);
     sx_console_destroy(c);

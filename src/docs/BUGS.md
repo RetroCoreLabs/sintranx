@@ -3,7 +3,7 @@
 Each entry names what is not yet as real SINTRAN III does it, and how it gets settled. Lane 2
 is real SINTRAN III running on nd100x.
 
-## S123 - A standard domain (ND ADA) is not placed: its segment number is not measured - OPEN
+## S123 - A standard domain (ND ADA) is not placed: its segment number is not measured - FIXED 2026-12-23
 
 Since ndmonlib 94edf7e (60B 10B), 60B hands the ND-500 domain host the 127B record of a standard domain
 (`MonNd500StandardDomain`: name, :PSEG, :DSEG, P, THA). Lane 2 (the ND-500 lane, 2026-12-23) places each
@@ -18,6 +18,14 @@ number in all six). The stop now names this entry: the number is known, what is 
 Settled by: nd500x staging a domain from one :PSEG and :DSEG pair at segment P >> 27 (no such function in
 nd500x's ndlib.h today), then the hook places it with P and THA from the record (lane 2: PS 4C48000A at the
 first place, TEMM1 FFFFFA00, TEMM2 1F, every other register 0) and the stop's text goes.
+Fixed 2026-12-23: nd500x 30bd09b stages a :PSEG and :DSEG pair at segment P >> 27 with P and THA from the
+record, OTE 0, TEMM1 FFFFFA00, TEMM2 1F (`ndlib_staged_load_pair`, the DESC loader's own staging), each file
+whole: the record gives no size, and that SINTRAN maps the whole file is NOT VALIDATED. THA in another segment
+than P stops by name (a domain of more segments cannot be told from the record). A standard domain that is one
+:DOM file (60B 161B, ndmonlib 0dcfe8c's `dom`) is placed from that file; a record whose P or THA is not its
+file's stops by name. `place_domain` hands the record to `stage` (nd500_domain.c `stage_standard`). Test
+`run/nd500_domain_host`: the pair (registers as lane 2 at Ada's, COBOL's and FORTRAN's 12B), the :DOM, the
+mismatch, and Ada's files missing (the SINTRAN name only) changed first and failed with the old stop; they pass.
 
 ## S122 - Linux sanitizer CI: unit_usertool found GUEST's old password word after CLEAR-PASSWORD - FIXED (the test)
 

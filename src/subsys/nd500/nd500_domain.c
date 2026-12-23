@@ -146,10 +146,95 @@ static void domain_free(Domain *d)
     SDL_free(d);
 }
 
-/* Stages `name` for session s into d->staged: its entry in the user's own DESCRIPTION-FILE:DESC, else
- * in SYSTEM's, or a :DOM of the name (own, then SYSTEM's). 0 staged; -1 not, why says why. */
-static int stage(Domain *d, struct MonSession *s, const char *name, char *why, size_t whyn)
+/* The host path of a file named "<name>:<TYPE>" in a standard domain's record. 0, or -1 with why set. */
+static int std_file(const char *file, const char *type, char *out, size_t n, char *why, size_t whyn)
 {
+    char base[256];
+    const char *colon = strrchr(file, ':');
+    const size_t len = (colon != NULL) ? (size_t)(colon - file) : strlen(file);
+    if (len >= sizeof base || colon == NULL || SDL_strcasecmp(colon + 1, type) != 0)
+    {
+        (void)snprintf(why, whyn, "%s: not a :%s file name", file, type);
+        return -1;
+    }
+    memcpy(base, file, len);
+    base[len] = '\0';
+    if (mon_translate_path(base, type, out, n) != 0 || !file_exists(out))
+    {
+        (void)snprintf(why, whyn, "%s: no such file", file); /* the SINTRAN name only (BUGS S76) */
+        return -1;
+    }
+    return 0;
+}
+
+/* A standard domain (60B 127B or 161B), as its record names it: one :DOM file (dom), or one :PSEG and
+ * :DSEG pair at segment P >> 27 (nd500x ndlib_staged_load_pair; lane 2: Ada, COBOL, FORTRAN, PLANC,
+ * nd-lang nd500-registers-2026-12-23.md sections 16, 19, 20). 0 staged; -1 not, why says why. */
+static int stage_standard(Domain *d, struct MonSession *s, const char *name,
+                          const MonNd500StandardDomain *std, char *why, size_t whyn)
+{
+    char path[1024];
+    if (std->dom != NULL)
+    {
+        if (std_file(std->dom, "DOM", path, sizeof path, why, whyn) != 0 ||
+            nd500_run_stage_dom_as(d->staged, path, s->user, &d->info, why, whyn) != 1)
+        {
+            return -1;
+        }
+        /* Lane 2 started PLANC-500 G00 with the record's P and THA, which are its file's. A record
+         * that differs from its file is not measured: which one SINTRAN takes is not known. */
+        const uint8_t *h = ndlib_staged_header(d->staged)->raw;
+        if (be32(&h[HDR_STADDR]) != std->p || be32(&h[HDR_THA]) != std->tha)
+        {
+            (void)snprintf(
+                why, whyn,
+                "%s: the standard domain's P %08X and THA %08X are not its file's (%08X, "
+                "%08X); which one SINTRAN takes is not measured",
+                std->dom, std->p, std->tha, be32(&h[HDR_STADDR]), be32(&h[HDR_THA]));
+            return -1;
+        }
+    }
+    else
+    {
+        char dpath[1024];
+        char err[512] = "";
+        if (std->pseg == NULL || std->dseg == NULL)
+        {
+            (void)snprintf(why, whyn, "%s: the standard domain names no file", name);
+            return -1;
+        }
+        if (std_file(std->pseg, "PSEG", path, sizeof path, why, whyn) != 0 ||
+            std_file(std->dseg, "DSEG", dpath, sizeof dpath, why, whyn) != 0)
+        {
+            return -1;
+        }
+        if (ndlib_staged_load_pair(d->staged, std->name, path, dpath, std->p, std->tha, err,
+                                   sizeof err) != 0)
+        {
+            (void)snprintf(why, whyn, "%s", err);
+            return -1;
+        }
+    }
+    if (ndlib_staged_segment_count(d->staged) != 1)
+    {
+        (void)snprintf(why, whyn, "%s has %d segments; only standard domains of one were measured",
+                       name, ndlib_staged_segment_count(d->staged));
+        return -1;
+    }
+    nd500_run_domain_info_of(d->staged, s->user, name, 1, &d->info);
+    return 0;
+}
+
+/* Stages `name` for session s into d->staged: a standard domain from its record (std), else its entry
+ * in the user's own DESCRIPTION-FILE:DESC, else in SYSTEM's, or a :DOM of the name (own, then
+ * SYSTEM's). 0 staged; -1 not, why says why. */
+static int stage(Domain *d, struct MonSession *s, const char *name,
+                 const MonNd500StandardDomain *std, char *why, size_t whyn)
+{
+    if (std != NULL)
+    {
+        return stage_standard(d, s, name, std, why, whyn);
+    }
     char own[1024] = "";
     char sys[1024] = "";
     char dom[1024] = "";
@@ -167,16 +252,12 @@ static int stage(Domain *d, struct MonSession *s, const char *name, char *why, s
     int found = 0;
     /* A name with a directory, "(PACK-ONE:ADA-COMMON)ADA-COMPILER-A00", is a file name: ndmonlib's 10B
      * gives the domain so after 130B found a standard domain (ndmonlib 9b6d685). A DESCRIPTION-FILE
-     * entry has no directory in its name, so only a :DOM of that name is looked for. Placing a standard
-     * domain from its :PSEG and :DSEG (Ada's, lane 2) is not built: what its record holds is not read. */
+     * entry has no directory in its name, so only a :DOM of that name is looked for. A standard domain
+     * comes with its record (std, stage_standard above). */
     const int file_form = strchr(name, '(') != NULL;
     if (file_form && !have_dom)
     {
-        (void)snprintf(
-            why, whyn,
-            "%s: there is no %s:DOM; placing a standard domain from its :PSEG and :DSEG is "
-            "not built (its record is not measured)",
-            name, name);
+        (void)snprintf(why, whyn, "%s: there is no %s:DOM", name, name);
         return -1;
     }
     const char *descs[2] = {own, sys};
@@ -243,20 +324,6 @@ static int place_domain(void *ctx, struct MonSession *s, const char *name, uint3
         (void)snprintf(why, whyn, "the ND-500 subsystem is not started");
         return -1;
     }
-    if (std != NULL)
-    {
-        /* A standard domain (60B 127B) is placed from its :PSEG and :DSEG at a segment number of its
-         * own (lane 2: ADA 1, LINKAGE-LOADER 22; the ND-500 lane found it in bits 31-27 of P, BUGS
-         * S123). nd500x has no staging from one :PSEG and :DSEG pair at a given number, so it stops by
-         * name. */
-        (void)snprintf(
-            why, whyn,
-            "%s: placing the standard domain %s from %s and %s is not built: nd500x stages "
-            "no :PSEG and :DSEG pair at a segment number (BUGS S123)",
-            name, std->name, std->pseg, std->dseg);
-        s_ps_low += PS_STEP_FAILED;
-        return -1;
-    }
     Domain *old = domain_of(s);
     if (old != NULL)
     {
@@ -301,7 +368,7 @@ static int place_domain(void *ctx, struct MonSession *s, const char *name, uint3
         s_ps_low += PS_STEP_FAILED;
         return -1;
     }
-    if (stage(d, s, name, why, whyn) != 0)
+    if (stage(d, s, name, std, why, whyn) != 0)
     {
         domain_free(d);
         s_ps_low += PS_STEP_FAILED;
