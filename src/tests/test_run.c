@@ -2951,6 +2951,16 @@ static void test_console_login(void)
     }
     CHECK(console_output_has(c, "ENTER ", 2, out, sizeof out));
     CHECK(strstr(out, "NOBODY\r\n") != NULL);
+    /* ESCAPE at the PASSWORD question: CR LF and "ENTER " again, no log-in and no message (lane 2,
+     * terminal 39 over telnet, 3 runs the same: nd-lang docs/measurements/silent-rows-2026-12-23.md;
+     * ndmonlib mon_login_byte). BEL bytes lane 2 sent after a later empty RETURN at ENTER are not
+     * explained and not tested. */
+    for (const char *p = "GUEST\r\033"; *p != '\0'; p++)
+    {
+        (void)sx_console_put_key(c, (uint16_t)(unsigned char)*p);
+    }
+    CHECK(console_output_has(c, "ENTER ", 3, out, sizeof out));
+    CHECK(strstr(out, "GUEST\r\nPASSWORD: \r\nENTER ") != NULL);
     for (const char *p = "GUEST\r\r"; *p != '\0'; p++)
     {
         (void)sx_console_put_key(c, (uint16_t)(unsigned char)*p);
@@ -5090,6 +5100,82 @@ static void test_shell_rt_loader(void)
     remove_tree(dir);
 }
 
+/* ESCAPE at the RT LOADER's "*" ends the loader: CR LF, then the @ prompt, and the next line is a
+ * command (lane 2, SINTRAN III VSX/500 L on nd100x, three runs the same:
+ * "VSX - L\r\n\r\n*\r\n@"). */
+static void test_shell_rt_loader_escape(void)
+{
+    char dir[SX_TEMP_DIR_MAX];
+    CHECK(sx_temp_dir_make(dir, sizeof dir, "sxrte") == 0);
+    char path[600];
+    (void)snprintf(path, sizeof path, "%s/SYSTEM", dir);
+    CHECK(sx_mkdir(path, 0755) == 0);
+    CHECK(write_users(dir) == 0);
+    SxKernel *k = sx_kernel_start();
+    CHECK(sx_core_start(k, dir) == 0);
+    char why[512] = "";
+    SxRunner *r = sx_runner_create(k, dir, why, sizeof why);
+    SxConsole *c = sx_console_create();
+    SxSession *s = sx_session_create(r, c, "SYSTEM", 0);
+    CHECK(s != NULL);
+    ShellArgs a = {c, r, s};
+    SDL_Thread *t = SDL_CreateThread(shell_thread, "shell", &a);
+    CHECK(t != NULL);
+    char text[SX_CONSOLE_ROWS * (SX_CONSOLE_COLS + 1) + 1];
+
+    shell_line(c, s, "RT-LOADER");
+    SxLineResult before;
+    sx_session_result(s, &before);
+    (void)sx_console_put_key(c, 033);
+    /* The loader's end counts as a line once the @ is drawn; without the ESCAPE taken the loader
+     * keeps waiting at "*" and this wait ends at its 300 s limit. */
+    SxLineResult now;
+    sx_session_result(s, &now);
+    const uint64_t deadline = SDL_GetTicks() + 300000u;
+    while (now.lines <= before.lines && SDL_GetTicks() < deadline)
+    {
+        static char grid[SX_CONSOLE_ROWS][SX_CONSOLE_COLS];
+        const uint64_t gen = sx_console_read_grid(c, grid, NULL, NULL);
+        (void)sx_console_wait_change(c, gen, 20);
+        sx_session_result(s, &now);
+    }
+    CHECK(now.lines > before.lines);
+    shell_line(c, s, "CRE-FI SXRTE:DATA,0");
+
+    int at = -1;
+    for (int n = 0; n < SX_CONSOLE_ROWS; n++)
+    {
+        if (strstr(screen_row(c, n), "REAL TIME LOADER,  SINTRAN III VSX - L") != NULL)
+        {
+            at = n;
+            break;
+        }
+    }
+    CHECK(at >= 0 && at + 3 < SX_CONSOLE_ROWS);
+    if (at >= 0 && at + 3 < SX_CONSOLE_ROWS)
+    {
+        CHECK(strcmp(screen_row(c, at + 1), "") == 0);
+        CHECK(strcmp(screen_row(c, at + 2), "*") == 0);
+        CHECK(strcmp(screen_row(c, at + 3), "@CRE-FI SXRTE:DATA,0") == 0);
+    }
+    (void)snprintf(path, sizeof path, "%s/SYSTEM/SXRTE.DATA", dir);
+    struct stat st;
+    CHECK(stat(path, &st) == 0); /* the line after the ESCAPE ran as a command */
+    if (stat(path, &st) != 0)
+    {
+        printf("%s\n", screen_text(c, text, sizeof text));
+    }
+
+    sx_console_close(c);
+    SDL_WaitThread(t, NULL);
+    sx_session_destroy(r, s);
+    sx_console_destroy(c);
+    sx_runner_destroy(r);
+    CHECK(sx_core_stop(k) == 0);
+    sx_kernel_stop(k);
+    remove_tree(dir);
+}
+
 /* Read <dir>/<name> into out with bit 7 (parity) left out. Returns the length, -1 when missing. */
 static long read_text7(const char *dir, const char *name, char *out, size_t cap)
 {
@@ -6201,6 +6287,7 @@ const TestCase run_tests[] = {
     {"shell_mode_job", test_shell_mode_job},
     {"shell_mode_termination", test_shell_mode_termination},
     {"shell_rt_loader", test_shell_rt_loader},
+    {"shell_rt_loader_escape", test_shell_rt_loader_escape},
     {"time_used_after_nd100", test_time_used_after_nd100},
     {"shell_session_commands", test_shell_session_commands},
     {"terminal_numbers", test_terminal_numbers},

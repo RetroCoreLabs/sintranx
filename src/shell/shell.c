@@ -1111,9 +1111,16 @@ static void run_loader(SxConsole *con, SxRunner *runner, SxSession *session)
             continue;
         }
         sx_session_line_done(session); /* the line before (RT-LOADER, or the last loader line) */
-        /* No runner and session: ESCAPE at the loader's prompt was not measured, so it is still
-         * skipped there. */
-        if (read_answer(con, NULL, NULL, NULL, line, sizeof line) != 0)
+        /* ESCAPE at the loader's "*" ends the loader: CR LF and back to @ (lane 2, Lane B's runs
+         * qesc1..3, the same each time). */
+        const int got = read_answer(con, runner, session, NULL, line, sizeof line);
+        if (got == ANSWER_ESCAPE)
+        {
+            sx_session_loader_end(runner, session);
+            put_text(con, "\r\n");
+            return;
+        }
+        if (got != 0)
         {
             sx_session_loader_end(runner, session); /* the window closed */
             return;
