@@ -1067,6 +1067,7 @@ typedef struct
     MonNd500DomainEnd how;
     MonCallWait wait;
     int rc;
+    const MonNd500StandardDomain *std; /* NULL: a DESCRIPTION-FILE entry or a :DOM */
     char why[512];
 } DomJob;
 
@@ -1077,9 +1078,9 @@ static int dom_place_call(void *arg)
     const MonNd500DomainHost *h = mon_host_services()->nd500_domain;
     MonSession *before = mon_session_serve(j->mon);
     j->why[0] = '\0';
-    j->rc = (h != NULL)
-                ? h->place(h->ctx, j->mon, j->name, DOMT_STADR, j->regs, j->why, sizeof j->why)
-                : -9;
+    j->rc = (h != NULL) ? h->place(h->ctx, j->mon, j->name, DOMT_STADR, j->std, j->regs, j->why,
+                                   sizeof j->why)
+                        : -9;
     (void)mon_session_serve(before);
     return 0;
 }
@@ -1152,7 +1153,9 @@ static void test_nd500_domain_host(void)
 
     j.name = "ONE";
     CHECK(sx_kernel_call(m.k, dom_place_call, &j, NULL) == 0);
-    CHECK(j.rc == 0 && j.regs[18] == 0x4C48000Eu);
+    /* 0A for the first, +3 for it, +0 for the failed NONE (the ND-500 lane on lane 2, ~/n500-lane
+     * ps1-11, ps2-19, ps3-15: a failed place leaves PS as it was) */
+    CHECK(j.rc == 0 && j.regs[18] == 0x4C48000Du);
 
     CHECK(sx_kernel_call(m.k, dom_run_call, &j, NULL) == 0);
     CHECK(j.rc == 0);
@@ -1215,6 +1218,16 @@ static void test_nd500_domain_host(void)
     j.name = "(SYSTEM)ONE";
     CHECK(sx_kernel_call(m.k, dom_place_call, &j, NULL) == 0);
     CHECK(j.rc == -1 && strstr(j.why, "(SYSTEM)ONE") != NULL);
+    /* A standard domain (60B 127B): placing it from its :PSEG and :DSEG is not built (BUGS S123),
+     * so it stops by name. */
+    static const MonNd500StandardDomain ADA = {"ADA", "(PACK-ONE:ADA-COMMON)ADA-COMPILER-A00:PSEG",
+                                               "(PACK-ONE:ADA-COMMON)ADA-COMPILER-A00:DSEG",
+                                               0x08003F69u, 0x0804224Eu};
+    j.std = &ADA;
+    j.name = "(PACK-ONE:ADA-COMMON)ADA-COMPILER-A00";
+    CHECK(sx_kernel_call(m.k, dom_place_call, &j, NULL) == 0);
+    CHECK(j.rc == -1 && strstr(j.why, "S123") != NULL);
+    j.std = NULL;
     sx_session_destroy(m.r, s);
     sx_console_destroy(c);
     many_down(&m);
@@ -1411,8 +1424,9 @@ static void test_run_texts(void)
     /* ndmonlib mon_calling.c (pin 135021d): the stop names the call without internal words */
     text_of_run(r, s, path, "\n[STOP] MON 145B from an ND-100 program is not built", NULL);
     (void)snprintf(path, sizeof path, "%s/NONE.DOM", dir);
-    /* the file's name in sintranx's part; nd500x's own text after it still names the path (BUGS S76) */
-    text_of_run(r, s, path, "NONE.DOM: ", NULL);
+    /* nd500x's text as it is: it names the file itself (nd500x 8062768), and a name in front would
+     * stand before SINTRAN's own FREE SEGMENT NOT FOUND text, which lane 2 prints alone (BUGS S76) */
+    text_of_run(r, s, path, "DOM load failed: NONE.DOM", NULL);
     static const uint16_t PRIVILEGED[] = {0150401, 0153000}; /* IOF */
     (void)snprintf(path, sizeof path, "%s/PRIV.BPUN", dir);
     CHECK(write_bpun(path, PRIVILEGED, 2) == 0);

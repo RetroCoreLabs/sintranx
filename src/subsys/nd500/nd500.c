@@ -268,7 +268,9 @@ static SxProgramEnd run_nd500(void *state, SxProgram *p, char *msg, size_t msgn)
     SxProgramEnd end = SX_END_NOT_LOADED;
     if (nd500_run_program(&req, p->path, &m->result, why, sizeof why) == ND500_RUN_PLACE_FAILED)
     {
-        (void)snprintf(msg, msgn, "%s: %s", p->name, why); /* the file name only (BUGS S76) */
+        /* nd500x's text as it is: it names the file itself, and for a free segment it is SINTRAN's
+         * own two lines, which lane 2 prints with nothing in front (BUGS S76) */
+        (void)snprintf(msg, msgn, "%s", why);
     }
     else
     {

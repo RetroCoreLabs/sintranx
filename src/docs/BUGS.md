@@ -3,6 +3,22 @@
 Each entry names what is not yet as real SINTRAN III does it, and how it gets settled. Lane 2
 is real SINTRAN III running on nd100x.
 
+## S123 - A standard domain (ND ADA) is not placed: its segment number is not measured - OPEN
+
+Since ndmonlib 94edf7e (60B 10B), 60B hands the ND-500 domain host the 127B record of a standard domain
+(`MonNd500StandardDomain`: name, :PSEG, :DSEG, P, THA). Lane 2 (the ND-500 lane, 2026-12-23) places each
+one from its :PSEG and :DSEG at a segment number of its own: ADA 1, LINKAGE-LOADER 22. `place_domain`
+(nd500_domain.c) stops by name with "placing the standard domain ADA from ... is not built: its segment
+number is not measured". Test `run/nd500_domain_host` (an Ada record) checks that stop.
+Found after the stop was written (the ND-500 lane, 2026-12-23, from the standard-domain table in SEGFIL0:DATA
+and LIST-STANDARD-DOMAINS; not checked by this lane): the segment number is bits 31-27 of P, and of THA
+(LINKAGE-LOADER P B0000DD1 -> 22; ADA 08003F69, LINK-LOAD-ADA, CAT-CAT5-B, NC-A, COBOL, FORTRAN-500-K02 -> 1).
+NOT VALIDATED: whether a data segment number can differ from the program segment number (THA has the same
+number in all six). The stop now names this entry: the number is known, what is not built is the placing.
+Settled by: nd500x staging a domain from one :PSEG and :DSEG pair at segment P >> 27 (no such function in
+nd500x's ndlib.h today), then the hook places it with P and THA from the record (lane 2: PS 4C48000A at the
+first place, TEMM1 FFFFFA00, TEMM2 1F, every other register 0) and the stop's text goes.
+
 ## S122 - Linux sanitizer CI: unit_usertool found GUEST's old password word after CLEAR-PASSWORD - FIXED (the test)
 
 Found 2026-12-22 in the CI of sintranx 318e298 (a pin move: ndmonlib fc02a06, nd100x 44438d4; no users or
@@ -628,6 +644,14 @@ change, then the pins).
 Fixed 2026-12-11: nd500x 4a68893 names the file in those texts; sintranx now pins nd100x e08512a
 (nd500x 4c06e15) and ndmonlib 81130da. Checked headless: a broken BAD.DOM in SYSTEM, typed at the @
 prompt, prints `BAD.DOM: DOM load failed: BAD.DOM`.
+Changed 2026-12-23 (TEST-REAL in round 57): the file name in front made SINTRAN's own free-segment text read
+`TEST-REAL.DOM: "(SYSTEM)FORTRAN-LIB-K02:SEG"` / `FREE SEGMENT NOT FOUND`. Lane 2 (the instruction lane,
+~/insn-lane/err/TREAL5/session.log, bytes 2337 to 2419) prints an empty line, then
+`"(SYSTEM)FORTRAN-LIB-K02:SEG"`, then `FREE SEGMENT NOT FOUND`, each line ending CR LF, with nothing in
+front. nd500x 8062768 now names the file in every one of its own refusals, so nd500.c prints nd500x's text as
+it is. Test `run/run_texts` (NONE.DOM) changed first to `DOM load failed: NONE.DOM` and failed with
+`NONE.DOM: DOM load failed: NONE.DOM`; passes now. NOT VALIDATED: the whole TEST-REAL screen at the @ against
+lane 2, which ran it at the ND-5000: prompt inside ND-500-MON (round 58 shows it).
 
 ## S23 - A monitor call that never returns holds up Shutdown, quit and SIGTERM - FIXED 2026-12-11
 

@@ -56,13 +56,15 @@ enum
 };
 
 /* PS, measured on lane 2 (the ND-500 lane, section 15): 4C48000A at the first domain placed after
- * SINTRAN started; the low half goes up by 3 for each domain placed and by 1 for each place that
- * failed. It belongs to the machine, not to a session, so it is kept here for as long as sintranx
- * runs. Whether a failed place before the first good one moves it is NOT measured: here it does. */
+ * SINTRAN started; the low half goes up by 3 for each domain placed. A place that failed leaves it
+ * as it was (the ND-500 lane, 2026-12-23, ~/n500-lane ps1-11, ps2-19, ps3-15; it was +1 here before).
+ * The +3 counts each place, run or not (the ND-500 lane, 2026-12-23, ~/n500-lane ps4-0 and ps4-22: two
+ * PLACE-DOMAIN (ADA-COMMON)ADA with no run, then ND ADA, gave 4C480010 at Ada's 12B). It belongs to the
+ * machine, not to a session, so it is kept here for as long as sintranx runs. */
 #define PS_HIGH        0x4C480000u
 #define PS_FIRST       0x0Au
 #define PS_STEP_PLACED 3u
-#define PS_STEP_FAILED 1u
+#define PS_STEP_FAILED 0u
 
 typedef struct
 {
@@ -231,13 +233,28 @@ static int stage(Domain *d, struct MonSession *s, const char *name, char *why, s
 }
 
 static int place_domain(void *ctx, struct MonSession *s, const char *name, uint32_t start,
-                        uint32_t regs[MON_ND500_REGS], char *why, size_t whyn)
+                        const MonNd500StandardDomain *std, uint32_t regs[MON_ND500_REGS], char *why,
+                        size_t whyn)
 {
     (void)ctx;
     (void)start; /* ndmonlib compares it with P */
     if (s_kernel == NULL)
     {
         (void)snprintf(why, whyn, "the ND-500 subsystem is not started");
+        return -1;
+    }
+    if (std != NULL)
+    {
+        /* A standard domain (60B 127B) is placed from its :PSEG and :DSEG at a segment number of its
+         * own (lane 2: ADA 1, LINKAGE-LOADER 22; the ND-500 lane found it in bits 31-27 of P, BUGS
+         * S123). nd500x has no staging from one :PSEG and :DSEG pair at a given number, so it stops by
+         * name. */
+        (void)snprintf(
+            why, whyn,
+            "%s: placing the standard domain %s from %s and %s is not built: nd500x stages "
+            "no :PSEG and :DSEG pair at a segment number (BUGS S123)",
+            name, std->name, std->pseg, std->dseg);
+        s_ps_low += PS_STEP_FAILED;
         return -1;
     }
     Domain *old = domain_of(s);
