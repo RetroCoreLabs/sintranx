@@ -12,6 +12,7 @@
  * steps, run on the kernel thread while it waits.
  */
 #include "nd500.h"
+#include "nd500_domain.h"
 
 #include <stdio.h>
 #include <string.h>
@@ -124,7 +125,8 @@ static SxClaim nd500_claims(void *state, const char *path)
 static void *nd500_bring_up(SxKernel *k, char *why, size_t whyn)
 {
     static int up; /* each run makes its own machine: there is no state */
-    (void)k;
+    sx_nd500_domain_set_kernel(
+        k); /* 60B's domains make their monitor calls on it (nd500_domain.h) */
     (void)why;
     (void)whyn;
     return &up;
@@ -133,6 +135,7 @@ static void *nd500_bring_up(SxKernel *k, char *why, size_t whyn)
 static void nd500_take_down(void *state)
 {
     (void)state;
+    sx_nd500_domain_set_kernel(NULL);
 }
 
 /* On the kernel thread: a start writes nd500x's table of monitor-call services, the one thing all

@@ -33,6 +33,7 @@
 #include "kernel.h"
 #include "mon_file_table.h"
 #include "mon_host_services.h"
+#include "mon_nd500_domain.h"
 #include "mon_session.h"
 #include "ndmon/mon_clock.h"
 #include "mon_rt.h"
@@ -990,6 +991,232 @@ static void test_317b_starts_program(void)
     sx_session_destroy(m.r, s);
     sx_console_destroy(c);
     m.started_by_programs = 2u; /* the caller and the program it started */
+    many_down(&m);
+}
+
+/* ---- 60B's ND-500 domain host (subsys/nd500/nd500_domain.c) ---- */
+
+/* One old-format domain in SYSTEM's DESCRIPTION-FILE:DESC, laid out as nd500x's test/test_run_many.c
+ * make_domains writes one: its program is MON 0B alone. STADR, THA and the trap enable word are
+ * those of LINKAGE-LOAD-H02 in the NLL DESC (nd500x ndlib_dom.c: ENABLEINT 0FFE00AC gives OTE1
+ * FC015800 and OTE2 0000001F), except STADR and THA, which point into this small domain. */
+#define DOMT_STADR  0x08000000u
+#define DOMT_THA    0x08000100u
+#define DOMT_ENABLE 0x0FFE00ACu
+
+static void domt_put16(uint8_t *b, uint32_t at, uint16_t v)
+{
+    b[at] = (uint8_t)(v >> 8);
+    b[at + 1] = (uint8_t)v;
+}
+
+static void domt_put32(uint8_t *b, uint32_t at, uint32_t v)
+{
+    domt_put16(b, at, (uint16_t)(v >> 16));
+    domt_put16(b, at + 2, (uint16_t)v);
+}
+
+static int domt_write(const char *dir, const char *file, const void *p, size_t n)
+{
+    char path[700];
+    (void)snprintf(path, sizeof path, "%s/SYSTEM/%s", dir, file);
+    FILE *f = fopen(path, "wb");
+    if (f == NULL)
+    {
+        return -1;
+    }
+    const size_t put = fwrite(p, 1, n, f);
+    return (fclose(f) == 0 && put == n) ? 0 : -1;
+}
+
+static int domt_make(const char *dir)
+{
+    static uint8_t desc[0x5000];
+    uint8_t code[0x200] = {0xC3, 0xF8, 0x00, 0x00, 0x00, 0x00}; /* MON 0B */
+    uint8_t data[0x1000] = {0};
+    memset(desc, 0, sizeof desc);
+    const uint32_t at = 0x4000u; /* the segment entry */
+    const uint32_t pos = 256u;   /* the domain entry */
+    memcpy(&desc[at + 4], "ONE'", 4);
+    domt_put16(desc, at + 58, 0xD804);
+    domt_put16(desc, at + 86, (uint16_t)((1 << 11) | (1 << 6)));
+    domt_put32(desc, at + 92, sizeof code - 1u);
+    domt_put32(desc, at + 100, sizeof data - 1u);
+    domt_put32(desc, pos + 0, at);
+    memcpy(&desc[pos + 4], "ONE'", 4);
+    domt_put16(desc, pos + 28, 1u << 14);
+    domt_put32(desc, pos + 30, DOMT_STADR);
+    domt_put32(desc, pos + 34, DOMT_ENABLE);
+    domt_put32(desc, pos + 38, DOMT_THA);
+    domt_put32(desc, pos + 48, 0x02);
+    domt_put32(desc, pos + 52, 0x02);
+    if (domt_write(dir, "ONE.PSEG", code, sizeof code) != 0 ||
+        domt_write(dir, "ONE.DSEG", data, sizeof data) != 0)
+    {
+        return -1;
+    }
+    return domt_write(dir, "DESCRIPTION-FILE.DESC", desc, sizeof desc);
+}
+
+typedef struct
+{
+    MonSession *mon;
+    const char *name;
+    uint32_t regs[MON_ND500_REGS];
+    MonNd500DomainState state;
+    MonNd500DomainEnd how;
+    MonCallWait wait;
+    int rc;
+    char why[512];
+} DomJob;
+
+/* On the kernel thread, the session served, as ndmonlib's 60B calls them. */
+static int dom_place_call(void *arg)
+{
+    DomJob *j = arg;
+    const MonNd500DomainHost *h = mon_host_services()->nd500_domain;
+    MonSession *before = mon_session_serve(j->mon);
+    j->why[0] = '\0';
+    j->rc = (h != NULL)
+                ? h->place(h->ctx, j->mon, j->name, DOMT_STADR, j->regs, j->why, sizeof j->why)
+                : -9;
+    (void)mon_session_serve(before);
+    return 0;
+}
+
+static int dom_run_call(void *arg)
+{
+    DomJob *j = arg;
+    const MonNd500DomainHost *h = mon_host_services()->nd500_domain;
+    MonSession *before = mon_session_serve(j->mon);
+    j->rc = (h != NULL) ? h->run(h->ctx, j->mon, j->regs, j->why, sizeof j->why) : -9;
+    (void)mon_session_serve(before);
+    return 0;
+}
+
+static int dom_poll_call(void *arg)
+{
+    DomJob *j = arg;
+    const MonNd500DomainHost *h = mon_host_services()->nd500_domain;
+    MonSession *before = mon_session_serve(j->mon);
+    memset(&j->wait, 0, sizeof j->wait);
+    j->state = (h != NULL)
+                   ? h->poll(h->ctx, j->mon, j->regs, &j->how, &j->wait, j->why, sizeof j->why)
+                   : MON_ND500_DOMAIN_FAILED;
+    (void)mon_session_serve(before);
+    return 0;
+}
+
+/* The register block place gives is the one lane 2's 10B read after 56B for ND FORTRAN-500-K02 and
+ * ND COBOL (the ND-500 lane, nd-lang docs/measurements/nd500-registers-2026-12-23.md section 15): P
+ * and THA of the domain, OTE from its trap enable word, TEMM1 FFFFFA00, TEMM2 1F, PS 4C48000A at the
+ * first place and 3 more at each place after it (1 more after a place that failed), all else 0. Then
+ * run and poll: the domain's MON 0B ends it as its own end. */
+static void test_nd500_domain_host(void)
+{
+    static Many m;
+    many_up(&m, false);
+    CHECK(domt_make(m.dir) == 0);
+    SxConsole *c = sx_console_create();
+    SxSession *s = sx_session_create(m.r, c, "SYSTEM", 0);
+    CHECK(s != NULL);
+    static DomJob j;
+    memset(&j, 0, sizeof j);
+    j.mon = sx_session_mon(s);
+    j.name = "ONE";
+    CHECK(sx_kernel_call(m.k, dom_place_call, &j, NULL) == 0);
+    CHECK(j.rc == 0);
+    if (j.rc != 0)
+    {
+        printf("place: %s\n", j.why);
+    }
+    CHECK(j.regs[0] == DOMT_STADR);
+    CHECK(j.regs[22] == DOMT_THA);
+    CHECK(j.regs[29] == 0xFC015800u && j.regs[30] == 0x0000001Fu);
+    CHECK(j.regs[35] == 0xFFFFFA00u && j.regs[36] == 0x0000001Fu);
+    CHECK(j.regs[18] == 0x4C48000Au);
+    int others = 0;
+    for (unsigned n = 0; n < MON_ND500_REGS; n++)
+    {
+        if (n != 0 && n != 18 && n != 22 && n != 29 && n != 30 && n != 35 && n != 36 &&
+            j.regs[n] != 0)
+        {
+            others++;
+        }
+    }
+    CHECK(others == 0);
+
+    j.name = "NONE";
+    CHECK(sx_kernel_call(m.k, dom_place_call, &j, NULL) == 0);
+    CHECK(j.rc == -1 && strstr(j.why, "NONE") != NULL);
+
+    j.name = "ONE";
+    CHECK(sx_kernel_call(m.k, dom_place_call, &j, NULL) == 0);
+    CHECK(j.rc == 0 && j.regs[18] == 0x4C48000Eu);
+
+    CHECK(sx_kernel_call(m.k, dom_run_call, &j, NULL) == 0);
+    CHECK(j.rc == 0);
+    j.state = MON_ND500_DOMAIN_RUNNING;
+    for (int i = 0; i < 200 && j.state == MON_ND500_DOMAIN_RUNNING; i++)
+    {
+        CHECK(sx_kernel_call(m.k, dom_poll_call, &j, NULL) == 0);
+        if (j.state == MON_ND500_DOMAIN_RUNNING)
+        {
+            CHECK(j.wait.wait != NULL);
+            (void)j.wait.wait(j.wait.context, j.wait.ticket, 50);
+        }
+    }
+    CHECK(j.state == MON_ND500_DOMAIN_STOPPED && j.how == MON_ND500_END_PROGRAM);
+
+    /* The file form ndmonlib's 10B gives after 130B found a standard domain (ndmonlib 9b6d685,
+     * "(PACK-ONE:ADA-COMMON)ADA-COMPILER-A00"): here "(SYSTEM)KEYD", a copy of tests/data/KEY.DOM.
+     * P and THA are the :DOM header's (bytes D8 and E0, big-endian). */
+    char dom[700];
+    (void)snprintf(dom, sizeof dom, "%s/SYSTEM/KEYD.DOM", m.dir);
+    FILE *in = fopen(m.key, "rb");
+    FILE *out = fopen(dom, "wb");
+    CHECK(in != NULL && out != NULL);
+    uint8_t hdr[0x100] = {0};
+    if (in != NULL && out != NULL)
+    {
+        uint8_t buf[4096];
+        size_t n;
+        size_t total = 0;
+        while ((n = fread(buf, 1, sizeof buf, in)) > 0)
+        {
+            if (total == 0)
+            {
+                memcpy(hdr, buf, (n < sizeof hdr) ? n : sizeof hdr);
+            }
+            total += fwrite(buf, 1, n, out);
+        }
+    }
+    if (in != NULL)
+    {
+        (void)fclose(in);
+    }
+    if (out != NULL)
+    {
+        CHECK(fclose(out) == 0);
+    }
+    j.name = "(SYSTEM)KEYD";
+    CHECK(sx_kernel_call(m.k, dom_place_call, &j, NULL) == 0);
+    CHECK(j.rc == 0);
+    if (j.rc != 0)
+    {
+        printf("place (SYSTEM)KEYD: %s\n", j.why);
+    }
+    const uint32_t p = ((uint32_t)hdr[0xD8] << 24) | ((uint32_t)hdr[0xD9] << 16) |
+                       ((uint32_t)hdr[0xDA] << 8) | hdr[0xDB];
+    const uint32_t tha = ((uint32_t)hdr[0xE0] << 24) | ((uint32_t)hdr[0xE1] << 16) |
+                         ((uint32_t)hdr[0xE2] << 8) | hdr[0xE3];
+    CHECK(j.regs[0] == p && j.regs[22] == tha);
+    /* A file form with no :DOM stops by name (a standard domain's :PSEG and :DSEG: not built). */
+    j.name = "(SYSTEM)ONE";
+    CHECK(sx_kernel_call(m.k, dom_place_call, &j, NULL) == 0);
+    CHECK(j.rc == -1 && strstr(j.why, "(SYSTEM)ONE") != NULL);
+    sx_session_destroy(m.r, s);
+    sx_console_destroy(c);
     many_down(&m);
 }
 
@@ -6001,6 +6228,7 @@ const TestCase run_tests[] = {
     {"nd100_70b_starts_program", test_nd100_70b_starts_program},
     {"nd100_ended_session_not_loaded", test_nd100_ended_session_not_loaded},
     {"317b_starts_program", test_317b_starts_program},
+    {"nd500_domain_host", test_nd500_domain_host},
     {"70b_has_command_runner", test_70b_has_command_runner},
     {"nd100_fault", test_nd100_fault},
     {"nd100_two_windows", test_nd100_two_windows},

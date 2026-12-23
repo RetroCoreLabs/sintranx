@@ -143,7 +143,7 @@ target_include_directories(sxnd100 PUBLIC subsys/nd100)
 target_link_libraries(sxnd100 PUBLIC sxsubsys PRIVATE sxcore nd100_run mon house_warnings)
 
 # The ND-500: the only library that uses nd500x (subsys/nd500/nd500.h).
-add_library(sxnd500 STATIC subsys/nd500/nd500.c subsys/nd500/nd500_window.c)
+add_library(sxnd500 STATIC subsys/nd500/nd500.c subsys/nd500/nd500_domain.c subsys/nd500/nd500_window.c)
 target_include_directories(sxnd500 PUBLIC subsys/nd500)
 target_link_libraries(sxnd500 PUBLIC sxsubsys PRIVATE nd500_run mon house_warnings)
 
@@ -331,7 +331,8 @@ target_link_libraries(sxkernel PUBLIC SDL3::SDL3-static PRIVATE house_warnings)
 
 add_library(sxcore STATIC core/core.c)
 target_include_directories(sxcore PUBLIC core)
-target_link_libraries(sxcore PUBLIC sxkernel PRIVATE mon sxdiscs cjson_objects house_warnings)
+# sxnd500: the ND-500 domain host core.c gives ndmonlib with the other host services (subsys/nd500/nd500_domain.h).
+target_link_libraries(sxcore PUBLIC sxkernel PRIVATE mon sxdiscs sxnd500 cjson_objects house_warnings)
 
 add_library(sxdesktop STATIC desktop/wm.c)
 target_include_directories(sxdesktop PUBLIC desktop)

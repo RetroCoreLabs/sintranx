@@ -12,6 +12,7 @@
 #include "sx_host.h"
 #include "core.h"
 #include "sx_discs.h"
+#include "nd500_domain.h"
 
 #include <errno.h>
 #include <limits.h>
@@ -541,10 +542,14 @@ static int core_start_call(void *arg)
      * mon_init opens is opened through it too. Once only: mon_host_services_set copies the whole table
      * and hands its RT and slicer entries to mon_rt_set_host and mon_slicer_set_host, so a second set
      * after the runner set those (run/run.c install_window_call) would take them away. */
-    if (mon_host_services()->directories != sx_discs_host())
+    /* The ND-500 domain host goes in the same one set: 60B places and runs a domain for an ND-100 program
+     * through it (subsys/nd500/nd500_domain.h). */
+    if (mon_host_services()->directories != sx_discs_host() ||
+        mon_host_services()->nd500_domain != sx_nd500_domain_host())
     {
         MonHostServices services = *mon_host_services();
         services.directories = sx_discs_host();
+        services.nd500_domain = sx_nd500_domain_host();
         mon_host_services_set(&services);
     }
     mon_init();
