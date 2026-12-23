@@ -1821,8 +1821,18 @@ Fixed 2026-12-11 (sintranx, nd100x 3d30037):
   own text. Test `run/error_report_to_console` (failed first: the console's screen did not have the block). Not
   measured: whether lane 2 prints it on the console at once or after the console's next `@`. Unchanged: ERROR 24
   from a program on another terminal has no report anywhere, as lane 2 (`sx_session_error_report`).
-  Still printed nowhere: a session with no terminal, and one that took terminal 1 because no console window was
-  set (tests without `sx_runner_set_console`); what SINTRAN does there was not measured.
+  Still printed nowhere: a session with no terminal.
+- 2026-12-23: a window that took terminal 1 because no console window was set (the desktop's only terminal) now
+  shows the block too, both ndmonlib's report and the ERROR 24 block (`on_terminal1` in run.c). Before, it was
+  printed nowhere: FILE-MAN-EN-C00, DEBUGGER and DEBUGGER-F01 showed "ERROR 24 AT ...; PRIVILEGED INSTRUCTION"
+  but not "ERROR * 15B:44B * ..." (application lane). Under the owner's answer to question 41, terminal 1's
+  window is the console window. Tests `run/shell_privileged_bpun` and `run/shell_errormessage_bpun` now expect
+  the block in that window (both failed first); `run/nd100_error_end_crlf` checks the end before the block.
+- 2026-12-23, device 2 (MON 2B and its kin, XBU0001R, ZSB0001): ndmonlib sends a program's bytes for device 2
+  from another terminal to terminal 1, and sintranx shows them in the session on terminal 1 or on the console
+  window's kept screen. Test `run/error_device_to_terminal1` passed at once, so the routing was already there.
+  The app always sets the console window (main.c), so in the application lane's run the text is on terminal 1's
+  screen. Whether that is where it was missed was NOT VALIDATED.
 
 ## S79 - ESCAPE stops FM-SIN-EN-C01 and WP-CMD-N05 in sintranx; on lane 2 it does not
 

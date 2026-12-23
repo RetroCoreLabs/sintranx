@@ -1992,20 +1992,27 @@ static int mon_report_take_call(void *arg)
     return 0;
 }
 
+/* A session on terminal 1: the console (sx_session_create_console), or a window that took terminal 1 because no
+ * console was set (create() then takes the first free terminal, 1; the desktop with one terminal). Terminal 1 is
+ * the error device, so both show its text (the owner's answer to question 41, "a console window"). */
+static bool on_terminal1(const SxSession *s)
+{
+    return s->on_terminal && (s->terminal_want == SX_CONSOLE_TERMINAL ||
+                              (s->mon != NULL && s->mon->terminal_no == SX_CONSOLE_TERMINAL));
+}
+
 int sx_session_take_mon_report(SxRunner *r, SxSession *s, char *out, size_t outn)
 {
     if (r == NULL || s == NULL || out == NULL || outn == 0u)
     {
         return -1;
     }
-    /* Three cases. The console (terminal 1, sx_session_create_console): the shell prints the report. A session on
-     * another terminal: the report is written to terminal 1 there (mon_report_take_call) and nothing is given back
-     * for its own window. A session with no terminal, or one that got terminal 1 because no console was set (a
-     * runner without sx_runner_set_console: create() then takes the first free terminal, 1): printed nowhere, as
-     * before (BUGS S75); which of those SINTRAN would print was not measured. */
-    const bool console = s->on_terminal && s->terminal_want == SX_CONSOLE_TERMINAL;
-    const bool other =
-        s->on_terminal && !console && s->mon != NULL && s->mon->terminal_no != SX_CONSOLE_TERMINAL;
+    /* Three cases. A session on terminal 1 (on_terminal1: the console, or a window that took terminal 1): the shell
+     * prints the report in its window. A session on another terminal: the report is written to terminal 1 there
+     * (mon_report_take_call) and nothing is given back for its own window. A session with no terminal: printed
+     * nowhere, as before (BUGS S75). */
+    const bool console = on_terminal1(s);
+    const bool other = s->on_terminal && !console && s->mon != NULL;
     MonReportTake t = {out, outn, other};
     int rc = -1;
     if (sx_session_kernel_call(r, s, mon_report_take_call, &t, &rc) != 0 || rc != 0 || !console)
@@ -2018,8 +2025,7 @@ int sx_session_take_mon_report(SxRunner *r, SxSession *s, char *out, size_t outn
 
 int sx_session_error_report(const SxSession *s, const char *msg, char *out, size_t outn)
 {
-    if (s == NULL || msg == NULL || out == NULL || outn == 0u || !s->on_terminal ||
-        s->terminal_want != SX_CONSOLE_TERMINAL)
+    if (s == NULL || msg == NULL || out == NULL || outn == 0u || !on_terminal1(s))
     {
         return -1;
     }

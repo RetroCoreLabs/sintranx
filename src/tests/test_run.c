@@ -1591,6 +1591,21 @@ static bool ends_with(const char *s, const char *tail)
     return n >= t && strcmp(s + n - t, tail) == 0;
 }
 
+/* The program's end before the error device's block: run_end_program runs in a window that took terminal 1, so
+ * after the @ comes the block, as lane 2 printed it on terminal 1 (P2-4, see errormessage_bpun). True when the
+ * bytes before the block end with tail and the block is there. */
+static bool ends_before_block(const char *s, const char *tail)
+{
+    const char *block = strstr(s, "\r\nERROR   * 15B:");
+    if (block == NULL)
+    {
+        return false;
+    }
+    const size_t n = (size_t)(block - s);
+    const size_t t = strlen(tail);
+    return n >= t && strncmp(block - t, tail, t) == 0;
+}
+
 /* A program that ndmonlib ends with a run-time error line writes the whole tail SINTRAN III prints,
  * the command loop's CR LF included, so the shell adds none. Lane 2 on terminal 2 for
  * UE-PSERVER-C03 (nd-lang docs/measurements/mon36-lane2-2026-12-14.md section 2): "    105", CR LF,
@@ -1633,7 +1648,7 @@ static void test_nd100_error_end_crlf(void)
         0010066,       /* 1006 the error number */
     };
     run_end_program(qera, 7, out, sizeof out);
-    const bool qera_end = ends_with(out, "<\r\n\r\n\r\n@");
+    const bool qera_end = ends_before_block(out, "<\r\n\r\n\r\n@");
     CHECK(qera_end);
     if (!qera_end)
     {
@@ -1645,7 +1660,7 @@ static void test_nd100_error_end_crlf(void)
     memcpy(monqr, qera, sizeof monqr);
     monqr[6] = 056;
     run_end_program(monqr, 7, out, sizeof out);
-    const bool monqr_end = ends_with(out, "<\r\nNO SUCH FILE NAME\r\n\r\n@");
+    const bool monqr_end = ends_before_block(out, "<\r\nNO SUCH FILE NAME\r\n\r\n@");
     CHECK(monqr_end);
     if (!monqr_end)
     {
@@ -2279,13 +2294,16 @@ static void fault_bpun(bool console, const FaultCase *f)
     (void)snprintf(report, sizeof report, "%-*s\n%-*s\n%-*s\n%-*s\n", SX_CONSOLE_COLS, "@",
                    SX_CONSOLE_COLS, head, SX_CONSOLE_COLS, "          SINTRAN III Runtime System",
                    SX_CONSOLE_COLS, f->text);
+    /* The session is on terminal 1 either way: as the console, or as a window that took terminal 1 because no
+     * console was set (the desktop's only terminal). The error device is terminal 1, so its block is shown in
+     * that window too (the owner's answer to question 41, "a console window"; FILE-MAN-EN-C00, DEBUGGER and
+     * DEBUGGER-F01 on the desktop's terminal 1, application lane 2026-12-23). */
     const bool has_report = strstr(text, report) != NULL;
-    if (has_report != console)
+    if (!has_report)
     {
         printf("%s\n", text);
     }
-    CHECK(has_report == console);
-    CHECK(console || strstr(text, "Runtime System") == NULL);
+    CHECK(has_report);
     mon_clock_clear_deterministic();
     /* The dump goes to the dump folder beside the root, not into the user's area (owner
      * 2026-12-11, PLAN B7; ndmonlib 590a44b: <root>-DUMPS/<USER>/NAME-nnn.DUMP). */
@@ -2364,14 +2382,14 @@ static void errormessage_bpun(bool console)
                    SX_CONSOLE_COLS, "          SINTRAN III Runtime System", SX_CONSOLE_COLS,
                    "          File-system error", SX_CONSOLE_COLS, "          No such file name");
     const bool same = strstr(text, want) != NULL;
+    /* On terminal 1 either way, the console or a window that took terminal 1 (see fault_bpun). */
     const bool has_report = strstr(text, report) != NULL;
-    if (!same || has_report != console)
+    if (!same || !has_report)
     {
         printf("%s\n", text);
     }
     CHECK(same);
-    CHECK(has_report == console);
-    CHECK(console || strstr(text, "Runtime System") == NULL);
+    CHECK(has_report);
     mon_clock_clear_deterministic();
     sx_console_close(c);
     SDL_WaitThread(t, NULL);
@@ -4264,6 +4282,60 @@ static void test_error_report_to_console(void)
     remove_tree(dir);
 }
 
+static int error_device_put_call(void *arg)
+{
+    MonContext ctx;
+    memset(&ctx, 0, sizeof ctx);
+    const char *text = arg;
+    return (int)mon_terminal_put_other(&ctx, 2u, (const uint8_t *)text, strlen(text));
+}
+
+/* MON 2B and its kin to device 2, the error device, from a program on another terminal go to terminal 1 (ndmonlib
+ * mon_terminal_put_other). Lane 2 showed XBU0001R's error text and ZSB0001's " ZSB0001> Error in read" (23 MON 2B
+ * to device 2) on its console (application lane, ~/app-ue/logs-53-ZSB0001). Here: a window that took terminal 1
+ * because no console was set, and a second window on terminal 44B; the second one's device-2 bytes show in the
+ * first window, and not in its own. Then the same with a console set and no session on terminal 1: the console's
+ * kept screen gets them. */
+static void test_error_device_to_terminal1(void)
+{
+    char dir[SX_TEMP_DIR_MAX];
+    CHECK(sx_temp_dir_make(dir, sizeof dir, "sxed2") == 0);
+    CHECK(write_users(dir) == 0);
+    SxKernel *k = sx_kernel_start();
+    CHECK(sx_core_start(k, dir) == 0);
+    char why[512] = "";
+    SxRunner *r = sx_runner_create(k, dir, why, sizeof why);
+    CHECK(r != NULL);
+    SxConsole *c1 = sx_console_create();
+    SxSession *s1 = sx_session_create(r, c1, "SYSTEM", 0);
+    SxConsole *c2 = sx_console_create();
+    SxSession *s2 = sx_session_create(r, c2, "GUEST", 0);
+    CHECK(s1 != NULL && s2 != NULL);
+    int no = -1;
+    CHECK(sx_session_kernel_call(r, s1, terminal_no_call, NULL, &no) == 0 && no == 1);
+    CHECK(sx_session_kernel_call(r, s2, terminal_no_call, NULL, &no) == 0 && no == 044);
+    int rc = -1;
+    CHECK(sx_session_kernel_call(r, s2, error_device_put_call, (void *)" ZSB0001> Error in read",
+                                 &rc) == 0);
+    CHECK(rc == (int)MON_OUT_DONE);
+    char text[SX_CONSOLE_ROWS * (SX_CONSOLE_COLS + 1) + 1];
+    CHECK(strstr(screen_text(c1, text, sizeof text), "ZSB0001> Error in read") != NULL);
+    CHECK(strstr(screen_text(c2, text, sizeof text), "ZSB0001") == NULL);
+    sx_session_destroy(r, s1);
+    sx_console_destroy(c1);
+    SxConsole *console1 = sx_console_create();
+    sx_runner_set_console(r, console1);
+    CHECK(sx_session_kernel_call(r, s2, error_device_put_call, (void *)"XBU0001R ERROR", &rc) == 0);
+    CHECK(strstr(screen_text(console1, text, sizeof text), "XBU0001R ERROR") != NULL);
+    sx_session_destroy(r, s2);
+    sx_console_destroy(c2);
+    sx_runner_destroy(r);
+    sx_console_destroy(console1);
+    CHECK(sx_core_stop(k) == 0);
+    sx_kernel_stop(k);
+    remove_tree(dir);
+}
+
 static void line_room(void *ctx, const volatile int *stop)
 {
     (void)ctx;
@@ -5794,6 +5866,7 @@ const TestCase run_tests[] = {
     {"terminal_is_line", test_terminal_is_line},
     {"console_terminal", test_console_terminal},
     {"error_report_to_console", test_error_report_to_console},
+    {"error_device_to_terminal1", test_error_device_to_terminal1},
     {"nd100_reads_keyboard", test_nd100_reads_keyboard},
     {"mon_log", test_mon_log},
     {"nd100_key_parity", test_nd100_key_parity},
