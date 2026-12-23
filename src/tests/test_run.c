@@ -2115,6 +2115,118 @@ static void test_shell_file_commands(void)
     remove_tree(dir);
 }
 
+/* Row n of the screen with the blanks at its end taken off. */
+static const char *screen_row(SxConsole *c, int n)
+{
+    static char rows[SX_CONSOLE_ROWS][SX_CONSOLE_COLS];
+    static char line[SX_CONSOLE_COLS + 1];
+    int col;
+    int row;
+    (void)sx_console_snapshot(c, rows, &col, &row);
+    int len = SX_CONSOLE_COLS;
+    while (len > 0 && rows[n][len - 1] == ' ')
+    {
+        len--;
+    }
+    memcpy(line, rows[n], (size_t)len);
+    line[len] = '\0';
+    return line;
+}
+
+/* ESCAPE at a question a command asks at @: the command is dropped, CR LF and the @ come, and the
+ * next line runs as a command of its own. Lane 2 (SINTRAN III VSX/500 L on nd100x), HELP's
+ * question: `@HELP` CR LF `COMMAND: `, ESCAPE, CR LF `@` (nd-lang docs/measurements/
+ * silent-rows-2026-12-23.md, the run kept as notis-lane n4; the same after ID-USSERVER-B03, n5).
+ * Before, the shell skipped the key, so the next line became HELP's answer. */
+static void test_shell_escape_at_question(void)
+{
+    char dir[SX_TEMP_DIR_MAX];
+    CHECK(sx_temp_dir_make(dir, sizeof dir, "sxescq") == 0);
+    CHECK(write_users(dir) == 0);
+    SxKernel *k = sx_kernel_start();
+    CHECK(k != NULL);
+    CHECK(sx_core_start(k, dir) == 0);
+    char why[512] = "";
+    SxRunner *r = sx_runner_create(k, dir, why, sizeof why);
+    CHECK(r != NULL);
+    SxConsole *c = sx_console_create();
+    SxSession *s = sx_session_create(r, c, "GUEST", 0);
+    CHECK(s != NULL);
+    ShellArgs a = {c, r, s};
+    SDL_Thread *t = SDL_CreateThread(shell_thread, "shell", &a);
+    CHECK(t != NULL);
+
+    SxLineResult before;
+    sx_session_result(s, &before);
+    static const char HELP_KEYS[] = "HELP\r";
+    for (const char *p = HELP_KEYS; *p != '\0'; p++)
+    {
+        (void)sx_console_put_key(c, (uint16_t)(unsigned char)*p);
+    }
+    /* The question on the screen, woken by the screen's change signal; at most 300 s. */
+    char text[SX_CONSOLE_ROWS * (SX_CONSOLE_COLS + 1) + 1];
+    const uint64_t deadline = SDL_GetTicks() + 300000u;
+    while (strstr(screen_text(c, text, sizeof text), "COMMAND: ") == NULL)
+    {
+        if (SDL_GetTicks() >= deadline)
+        {
+            printf("escape_at_question: no COMMAND: question in 300 s\n%s\n", text);
+            CHECK(false);
+            break;
+        }
+        static char grid[SX_CONSOLE_ROWS][SX_CONSOLE_COLS];
+        const uint64_t gen = sx_console_read_grid(c, grid, NULL, NULL);
+        (void)sx_console_wait_change(c, gen, 20);
+    }
+    (void)sx_console_put_key(c, 033);
+    /* The dropped HELP line counts as a line once the @ is drawn again; then the next line. Without
+     * the ESCAPE taken, HELP stays at its question and this wait ends at the 300 s limit. */
+    SxLineResult now;
+    sx_session_result(s, &now);
+    while (now.lines <= before.lines && SDL_GetTicks() < deadline)
+    {
+        static char grid2[SX_CONSOLE_ROWS][SX_CONSOLE_COLS];
+        const uint64_t gen = sx_console_read_grid(c, grid2, NULL, NULL);
+        (void)sx_console_wait_change(c, gen, 20);
+        sx_session_result(s, &now);
+    }
+    CHECK(now.lines > before.lines);
+    shell_line(c, s, "CRE-FI SXESC:DATA,0");
+
+    int at = -1;
+    for (int n = 0; n < SX_CONSOLE_ROWS; n++)
+    {
+        if (strcmp(screen_row(c, n), "@HELP") == 0)
+        {
+            at = n;
+            break;
+        }
+    }
+    CHECK(at >= 0 && at + 2 < SX_CONSOLE_ROWS);
+    if (at >= 0 && at + 2 < SX_CONSOLE_ROWS)
+    {
+        CHECK(strcmp(screen_row(c, at + 1), "COMMAND:") == 0);
+        CHECK(strcmp(screen_row(c, at + 2), "@CRE-FI SXESC:DATA,0") == 0);
+    }
+    char file[600];
+    (void)snprintf(file, sizeof file, "%s/GUEST/SXESC.DATA", dir);
+    struct stat st;
+    CHECK(stat(file, &st) == 0); /* the line after the ESCAPE ran as a command */
+    if (stat(file, &st) != 0)
+    {
+        printf("%s\n", screen_text(c, text, sizeof text));
+    }
+
+    sx_console_close(c);
+    SDL_WaitThread(t, NULL);
+    sx_session_destroy(r, s);
+    sx_console_destroy(c);
+    sx_runner_destroy(r);
+    CHECK(sx_core_stop(k) == 0);
+    sx_kernel_stop(k);
+    remove_tree(dir);
+}
+
 /* A :BPUN that runs a privileged instruction, typed at the shell (BUGS S75): SINTRAN III VSX/500 L
  * (lane 2) prints, after the command's line, one empty line, the ERROR 24 line, two empty lines
  * and the @, and no dump line (nd-lang docs/measurements/bpun-standalone-b3-2026-12-10.md section 4,
@@ -5900,6 +6012,7 @@ const TestCase run_tests[] = {
     {"nd500_limit", test_nd500_limit},
     {"run_texts", test_run_texts},
     {"shell_file_commands", test_shell_file_commands},
+    {"shell_escape_at_question", test_shell_escape_at_question},
     {"shell_bare_name_dom", test_shell_bare_name_dom},
     {"shell_privileged_bpun", test_shell_privileged_bpun},
     {"shell_privileged_bpun_console", test_shell_privileged_bpun_console},

@@ -534,8 +534,13 @@ static _Thread_local SxEditor s_answer;
 /* Reads the answer to a question a command asks, edited with the same PC keys as the @ prompt:
  * arrows, Home, End, BACKSPACE, Delete, and up and down for the earlier answers. CR (or LF) ends
  * it; other control keys are ignored. prompt is the question as printed, NULL none: its last row
- * is drawn again with the line. Letters keep their case. Returns 0, or -1 when the window closed. */
-static int read_answer(SxConsole *con, const char *prompt, char *out, size_t size)
+ * is drawn again with the line. Letters keep their case. Returns 0, -1 when the window closed, or
+ * ANSWER_ESCAPE for a user break: the terminal's escape character with the escape function on
+ * (sx_session_escape_break, the same test as at the @ prompt). Nothing is printed for the break
+ * here; ask_questions prints it. */
+#define ANSWER_ESCAPE 1
+static int read_answer(SxConsole *con, SxRunner *runner, SxSession *session, const char *prompt,
+                       char *out, size_t size)
 {
     const char *shown = (prompt != NULL) ? prompt : "";
     const char *nl = strrchr(shown, '\n');
@@ -552,6 +557,11 @@ static int read_answer(SxConsole *con, const char *prompt, char *out, size_t siz
             return -1;
         }
         key = (key == '\n') ? '\r' : key;
+        if (key == 033 && runner != NULL && session != NULL &&
+            sx_session_escape_break(runner, session, key) == 1)
+        {
+            return ANSWER_ESCAPE;
+        }
         const bool printing = (key >= 040 && key < 0177);
         const bool room = (ed->e->len + 1 < size && ed->e->len < SX_EDIT_MAX);
         const bool editing = (key > 0377 || key == 010 || key == 0177 || key == '\r');
@@ -603,8 +613,20 @@ static int ask_questions(SxConsole *con, SxRunner *runner, SxSession *session, i
     while (rc == MON_COMMAND_ASK)
     {
         put_text(con, step->prompt);
-        const int got = step->secret ? read_secret(con, answer, sizeof answer)
-                                     : read_answer(con, step->prompt, answer, sizeof answer);
+        const int got =
+            step->secret ? read_secret(con, answer, sizeof answer)
+                         : read_answer(con, runner, session, step->prompt, answer, sizeof answer);
+        if (got == ANSWER_ESCAPE)
+        {
+            /* ESCAPE at the question: the command is dropped, CR LF, and the shell goes back to the
+             * @ prompt. Lane 2, HELP's COMMAND: question: ESCAPE gave CR LF @, and the next line ran
+             * as a command (nd-lang docs/measurements/silent-rows-2026-12-23.md, "The small text
+             * differences"). A password question (read_secret) and the questions of other commands
+             * were not measured; read_secret still skips the key. */
+            (void)sx_session_line_answer(runner, session, NULL, step);
+            put_text(con, "\r\n");
+            return ANSWER_GONE;
+        }
         if (got != 0)
         {
             (void)sx_session_line_answer(runner, session, NULL, step);
@@ -1089,7 +1111,9 @@ static void run_loader(SxConsole *con, SxRunner *runner, SxSession *session)
             continue;
         }
         sx_session_line_done(session); /* the line before (RT-LOADER, or the last loader line) */
-        if (read_answer(con, NULL, line, sizeof line) != 0)
+        /* No runner and session: ESCAPE at the loader's prompt was not measured, so it is still
+         * skipped there. */
+        if (read_answer(con, NULL, NULL, NULL, line, sizeof line) != 0)
         {
             sx_session_loader_end(runner, session); /* the window closed */
             return;
