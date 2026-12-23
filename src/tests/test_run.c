@@ -1234,7 +1234,7 @@ static void test_nd500_domain_host(void)
     CHECK(j.rc == 0 && j.regs[0] == DOMT_STADR && j.regs[22] == DOMT_THA);
     CHECK(j.regs[29] == 0 && j.regs[30] == 0 && j.regs[35] == 0xFFFFFA00u && j.regs[36] == 0x1Fu);
     int pair_others = 0;
-    for (int n = 0; n < MON_ND500_REGS; n++)
+    for (unsigned n = 0u; n < MON_ND500_REGS; n++)
     {
         if (n != 0 && n != 18 && n != 22 && n != 35 && n != 36 && j.regs[n] != 0)
         {
