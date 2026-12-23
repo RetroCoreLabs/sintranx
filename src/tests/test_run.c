@@ -1619,7 +1619,9 @@ static void test_nd100_error_end_crlf(void)
     };
     char out[512];
     run_end_program(illegal, 2, out, sizeof out);
-    const bool one = ends_with(out, "ILLEGAL MONITOR CALL\r\n    342\r\n\r\n@");
+    /* Since ndmonlib 9433440 (BUGS M105) the error device's block follows the @ on terminal 1, as lane 2 printed it
+     * for 142B and 105B, so the tail is checked before the block. */
+    const bool one = ends_before_block(out, "ILLEGAL MONITOR CALL\r\n    342\r\n\r\n@");
     CHECK(one);
     if (!one)
     {
