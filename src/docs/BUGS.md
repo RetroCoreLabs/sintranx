@@ -3,6 +3,60 @@
 Each entry names what is not yet as real SINTRAN III does it, and how it gets settled. Lane 2
 is real SINTRAN III running on nd100x.
 
+## S127 - a program stopped by name leaves its files open until log-out, so a half-written last word is lost - OPEN (question)
+
+The application lane (2026-12-24): DMAC's BRF on sintranx is 1642 bytes, lane 2's is 1643. DMAC stopped by name at
+133B, and the last odd byte of a half-filled word was never written (the application lane's reading; not checked
+here).
+What the code does (read 2026-12-24, ndmonlib b7f89b2, nd100x 5ecfd98):
+- a normal end (0B, mon_end_program), an ERROR 24 (mon_nd100_error24) and a user break in a monitor call
+  (mon_end_program_user_break) all close the program's files, the scratch file not (mon_file_table_close_all_but_scratch);
+- a stop by name (ND100_RUN_MON_STOP, nd100x nd100_run.c run_finish) runs only run_program_end, that is
+  mon_nd100_program_end then mon_terminal_program_end: the terminal strategies and the time queue, no file close;
+- the files are closed later by CLOSE-FILE -1/-2, at log-out (ndmonlib mon_file_table.c release_session), or at
+  the next program's normal end on the terminal: close_all_files closes every file whose open_gen is at least the
+  session's file_generation, and a stopped program's files carry the same generation (read, not run).
+Why this is a question and not a fix: a stop by name is not a SINTRAN III ending (SINTRAN never stops a program
+that way); it is the emulator saying a part is not built. Whether its files should then be closed as at a normal
+end (so the output on disc is what the program wrote up to the stop) or left open (so nothing looks finished) has
+no lane-2 answer. The real repair for DMAC is building 133B. A test is written once the answer is known; a test
+now would pin a choice nobody has made.
+Asked as Question 71 on the plan page (new-planc docs/measurements/test-system-layout-2026-12-13.md).
+Settled by: a ruling (close at a stop as at an end, or keep as it is), then a run test that opens a file, writes an
+odd number of bytes, and stops by name.
+
+## S126 - RT-LOADER's DUMP-SEGFILE-BITMAP is not built, so the NOTIS DS batch job ends early - OPEN
+
+The NOTIS DS install's batch job types DUMP-SEGFILE-BITMAP in RT-LOADER; on sintranx (~/m5-sxpin) the job ends
+there, before its "Segment files OK!" (the NOTIS lane, 2026-12-24; read by that lane). RT-LOADER here is
+ndmonlib's loader (mon_rt_loader.c), which knows the command's name but does not carry it out.
+What the command does, from the manual (ND-60.051.08 SINTRAN III Real Time Loader, page 32, not measured): it
+asks SEGMENT FILE NO.: and OUTPUT FILE:, then prints the segment file's page bit map as rows of eight octal
+words, each row led by its word offset in octal (0, 200, 400 ...), one bit per page, 1 used and 0 free; then
+NUMBER OF PAGES IN SEGMENT FILE:, FREE PAGES ON SEGMENT FILE: and NUMBER OF CONTINUOUS FREE PAGES:. With no
+segment file number it dumps all four segment files.
+Lane 2's screens, all three forms (NOTIS lane, run l2/nrg3, 2026-12-24, read by that lane): WSL ~/notis-lane/l2/nrg3-rtl-screen.txt (md5 ac4ff00933ef8707a5780ad87c814d77). With no number the dump covers
+files 0-2 and ends SEGMENT FILE NO.   3 NOT DEFINED; with a number the header line is left out; output to a
+file prints nothing on the screen. The files it wrote are kept byte for byte in new-planc
+docs/measurements/notis-lane-calls-2026-12-24/ (e16a97e63, read by the NOTIS lane): rtl-bitmap-file-0.SYMB
+(5134 bytes, md5 8e084ccf9f4266c93bebdd30c2d3a7a6; CR LF CR LF, then the rows, no header) and
+rtl-bitmap-file-all.SYMB (6240 bytes, md5 def55336a0d0c434c0a9935358310077; CR LF, then SEGMENT FILE NO:  0 ...).
+Waits on Question 70 on the plan page (new-planc docs/measurements/test-system-layout-2026-12-13.md): what
+sintranx should print, since it keeps no segment-file records of its own; ndmonlib M220 stops by name until it
+is answered.
+NOT VALIDATED: which segment files the test root's system has, and where
+RT-LOADER reads the bit map from (RT-LOADER's own source is not in NDInsight's NPL tree; not carved).
+Settled by: the NOTIS lane's capture of lane 2's output at the start of its RG boot, then the command built where
+the loader lives (ndmonlib), from the pages the test root's segment files really use, test first.
+The build is ndmonlib's: BUGS M220 (ndmonlib 761297a) holds it, with the instruction lane's RT-LOADER carve and a
+lane-2 run read back byte for byte as what it needs; until then the loader stops by name ("RT-LOADER: the
+command DUMP-SEGFILE-BITMAP is not built").
+Carved since (the instruction lane, new-planc `docs/measurements/nd100-instruction-diffs-2026-12-23.md` section 22,
+not run): the handler is DUBIC 053010B in S3RTL and makes no MON call; it prints the loader's own map, built at the
+loader's start from the page counts of segment files 0-3 (read at its file opens, MON 76B) and the segment table,
+which marks the used pages; each word is bit-mirrored. Padding, the output file and some characters are still
+open; the lane-2 run settles them.
+
 ## S125 - An ND-500 domain started by its file name with a directory is placed only from a :DOM - OPEN
 
 `ND (ADA-COMMON)ADA-COMPILER-A00` on sintranx stops: "N500M (60B) function 10B: the domain
@@ -23,8 +77,15 @@ handler address; NDInsight's format notes carve it from the description file, wo
 Carved by the ND-500 lane (not run): 6B is ISEGLOAD (5P-P2-MON60.NPL line 1350, 031625B), which copies only the
 name; the place is SGLOA (142637B in 030-S3SM5, worker PLACE 143111B), which opens a file (helper 100732B, its MON
 50 at 100735B) and closes it (143517B) with no read between, then fills the physical-segment tables.
-Settled by: a lane-2 breakpoint at SGLOA during the long-name start reading its request block (,B -11), then the
-file form placing a :PSEG/:DSEG pair from what that shows, test first.
+Measured since (the ND-500 lane, new-planc `docs/measurements/nd500-registers-2026-12-23.md` section 31e): SGLOA
+stops twice on lane 2 (:PSEG, then :DSEG), level 1; its request block (,B -11 = 165777B) is the same at both stops
+but word 52B (0, then 7); words 43B-44B 004000 000000, 47B 33B, 51B 0, 54B 0. Nothing in it gives P or THA for the
+pair. Carved since (section 31f, the L07 listing, not run): word 52B indexes GETLS (075532B), a 14-entry jump
+table, so it picks the segment kind; words 43B-44B are a 32-bit byte address, shifted into a 1K-word page number;
+word 47B goes to PLACE (143111B) in T; word 54B counts shared parts; word 45B is read by no code there. NOT
+VALIDATED: what GETLS's kinds are, what PLACE does with 47B, and where P 004000 037551 comes from.
+Settled by: a lane-2 run breaking at GETLS's entries 0 and 7 (075560B, 075570B) and at PLACE, reading T there,
+then the file form placing a :PSEG/:DSEG pair from what that shows, test first.
 
 ## S124 - SINTRAN's own start-up enters of SYSTEM and RT are not made - OPEN
 
