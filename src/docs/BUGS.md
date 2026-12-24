@@ -82,10 +82,23 @@ stops twice on lane 2 (:PSEG, then :DSEG), level 1; its request block (,B -11 = 
 but word 52B (0, then 7); words 43B-44B 004000 000000, 47B 33B, 51B 0, 54B 0. Nothing in it gives P or THA for the
 pair. Carved since (section 31f, the L07 listing, not run): word 52B indexes GETLS (075532B), a 14-entry jump
 table, so it picks the segment kind; words 43B-44B are a 32-bit byte address, shifted into a 1K-word page number;
-word 47B goes to PLACE (143111B) in T; word 54B counts shared parts; word 45B is read by no code there. NOT
+word 47B goes to PLACE (143111B) in T (measured since: in A); word 54B counts shared parts; word 45B is read by no code there. NOT
 VALIDATED: what GETLS's kinds are, what PLACE does with 47B, and where P 004000 037551 comes from.
-Settled by: a lane-2 run breaking at GETLS's entries 0 and 7 (075560B, 075570B) and at PLACE, reading T there,
-then the file form placing a :PSEG/:DSEG pair from what that shows, test first.
+Measured since on lane 2 (ND-500 lane, section 31g, new-planc f2a677d4e; read by that lane): during ND
+(ADA-COMMON)ADA-COMPILER-A00, which started normally, the stops came SGLOA, GETLS entry 0, PLACE, SGLOA, GETLS
+entry 7, PLACE, all on level 1, PCR 025606B. At PLACE (143111B): A 33B, T 0, D 0, X 0 for the first place
+(:PSEG), and A 33B, T 0, D 0, X 140000B for the second (:DSEG). So word 47B (33B for both) reaches PLACE in A,
+not T as the carve said. GETLS gives 0 for kind 0 and 140000B for kind 7. The only differences SINTRAN acts on
+between the two places are word 52B (0/7) and GETLS's result (0/140000B).
+Read since (ND-500 lane, section 31h, new-planc 3a4e30f84; not checked here): GETLS's result comes from a table
+at 040017B+kind in 030-S3SM5 (L07 listing). By the ND-500 Reference Manual ND-05.009.4 p.45, figure 9, a data
+capability has bit 15 write permitted, bit 14 parameter access, bit 13 shared, bits 0-12 the physical segment, so
+the :DSEG gets writable data with parameter access and the :PSEG a plain program segment. P 004000 037551 is the
+STADR of the entry ADA-COMPILER-A00 in (ADA-COMMON)DESCRIPTION-FILE:DESC on ADA-A00.IMG (md5
+5458e6cbaf2a2580a7afb261edfb5d10, entry at byte 312); the same entry has THA 0x0804224E and PSEG and DSEG use 2.
+NOT VALIDATED: that PLACE ORs GETLS's result into the capability it writes; that SINTRAN reads the entry from that
+description file on the long-name start (a lane-2 run is queued by the ND-500 lane); the ND-500 block at 000350.
+Settled by: the file form placing a :PSEG/:DSEG pair from what that shows, test first.
 
 ## S124 - SINTRAN's own start-up enters of SYSTEM and RT are not made - OPEN
 
