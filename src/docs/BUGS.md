@@ -3,6 +3,37 @@
 Each entry names what is not yet as real SINTRAN III does it, and how it gets settled. Lane 2
 is real SINTRAN III running on nd100x.
 
+## S124 - SINTRAN's own start-up enters of SYSTEM and RT are not made - OPEN
+
+On lane 2 (the silent lane, 2026-12-24, WSL `~/silent-lane/pc6.hits`, nd-lang
+`docs/measurements/silent-rows-2026-12-23.md`) SINTRAN III's start first sets every user's enter count to 0 (the
+boot loop at 062114B-062116B, level 1), then makes enters and leaves of its own before anyone logs in: SYSTEM
++1 -1 +1 -1 +1 and RT +1, so the start ends with SYSTEM 1 and RT 1; the console log-in then makes SYSTEM 2. The
+carve (L07 006-S3FS) names RT's as ENSYS from ENTRCORE, the core part of RTENTER, and the kept SYSTEM one as the
+batch processor's `@ENTER SYSTEM` (LOAD-MODE:BATC). That these are those steps, and which file opens make the
+two SYSTEM +1 -1 pairs, is NOT VALIDATED. sintranx's start now does the reset (core.c, ndmonlib
+`mon_config_users_clear_enter_counts`; test `core_enter_counts_at_start`). After it, sintranx's batch process
+logs in as SYSTEM (`shell/batch.c`), so SYSTEM ends the start at 1 as on lane 2; that this is the same step as
+lane 2's batch processor's ENTER is NOT VALIDATED. RT reads 0 where lane 2 reads 1: sintranx's start makes no RT
+enter. Not set to 1 by hand: the count must come from that enter through the normal enter path. A log-in adds 1
+and the session's end gives it back (`run/run.c` `session_end_call`; before 2026-12-24 the desktop's log-out
+left the 1 on the user); test `enter_count_app`, which failed first on both.
+The callers, caught on lane 2 (the silent lane, nd-lang `docs/measurements/silent-rows-2026-12-23.md` commit
+1ebfdc3e1; all in 003-S3CP, the command processor): the reset runs inside ENDIR of the main directory (051725,
+JNALL at 140651); SYSTEM +1 -1 at 106456/106530 and again at 061456/061576 (a file opened as SYSTEM and closed);
+RT +1 at 073327, inside the routine at 073313 that matches ENTRCORE step for step (skips if the RT-entered flag at
+004267 is set, so RT is entered once only), called from 073276 = ENTRT, command table entry 48 at 052377 = the
+RTENTER command (silent lane, commit 15821a1fb; read by that lane, not re-checked here); SYSTEM +1 kept at 061676 (ENFUS, just before
+the batch job's mark, read as its `@ENTER SYSTEM`); the console log-in at 061153. RTENTER is in neither lane 2's initial-command
+buffer (INIBU 074123 in segment 3, read offline from the base pack) nor (SYSTEM)LOAD-MODE:BATC (silent lane, read
+by that lane, not re-checked here). Measured on lane 2 (silent lane, boot pc10,
+commit 3a88fc0ff; not re-checked here): a breakpoint at ENTRT stopped once, L=106534, so the caller is SINTRAN's
+start-up routine 106422-106540. In order: enter SYSTEM (FILSYS ENSYS 106456); run each command of a '-ended text
+with MON 70 (106452, 106521); leave SYSTEM (RLUSE 106530); call ENTRT (106533), RT 0 to 1; HOLD (106536).
+NOT VALIDATED: that the text is the initial-command buffer INIBU, and what the second SYSTEM pair opens.
+**Settled by:** sintranx's start-up doing the same steps (enter SYSTEM, initial commands, leave SYSTEM, enter RT
+once) through the normal enter path, test first.
+
 ## S123 - A standard domain (ND ADA) is not placed: its segment number is not measured - FIXED 2026-12-23
 
 Since ndmonlib 94edf7e (60B 10B), 60B hands the ND-500 domain host the 127B record of a standard domain
@@ -311,6 +342,18 @@ start counts again. Test: suite discs, `discs_dir_index` (failed first with the 
   and SCSI, so there is no other kind to give a number to;
 - which other refusals take a number (DEVICE ERROR on floppy unit 2, DIRECTORY NOT ON SPECIFIED UNIT):
   not measured. In sintranx every ENTER that gets past the device and unit checks takes one.
+
+2026-12-24, later: the two open points on refusals and restarts are measured (ND-500 lane, lane 2 runs r1, ra
+and rb): an ENTER refused with DEVICE ERROR on an empty floppy unit took 40; a cold start from the same pack
+counts again from 40 and 1. Both fit what sintranx does. The 243B name index (ndmonlib 6a27aa5,
+`MonDirectoryInfo.name_index`) follows the same rule: the main pack's device 0, other device names 1, 2 ... in
+the order first used, a refused ENTER too, both floppy units one number; `host/sx_discs.c` `given_name`, test
+`discs_dir_index`. The carve fits both (L07 segment 6 S3FS, read in the listing, not stepped live; new-planc
+`docs/measurements/nd500-registers-2026-12-23.md` section 26): COLDE 132072B calls GNNAM 133205B for a new
+device name (first free entry of the table at 127510B); the directory record loop at 132772B starts at record 40
+when a bit in word 13B of the device-name entry is set, else at 0, and writes the record before LOGPH reads the
+unit (133101B). NOT VALIDATED: which bit that is and that it marks floppies; whether a non-floppy disc goes on
+past record 39.
 
 ## S109 - files on an entered disc have no dates - FIXED 2026-12-19
 

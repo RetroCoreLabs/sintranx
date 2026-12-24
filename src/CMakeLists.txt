@@ -485,6 +485,12 @@ if(Python3_Interpreter_FOUND)
                                    $<TARGET_FILE:sintranx> ${CMAKE_CURRENT_SOURCE_DIR}/tools discs)
     set_tests_properties(disc_app PROPERTIES LABELS run TIMEOUT 120 RUN_SERIAL TRUE
                                               ENVIRONMENT PYTHONDONTWRITEBYTECODE=1)
+    # Enter counts through the real program: the start sets them to 0, a log-in adds 1, its log-out takes 1
+    # off (tests/test_mcp_app.py enter_counts, BUGS S124).
+    add_test(NAME enter_count_app COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/test_mcp_app.py
+                                          $<TARGET_FILE:sintranx> ${CMAKE_CURRENT_SOURCE_DIR}/tools enter_counts)
+    set_tests_properties(enter_count_app PROPERTIES LABELS run TIMEOUT 120 RUN_SERIAL TRUE
+                                                     ENVIRONMENT PYTHONDONTWRITEBYTECODE=1)
     # Terminal 1, the console window (tests/test_mcp_app.py console_window), apart from mcp_app.
     add_test(NAME console_app COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/test_mcp_app.py
                                       $<TARGET_FILE:sintranx> ${CMAKE_CURRENT_SOURCE_DIR}/tools console)

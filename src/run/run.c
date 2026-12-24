@@ -1184,6 +1184,11 @@ int sx_session_terminal_relogin(SxRunner *r, SxSession *s)
 static int session_end_call(void *arg)
 {
     SxSession *s = arg;
+    /* A session that ends with its user still logged in (the desktop's log-out, a closed terminal) gives the
+     * log-in's enter back, as SINTRAN's LOGOUT takes 1 off the user's enter count (lane 2, the silent lane
+     * 2026-12-24, RLUSE 115020B; ndmonlib mon_session_set_user with NULL). After a LOGOUT nothing is left to
+     * give back. */
+    (void)mon_session_set_user(s->mon, NULL);
     mon_session_end(s->mon);
     mon_session_remove(s->mon);
     return 0;

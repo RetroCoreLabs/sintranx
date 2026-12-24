@@ -553,6 +553,10 @@ static int core_start_call(void *arg)
         mon_host_services_set(&services);
     }
     mon_init();
+    /* SINTRAN III's start: every user's enter count to 0 before anything logs in (lane 2, the silent lane
+     * 2026-12-24: the boot loop at 062114B-062116B, level 1; ndmonlib mon_config_users_clear_enter_counts). Once
+     * per start. SYSTEM's and RT's own start-up enters that follow it on lane 2 are not built (BUGS S124). */
+    (void)mon_config_users_clear_enter_counts();
     /* ndmonlib holds it (262B answers from it); the nd100 subsystem makes its machine from the same values
      * (subsys/nd100/nd100.c nd100_bring_up). */
     char why[160];

@@ -201,12 +201,18 @@ static void test_dir_index(void)
     CHECK(type("ENTER-DIRECTORY ,FLOPPY-DISC-1,0") == MON_COMMAND_DONE && s_n == 0u);
     CHECK(mon_directory_find("FLOPPYB", &d) == 0 && d.index == 40);
     CHECK(mon_directory_find("FLOPPYA", &d) == 0 && d.index == 41);
+    /* The name index (243B's A): one per device name, from 1 in the order first used; both floppy units
+     * share it; the main pack's device 0 (lane 2, MONFK and MONFK2). */
+    CHECK(mon_directory_find("FLOPPYB", &d) == 0 && d.has_name_index && d.name_index == 1);
+    CHECK(mon_directory_find("FLOPPYA", &d) == 0 && d.has_name_index && d.name_index == 1);
+    CHECK(mon_directory_find("PACK-ONE", &d) == 0 && d.has_name_index && d.name_index == 0);
 
     /* Step 2: SCSI unit 1 (no pack; lane 2 TRANSFER ERROR, which sintranx stops by name) takes 1, so
      * unit 0 gets 2. */
     CHECK(type("ENTER-DIRECTORY ,DISC-SCSI-1,1") == MON_COMMAND_NOT_SUPPORTED);
     CHECK(type("ENTER-DIRECTORY ,DISC-SCSI-1,0") == MON_COMMAND_DONE && s_n == 0u);
     CHECK(mon_directory_find("SCSIPACK", &d) == 0 && d.index == 2);
+    CHECK(mon_directory_find("SCSIPACK", &d) == 0 && d.has_name_index && d.name_index == 2);
 
     /* Step 3: both released, SCSI 0 entered first and floppy 0 after: again 2 and 41. */
     CHECK(type("RELEASE-DIRECTORY SCSIPACK") == MON_COMMAND_DONE && s_n == 0u);
@@ -226,6 +232,18 @@ static void test_dir_index(void)
     CHECK(sx_disc_mount("FLOPPY-DISC-1", 0, a, why, sizeof why) == 0);
     CHECK(type("ENTER-DIRECTORY ,FLOPPY-DISC-1,0") == MON_COMMAND_DONE && s_n == 0u);
     CHECK(mon_directory_find("FLOPPYA", &d) == 0 && d.index == 40);
+    stop();
+
+    /* Lane 2 run r1: a refused ENTER of a new device name takes its name number too; run rb: a new start
+     * counts again. Here DISC-SCSI-1 unit 1 (no pack, refused) comes first, so the floppy is name 2. */
+    CHECK(start() == 0);
+    (void)snprintf(a, sizeof a, "%s/FLOPPY-A.IMG", s_dir);
+    CHECK(make_floppy(a, "FLOPPYA", "a") == 0);
+    CHECK(sx_disc_mount("FLOPPY-DISC-1", 0, a, why, sizeof why) == 0);
+    CHECK(type("ENTER-DIRECTORY ,DISC-SCSI-1,1") == MON_COMMAND_NOT_SUPPORTED);
+    CHECK(type("ENTER-DIRECTORY ,FLOPPY-DISC-1,0") == MON_COMMAND_DONE && s_n == 0u);
+    CHECK(mon_directory_find("FLOPPYA", &d) == 0 && d.index == 40 && d.has_name_index &&
+          d.name_index == 2);
     stop();
 }
 

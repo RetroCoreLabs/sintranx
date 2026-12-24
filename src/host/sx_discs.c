@@ -114,6 +114,23 @@ static int s_given_n;
 static int s_next_floppy = FIRST_FLOPPY_INDEX;
 static int s_next_other = FIRST_OTHER_INDEX;
 
+/* The name index 243B gives in A (ndmonlib MonDirectoryInfo.name_index): one number per device name, not per
+ * unit. Lane 2 (ND-500 lane, 2026-12-24, probes MONFK and MONFK2, runs r1, ra and rb): the main pack's device 0,
+ * other device names 1, 2 ... in the order they were first used by an ENTER-DIRECTORY since the start, a refused
+ * one too; all units of one name share it; a cold start counts again. The carve (L07 segment 6 S3FS, COLDE
+ * 132072B calls GNNAM 133205B for a new device name, the first free entry of the table at 127510B) fits; read
+ * in the listing, not stepped live. */
+typedef struct
+{
+    char device[32];
+    int index;
+} GivenName;
+
+#define NAMES_MAX 16
+static GivenName s_names[NAMES_MAX];
+static int s_names_n;
+static int given_name(const char *device);
+
 /* The folder ndmonlib puts in front of "<USER>/<NAME>.<TYPE>" for an entered disc: "ndfs:<slot>". */
 static const char ROOT_PREFIX[] = "ndfs:";
 
@@ -339,6 +356,8 @@ void sx_discs_reset(void)
     s_given_n = 0;
     s_next_floppy = FIRST_FLOPPY_INDEX;
     s_next_other = FIRST_OTHER_INDEX;
+    memset(s_names, 0, sizeof s_names);
+    s_names_n = 0;
     (void)snprintf(s_main_device, sizeof s_main_device, "%s", SX_DISC_MAIN_DEVICE);
     s_main_unit = SX_DISC_MAIN_UNIT;
     (void)snprintf(s_main_name, sizeof s_main_name, "%s", SX_DISC_MAIN_NAME);
@@ -1093,6 +1112,9 @@ static void fill_info(const Mount *m, MonDirectoryInfo *out)
     (void)snprintf(out->device, sizeof out->device, "%s", m->device);
     out->unit = m->unit;
     out->index = m->index;
+    out->has_name_index = true;
+    out->name_index =
+        given_name(m->device); /* given at its first ENTER, before the mount was entered */
     (void)snprintf(out->host_root, sizeof out->host_root, "%s%d", ROOT_PREFIX, (int)(m - s_mounts));
 }
 
@@ -1114,6 +1136,8 @@ static int d_dir_entry(void *ctx, int i, MonDirectoryInfo *out)
             (void)snprintf(out->device, sizeof out->device, "%s", s_main_device);
             out->unit = s_main_unit;
             out->size_pages = s_main_size;
+            out->has_name_index = true; /* the main pack's device: 0 (lane 2, MONFK) */
+            out->name_index = 0;
         }
         return rc;
     }
@@ -1142,6 +1166,27 @@ static int d_dir_entry(void *ctx, int i, MonDirectoryInfo *out)
         }
         last = next->order;
     }
+}
+
+/* The name index of a device name (s_names): the one it was given, or the next from 1. -1 when the table
+ * is full (not measured how many SINTRAN keeps; the caller stops by name). */
+static int given_name(const char *device)
+{
+    for (int i = 0; i < s_names_n; i++)
+    {
+        if (strcmp(s_names[i].device, device) == 0)
+        {
+            return s_names[i].index;
+        }
+    }
+    if (s_names_n >= NAMES_MAX)
+    {
+        return -1;
+    }
+    GivenName *g = &s_names[s_names_n++];
+    (void)snprintf(g->device, sizeof g->device, "%s", device);
+    g->index = s_names_n; /* 1, 2 ...; 0 is the main pack's device */
+    return g->index;
 }
 
 /* The DIR INDEX of a device and unit (s_given): the one it was given, or the next of its kind's count.
@@ -1189,6 +1234,8 @@ static int d_enter_dir(void *ctx, const char *name, const char *device, int unit
             (void)snprintf(out->device, sizeof out->device, "%s", s_main_device);
             out->unit = s_main_unit;
             out->size_pages = s_main_size;
+            out->has_name_index = true;
+            out->name_index = 0;
             out->is_main = true;
             out->is_default = true;
             return 0;
@@ -1218,7 +1265,7 @@ static int d_enter_dir(void *ctx, const char *name, const char *device, int unit
      * took 1 and unit 0 then got 2 (BUGS S110). Which other refusals take one was not measured; they all
      * pass here. */
     const int index = given_index(device, unit, kind);
-    if (index < 0)
+    if (index < 0 || given_name(device) < 0)
     {
         return -1;
     }

@@ -188,6 +188,55 @@ def passwords():
     return len(bad)
 
 
+def enter_counts():
+    """A user's enter count through the real program (BUGS S124, the silent lane's lane-2 readings 2026-12-24,
+    ~/silent-lane/ent and pc6.hits): the start sets every count to 0, a log-in adds 1, its log-out takes 1 off."""
+    bad = []
+
+    def check(ok, what):
+        if not ok:
+            bad.append(what)
+
+    def count(root, user):
+        with open(os.path.join(root, "USERS.JSON"), encoding="ascii") as f:
+            for u in json.load(f)["users"]:
+                if u["name"] == user:
+                    return u.get("ndfs.enter_count")
+        return None
+
+    root = make_root()
+    users = os.path.join(root, "USERS.JSON")
+    with open(users, encoding="ascii") as f:
+        data = json.load(f)
+    for u in data["users"]:
+        u["ndfs.enter_count"] = 1 if u["name"] == "SYSTEM" else 5
+        u["ndfs.last_entered"] = 0
+    with open(users, "w", encoding="ascii") as f:
+        json.dump(data, f)
+    proc, sx = start(root)
+    try:
+        # GUEST's 5 goes to 0. SYSTEM ends the start at 1, as on lane 2: sintranx's batch process logs in as
+        # SYSTEM (shell/batch.c), as lane 2's batch processor's "@ENTER SYSTEM" does; that it is the same step
+        # is NOT VALIDATED (BUGS S124).
+        check(count(root, "SYSTEM") == 1 and count(root, "GUEST") == 0,
+              f"after the start: SYSTEM {count(root, 'SYSTEM')}, GUEST {count(root, 'GUEST')}, not 1 and 0")
+        sx.login("GUEST")
+        sx.waitfor(1, "@", 10000)
+        check(count(root, "GUEST") == 1, f"after GUEST's log-in: {count(root, 'GUEST')}, not 1")
+        check(count(root, "SYSTEM") == 1, f"SYSTEM changed at GUEST's log-in: {count(root, 'SYSTEM')}")
+        check(sx.logout() == "logged out", "logout")
+        wait_sessions(sx, [], check)
+        check(count(root, "GUEST") == 0, f"after GUEST's log-out: {count(root, 'GUEST')}, not 0")
+        sx.quit()
+        check(proc.wait(timeout=30) == 0, "exit code")
+    finally:
+        proc.kill()
+        proc.wait()
+    for what in bad:
+        print("enter_counts: " + what)
+    return len(bad)
+
+
 def login_lock_login():
     """The log-in page: log in, lock, log in as another user, and the first one back."""
     bad = []
@@ -2695,6 +2744,9 @@ if __name__ == "__main__":
     # "panel": only control_panel.
     if len(sys.argv) > 3 and sys.argv[3] == "panel":
         sys.exit(control_panel())
+    # "enter_counts": only enter_counts.
+    if len(sys.argv) > 3 and sys.argv[3] == "enter_counts":
+        sys.exit(enter_counts())
     # "discs": only disc_tool.
     if len(sys.argv) > 3 and sys.argv[3] == "discs":
         sys.exit(disc_tool())

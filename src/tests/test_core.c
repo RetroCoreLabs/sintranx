@@ -185,6 +185,39 @@ static void test_core_xmsg_system_number(void)
     CHECK(sx_tree_remove(dir) == 0);
 }
 
+/* SINTRAN III's start sets every user's enter count to 0 (lane 2, the silent lane 2026-12-24, ~/silent-lane/pc6.hits:
+ * the boot loop at 062114B-062116B, level 1; ndmonlib mon_config_users_clear_enter_counts). The core's start does
+ * it once, before anything logs in: GUEST's 3 in the root's USERS.JSON is 0 after a start, its last-entered time
+ * kept. SYSTEM's and RT's own start-up enters (lane 2 ends the start with both at 1) are not built: BUGS S124. */
+static void test_core_enter_counts_at_start(void)
+{
+    char dir[SX_TEMP_DIR_MAX];
+    CHECK(sx_temp_dir_make(dir, sizeof dir, "sxcore") == 0);
+    char path[SX_TEMP_DIR_MAX + 32];
+    (void)snprintf(path, sizeof path, "%s/USERS.JSON", dir);
+    write_text(path, "{\"users\":[{\"name\":\"GUEST\",\"directory_index\":0,\"user_index\":9,"
+                     "\"ndfs.enter_count\":3,\"ndfs.last_entered\":12345}]}\n");
+    SxKernel *k = sx_kernel_start();
+    CHECK(k != NULL);
+    CHECK(sx_core_start(k, dir) == 0);
+    CHECK(sx_core_stop(k) == 0);
+    sx_kernel_stop(k);
+    FILE *f = fopen(path, "r");
+    CHECK(f != NULL);
+    char text[2048] = "";
+    if (f != NULL)
+    {
+        size_t n = fread(text, 1, sizeof text - 1, f);
+        text[n] = '\0';
+        CHECK(fclose(f) == 0);
+    }
+    CHECK(strstr(text, "\"ndfs.enter_count\":\t0") != NULL ||
+          strstr(text, "\"ndfs.enter_count\": 0") != NULL ||
+          strstr(text, "\"ndfs.enter_count\":0") != NULL);
+    CHECK(strstr(text, "12345") != NULL);
+    CHECK(sx_tree_remove(dir) == 0);
+}
+
 /* Runs on the kernel thread: the ND-100 machine ndmonlib holds and the paging system the core read, as
  * cpu * 10000 + fpu * 10 + mmu. */
 static int read_nd100_machine(void *arg)
@@ -324,6 +357,7 @@ static void test_core_nd500_machine(void)
 
 const TestCase core_tests[] = {
     {"core_nd100_machine", test_core_nd100_machine},
+    {"core_enter_counts_at_start", test_core_enter_counts_at_start},
     {"core_nd500_machine", test_core_nd500_machine},
     {"core_xmsg_system_number", test_core_xmsg_system_number},
     {"core_start_stop", test_core_start_stop},
