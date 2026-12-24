@@ -136,6 +136,35 @@ static const uint16_t PARITY_PROGRAM[] = {
     0153000,       /* MON 0      leave */
 };
 
+/* 323B SegmentOverlay with SegmentNo 0, as PLANC-100 makes it at every start (ndmonlib
+ * test_mon_handlers.c, probe MONSO on lane 2: PLANC-100-A-I01 gives 0, 0, 100B, 104B, 23B, 1).
+ * SegmentNo 0 with RSEGM 0 writes the program's swap copy back (SINTRAN SPLRE, WSEGX 071134B);
+ * since ndmonlib 7fc878d a host without the swap-write, page-back or page-table-read helpers
+ * stops there by name (BUGS M214). Back at P+1 the program prints K and leaves. Loaded at
+ * 1000B: A is the list at 1010B, the list holds the addresses of the six values at 1016B. */
+static const uint16_t SPLRE_PROGRAM[] = {
+    0044007,       /* 1000 LDA *+7    A = 1010B, the list */
+    0153323,       /* 1001 MON 323    SegmentOverlay; back at P+1 */
+    0171001,       /* 1002 SAT 1 */
+    0170400 | 'K', /* 1003 SAA 'K' */
+    0153002,       /* 1004 MON 2      OUTBT */
+    0170400,       /* 1005 SAA 0      (error path, skipped) */
+    0153000,       /* 1006 MON 0      leave */
+    0001010,       /* 1007 the list's address */
+    0001016,       /* 1010 SegmentNo */
+    0001017,       /* 1011 Page1A1 */
+    0001020,       /* 1012 NoPageA1 */
+    0001021,       /* 1013 Page1A2 */
+    0001022,       /* 1014 NoPageA2 */
+    0001023,       /* 1015 ClearFlag */
+    0,             /* 1016 SegmentNo 0 */
+    0,             /* 1017 Page1A1 0 */
+    0100,          /* 1020 NoPageA1 100B */
+    0104,          /* 1021 Page1A2 104B */
+    023,           /* 1022 NoPageA2 23B */
+    1,             /* 1023 ClearFlag 1 */
+};
+
 /* The process table a test gives its runner, with what the table needs. */
 typedef struct
 {
@@ -4434,6 +4463,48 @@ static void test_capital_when_typed(void)
     remove_tree(dir);
 }
 
+/* 323B SegmentNo 0 from a real ND-100 run (SPLRE_PROGRAM): the call goes through nd100x's
+ * glue (nd100x_ndmon.c glue_call), which gives ndmonlib the swap-write, page-back and
+ * page-table-read helpers, so it comes back at P+1 and the program goes on to print K. */
+static void test_nd100_323B_segment0(void)
+{
+    char dir[SX_TEMP_DIR_MAX];
+    CHECK(sx_temp_dir_make(dir, sizeof dir, "sxrun") == 0);
+    char path[600];
+    (void)snprintf(path, sizeof path, "%s/SYSTEM", dir);
+    CHECK(sx_mkdir(path, 0755) == 0);
+    (void)snprintf(path, sizeof path, "%s/SYSTEM/SPLRE.BPUN", dir);
+    CHECK(write_bpun(path, SPLRE_PROGRAM, (uint16_t)SDL_arraysize(SPLRE_PROGRAM)) == 0);
+    CHECK(write_users(dir) == 0);
+    SxKernel *k = sx_kernel_start();
+    CHECK(k != NULL);
+    CHECK(sx_core_start(k, dir) == 0);
+    char why[512] = "";
+    SxRunner *r = sx_runner_create(k, dir, why, sizeof why);
+    CHECK(r != NULL);
+    Procs procs;
+    procs_up(&procs, r);
+    SxConsole *c = sx_console_create();
+    SxSession *s = sx_session_create(r, c, "SYSTEM", 0);
+    CHECK(s != NULL);
+    char msg[1024] = "";
+    char text[SX_CONSOLE_ROWS * (SX_CONSOLE_COLS + 1) + 1];
+    const int rc = sx_run_program(r, s, path, "", msg, sizeof msg);
+    if (rc != 0)
+    {
+        printf("run: %s\n", msg);
+    }
+    CHECK(rc == 0);
+    CHECK(strncmp(screen_text(c, text, sizeof text), "K", 1) == 0);
+    sx_session_destroy(r, s);
+    sx_console_destroy(c);
+    sx_runner_destroy(r);
+    procs_check_and_free(&procs, 1);
+    CHECK(sx_core_stop(k) == 0);
+    sx_kernel_stop(k);
+    remove_tree(dir);
+}
+
 /* BUGS S12: the byte a program reads has even parity in bit 7 ('C' 103B -> 303B, lane 2). */
 static void test_nd100_key_parity(void)
 {
@@ -6358,6 +6429,7 @@ const TestCase run_tests[] = {
     {"nd100_reads_keyboard", test_nd100_reads_keyboard},
     {"mon_log", test_mon_log},
     {"nd100_key_parity", test_nd100_key_parity},
+    {"nd100_323B_segment0", test_nd100_323B_segment0},
     {"capital_when_typed", test_capital_when_typed},
     {"nd100_abort_while_waiting", test_nd100_abort_while_waiting},
     {"nd100_user_break", test_nd100_user_break},

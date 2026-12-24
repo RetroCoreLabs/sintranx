@@ -3,6 +3,29 @@
 Each entry names what is not yet as real SINTRAN III does it, and how it gets settled. Lane 2
 is real SINTRAN III running on nd100x.
 
+## S125 - An ND-500 domain started by its file name with a directory is placed only from a :DOM - OPEN
+
+`ND (ADA-COMMON)ADA-COMPILER-A00` on sintranx stops: "N500M (60B) function 10B: the domain
+(PACK-ONE:ADA-COMMON)ADA-COMPILER-A00 could not be placed: (PACK-ONE:ADA-COMMON)ADA-COMPILER-A00: there is no
+(PACK-ONE..." (the text cut at 60 characters by ndmonlib, mon_60B_N500M.c). `place_domain` (subsys/nd500/
+nd500_domain.c) takes a name with a directory as a file name and looks only for `<name>:DOM`. On lane 2 the same
+line starts the Ada compiler (banner "- ND - ADA COMPILER - Version: A00", the "ADA :" prompt), though the files are
+only the pair ADA-COMPILER-A00:PSEG and :DSEG (the application lane, 2026-12-24, ADA-A00.IMG as ADA-TEST, WSL
+`~/app-keep/adal`, `~/app-keep/adad`; read by that lane, not re-checked here).
+Lane 2's 60B calls of that start, from memory dumps at each call: 55B (start-place), 6B twice with the bare name
+"(PACK-ONE:ADA-COMMON)ADA-COMPILER-A00" (no type), then 56B with P 004000 037551 (the P ndmonlib gives the
+standard domain ADA). Between them SINTRAN's own 50B opens the name with type PSEG (skip, A=102B); a second 50B
+follows. Measured since (the application lane, dumps `~/app-keep/adad/dump-50-1.bin`, `dump-50-2.bin`): the 50B after the
+first 6B opens the name with type PSEG, the one after the second 6B with type DSEG, so the first 6B places the
+:PSEG and the second the :DSEG; each open is followed only by a 43B close, no guest read. The two 6B blocks
+differ only in one word (000560 and 177777), meaning NOT VALIDATED. Still NOT VALIDATED: what SINTRAN uses to place the pair when no standard-domain record gives P and THA (THA is the trap
+handler address; NDInsight's format notes carve it from the description file, word 23B, not from the :PSEG).
+Carved by the ND-500 lane (not run): 6B is ISEGLOAD (5P-P2-MON60.NPL line 1350, 031625B), which copies only the
+name; the place is SGLOA (142637B in 030-S3SM5, worker PLACE 143111B), which opens a file (helper 100732B, its MON
+50 at 100735B) and closes it (143517B) with no read between, then fills the physical-segment tables.
+Settled by: a lane-2 breakpoint at SGLOA during the long-name start reading its request block (,B -11), then the
+file form placing a :PSEG/:DSEG pair from what that shows, test first.
+
 ## S124 - SINTRAN's own start-up enters of SYSTEM and RT are not made - OPEN
 
 On lane 2 (the silent lane, 2026-12-24, WSL `~/silent-lane/pc6.hits`, nd-lang
