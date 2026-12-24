@@ -175,6 +175,60 @@ static void test_enter_release(void)
     stop();
 }
 
+/* The DIR INDEX (BUGS S110), as lane 2 gave it with two floppy units and two SCSI IDs (ND-500 lane,
+ * 2026-12-24, ~/n500-lane/dirix2/transcript.txt): floppies count from 40, other discs from 1 (0 is the main
+ * pack); a device and unit gets its number at its first ENTER-DIRECTORY even when that ENTER fails, keeps it
+ * after, and RELEASE-DIRECTORY does not give it back. */
+static void test_dir_index(void)
+{
+    char a[SX_TEMP_DIR_MAX + 32];
+    char b[SX_TEMP_DIR_MAX + 32];
+    char c[SX_TEMP_DIR_MAX + 32];
+    char why[200];
+    MonDirectoryInfo d;
+    CHECK(start() == 0);
+    (void)snprintf(a, sizeof a, "%s/FLOPPY-A.IMG", s_dir);
+    (void)snprintf(b, sizeof b, "%s/FLOPPY-B.IMG", s_dir);
+    (void)snprintf(c, sizeof c, "%s/SCSI-C.IMG", s_dir);
+    CHECK(make_floppy(a, "FLOPPYA", "a") == 0 && make_floppy(b, "FLOPPYB", "b") == 0 &&
+          make_floppy(c, "SCSIPACK", "c") == 0);
+    CHECK(sx_disc_mount("FLOPPY-DISC-1", 0, a, why, sizeof why) == 0);
+    CHECK(sx_disc_mount("FLOPPY-DISC-1", 1, b, why, sizeof why) == 0);
+    CHECK(sx_disc_mount("DISC-SCSI-1", 0, c, why, sizeof why) == 0);
+
+    /* Lane 2 step 1: unit 1 first gets 40, unit 0 after it 41. */
+    CHECK(type("ENTER-DIRECTORY ,FLOPPY-DISC-1,1") == MON_COMMAND_DONE && s_n == 0u);
+    CHECK(type("ENTER-DIRECTORY ,FLOPPY-DISC-1,0") == MON_COMMAND_DONE && s_n == 0u);
+    CHECK(mon_directory_find("FLOPPYB", &d) == 0 && d.index == 40);
+    CHECK(mon_directory_find("FLOPPYA", &d) == 0 && d.index == 41);
+
+    /* Step 2: SCSI unit 1 (no pack; lane 2 TRANSFER ERROR, which sintranx stops by name) takes 1, so
+     * unit 0 gets 2. */
+    CHECK(type("ENTER-DIRECTORY ,DISC-SCSI-1,1") == MON_COMMAND_NOT_SUPPORTED);
+    CHECK(type("ENTER-DIRECTORY ,DISC-SCSI-1,0") == MON_COMMAND_DONE && s_n == 0u);
+    CHECK(mon_directory_find("SCSIPACK", &d) == 0 && d.index == 2);
+
+    /* Step 3: both released, SCSI 0 entered first and floppy 0 after: again 2 and 41. */
+    CHECK(type("RELEASE-DIRECTORY SCSIPACK") == MON_COMMAND_DONE && s_n == 0u);
+    CHECK(type("RELEASE-DIRECTORY FLOPPYA") == MON_COMMAND_DONE && s_n == 0u);
+    CHECK(type("ENTER-DIRECTORY ,DISC-SCSI-1,0") == MON_COMMAND_DONE && s_n == 0u);
+    CHECK(type("ENTER-DIRECTORY ,FLOPPY-DISC-1,0") == MON_COMMAND_DONE && s_n == 0u);
+    CHECK(mon_directory_find("SCSIPACK", &d) == 0 && d.index == 2);
+    CHECK(mon_directory_find("FLOPPYA", &d) == 0 && d.index == 41);
+    CHECK(mon_directory_find("FLOPPYB", &d) == 0 && d.index == 40);
+    stop();
+
+    /* A new start counts again from 40 and 1 (lane 2: a fresh boot gave the first floppy 40; a restart
+     * inside one run is not measured, BUGS S110). */
+    CHECK(start() == 0);
+    (void)snprintf(a, sizeof a, "%s/FLOPPY-A.IMG", s_dir);
+    CHECK(make_floppy(a, "FLOPPYA", "a") == 0);
+    CHECK(sx_disc_mount("FLOPPY-DISC-1", 0, a, why, sizeof why) == 0);
+    CHECK(type("ENTER-DIRECTORY ,FLOPPY-DISC-1,0") == MON_COMMAND_DONE && s_n == 0u);
+    CHECK(mon_directory_find("FLOPPYA", &d) == 0 && d.index == 40);
+    stop();
+}
+
 /* A file on the entered floppy read through the entry; a new file written and read back from the
  * image itself; a floppy changed for another while sintranx runs. */
 static void test_files_on_floppy(void)
@@ -445,7 +499,11 @@ static void test_main_size(void)
 }
 
 const TestCase discs_tests[] = {
-    {"discs_main_pack", test_main_pack},         {"discs_main_size", test_main_size},
-    {"discs_enter_release", test_enter_release}, {"discs_files_on_floppy", test_files_on_floppy},
-    {"discs_side_files", test_side_files},       {NULL, NULL},
+    {"discs_main_pack", test_main_pack},
+    {"discs_main_size", test_main_size},
+    {"discs_enter_release", test_enter_release},
+    {"discs_files_on_floppy", test_files_on_floppy},
+    {"discs_side_files", test_side_files},
+    {"discs_dir_index", test_dir_index},
+    {NULL, NULL},
 };

@@ -1149,7 +1149,8 @@ def disc_tool():
         except SintranxError as e:
             bad.append("the second ENTER-DIRECTORY did not answer UNIT OCCUPIED:\n" + str(e))
         out = sx.call("disc_list")
-        if out != f"FLOPPY-DISC-1 UNIT 0 : {image} : TESTFLOPPY : ENTERED, DIR INDEX 1":
+        # A floppy's DIR INDEX counts from 40 (BUGS S110, lane 2 2026-12-24).
+        if out != f"FLOPPY-DISC-1 UNIT 0 : {image} : TESTFLOPPY : ENTERED, DIR INDEX 40":
             bad.append("disc_list gave: " + out)
         if refused(lambda: sx.call("disc_unmount", device="FLOPPY-DISC-1", unit=0)) is None:
             bad.append("disc_unmount of an entered floppy was not refused")

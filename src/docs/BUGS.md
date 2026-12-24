@@ -288,7 +288,7 @@ clock pinned, ndmonlib wrote the PC time of a file's making from the real clock 
 one, so the disc's created date became the real clock's: fixed at the root in ndmonlib 518a769 (both from
 mon_clock_now; test_file_info failed first), pinned here.
 
-## S110 - the directory index of an entered disc is not SINTRAN's rule - OPEN
+## S110 - the directory index of an entered disc is not SINTRAN's rule - PARTLY FIXED 2026-12-24
 
 `host/sx_discs.c` (`d_enter_dir`) gives an entered disc the lowest directory index that no entered disc
 has, from 1. That rule is sintranx's own; how SINTRAN III picks the index was not measured. What lane 2
@@ -296,6 +296,21 @@ gave (nd-lang `docs/measurements/core-round29-2026-12-14.md` section 4, and the 
 pack DIR INDEX 1, and the floppy 210518C03-SW-01D DIR INDEX 40 after earlier tries, one of which
 (TRANSFER ERROR) used an index up. The index is seen by programs (GDIRI, LIST-DIRECTORIES-ENTERED).
 **Settled by:** a lane-2 probe that enters and releases discs in a known order and lists the indexes.
+
+Fixed 2026-12-24 from the lane-2 probe (ND-500 lane, WSL `~/n500-lane/dirix2/transcript.txt`, two floppy
+units and SCSI IDs 0 and 1): `d_enter_dir` now gives each device and unit a number at its first
+ENTER-DIRECTORY, before the unit is read, so an ENTER that fails still takes one (lane 2: SCSI unit 1 with no
+pack, TRANSFER ERROR, took 1 and unit 0 got 2). The device and unit keeps it, and RELEASE-DIRECTORY does not
+give it back. Floppies count from 40 (unit 1 first got 40, unit 0 41), other discs from 1. A new sintranx
+start counts again. Test: suite discs, `discs_dir_index` (failed first with the old lowest-free rule).
+**Still open:**
+- a restart inside one run: lane 2 only showed that a fresh boot gives the first floppy 40;
+- where SINTRAN's code starts the counts at 40 and 1 (the carve: ENDIR, COLDE, GNNAM in 006-S3FS; not
+  worked out);
+- whether other disc kinds (SMD, Winchester) share the count from 1. sintranx has drives only for floppies
+  and SCSI, so there is no other kind to give a number to;
+- which other refusals take a number (DEVICE ERROR on floppy unit 2, DIRECTORY NOT ON SPECIFIED UNIT):
+  not measured. In sintranx every ENTER that gets past the device and unit checks takes one.
 
 ## S109 - files on an entered disc have no dates - FIXED 2026-12-19
 

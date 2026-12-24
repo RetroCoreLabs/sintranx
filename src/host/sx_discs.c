@@ -93,6 +93,27 @@ static uint32_t s_main_size;
 static DiscFile s_files[FILES_MAX];
 static unsigned s_order;
 
+/* The DIR INDEX numbers given so far, one per device and unit (BUGS S110; lane 2, ND-500 lane 2026-12-24,
+ * ~/n500-lane/dirix2/transcript.txt, two floppy units and two SCSI IDs): a device and unit gets its number
+ * at its first ENTER-DIRECTORY, even when that ENTER fails, keeps it after, and RELEASE-DIRECTORY does not
+ * give it back. Floppies count from 40, other discs (SCSI measured) from 1; 0 is the main pack. A new
+ * sintranx start counts again (lane 2: a fresh boot gave the first floppy 40); a restart inside one run is
+ * not measured. */
+typedef struct
+{
+    char device[32];
+    int unit;
+    int index;
+} GivenIndex;
+
+#define GIVEN_MAX          64
+#define FIRST_FLOPPY_INDEX 40
+#define FIRST_OTHER_INDEX  1
+static GivenIndex s_given[GIVEN_MAX];
+static int s_given_n;
+static int s_next_floppy = FIRST_FLOPPY_INDEX;
+static int s_next_other = FIRST_OTHER_INDEX;
+
 /* The folder ndmonlib puts in front of "<USER>/<NAME>.<TYPE>" for an entered disc: "ndfs:<slot>". */
 static const char ROOT_PREFIX[] = "ndfs:";
 
@@ -314,6 +335,10 @@ void sx_discs_reset(void)
     }
     memset(s_mounts, 0, sizeof s_mounts);
     s_order = 0u;
+    memset(s_given, 0, sizeof s_given);
+    s_given_n = 0;
+    s_next_floppy = FIRST_FLOPPY_INDEX;
+    s_next_other = FIRST_OTHER_INDEX;
     (void)snprintf(s_main_device, sizeof s_main_device, "%s", SX_DISC_MAIN_DEVICE);
     s_main_unit = SX_DISC_MAIN_UNIT;
     (void)snprintf(s_main_name, sizeof s_main_name, "%s", SX_DISC_MAIN_NAME);
@@ -1119,16 +1144,28 @@ static int d_dir_entry(void *ctx, int i, MonDirectoryInfo *out)
     }
 }
 
-static bool index_used(int index)
+/* The DIR INDEX of a device and unit (s_given): the one it was given, or the next of its kind's count.
+ * kind 1 a floppy, else another disc. -1 when the table is full: not measured how many SINTRAN keeps, the
+ * caller stops the command by name. Where SINTRAN starts the counts at 40 and 1 in its code: NOT VALIDATED
+ * (the measurement is lane 2's answers, not the carve). */
+static int given_index(const char *device, int unit, int kind)
 {
-    for (int i = 0; i < SX_DISC_MOUNTS_MAX; i++)
+    for (int i = 0; i < s_given_n; i++)
     {
-        if (s_mounts[i].entered && s_mounts[i].index == index)
+        if (s_given[i].unit == unit && strcmp(s_given[i].device, device) == 0)
         {
-            return true;
+            return s_given[i].index;
         }
     }
-    return false;
+    if (s_given_n >= GIVEN_MAX)
+    {
+        return -1;
+    }
+    GivenIndex *g = &s_given[s_given_n++];
+    (void)snprintf(g->device, sizeof g->device, "%s", device);
+    g->unit = unit;
+    g->index = (kind == 1) ? s_next_floppy++ : s_next_other++;
+    return g->index;
 }
 
 static int d_enter_dir(void *ctx, const char *name, const char *device, int unit, MonDirectoryInfo *out)
@@ -1177,6 +1214,14 @@ static int d_enter_dir(void *ctx, const char *name, const char *device, int unit
     {
         return 033; /* NO SUCH LOGICAL UNIT (lane 2, FLE1: FLOPPY-DISC-1 unit 7) */
     }
+    /* The number is given here, before the unit is read: lane 2's SCSI unit 1 with no pack (TRANSFER ERROR)
+     * took 1 and unit 0 then got 2 (BUGS S110). Which other refusals take one was not measured; they all
+     * pass here. */
+    const int index = given_index(device, unit, kind);
+    if (index < 0)
+    {
+        return -1;
+    }
     Mount *m = find_mount(device, unit);
     if (m == NULL)
     {
@@ -1191,14 +1236,6 @@ static int d_enter_dir(void *ctx, const char *name, const char *device, int unit
     if (name[0] != '\0' && strcmp(name, m->name) != 0)
     {
         return 040; /* DIRECTORY NOT ON SPECIFIED UNIT (lane 2, FLE1: FLOPPY-1 for the floppy 210518C03-SW-01D) */
-    }
-    /* The directory index: the lowest one no entered disc has, from 1 (0 is the main directory's).
-     * NOT MEASURED how SINTRAN picks it: lane 2 gave its first SCSI pack DIR INDEX 1 and the floppy
-     * DIR INDEX 40 after earlier tries (sintranx BUGS.md S110). */
-    int index = 1;
-    while (index_used(index))
-    {
-        index++;
     }
     m->entered = true;
     m->index = index;
