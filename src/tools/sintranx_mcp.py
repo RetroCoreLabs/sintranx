@@ -48,16 +48,20 @@ class Sintranx:
     def __init__(self, port=PORT, host="127.0.0.1"):
         self.url = f"http://{host}:{port}/mcp"
         self._id = 0
+        self._session = None  # the Mcp-Session-Id the answer to initialize gives
         self._rpc("initialize", {"protocolVersion": "2025-06-18", "capabilities": {},
                                  "clientInfo": {"name": "sintranx_mcp.py", "version": "0.1"}})
         self._post({"jsonrpc": "2.0", "method": "notifications/initialized"})
 
     def _post(self, message, timeout=120):
         data = json.dumps(message).encode()
-        req = urllib.request.Request(self.url, data=data,
-                                     headers={"Content-Type": "application/json"})
+        headers = {"Content-Type": "application/json"}
+        if self._session:
+            headers["Mcp-Session-Id"] = self._session
+        req = urllib.request.Request(self.url, data=data, headers=headers)
         with urllib.request.urlopen(req, timeout=timeout) as r:
             body = r.read()
+            self._session = r.headers.get("Mcp-Session-Id") or self._session
         return json.loads(body) if body else None
 
     def _rpc(self, method, params=None):
@@ -111,6 +115,13 @@ class Sintranx:
         head, _, hexed = self.call("terminal_output", terminal=terminal, **{"from": start}) \
             .partition("\n")
         return int(head), bytes.fromhex(hexed)
+
+    def read_new(self, terminal):
+        """All text written to the terminal since this client's previous read_new, also what
+        rolled off the screen (the first call: all still kept). Parity bit off, CR left out,
+        other control bytes as a backslash and three octal digits. When the terminal no longer
+        kept some of it, the first line says how many bytes were dropped."""
+        return self.call("terminal_read_new", terminal=terminal)
 
     def mon_log(self, terminal, on=None, read=False, max_bytes=None):
         """Switch the terminal's monitor-call log on/off (on=True/False) and/or read its last

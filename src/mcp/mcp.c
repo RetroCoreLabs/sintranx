@@ -38,6 +38,16 @@
 #define WAIT_DEFAULT_MS 30000u
 #define SETTLE_DEFAULT_MS 500u /* terminal_settle: the quiet time when none is given */
 
+/* MCP clients that may have a place in one terminal's output at a time (terminal_read_new) */
+#define MAX_READERS 16
+
+/* Where one MCP client has read a terminal's output to (terminal_read_new). */
+typedef struct
+{
+    uint64_t client; /* its Mcp-Session-Id; 0: the slot is free */
+    uint64_t next;   /* the byte count (sx_console_output_since) it reads from next */
+} ReadPlace;
+
 typedef struct
 {
     int number;      /* 0: the slot is free */
@@ -45,6 +55,7 @@ typedef struct
     SxSession *session; /* NULL: no `run` */
     int refs;        /* tool calls using con now */
     bool leaving;    /* sx_mcp_remove_terminal is waiting for refs to reach 0 */
+    ReadPlace reads[MAX_READERS]; /* guarded by SxMcp.lock; cleared with the slot */
 } Terminal;
 
 struct SxMcp
@@ -64,6 +75,7 @@ struct SxMcp
 
     SDL_Mutex *call_lock; /* tool calls run one at a time */
     SxMcpHost host;       /* guarded by lock */
+    uint64_t last_client; /* the Mcp-Session-Id last given out by initialize; guarded by lock */
 };
 
 typedef struct
@@ -241,6 +253,14 @@ static const ToolInfo TOOLS[] = {
      "count an earlier call returned, 0 for all still kept (the last 65536).",
      "{\"type\":\"object\",\"properties\":{\"terminal\":{\"type\":\"integer\"},"
      "\"from\":{\"type\":\"integer\"}},\"required\":[\"terminal\"]}"},
+    {"terminal_read_new",
+     "All text written to a terminal since this client's previous terminal_read_new (the first "
+     "call: everything still kept), also the lines that rolled off the screen. Each MCP client "
+     "(Mcp-Session-Id from initialize) has its own place. The parity bit is removed, CR is left "
+     "out, other control bytes come as \\ and three octal digits. When more was written than "
+     "the terminal keeps (the last 65536 bytes), the first line says how many bytes were dropped.",
+     "{\"type\":\"object\",\"properties\":{\"terminal\":{\"type\":\"integer\"}},"
+     "\"required\":[\"terminal\"]}"},
     {"terminal_send",
      "Type into a terminal: the text as keys (use \\r for RETURN), then the named keys "
      "(UP, DOWN, LEFT, RIGHT, HOME, END, DELETE, RETURN, ESCAPE, BACKSPACE, TAB, NUL, or any key "
@@ -267,7 +287,8 @@ static const ToolInfo TOOLS[] = {
      "\"required\":[\"terminal\",\"text\"]}"},
     {"tasks_list", "The task manager's list: what runs in sintranx.",
      "{\"type\":\"object\",\"properties\":{}}"},
-    {"system_info", "What this sintranx is and how things stand: the About window's text "
+    {"system_info",
+     "What this sintranx is and how things stand: the About window's text "
      "(version, commit, build, submodule commits, program MD5, host, SINTRAN now).",
      "{\"type\":\"object\",\"properties\":{}}"},
     {"terminal_open", "Open a new terminal window; returns its number.",
@@ -384,13 +405,16 @@ static const ToolInfo TOOLS[] = {
      "\"answer\":{\"type\":\"string\",\"enum\":[\"stop\",\"cancel\"]}},"
      "\"required\":[\"name\"]}"},
     {"disc_list",
-     "The disc drives with an image in them, one a line: device, unit, image file, the directory name "
+     "The disc drives with an image in them, one a line: device, unit, image file, the directory "
+     "name "
      "on the disc, and whether it is entered (ENTER-DIRECTORY) with its directory index.",
      "{\"type\":\"object\",\"properties\":{}}"},
     {"disc_mount",
-     "Put a disc image in a drive unit, as a floppy is put in the drive: FLOPPY-DISC-1 units 0 and 1, "
+     "Put a disc image in a drive unit, as a floppy is put in the drive: FLOPPY-DISC-1 units 0 and "
+     "1, "
      "or a hard disc DISC-SCSI-<n> with any unit. The image must be an NDFS image; it is read and "
-     "written in place. Then ENTER-DIRECTORY ,<device>,<unit> makes its directory available to programs.",
+     "written in place. Then ENTER-DIRECTORY ,<device>,<unit> makes its directory available to "
+     "programs.",
      "{\"type\":\"object\",\"properties\":{\"device\":{\"type\":\"string\"},"
      "\"unit\":{\"type\":\"integer\"},\"image\":{\"type\":\"string\"}},"
      "\"required\":[\"device\",\"unit\",\"image\"]}"},
@@ -403,9 +427,11 @@ static const ToolInfo TOOLS[] = {
      "The virtual machines, one a line: name, kind, state, CPU number and memory when set. Every "
      "machine is off: the VM engine is not built yet. The desktop's user must be SYSTEM.",
      "{\"type\":\"object\",\"properties\":{}}"},
-    {"vm_show", "A virtual machine's definition file SINTRANX/vms/NAME.json, as its JSON text. "
+    {"vm_show",
+     "A virtual machine's definition file SINTRANX/vms/NAME.json, as its JSON text. "
      "The desktop's user must be SYSTEM.",
-     "{\"type\":\"object\",\"properties\":{\"name\":{\"type\":\"string\"}},\"required\":[\"name\"]}"},
+     "{\"type\":\"object\",\"properties\":{\"name\":{\"type\":\"string\"}},\"required\":[\"name\"]"
+     "}"},
     {"vm_create",
      "Make a virtual machine from the whole text of a definition file: one JSON object with "
      "name, kind, cpu_number, memory_kw, disks [{unit, image}], boot, terminals [{line, type}], "
@@ -419,13 +445,17 @@ static const ToolInfo TOOLS[] = {
      "the text renames it. The desktop's user must be SYSTEM.",
      "{\"type\":\"object\",\"properties\":{\"name\":{\"type\":\"string\"},"
      "\"text\":{\"type\":\"string\"}},\"required\":[\"name\",\"text\"]}"},
-    {"vm_delete", "Delete a virtual machine's definition file (its disk images stay). The "
+    {"vm_delete",
+     "Delete a virtual machine's definition file (its disk images stay). The "
      "desktop's user must be SYSTEM.",
-     "{\"type\":\"object\",\"properties\":{\"name\":{\"type\":\"string\"}},\"required\":[\"name\"]}"},
+     "{\"type\":\"object\",\"properties\":{\"name\":{\"type\":\"string\"}},\"required\":[\"name\"]"
+     "}"},
     {"vm_start", "Start a virtual machine. Refused today: the VM engine is not built yet.",
-     "{\"type\":\"object\",\"properties\":{\"name\":{\"type\":\"string\"}},\"required\":[\"name\"]}"},
+     "{\"type\":\"object\",\"properties\":{\"name\":{\"type\":\"string\"}},\"required\":[\"name\"]"
+     "}"},
     {"vm_stop", "Stop a virtual machine. Refused today: the VM engine is not built yet.",
-     "{\"type\":\"object\",\"properties\":{\"name\":{\"type\":\"string\"}},\"required\":[\"name\"]}"},
+     "{\"type\":\"object\",\"properties\":{\"name\":{\"type\":\"string\"}},\"required\":[\"name\"]"
+     "}"},
     {"screenshot",
      "Write the desktop as it is drawn (without the mouse pointer), or one window of it by its "
      "title, to a PNG file at path, on the machine sintranx runs on. Says WIDTHxHEIGHT and the "
@@ -455,11 +485,13 @@ static const ToolInfo TOOLS[] = {
      "log-in or change-password page covers the desktop it is the first line, id 0, kind page, "
      "with its heading; it then has the keyboard and the other tools act only on it.",
      "{\"type\":\"object\",\"properties\":{}}"},
-    {"window_raise", "Bring a window (id or title) to the front, also from minimised; it gets "
+    {"window_raise",
+     "Bring a window (id or title) to the front, also from minimised; it gets "
      "the keyboard unless it never takes it. Says the id and whether it has the keyboard.",
      "{\"type\":\"object\",\"properties\":{\"window\":{\"type\":\"string\"}},"
      "\"required\":[\"window\"]}"},
-    {"window_close", "Close a window (id or title) as its close box does: a program's window "
+    {"window_close",
+     "Close a window (id or title) as its close box does: a program's window "
      "gets a CLOSE event and its program decides (it may ask first: answer \"asked\"), others "
      "close (\"closed\"). window \"page\" cancels the change-password page.",
      "{\"type\":\"object\",\"properties\":{\"window\":{\"type\":\"string\"}},"
@@ -470,7 +502,8 @@ static const ToolInfo TOOLS[] = {
      "End, PageUp, PageDown, F1, CTRL+S, SHIFT+Tab ...). window: id, title or \"page\"; it is "
      "brought to the front first. No window: the one that has the keyboard.",
      "{\"type\":\"object\",\"properties\":{\"window\":{\"type\":\"string\"},"
-     "\"text\":{\"type\":\"string\"},\"keys\":{\"type\":\"array\",\"items\":{\"type\":\"string\"}}}}"},
+     "\"text\":{\"type\":\"string\"},\"keys\":{\"type\":\"array\",\"items\":{\"type\":\"string\"}}}"
+     "}"},
     {"window_click",
      "Click in a window as the mouse does: x, y in its content (window_read gives the places), "
      "the window brought to the front first; clicks 2 a double click; button 3 the right "
@@ -483,7 +516,8 @@ static const ToolInfo TOOLS[] = {
      "in small steps, release. Desktop pixels (window_list and windows give no frames; "
      "window_place says one). A drag on a border sizes a window, on the title bar moves it.",
      "{\"type\":\"object\",\"properties\":{\"x\":{\"type\":\"integer\"},"
-     "\"y\":{\"type\":\"integer\"},\"to_x\":{\"type\":\"integer\"},\"to_y\":{\"type\":\"integer\"}},"
+     "\"y\":{\"type\":\"integer\"},\"to_x\":{\"type\":\"integer\"},\"to_y\":{\"type\":\"integer\"}}"
+     ","
      "\"required\":[\"x\",\"y\",\"to_x\",\"to_y\"]}"},
     {"menu_show",
      "Open the start menu as a click on its button does (it stays open and drawn, for a "
@@ -514,7 +548,8 @@ static const ToolInfo TOOLS[] = {
     {"help_search",
      "Search the SINTRAN help: commands whose name is the query, whose name the query is a short "
      "form of (as the @ prompt takes it: LI-FI is LIST-FILES), whose name holds it, or whose "
-     "description holds every word of it. One line a command: the name, then yes / not yet (sintranx carries it out or not), own (a sintranx command), service or ND-500. An "
+     "description holds every word of it. One line a command: the name, then yes / not yet "
+     "(sintranx carries it out or not), own (a sintranx command), service or ND-500. An "
      "empty query lists all.",
      "{\"type\":\"object\",\"properties\":{\"query\":{\"type\":\"string\"}}}"},
     {"help_show",
@@ -679,6 +714,112 @@ static cJSON *tool_output(SxConsole *con, const cJSON *args)
         at += 2;
     }
     text[at] = '\0';
+    return text_result(text, false);
+}
+
+/* The place of a client in terminal "number"'s output, made at 0 when it has none; NULL when the
+ * terminal is gone or MAX_READERS clients have a place already. Lock held. */
+static ReadPlace *read_place(SxMcp *m, int number, uint64_t client)
+{
+    for (int i = 0; i < MAX_TERMINALS; i++)
+    {
+        if (m->terms[i].number != number || m->terms[i].leaving)
+        {
+            continue;
+        }
+        ReadPlace *free_place = NULL;
+        for (int r = 0; r < MAX_READERS; r++)
+        {
+            ReadPlace *p = &m->terms[i].reads[r];
+            if (p->client == client)
+            {
+                return p;
+            }
+            if (p->client == 0 && free_place == NULL)
+            {
+                free_place = p;
+            }
+        }
+        if (free_place != NULL)
+        {
+            free_place->client = client;
+            free_place->next = 0;
+        }
+        return free_place;
+    }
+    return NULL;
+}
+
+/* Output bytes as text: the parity bit off, CR left out, LF and TAB as they are, every other
+ * control byte as \ and three octal digits. Returns the length put in out (NUL-ended). */
+static size_t output_as_text(const char *bytes, size_t n, char *out, size_t cap)
+{
+    size_t at = 0;
+    for (size_t i = 0; i < n && at + 5 < cap; i++)
+    {
+        const unsigned char b = (unsigned char)bytes[i] & 0x7Fu;
+        if (b == '\r')
+        {
+            continue;
+        }
+        if (b == '\n' || b == '\t' || (b >= 040 && b < 0177))
+        {
+            out[at++] = (char)b;
+        }
+        else
+        {
+            at += (size_t)snprintf(out + at, cap - at, "\\%03o", b);
+        }
+    }
+    out[at] = '\0';
+    return at;
+}
+
+/* terminal_read_new: the text written to terminal "number" since this client's previous call.
+ * Called with call_lock held. */
+static cJSON *tool_read_new(SxMcp *m, SxConsole *con, int number, uint64_t client)
+{
+    if (client == 0)
+    {
+        return text_result("terminal_read_new needs the Mcp-Session-Id header the answer to "
+                           "initialize gave: without it the server cannot tell whose place it is",
+                           true);
+    }
+    SDL_LockMutex(m->lock);
+    const bool known = client <= m->last_client;
+    ReadPlace *place = known ? read_place(m, number, client) : NULL;
+    const uint64_t from = (place != NULL) ? place->next : 0;
+    SDL_UnlockMutex(m->lock);
+    if (!known)
+    {
+        return text_result("this Mcp-Session-Id was not given out by this server", true);
+    }
+    if (place == NULL)
+    {
+        return text_result("too many clients read this terminal (16)", true);
+    }
+    static char bytes[SX_CONSOLE_OUTPUT_KEEP];
+    static char text[(4 * SX_CONSOLE_OUTPUT_KEEP) + 128];
+    uint64_t total = 0;
+    const size_t n = sx_console_output_since(con, from, bytes, sizeof bytes, &total);
+    /* sx_console_output_since starts at the oldest byte kept when from is older */
+    const uint64_t dropped = (total - from) - (uint64_t)n;
+    size_t at = 0;
+    if (dropped > 0)
+    {
+        at =
+            (size_t)snprintf(text, sizeof text,
+                             "(%llu bytes dropped: written before the oldest the terminal keeps)\n",
+                             (unsigned long long)dropped);
+    }
+    (void)output_as_text(bytes, n, text + at, sizeof text - at);
+    SDL_LockMutex(m->lock);
+    place = read_place(m, number, client);
+    if (place != NULL)
+    {
+        place->next = total;
+    }
+    SDL_UnlockMutex(m->lock);
     return text_result(text, false);
 }
 
@@ -1398,7 +1539,7 @@ static bool is_session_tool(const char *n)
            strcmp(n, "service_set_settings") == 0 || strcmp(n, "service_set_comment") == 0;
 }
 
-static cJSON *call_tool(SxMcp *m, const cJSON *params)
+static cJSON *call_tool(SxMcp *m, const cJSON *params, uint64_t client)
 {
     const cJSON *name = cJSON_GetObjectItemCaseSensitive(params, "name");
     const cJSON *args = cJSON_GetObjectItemCaseSensitive(params, "arguments");
@@ -1513,7 +1654,7 @@ static cJSON *call_tool(SxMcp *m, const cJSON *params)
     }
     else if (strcmp(n, "terminal_readscreen") == 0 || strcmp(n, "terminal_send") == 0 ||
              strcmp(n, "terminal_waitfor") == 0 || strcmp(n, "terminal_output") == 0 ||
-             strcmp(n, "terminal_settle") == 0)
+             strcmp(n, "terminal_settle") == 0 || strcmp(n, "terminal_read_new") == 0)
     {
         const cJSON *tn = cJSON_GetObjectItemCaseSensitive(args, "terminal");
         const int number = cJSON_IsNumber(tn) ? tn->valueint : 0;
@@ -1524,7 +1665,11 @@ static cJSON *call_tool(SxMcp *m, const cJSON *params)
         }
         else
         {
-            if (n[9] == 'r')
+            if (strcmp(n, "terminal_read_new") == 0)
+            {
+                res = tool_read_new(m, con, number, client);
+            }
+            else if (n[9] == 'r')
             {
                 res = tool_readscreen(con);
             }
@@ -1574,8 +1719,11 @@ static cJSON *rpc_result(const cJSON *id, cJSON *result)
 }
 
 /* Returns the answer, or NULL for a notification (no answer). */
-static cJSON *handle_rpc(SxMcp *m, const char *body)
+/* One JSON-RPC request of the client "client" (its Mcp-Session-Id, 0: none). initialize gives
+ * the client a new id in *issued (0 otherwise), sent back as the Mcp-Session-Id header. */
+static cJSON *handle_rpc(SxMcp *m, const char *body, uint64_t client, uint64_t *issued)
 {
+    *issued = 0;
     cJSON *req = cJSON_Parse(body);
     if (req == NULL)
     {
@@ -1604,6 +1752,9 @@ static cJSON *handle_rpc(SxMcp *m, const char *body)
         cJSON *info = cJSON_AddObjectToObject(res, "serverInfo");
         cJSON_AddStringToObject(info, "name", "sintranx");
         cJSON_AddStringToObject(info, "version", "0.1.0");
+        SDL_LockMutex(m->lock);
+        *issued = ++m->last_client;
+        SDL_UnlockMutex(m->lock);
         answer = rpc_result(id, res);
     }
     else if (strcmp(method->valuestring, "ping") == 0)
@@ -1626,7 +1777,7 @@ static cJSON *handle_rpc(SxMcp *m, const char *body)
     }
     else if (strcmp(method->valuestring, "tools/call") == 0)
     {
-        cJSON *res = call_tool(m, params);
+        cJSON *res = call_tool(m, params, client);
         answer = (res != NULL) ? rpc_result(id, res) : rpc_error(id, -32602, "unknown tool");
     }
     else
@@ -1654,23 +1805,30 @@ static bool send_all(SxSock fd, const char *p, size_t n)
     return true;
 }
 
-static bool send_response(SxSock fd, const char *status, const char *body)
+/* session: the Mcp-Session-Id header to send (the answer to initialize), 0: none. */
+static bool send_response(SxSock fd, const char *status, const char *body, uint64_t session)
 {
     char head[256];
+    char id[64] = "";
+    if (session != 0)
+    {
+        (void)snprintf(id, sizeof id, "Mcp-Session-Id: %llu\r\n", (unsigned long long)session);
+    }
     const size_t blen = (body != NULL) ? strlen(body) : 0;
     const int hn = snprintf(head, sizeof head,
                             "HTTP/1.1 %s\r\nContent-Type: application/json\r\n"
-                            "Content-Length: %zu\r\n\r\n",
-                            status, blen);
+                            "%sContent-Length: %zu\r\n\r\n",
+                            status, id, blen);
     return hn > 0 && send_all(fd, head, (size_t)hn) && (blen == 0 || send_all(fd, body, blen));
 }
 
 /* Read one request: headers, then Content-Length bytes of body. Returns the body (malloc'd,
  * NUL-ended) or NULL at the end of the connection; *method_out gets "POST" or another word,
- * *path_ok whether the path is /mcp. */
+ * *path_ok whether the path is /mcp, *client the Mcp-Session-Id header (0: none). */
 static char *read_request(SxSock fd, char *buf, size_t *have, size_t cap, char *method_out,
-                          bool *path_ok)
+                          bool *path_ok, uint64_t *client)
 {
+    *client = 0;
     char *end = NULL;
     for (;;)
     {
@@ -1702,6 +1860,10 @@ static char *read_request(SxSock fd, char *buf, size_t *have, size_t cap, char *
         if (strncasecmp(h, "Content-Length:", 15) == 0)
         {
             body_len = (size_t)strtoul(h + 15, NULL, 10);
+        }
+        if (strncasecmp(h, "Mcp-Session-Id:", 15) == 0)
+        {
+            *client = (uint64_t)strtoull(h + 15, NULL, 10);
         }
         if (strstr(h, "\r\n") == NULL)
         {
@@ -1752,7 +1914,8 @@ static int SDLCALL conn_thread(void *arg)
     {
         char method[8] = "";
         bool path_ok = false;
-        char *body = read_request(c->fd, buf, &have, sizeof buf, method, &path_ok);
+        uint64_t client = 0;
+        char *body = read_request(c->fd, buf, &have, sizeof buf, method, &path_ok, &client);
         if (body == NULL)
         {
             break;
@@ -1760,23 +1923,24 @@ static int SDLCALL conn_thread(void *arg)
         bool ok;
         if (!path_ok)
         {
-            ok = send_response(c->fd, "404 Not Found", "");
+            ok = send_response(c->fd, "404 Not Found", "", 0);
         }
         else if (strcmp(method, "POST") != 0)
         {
-            ok = send_response(c->fd, "405 Method Not Allowed", "");
+            ok = send_response(c->fd, "405 Method Not Allowed", "", 0);
         }
         else
         {
-            cJSON *answer = handle_rpc(m, body);
+            uint64_t issued = 0;
+            cJSON *answer = handle_rpc(m, body, client, &issued);
             if (answer == NULL)
             {
-                ok = send_response(c->fd, "202 Accepted", "");
+                ok = send_response(c->fd, "202 Accepted", "", 0);
             }
             else
             {
                 char *text = cJSON_PrintUnformatted(answer);
-                ok = text != NULL && send_response(c->fd, "200 OK", text);
+                ok = text != NULL && send_response(c->fd, "200 OK", text, issued);
                 cJSON_free(text);
                 cJSON_Delete(answer);
             }

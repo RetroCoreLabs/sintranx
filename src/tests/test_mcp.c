@@ -29,15 +29,22 @@ static SxSock connect_to(uint16_t port)
     return sx_net_connect_loopback(port);
 }
 
-/* POST one body on an open connection; the answer's status line and body go into out.
- * Returns the HTTP status, or -1. */
-static int post(SxSock fd, const char *path, const char *body, char *out, size_t outn)
+/* POST one body on an open connection as the MCP client "session" (the Mcp-Session-Id the
+ * answer to initialize gave; 0: no such header); the answer's status line, headers and body go
+ * into out. Returns the HTTP status, or -1. */
+static int post_as(SxSock fd, uint64_t session, const char *path, const char *body, char *out,
+                   size_t outn)
 {
     char req[4096];
+    char id[64] = "";
+    if (session != 0)
+    {
+        (void)snprintf(id, sizeof id, "Mcp-Session-Id: %llu\r\n", (unsigned long long)session);
+    }
     const int n = snprintf(req, sizeof req,
                            "POST %s HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Type: "
-                           "application/json\r\nContent-Length: %zu\r\n\r\n%s",
-                           path, strlen(body), body);
+                           "application/json\r\n%sContent-Length: %zu\r\n\r\n%s",
+                           path, id, strlen(body), body);
     if (n <= 0 || sx_net_send(fd, req, (size_t)n) != n)
     {
         return -1;
@@ -70,6 +77,12 @@ static int post(SxSock fd, const char *path, const char *body, char *out, size_t
     int status = -1;
     (void)sscanf(out, "HTTP/1.1 %d", &status);
     return status;
+}
+
+/* POST one body with no Mcp-Session-Id header. */
+static int post(SxSock fd, const char *path, const char *body, char *out, size_t outn)
+{
+    return post_as(fd, 0, path, body, out, outn);
 }
 
 static void test_mcp_protocol(void)
@@ -366,6 +379,99 @@ static void test_mcp_terminal_tools(void)
     sx_console_destroy(c);
 }
 
+/* initialize on fd: the Mcp-Session-Id the answer gives, 0 when none. */
+static uint64_t initialize_client(SxSock fd, char *out, size_t outn)
+{
+    memset(out, 0, outn);
+    if (post(fd, "/mcp",
+             "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\",\"params\":"
+             "{\"protocolVersion\":\"2025-06-18\"}}",
+             out, outn) != 200)
+    {
+        return 0;
+    }
+    const char *h = strstr(out, "Mcp-Session-Id: ");
+    return (h != NULL) ? (uint64_t)strtoull(h + 16, NULL, 10) : 0;
+}
+
+/* terminal_read_new on terminal 4 as the client "session": the answer in out. */
+static int read_new(SxSock fd, uint64_t session, char *out, size_t outn)
+{
+    memset(out, 0, outn);
+    return post_as(fd, session, "/mcp",
+                   "{\"jsonrpc\":\"2.0\",\"id\":7,\"method\":\"tools/call\",\"params\":{\"name\":"
+                   "\"terminal_read_new\",\"arguments\":{\"terminal\":4}}}",
+                   out, outn);
+}
+
+/* How many times what is in text. */
+static int count_of(const char *text, const char *what)
+{
+    int n = 0;
+    for (const char *p = strstr(text, what); p != NULL; p = strstr(p + 1, what))
+    {
+        n++;
+    }
+    return n;
+}
+
+/* Write lines "LINE n" CR LF to the console, from n = first, count of them. */
+static void write_lines(SxConsole *c, int first, int count)
+{
+    for (int i = first; i < first + count; i++)
+    {
+        char line[32];
+        const int n = snprintf(line, sizeof line, "LINE %d\r\n", i);
+        (void)sx_console_write(c, line, (size_t)n);
+    }
+}
+
+/* terminal_read_new (asked for by the owner): all text written to a terminal since the same
+ * client's previous call, also what rolled off the screen; each MCP client (Mcp-Session-Id) has
+ * its own place; text the console's log no longer keeps is reported as dropped. */
+static void test_mcp_read_new(void)
+{
+    char why[256] = "";
+    SxMcp *m = sx_mcp_start(0, NULL, why, sizeof why);
+    CHECK(m != NULL);
+    SxConsole *c = sx_console_create();
+    CHECK(sx_mcp_add_terminal(m, 4, c, NULL) == 0);
+    const SxSock fd = connect_to(sx_mcp_port(m));
+    CHECK(fd >= 0);
+    static char out[1024 * 1024];
+    const uint64_t a = initialize_client(fd, out, sizeof out);
+    const uint64_t b = initialize_client(fd, out, sizeof out);
+    CHECK(a != 0 && b != 0 && a != b);
+
+    write_lines(c, 0, 100); /* far more than the 25 lines of the screen */
+    CHECK(read_new(fd, a, out, sizeof out) == 200);
+    CHECK(count_of(out, "LINE ") == 100);
+    CHECK(strstr(out, "LINE 0\\n") != NULL && strstr(out, "LINE 99\\n") != NULL);
+    CHECK(strstr(out, "dropped") == NULL);
+    CHECK(read_new(fd, a, out, sizeof out) == 200); /* nothing new */
+    CHECK(strstr(out, "\"text\":\"\"") != NULL && strstr(out, "isError") == NULL);
+    write_lines(c, 100, 3);
+    CHECK(read_new(fd, a, out, sizeof out) == 200);
+    CHECK(count_of(out, "LINE ") == 3 && strstr(out, "LINE 100\\n") != NULL);
+    CHECK(read_new(fd, b, out, sizeof out) == 200); /* the other client: its own place */
+    CHECK(count_of(out, "LINE ") == 103);
+
+    /* More than the log keeps (SX_CONSOLE_OUTPUT_KEEP bytes) before the next call */
+    write_lines(c, 1000, 9000);
+    CHECK(read_new(fd, a, out, sizeof out) == 200);
+    CHECK(strstr(out, "dropped") != NULL);
+    CHECK(strstr(out, "LINE 9999\\n") != NULL && strstr(out, "LINE 1000\\n") == NULL);
+
+    /* No Mcp-Session-Id: the server cannot tell whose place it is */
+    CHECK(read_new(fd, 0, out, sizeof out) == 200);
+    CHECK(strstr(out, "\"isError\":true") != NULL && strstr(out, "Mcp-Session-Id") != NULL);
+
+    sx_net_close(fd);
+    sx_mcp_remove_terminal(m, 4);
+    sx_mcp_stop(m);
+    sx_console_destroy(c);
+}
+
 /* A second server on a port already taken does not start and says why. */
 static void test_mcp_port_taken(void)
 {
@@ -653,6 +759,7 @@ const TestCase mcp_tests[] = {
     {"mcp_desktop_tools", test_mcp_desktop_tools},
     {"mcp_protocol", test_mcp_protocol},
     {"mcp_terminal_tools", test_mcp_terminal_tools},
+    {"mcp_read_new", test_mcp_read_new},
     {"console_wait_keys_until_whole_time", test_console_wait_keys_until_whole_time},
     {"mcp_port_taken", test_mcp_port_taken},
     {"mcp_start_at", test_mcp_start_at},
