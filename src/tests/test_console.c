@@ -360,6 +360,63 @@ static void test_console_edit_keys_by_owner(void)
     sx_console_destroy(c);
 }
 
+/* A key put by its code (sx_console_put_key, the MCP tool terminal_send keys:["RIGHT"]) while a
+ * program runs: the bytes the terminal sends for it, as the window's key of the same label gives
+ * them; before, the codes above 0xFF were dropped and the caller was told "sent". */
+static bool program_reads_put(SxConsole *c, uint16_t key, const char *want, size_t len)
+{
+    uint16_t keys[16];
+    const bool took = sx_console_put_key(c, key) == 0;
+    const size_t n = sx_console_peek_keys(c, keys, 16);
+    bool same = took && n == len;
+    for (size_t i = 0; i < n && i < 16; i++)
+    {
+        same = same && i < len && keys[i] == (uint8_t)want[i];
+        (void)sx_console_poll_key(c);
+    }
+    return same;
+}
+#define PUT_READS(key, want) program_reads_put(c, key, want, sizeof want - 1)
+
+static void test_console_put_key_while_program_runs(void)
+{
+    SxConsole *c = sx_console_create();
+    sx_console_set_bytes_only(c, true);
+    CHECK(PUT_READS(SX_KEY_UP, "\034"));
+    CHECK(PUT_READS(SX_KEY_DOWN, "\013"));
+    CHECK(PUT_READS(SX_KEY_LEFT, "\010"));
+    CHECK(PUT_READS(SX_KEY_RIGHT, "\030"));
+    CHECK(PUT_READS(SX_KEY_DELETE, "\177"));
+    /* HOME and END: the bytes the window's Home and End keys give on this terminal */
+    const uint16_t same_as_window[2] = {SX_KEY_HOME, SX_KEY_END};
+    const int host[2] = {RT_HOST_HOME, RT_HOST_END};
+    for (int i = 0; i < 2; i++)
+    {
+        uint16_t want[16];
+        CHECK(sx_console_host_key(c, host[i], 0, -1) == 0);
+        const size_t n = sx_console_peek_keys(c, want, 16);
+        for (size_t j = 0; j < n; j++)
+        {
+            (void)sx_console_poll_key(c);
+        }
+        CHECK(n >= 1 && sx_console_put_key(c, same_as_window[i]) == 0);
+        uint16_t got[16];
+        CHECK(sx_console_peek_keys(c, got, 16) == n);
+        for (size_t j = 0; j < n; j++)
+        {
+            CHECK(got[j] == want[j]);
+            (void)sx_console_poll_key(c);
+        }
+    }
+    sx_console_destroy(c);
+    c = sx_console_create_as(RT_MODEL_VT100, true);
+    sx_console_set_bytes_only(c, true);
+    CHECK(PUT_READS(SX_KEY_UP, "\033[A"));
+    CHECK(PUT_READS(SX_KEY_RIGHT, "\033[C"));
+    CHECK(PUT_READS(SX_KEY_LEFT, "\033[D"));
+    sx_console_destroy(c);
+}
+
 /* The on-screen keyboard's index of the TDV key with this name; -1 when none. */
 static int vk_index_of(const char *name)
 {
@@ -930,6 +987,7 @@ const TestCase console_tests[] = {
     {"console_put_bytes", test_console_put_bytes},
     {"console_host_keys", test_console_host_keys},
     {"console_edit_keys_by_owner", test_console_edit_keys_by_owner},
+    {"console_put_key_while_program_runs", test_console_put_key_while_program_runs},
     {"console_tdv_key", test_console_tdv_key},
     {"console_vk_at_prompt", test_console_vk_at_prompt},
     {"console_language", test_console_language},

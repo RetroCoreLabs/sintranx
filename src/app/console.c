@@ -424,6 +424,48 @@ static int host_key_bytes(SxConsole *c, int host, unsigned mods, uint8_t *out, s
     return press.bytes;
 }
 
+/* The bytes host key "host" sends on this terminal into the keys (a running program reads them):
+ * 0 put, -1 they did not fit, 1 a key of text (its text comes by itself), 0 when the key sends
+ * nothing. Lock held. */
+static int put_host_key_bytes(SxConsole *c, int host, unsigned mods)
+{
+    uint8_t out[RT_KEYS_MAX];
+    const int n = host_key_bytes(c, host, mods, out, sizeof out);
+    if (n > 0)
+    {
+        return ring_put_bytes(c, out, (size_t)n);
+    }
+    return (n == RT_KEYS_E_TEXT) ? 1 : 0;
+}
+
+/* The cursor and editing keys: the PC key of the host and the shell's key code (console.h). At the
+ * @ prompt a TDV key with one of the first labels is the shell's key (prompt_key); the PC's Delete is
+ * not among them there, as the TDV's only erase key, E14, sends its byte 177. */
+static const struct
+{
+    int host;
+    uint16_t key;
+    bool at_prompt;
+} EDIT_KEYS[] = {
+    {RT_HOST_UP, SX_KEY_UP, true},          {RT_HOST_DOWN, SX_KEY_DOWN, true},
+    {RT_HOST_LEFT, SX_KEY_LEFT, true},      {RT_HOST_RIGHT, SX_KEY_RIGHT, true},
+    {RT_HOST_HOME, SX_KEY_HOME, true},      {RT_HOST_END, SX_KEY_END, true},
+    {RT_HOST_DELETE, SX_KEY_DELETE, false},
+};
+
+/* The host key of a shell key code (SX_KEY_UP ...), -1 when it is none. */
+static int host_of_key(uint16_t key)
+{
+    for (size_t i = 0; i < SDL_arraysize(EDIT_KEYS); i++)
+    {
+        if (EDIT_KEYS[i].key == key)
+        {
+            return EDIT_KEYS[i].host;
+        }
+    }
+    return -1;
+}
+
 int sx_console_host_key(SxConsole *c, int host, unsigned mods, int shell_key)
 {
     if (c == NULL)
@@ -447,16 +489,7 @@ int sx_console_host_key(SxConsole *c, int host, unsigned mods, int shell_key)
         SDL_UnlockMutex(c->lock);
         return rc;
     }
-    uint8_t out[RT_KEYS_MAX];
-    const int n = host_key_bytes(c, host, mods, out, sizeof out);
-    if (n > 0)
-    {
-        rc = ring_put_bytes(c, out, (size_t)n);
-    }
-    else if (n == RT_KEYS_E_TEXT)
-    {
-        rc = 1;
-    }
+    rc = put_host_key_bytes(c, host, mods);
     SDL_UnlockMutex(c->lock);
     return rc;
 }
@@ -467,22 +500,13 @@ int sx_console_host_key(SxConsole *c, int host, unsigned mods, int shell_key)
 static int prompt_key(int key, const uint8_t *bytes, size_t n)
 {
     const RtKeyInfo *info = rt_keys_info(key);
-    switch ((info != NULL) ? info->host : 0)
+    for (size_t i = 0; info != NULL && i < SDL_arraysize(EDIT_KEYS); i++)
     {
-    case RT_HOST_UP:
-        return (int)SX_KEY_UP;
-    case RT_HOST_DOWN:
-        return (int)SX_KEY_DOWN;
-    case RT_HOST_LEFT:
-        return (int)SX_KEY_LEFT;
-    case RT_HOST_RIGHT:
-        return (int)SX_KEY_RIGHT;
-    case RT_HOST_HOME:
-        return (int)SX_KEY_HOME;
-    case RT_HOST_END:
-        return (int)SX_KEY_END;
-    default:
-        break; /* E14, DEL, is the TDV's only erase key: its byte, 177, deletes to the left */
+        /* E14, DEL, is the TDV's only erase key: its byte, 177, deletes to the left */
+        if (EDIT_KEYS[i].at_prompt && EDIT_KEYS[i].host == info->host)
+        {
+            return (int)EDIT_KEYS[i].key;
+        }
     }
     return (n == 1) ? bytes[0] : -1;
 }
@@ -647,8 +671,12 @@ int sx_console_put_key(SxConsole *c, uint16_t key)
     SDL_LockMutex(c->lock);
     if (c->bytes_only && key > 0xFFu)
     {
+        /* A running program reads bytes: the ones the window's key of the same label sends on
+         * this terminal (the MCP tool terminal_send keys:["RIGHT"]); before, the key was lost. */
+        const int host = host_of_key(key);
+        result = (host >= 0 && !c->closed) ? put_host_key_bytes(c, host, 0) : -1;
         SDL_UnlockMutex(c->lock);
-        return 0; /* not kept: a running program reads bytes only */
+        return (result == 0) ? 0 : -1;
     }
     if (!c->closed && c->count < SX_CONSOLE_KEYS)
     {
