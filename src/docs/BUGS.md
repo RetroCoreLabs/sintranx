@@ -3,6 +3,29 @@
 Each entry names what is not yet as real SINTRAN III does it, and how it gets settled. Lane 2
 is real SINTRAN III running on nd100x.
 
+## S128 - SINTRAN's :PROG warning 307B (2-bank file, 1-bank segment) never happens: not modelled - OPEN
+
+SINTRAN III L07's resident code (NDInsight tools/sintran-segment-carver/versions/L-VSX-500/resident/
+SINTRAN-DATA_commoncode.dis, read here): 013712 `LDX I 100` (pool 014012 = 145571), 013713 `LDT I 100`
+(pool 014013 = 004320), 013714 `LDDTX 2`, 013715 `LDT 104` (pool 014021 = 000200), 013716 `SKP IF DD UEQ ST`;
+when the word read equals 200B, 013720 `LDA 102` (pool 014022 = 000307) and 013721 `MON 64` print error 307B,
+then 013722 jumps to 013742. The text is in ND-30.003.007 (SINTRAN III System Supervisor, NDInsight
+Operations/SINTRAN, error table line 14247): 199 (307B) "Warning; 2-bank prog. file, but segment is only
+1-bank"; its comment 27 says the warning can be ignored, that SINTRAN found an old format in a :PROG file when
+starting the ND-100 program, and that reloading the program removes it. sintranx gives every :PROG page tables
+1 and 2 (nd100x src/ndmon/nd100_run.c, machine_prog_map_two_bank), so this test is never made and 307B never
+printed. NOT VALIDATED: which structure 145571B and 004320 point at and which field `LDDTX 2` reads (the
+application lane's reading: the program's segment; comment 27's: the :PROG file's format); that 013742 goes on
+as a 1-bank start. Carved since (silent lane, NDInsight tools/sintran-segment-carver/versions/L-VSX-500/re/
+command-processor/PROG-LOADER-2BANK-WARNING.md, c94f58ba; its readings, not checked here): the word is SEGLE,
+the segment's length in pages; OPPSTART never writes a background segment's SEGLE, so it comes from the
+generated segment table. Checked here: NDInsight SINTRAN/NPL-SOURCE/NPL/0.SIN-GEN.NPL lines 346-347 hold
+`FLBPA=100 % FIRST LOGICAL PAGE IN BACKGROUND SEGMENT` and `LOADR=200 % LENGTH OF BACKGROUND SEGMENT`. So on a
+default-generated system every background segment may be 200B long and every 2-bank :PROG get 307B; NOT
+VALIDATED: that this source is L07's, and why 200B means 1-bank. Not built: the lane-2 SEGLE of the
+background segment is still to be read.
+Settled by: the carve of the structure, then a lane-2 :PROG that gets 307B, then a test first.
+
 ## S127 - a program stopped by name leaves its files open until log-out, so a half-written last word is lost - OPEN (question)
 
 The application lane (2026-12-24): DMAC's BRF on sintranx is 1642 bytes, lane 2's is 1643. DMAC stopped by name at
