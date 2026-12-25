@@ -3,6 +3,35 @@
 Each entry names what is not yet as real SINTRAN III does it, and how it gets settled. Lane 2
 is real SINTRAN III running on nd100x.
 
+## S129 - ENTER-DIRECTORY with an empty first parameter refused once with ILLEGAL CHARACTER IN PARAMETER: cause not found - OPEN
+
+On 2026-12-25 (nd-lang ND-500 lane, FORTRAN-500 install rerun), sintranx m16 (`sintranx` md5
+d0d845cab1d8f8aefdb99183977652f9: sintranx 7f6f6d1, nd100x af35eb6, nd500x 4f6af89, ndmonlib bebb215),
+started with `--root <a copy of the test root> --user SYSTEM --mcp-port 5963 --mon-log`. The floppy
+210190K02-XX-01D (archive image ND-disk-00093, md5 7cde7e416ca1ec59c9698dc06896d4a0) was mounted on
+FLOPPY-DISC-1 unit 0 over MCP (`disc_mount`) about 15 seconds after the start, and then the first line typed
+on terminal 1 was:
+
+```
+ENTER-DIRECTORY,,FLOPPY-DISC-1,0
+```
+
+It answered `ILLEGAL CHARACTER IN PARAMETER` and `@`, and the floppy was not entered (the installer line after
+it gave AMBIGUOUS FILE NAME). Real SINTRAN III takes the same line: lane 2 boot 99 (nd-lang
+`~/mlow-keep/b99-transcript.txt` lines 58-66) gave `@`, and LIST-DIRECTORIES-ENTERED then listed the floppy at
+DIR INDEX 40.
+
+**Retries, all passed:** the same line on the same root and floppy, typed the same way, four more times: m14
+once and m16 once without `--mon-log` (both followed by LIST-DIRECTORIES-ENTERED, floppy at DIR INDEX 40), and
+m16 twice with `--mon-log` (`@`). The failed run's console output (WSL `~/n500-lane/m14-f6/sx7.log`, kept in
+`~/n500-lane/m16-keep/sx7.log`) holds only the start lines, and the run's MON-LOG folder got no file for this line,
+so no log records how the line was read.
+
+**Not known:** what made the one run read a character as illegal: the moment of the mount against the
+typing, the terminal's input at the first line after log-in, or something else. **Next:** a test that mounts the
+floppy and types this line at once after the start, many times, printing the characters the command line reader
+received when it refuses.
+
 ## S128 - SINTRAN's :PROG warning 307B (2-bank file, 1-bank segment) never happens: not modelled - OPEN
 
 SINTRAN III L07's resident code (NDInsight tools/sintran-segment-carver/versions/L-VSX-500/resident/
