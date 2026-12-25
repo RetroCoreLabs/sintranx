@@ -975,6 +975,104 @@ static void test_nd100_ended_session_not_loaded(void)
     many_down(&m);
 }
 
+/* Turns ESCAPE off on its own terminal, then waits for a key, then leaves. */
+static const uint16_t ESCAPE_OFF_WAIT[] = {
+    0171001, /* SAT 1      device 1: the terminal */
+    0153071, /* MON 71B    DESCF: ESCAPE off */
+    0171001, /* SAT 1 */
+    0153001, /* MON 1      INBT: waits for a key */
+    0153000, /* MON 0      leave */
+};
+
+typedef struct
+{
+    uint16_t terminal;
+    MonSession *mon;   /* the session asked about */
+    int records;       /* sessions on SINTRAN's list with that terminal number */
+    MonSession *first; /* the first of them: the one a look-up by number finds */
+    int escape_on;     /* ESCAPE on for mon: tells when 71B has run */
+} TerminalLook;
+
+/* On the kernel thread: who holds the terminal number, and whether ESCAPE is on for t->mon. */
+static int terminal_look_call(void *arg)
+{
+    TerminalLook *t = arg;
+    t->records = 0;
+    t->first = NULL;
+    for (MonSession *m = mon_system()->sessions; m != NULL; m = m->next)
+    {
+        if (m->terminal_no == t->terminal)
+        {
+            t->first = (t->records == 0) ? m : t->first;
+            t->records++;
+        }
+    }
+    MonSession *before = mon_session_serve(t->mon);
+    t->escape_on = mon_get_escape_enabled(1) ? 1 : 0;
+    (void)mon_session_serve(before);
+    return 0;
+}
+
+/* A terminal window closed while its program waits for a key, after the program turned ESCAPE off
+ * (71B): the window's end stops the program (sx_session_abort, as app/main.c's close does) and ends
+ * its session (sx_session_destroy). A new window on the same terminal number must then be the only
+ * record with that number: the old record must not be left on SINTRAN's list for a look-up by
+ * number to find (MON lane low, NOTIS DRAW0-B04: ESC was dead in the next window). What the new
+ * window's ESCAPE is, is not checked here: 71B sets 5IESC in the terminal's device record, kept by
+ * terminal number (ndmonlib mon_terminal_state.c record_of), so it outlives the session; whether
+ * SINTRAN III clears it when the line drops is a lane-2 question, not measured. */
+static void test_closed_window_leaves_no_record(void)
+{
+    static Many m;
+    many_up(&m, true);
+    char path[600];
+    (void)snprintf(path, sizeof path, "%s",
+                   many_bpun(&m, "ESCW.BPUN", ESCAPE_OFF_WAIT, SDL_arraysize(ESCAPE_OFF_WAIT)));
+    SxConsole *c = sx_console_create();
+    SxSession *s = sx_session_create(m.r, c, "SYSTEM", 0);
+    CHECK(s != NULL);
+    TerminalLook look = {.terminal = sx_session_mon(s)->terminal_no, .mon = sx_session_mon(s)};
+    WinRun run = {.r = m.r, .s = s, .path = path};
+    SDL_SetAtomicInt(&run.done, 0);
+    SDL_Thread *t = SDL_CreateThread(win_run_thread, "escape off", &run);
+    CHECK(t != NULL);
+    look.escape_on = 1;
+    for (int i = 0; i < 2000 && look.escape_on == 1; i++)
+    {
+        SDL_Delay(5);
+        CHECK(sx_kernel_call(m.k, terminal_look_call, &look, NULL) == 0);
+    }
+    CHECK(look.escape_on == 0); /* 71B has run; the program now waits in 1B */
+    SDL_Delay(100);
+    CHECK(SDL_GetAtomicInt(&run.done) == 0);
+    sx_session_abort(s); /* the window is closed */
+    for (int i = 0; i < 1000 && SDL_GetAtomicInt(&run.done) == 0; i++)
+    {
+        SDL_Delay(5);
+    }
+    const bool ended = SDL_GetAtomicInt(&run.done) != 0;
+    CHECK(ended); /* the waiting program ends when its window closes */
+    if (!ended)
+    {
+        sx_console_put_key(c, 'X'); /* lets the test end */
+    }
+    SDL_WaitThread(t, NULL);
+    sx_session_destroy(m.r, s);
+    sx_console_destroy(c);
+    SxConsole *c2 = sx_console_create();
+    SxSession *s2 = sx_session_create(m.r, c2, "SYSTEM", 0);
+    CHECK(s2 != NULL);
+    CHECK(sx_session_mon(s2)->terminal_no == look.terminal); /* the same number is given again */
+    look.mon = sx_session_mon(s2);
+    CHECK(sx_kernel_call(m.k, terminal_look_call, &look, NULL) == 0);
+    CHECK(look.records == 1);
+    CHECK(look.first == sx_session_mon(s2));
+    sx_session_destroy(m.r, s2);
+    sx_console_destroy(c2);
+    m.started_by_programs = 1u;
+    many_down(&m);
+}
+
 typedef struct
 {
     MonSession *mon;
@@ -6534,6 +6632,7 @@ const TestCase run_tests[] = {
     {"nd100_stop_in_timeout", test_nd100_stop_in_timeout},
     {"nd100_70b_starts_program", test_nd100_70b_starts_program},
     {"nd100_ended_session_not_loaded", test_nd100_ended_session_not_loaded},
+    {"closed_window_leaves_no_record", test_closed_window_leaves_no_record},
     {"317b_starts_program", test_317b_starts_program},
     {"nd500_domain_host", test_nd500_domain_host},
     {"nd500_domain_file_form_desc", test_nd500_domain_file_form_desc},
