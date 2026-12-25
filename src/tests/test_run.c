@@ -1045,10 +1045,12 @@ static void domt_put32(uint8_t *b, uint32_t at, uint32_t v)
     domt_put16(b, at + 2, (uint16_t)v);
 }
 
-static int domt_write(const char *dir, const char *file, const void *p, size_t n)
+/* domt_write into the folder of any user. */
+static int domt_write_user(const char *dir, const char *user, const char *file, const void *p,
+                           size_t n)
 {
     char path[700];
-    (void)snprintf(path, sizeof path, "%s/SYSTEM/%s", dir, file);
+    (void)snprintf(path, sizeof path, "%s/%s/%s", dir, user, file);
     FILE *f = fopen(path, "wb");
     if (f == NULL)
     {
@@ -1058,7 +1060,9 @@ static int domt_write(const char *dir, const char *file, const void *p, size_t n
     return (fclose(f) == 0 && put == n) ? 0 : -1;
 }
 
-static int domt_make(const char *dir)
+/* A domain of one program and one data segment in user's folder: NAME:PSEG, NAME:DSEG and
+ * DESCRIPTION-FILE:DESC with the one entry NAME (tname: the name with its ' ), THA tha. */
+static int domt_make_named(const char *dir, const char *user, const char *tname, uint32_t tha)
 {
     static uint8_t desc[0x5000];
     uint8_t code[0x200] = {0xC3, 0xF8, 0x00, 0x00, 0x00, 0x00}; /* MON 0B */
@@ -1066,25 +1070,36 @@ static int domt_make(const char *dir)
     memset(desc, 0, sizeof desc);
     const uint32_t at = 0x4000u; /* the segment entry */
     const uint32_t pos = 256u;   /* the domain entry */
-    memcpy(&desc[at + 4], "ONE'", 4);
+    const size_t tl = strlen(tname);
+    memcpy(&desc[at + 4], tname, tl);
     domt_put16(desc, at + 58, 0xD804);
     domt_put16(desc, at + 86, (uint16_t)((1 << 11) | (1 << 6)));
     domt_put32(desc, at + 92, sizeof code - 1u);
     domt_put32(desc, at + 100, sizeof data - 1u);
     domt_put32(desc, pos + 0, at);
-    memcpy(&desc[pos + 4], "ONE'", 4);
+    memcpy(&desc[pos + 4], tname, tl);
     domt_put16(desc, pos + 28, 1u << 14);
     domt_put32(desc, pos + 30, DOMT_STADR);
     domt_put32(desc, pos + 34, DOMT_ENABLE);
-    domt_put32(desc, pos + 38, DOMT_THA);
+    domt_put32(desc, pos + 38, tha);
     domt_put32(desc, pos + 48, 0x02);
     domt_put32(desc, pos + 52, 0x02);
-    if (domt_write(dir, "ONE.PSEG", code, sizeof code) != 0 ||
-        domt_write(dir, "ONE.DSEG", data, sizeof data) != 0)
+    char pseg[64];
+    char dseg[64];
+    (void)snprintf(pseg, sizeof pseg, "%.*s.PSEG", (int)(tl - 1u), tname);
+    (void)snprintf(dseg, sizeof dseg, "%.*s.DSEG", (int)(tl - 1u), tname);
+    if (domt_write_user(dir, user, pseg, code, sizeof code) != 0 ||
+        domt_write_user(dir, user, dseg, data, sizeof data) != 0)
     {
         return -1;
     }
-    return domt_write(dir, "DESCRIPTION-FILE.DESC", desc, sizeof desc);
+    return domt_write_user(dir, user, "DESCRIPTION-FILE.DESC", desc, sizeof desc);
+}
+
+/* SYSTEM: ONE:PSEG, ONE:DSEG and DESCRIPTION-FILE:DESC with the entry ONE. */
+static int domt_make(const char *dir)
+{
+    return domt_make_named(dir, "SYSTEM", "ONE'", DOMT_THA);
 }
 
 typedef struct
@@ -1142,6 +1157,83 @@ static int dom_poll_call(void *arg)
  * and THA of the domain, OTE from its trap enable word, TEMM1 FFFFFA00, TEMM2 1F, PS 4C48000A at the
  * first place and 3 more at each place after it (1 more after a place that failed), all else 0. Then
  * run and poll: the domain's MON 0B ends it as its own end. */
+
+/* BUGS S125: a domain named with a directory and no :DOM, "ND (DOMAIN-USER)FORTRAN-500-K02", is
+ * placed from the entry of that name in the named user's DESCRIPTION-FILE. Lane 2 boot 17 (nd-lang
+ * docs/measurements/nd500-s125-domain-place-2026-12-25.md sections 7 and 7a): with no :DOM, the open of
+ * (DOMAIN-USER)FORTRAN-500-K02:DOM failed with 56B and (DOMAIN-USER)DESCRIPTION-FILE:DESC was opened and
+ * read before the place (names measured in boot 22). A
+ * user with no DESCRIPTION-FILE (then SYSTEM's, by the carve) is not measured: it stops by name. */
+static void test_nd500_domain_file_form_desc(void)
+{
+    static Many m;
+    many_up(&m, false);
+    CHECK(domt_make(m.dir) == 0);
+    SxConsole *c = sx_console_create();
+    SxSession *s = sx_session_create(m.r, c, "SYSTEM", 0);
+    CHECK(s != NULL);
+    static DomJob j;
+    memset(&j, 0, sizeof j);
+    j.mon = sx_session_mon(s);
+
+    /* (SYSTEM)ONE, no ONE:DOM: SYSTEM's entry ONE, the registers the bare name gives */
+    j.name = "(SYSTEM)ONE";
+    CHECK(sx_kernel_call(m.k, dom_place_call, &j, NULL) == 0);
+    if (j.rc != 0)
+    {
+        printf("place (SYSTEM)ONE: %s\n", j.why);
+    }
+    CHECK(j.rc == 0 && j.regs[0] == DOMT_STADR && j.regs[22] == DOMT_THA);
+    CHECK(j.regs[29] == 0xFC015800u && j.regs[30] == 0x0000001Fu);
+
+    /* GUEST has no DESCRIPTION-FILE yet: not measured, stops by name */
+    char udir[700];
+    (void)snprintf(udir, sizeof udir, "%s/GUEST", m.dir);
+    CHECK(sx_mkdir(udir, 0755) == 0);
+    j.name = "(GUEST)TWO";
+    CHECK(sx_kernel_call(m.k, dom_place_call, &j, NULL) == 0);
+    CHECK(j.rc == -1 && strstr(j.why, "(GUEST)TWO") != NULL &&
+          strstr(j.why, "not measured") != NULL);
+
+    /* The named user's DESCRIPTION-FILE is the one read, not the caller's: another THA there */
+    CHECK(domt_make_named(m.dir, "GUEST", "TWO'", DOMT_THA + 0x100u) == 0);
+    CHECK(sx_kernel_call(m.k, dom_place_call, &j, NULL) == 0);
+    if (j.rc != 0)
+    {
+        printf("place (GUEST)TWO: %s\n", j.why);
+    }
+    CHECK(j.rc == 0 && j.regs[22] == DOMT_THA + 0x100u);
+
+    /* Both a TWO:DOM and the entry TWO: the :DOM is placed (lane 2 boot 27, section 7b: with
+     * FORTRAN-500-K02:DOM a copy of PHELLO:DOM beside the entry, the :DOM ran) */
+    static uint8_t key[1u << 20];
+    FILE *kf = fopen(m.key, "rb");
+    CHECK(kf != NULL);
+    const size_t kn = (kf != NULL) ? fread(key, 1, sizeof key, kf) : 0;
+    if (kf != NULL)
+    {
+        (void)fclose(kf);
+    }
+    CHECK(kn > 0xE4u && domt_write_user(m.dir, "GUEST", "TWO.DOM", key, kn) == 0);
+    const uint32_t key_tha = ((uint32_t)key[0xE0] << 24) | ((uint32_t)key[0xE1] << 16) |
+                             ((uint32_t)key[0xE2] << 8) | key[0xE3];
+    CHECK(sx_kernel_call(m.k, dom_place_call, &j, NULL) == 0);
+    if (j.rc != 0)
+    {
+        printf("place (GUEST)TWO with a :DOM: %s\n", j.why);
+    }
+    CHECK(j.rc == 0 && j.regs[22] == key_tha && key_tha != DOMT_THA + 0x100u);
+
+    /* Neither a :DOM nor an entry: stops by name */
+    j.name = "(SYSTEM)NONE";
+    CHECK(sx_kernel_call(m.k, dom_place_call, &j, NULL) == 0);
+    CHECK(j.rc == -1 && strstr(j.why, "(SYSTEM)NONE") != NULL);
+
+    sx_session_destroy(m.r, s);
+    sx_console_destroy(c);
+    many_down(&m);
+}
+
 static void test_nd500_domain_host(void)
 {
     static Many m;
@@ -1243,10 +1335,6 @@ static void test_nd500_domain_host(void)
     const uint32_t tha = ((uint32_t)hdr[0xE0] << 24) | ((uint32_t)hdr[0xE1] << 16) |
                          ((uint32_t)hdr[0xE2] << 8) | hdr[0xE3];
     CHECK(j.regs[0] == p && j.regs[22] == tha);
-    /* A file form with no :DOM stops by name (a standard domain's :PSEG and :DSEG: not built). */
-    j.name = "(SYSTEM)ONE";
-    CHECK(sx_kernel_call(m.k, dom_place_call, &j, NULL) == 0);
-    CHECK(j.rc == -1 && strstr(j.why, "(SYSTEM)ONE") != NULL);
     /* A standard domain of one :PSEG and :DSEG pair (60B 127B): placed at segment P >> 27 with P and THA
      * from the record, OTE 0, TEMM1 FFFFFA00, TEMM2 1F and every other register 0, as lane 2 showed at
      * Ada's, COBOL's and FORTRAN's 12B (nd-lang nd500-registers-2026-12-23.md sections 16, 19). The DESC
@@ -6448,6 +6536,7 @@ const TestCase run_tests[] = {
     {"nd100_ended_session_not_loaded", test_nd100_ended_session_not_loaded},
     {"317b_starts_program", test_317b_starts_program},
     {"nd500_domain_host", test_nd500_domain_host},
+    {"nd500_domain_file_form_desc", test_nd500_domain_file_form_desc},
     {"70b_has_command_runner", test_70b_has_command_runner},
     {"nd100_fault", test_nd100_fault},
     {"nd100_two_windows", test_nd100_two_windows},

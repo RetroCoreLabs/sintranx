@@ -225,9 +225,52 @@ static int stage_standard(Domain *d, struct MonSession *s, const char *name,
     return 0;
 }
 
-/* Stages `name` for session s into d->staged: a standard domain from its record (std), else its entry
- * in the user's own DESCRIPTION-FILE:DESC, else in SYSTEM's, or a :DOM of the name (own, then
- * SYSTEM's). 0 staged; -1 not, why says why. */
+/* A name with a directory and no :DOM of it, "(DOMAIN-USER)FORTRAN-500-K02": the entry of that name
+ * in the named directory's DESCRIPTION-FILE:DESC, staged into d->staged. Lane 2, boot 17 (nd-lang
+ * docs/measurements/nd500-s125-domain-place-2026-12-25.md sections 7 and 7a): with no FORTRAN-500-K02:DOM
+ * the compiler started; the ND-500 monitor first opened (DOMAIN-USER)FORTRAN-500-K02:DOM (56B, no such
+ * file name), then (DOMAIN-USER)DESCRIPTION-FILE:DESC, which worked and was read before the place (the
+ * names measured in boot 22 from a dump at the second open). A directory with no
+ * DESCRIPTION-FILE (the carve reads a fall-back to SYSTEM's) is not measured either: it stops by
+ * name (BUGS S125). 0 staged; -1 not, why says why. */
+static int stage_named_desc(Domain *d, const char *name, char *why, size_t whyn)
+{
+    const char *close = strrchr(name, ')');
+    if (close == NULL || close[1] == '\0')
+    {
+        (void)snprintf(why, whyn, "%s: not a domain name with a directory", name);
+        return -1;
+    }
+    char desc[300];
+    (void)snprintf(desc, sizeof desc, "%.*sDESCRIPTION-FILE", (int)(close - name + 1), name);
+    char path[1024];
+    if (mon_translate_path(desc, "DESC", path, sizeof path) != 0 || !file_exists(path))
+    {
+        (void)snprintf(why, whyn,
+                       "%s: there is no %s:DOM and no %s:DESC; what SINTRAN then does (SYSTEM's "
+                       "DESCRIPTION-FILE, by the carve) is not measured (BUGS S125)",
+                       name, name, desc);
+        return -1;
+    }
+    char err[512] = "";
+    const int rc = ndlib_staged_load_old(d->staged, path, close + 1, err, sizeof err);
+    if (rc < 0)
+    {
+        (void)snprintf(why, whyn, "%s", err);
+        return -1;
+    }
+    if (rc != 0)
+    {
+        (void)snprintf(why, whyn, "%s is not in %s:DESC and there is no %s:DOM", name, desc, name);
+        return -1;
+    }
+    return 0;
+}
+
+/* Stages `name` for session s into d->staged: a standard domain from its record (std); a name with a
+ * directory from its :DOM, else from the named directory's DESCRIPTION-FILE (stage_named_desc); a
+ * bare name from its entry in the user's own DESCRIPTION-FILE:DESC, else in SYSTEM's, or a :DOM of
+ * the name (own, then SYSTEM's). 0 staged; -1 not, why says why. */
 static int stage(Domain *d, struct MonSession *s, const char *name,
                  const MonNd500StandardDomain *std, char *why, size_t whyn)
 {
@@ -251,14 +294,17 @@ static int stage(Domain *d, struct MonSession *s, const char *name,
     char err[512] = "";
     int found = 0;
     /* A name with a directory, "(PACK-ONE:ADA-COMMON)ADA-COMPILER-A00", is a file name: ndmonlib's 10B
-     * gives the domain so after 130B found a standard domain (ndmonlib 9b6d685). A DESCRIPTION-FILE
-     * entry has no directory in its name, so only a :DOM of that name is looked for. A standard domain
-     * comes with its record (std, stage_standard above). */
+     * gives the domain so after 130B found a standard domain (ndmonlib 9b6d685). Its :DOM is looked
+     * for first, then the entry in that directory's DESCRIPTION-FILE (stage_named_desc), not the
+     * caller's DESCRIPTION-FILEs. A standard domain comes with its record (std, stage_standard). */
     const int file_form = strchr(name, '(') != NULL;
     if (file_form && !have_dom)
     {
-        (void)snprintf(why, whyn, "%s: there is no %s:DOM", name, name);
-        return -1;
+        if (stage_named_desc(d, name, why, whyn) != 0)
+        {
+            return -1;
+        }
+        found = 1;
     }
     const char *descs[2] = {own, sys};
     for (int i = 0; i < 2 && !found && !file_form; i++)

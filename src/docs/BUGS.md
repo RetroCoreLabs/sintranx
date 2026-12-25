@@ -80,7 +80,7 @@ loader's start from the page counts of segment files 0-3 (read at its file opens
 which marks the used pages; each word is bit-mirrored. Padding, the output file and some characters are still
 open; the lane-2 run settles them.
 
-## S125 - An ND-500 domain started by its file name with a directory is placed only from a :DOM - OPEN
+## S125 - An ND-500 domain started by its file name with a directory: the fall-back when that user has no DESCRIPTION-FILE - OPEN
 
 `ND (ADA-COMMON)ADA-COMPILER-A00` on sintranx stops: "N500M (60B) function 10B: the domain
 (PACK-ONE:ADA-COMMON)ADA-COMPILER-A00 could not be placed: (PACK-ONE:ADA-COMMON)ADA-COMPILER-A00: there is no
@@ -128,8 +128,15 @@ first 50B opens `(ADA-COMMON)ADA-COMPILER-A00:DOM` and gets the error return wit
 from which it reads the ADA-COMPILER-A00 entry. sintranx's `stage()` (subsys/nd500/nd500_domain.c) looks only for
 the :DOM and never falls back to that DESCRIPTION-FILE. The ND-500 lane's sintranx run (m8, section 31t) wrote an
 empty MON log, so whether ND-500-MON-J's own two 50B opens run on sintranx before its 60B is NOT VALIDATED.
-No code until the start is measured end to end.
-Settled by: the file form placing a :PSEG/:DSEG pair from what that shows, test first.
+Measured again on lane 2 (MON lane low, boot 22, new-planc `docs/measurements/nd500-s125-domain-place-2026-12-25.md`
+section 7a, dump at the second 50B): `ND (DOMAIN-USER)FORTRAN-500-K02` opens `(DOMAIN-USER)FORTRAN-500-K02:DOM` (56B),
+then `(DOMAIN-USER)DESCRIPTION-FILE:DESC` (works), and the compiler starts.
+Built (test first, test_run.c nd500_domain_file_form_desc failed 4 checks before): with no :DOM, `stage()` now
+places the entry of that name from the named user's DESCRIPTION-FILE (`stage_named_desc`). Still open, and stopped
+by name: a named user with no DESCRIPTION-FILE. The carve (section 5c, 041475) reads a second try of
+`(SYSTEM)DESCRIPTION-FILE` on an error read through pointer 110 when a flag is set; neither the error nor the flag is
+measured. Also NOT VALIDATED: the one 60B that comes before the two opens in boot 22 (function code not decoded).
+Settled by: a lane-2 start of a domain named with a user that has no DESCRIPTION-FILE, then a test first.
 
 ## S124 - SINTRAN's own start-up enters of SYSTEM and RT are not made - OPEN
 
