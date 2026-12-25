@@ -221,8 +221,40 @@ static int stage_standard(Domain *d, struct MonSession *s, const char *name,
                        name, ndlib_staged_segment_count(d->staged));
         return -1;
     }
-    nd500_run_domain_info_of(d->staged, s->user, name, 1, &d->info);
+    /* A standard domain staged from its :DOM keeps what nd500_run_stage_dom_as gave it: new format
+     * (old_format 0), the :DOM's own directory as owner. Writing "old format, owner = the logged-in
+     * user" over it made ndmonlib count the domain through (owner)DESCRIPTION-FILE:DESC, and when that
+     * file was not there every later 215B walk entry stopped (MON lane high, test 93 on m16,
+     * ~/mh-keep *-20261225-21*). The :PSEG/:DSEG pair keeps the old reading: which format and owner
+     * SINTRAN gives such a domain is not measured. */
+    if (std->dom == NULL)
+    {
+        nd500_run_domain_info_of(d->staged, s->user, name, 1, &d->info);
+    }
     return 0;
+}
+
+/* The user of a name with a directory: "(DOMAIN-USER)X" gives DOMAIN-USER, "(PACK-ONE:ADA-COMMON)X"
+ * gives ADA-COMMON (the part after the pack name; that the pack name plays no part in the owner is
+ * not measured). Empty when the name has no directory. */
+static void named_desc_owner(const char *name, char *out, size_t n)
+{
+    out[0] = '\0';
+    const char *open = strchr(name, '(');
+    const char *close = strchr(name, ')');
+    if (open == NULL || close == NULL || close <= open)
+    {
+        return;
+    }
+    const char *from = open + 1;
+    for (const char *c = from; c < close; c++)
+    {
+        if (*c == ':')
+        {
+            from = c + 1;
+        }
+    }
+    (void)snprintf(out, n, "%.*s", (int)(close - from), from);
 }
 
 /* A name with a directory and no :DOM of it, "(DOMAIN-USER)FORTRAN-500-K02": the entry of that name
@@ -293,6 +325,8 @@ static int stage(Domain *d, struct MonSession *s, const char *name,
         mon_translate_path_lookup(name, "DOM", dom, sizeof dom) == 0 && file_exists(dom);
     char err[512] = "";
     int found = 0;
+    int from_dom = 0;          /* staged from a :DOM: d->info is the one the :DOM gave */
+    char desc_owner[32] = "";  /* staged from a DESCRIPTION-FILE: the directory (user) it is in */
     /* A name with a directory, "(PACK-ONE:ADA-COMMON)ADA-COMPILER-A00", is a file name: ndmonlib's 10B
      * gives the domain so after 130B found a standard domain (ndmonlib 9b6d685). Its :DOM is looked
      * for first, then the entry in that directory's DESCRIPTION-FILE (stage_named_desc), not the
@@ -304,6 +338,7 @@ static int stage(Domain *d, struct MonSession *s, const char *name,
         {
             return -1;
         }
+        named_desc_owner(name, desc_owner, sizeof desc_owner);
         found = 1;
     }
     const char *descs[2] = {own, sys};
@@ -320,6 +355,10 @@ static int stage(Domain *d, struct MonSession *s, const char *name,
             return -1;
         }
         found = (rc == 0);
+        if (found)
+        {
+            (void)snprintf(desc_owner, sizeof desc_owner, "%s", i == 0 ? s->user : "SYSTEM");
+        }
     }
     if (found && have_dom)
     {
@@ -337,6 +376,7 @@ static int stage(Domain *d, struct MonSession *s, const char *name,
         {
             return -1;
         }
+        from_dom = 1;
         found = 1;
     }
     if (!found)
@@ -355,7 +395,25 @@ static int stage(Domain *d, struct MonSession *s, const char *name,
                        name, ndlib_staged_segment_count(d->staged));
         return -1;
     }
-    nd500_run_domain_info_of(d->staged, s->user, name, 1, &d->info);
+    /* A :DOM (new format) keeps the owner and old_format 0 nd500_run_stage_dom_as gave it; an entry of
+     * a DESCRIPTION-FILE is old format, owned by the directory of that DESCRIPTION-FILE (the caller's,
+     * SYSTEM's, or the one the name gives), which ndmonlib counts the domain through. Before this both
+     * were "old format, owner = the logged-in user" (MON lane high, test 93's 215B stop on m16). */
+    if (!from_dom)
+    {
+        nd500_run_domain_info_of(d->staged, desc_owner, name, 1, &d->info);
+    }
+    return 0;
+}
+
+int sx_nd500_domain_info(const struct MonSession *s, MonDomainInfo *info)
+{
+    const Domain *d = domain_of(s);
+    if (d == NULL || info == NULL)
+    {
+        return -1;
+    }
+    *info = d->info;
     return 0;
 }
 

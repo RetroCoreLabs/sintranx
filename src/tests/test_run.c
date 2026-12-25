@@ -34,6 +34,7 @@
 #include "mon_file_table.h"
 #include "mon_host_services.h"
 #include "mon_nd500_domain.h"
+#include "../subsys/nd500/nd500_domain.h" /* sx_nd500_domain_info */
 #include "mon_session.h"
 #include "ndmon/mon_clock.h"
 #include "mon_rt.h"
@@ -1213,6 +1214,25 @@ typedef struct
     char why[512];
 } DomJob;
 
+/* The domain information the host keeps for the domain placed for j's session: owner and
+ * old_format are what ndmonlib counts the domain's files through (215B, 421B). */
+static int dom_info_is(DomJob *j, const char *owner, int old_format)
+{
+    MonDomainInfo info;
+    if (sx_nd500_domain_info(j->mon, &info) != 0)
+    {
+        printf("no domain information for %s\n", j->name);
+        return 0;
+    }
+    if (strcmp(info.owner, owner) != 0 || info.old_format != old_format)
+    {
+        printf("%s: owner %s old_format %d, want %s %d\n", j->name, info.owner, info.old_format,
+               owner, old_format);
+        return 0;
+    }
+    return 1;
+}
+
 /* On the kernel thread, the session served, as ndmonlib's 60B calls them. */
 static int dom_place_call(void *arg)
 {
@@ -1283,6 +1303,8 @@ static void test_nd500_domain_file_form_desc(void)
     }
     CHECK(j.rc == 0 && j.regs[0] == DOMT_STADR && j.regs[22] == DOMT_THA);
     CHECK(j.regs[29] == 0xFC015800u && j.regs[30] == 0x0000001Fu);
+    /* An entry of a DESCRIPTION-FILE: old format, owned by that file's directory */
+    CHECK(dom_info_is(&j, "SYSTEM", 1));
 
     /* GUEST has no DESCRIPTION-FILE yet: not measured, stops by name */
     char udir[700];
@@ -1301,6 +1323,9 @@ static void test_nd500_domain_file_form_desc(void)
         printf("place (GUEST)TWO: %s\n", j.why);
     }
     CHECK(j.rc == 0 && j.regs[22] == DOMT_THA + 0x100u);
+    /* GUEST's entry, placed by a SYSTEM session: owned by GUEST, whose DESCRIPTION-FILE holds it
+     * (it was "SYSTEM", the logged-in user, before: MON lane high's 215B stop, test 93 on m16) */
+    CHECK(dom_info_is(&j, "GUEST", 1));
 
     /* Both a TWO:DOM and the entry TWO: the :DOM is placed (lane 2 boot 27, section 7b: with
      * FORTRAN-500-K02:DOM a copy of PHELLO:DOM beside the entry, the :DOM ran) */
@@ -1321,6 +1346,8 @@ static void test_nd500_domain_file_form_desc(void)
         printf("place (GUEST)TWO with a :DOM: %s\n", j.why);
     }
     CHECK(j.rc == 0 && j.regs[22] == key_tha && key_tha != DOMT_THA + 0x100u);
+    /* A :DOM: new format, owned by the :DOM's directory (it was old format, owner SYSTEM, before) */
+    CHECK(dom_info_is(&j, "GUEST", 0));
 
     /* Neither a :DOM nor an entry: stops by name */
     j.name = "(SYSTEM)NONE";
@@ -1468,6 +1495,8 @@ static void test_nd500_domain_host(void)
         printf("place the :DOM standard domain: %s\n", j.why);
     }
     CHECK(j.rc == 0 && j.regs[0] == p && j.regs[22] == tha);
+    /* A standard domain staged from its :DOM: new format, owned by the :DOM's directory */
+    CHECK(dom_info_is(&j, "SYSTEM", 0));
     /* A record whose P is not the file's: which one SINTRAN takes is not measured, so it stops by name. */
     const MonNd500StandardDomain DOMBAD = {"KEYS", NULL, NULL, p + 4u, tha, "(SYSTEM)KEYD:DOM"};
     j.std = &DOMBAD;

@@ -19,6 +19,7 @@
 
 #include "kernel.h"
 #include "mon_nd500_domain.h"
+#include "mon_config.h" /* MonDomainInfo */
 
 /**
  * @brief The table for MonHostServices.nd500_domain. It is set once with the other host services
@@ -32,5 +33,11 @@ const MonNd500DomainHost *sx_nd500_domain_host(void);
  *        NULL: none (take-down); a domain that still runs keeps the kernel it was started with.
  */
 void sx_nd500_domain_set_kernel(SxKernel *k);
+
+/**
+ * @brief The domain information of the domain placed for session s (owner, name, old_format):
+ *        what ndmonlib counts the domain's files through. 0 given; -1 no domain placed for s.
+ */
+int sx_nd500_domain_info(const struct MonSession *s, MonDomainInfo *info);
 
 #endif /* SX_SUBSYS_ND500_DOMAIN_H */
