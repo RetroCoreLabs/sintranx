@@ -132,11 +132,16 @@ Measured again on lane 2 (MON lane low, boot 22, new-planc `docs/measurements/nd
 section 7a, dump at the second 50B): `ND (DOMAIN-USER)FORTRAN-500-K02` opens `(DOMAIN-USER)FORTRAN-500-K02:DOM` (56B),
 then `(DOMAIN-USER)DESCRIPTION-FILE:DESC` (works), and the compiler starts.
 Built (test first, test_run.c nd500_domain_file_form_desc failed 4 checks before): with no :DOM, `stage()` now
-places the entry of that name from the named user's DESCRIPTION-FILE (`stage_named_desc`). Still open, and stopped
-by name: a named user with no DESCRIPTION-FILE. The carve (section 5c, 041475) reads a second try of
-`(SYSTEM)DESCRIPTION-FILE` on an error read through pointer 110 when a flag is set; neither the error nor the flag is
-measured. Also NOT VALIDATED: the one 60B that comes before the two opens in boot 22 (function code not decoded).
-Settled by: a lane-2 start of a domain named with a user that has no DESCRIPTION-FILE, then a test first.
+places the entry of that name from the named user's DESCRIPTION-FILE (`stage_named_desc`). Boot 27 (section 7b):
+with both the :DOM and the entry, the :DOM runs; the test checks that too.
+Still open, and stopped by name: a named user with no DESCRIPTION-FILE. Measured in boot 30 (section 7c, WSL
+`~/mlow-keep/b30-transcript.txt` lines 85-109, read here): there is no fall-back to SYSTEM's; `ND (UTILITY)FORTRAN-500-K02`
+prints CR LF, `DESCRIPTION FILE ERROR: (UTILITY)DESCRIPTION-FILE`, CR LF, `NO SUCH FILE NAME`, CR LF, and goes back to
+@, no file left open. Not built because ndmonlib's place hook (mon_60B_N500M.c, 10B) answers only placed or failed,
+and a failure is a stop by name: printing SINTRAN's text and ending the command needs a third answer in that
+interface, which is a question for the owner. NOT VALIDATED: whether a typed pack (PACK-ONE:UTILITY) shows in the
+message.
+Settled by: the owner's answer on the hook, then a test first in ndmonlib and here.
 
 ## S124 - SINTRAN's own start-up enters of SYSTEM and RT are not made - OPEN
 
