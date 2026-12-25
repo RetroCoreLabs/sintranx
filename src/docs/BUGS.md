@@ -98,6 +98,14 @@ STADR of the entry ADA-COMPILER-A00 in (ADA-COMMON)DESCRIPTION-FILE:DESC on ADA-
 5458e6cbaf2a2580a7afb261edfb5d10, entry at byte 312); the same entry has THA 0x0804224E and PSEG and DSEG use 2.
 NOT VALIDATED: that PLACE ORs GETLS's result into the capability it writes; that SINTRAN reads the entry from that
 description file on the long-name start (a lane-2 run is queued by the ND-500 lane); the ND-500 block at 000350.
+Measured since on lane 2 (ND-500 lane, new-planc `docs/measurements/nd500-registers-2026-12-23.md` sections 31t and
+31u, commit d12b2d596; read by that lane, the page read here): on `ND (ADA-COMMON)ADA-COMPILER-A00` ND-500-MON-J's
+first 50B opens `(ADA-COMMON)ADA-COMPILER-A00:DOM` and gets the error return with 56B; its second 50B opens
+`(ADA-COMMON)DESCRIPTION-FILE:DESC`, the description file of the user the name gives, and gets file number 101B,
+from which it reads the ADA-COMPILER-A00 entry. sintranx's `stage()` (subsys/nd500/nd500_domain.c) looks only for
+the :DOM and never falls back to that DESCRIPTION-FILE. The ND-500 lane's sintranx run (m8, section 31t) wrote an
+empty MON log, so whether ND-500-MON-J's own two 50B opens run on sintranx before its 60B is NOT VALIDATED.
+No code until the start is measured end to end.
 Settled by: the file form placing a :PSEG/:DSEG pair from what that shows, test first.
 
 ## S124 - SINTRAN's own start-up enters of SYSTEM and RT are not made - OPEN
