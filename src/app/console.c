@@ -31,6 +31,7 @@ struct SxConsole
     RtTerm *term; /* the screen; used only with lock held */
     bool answers; /* sx_console_create_as: the terminal's answers go into the keys */
     uint64_t key_waits;   /* sx_console_wait_keys calls that had to block (sx_console_key_waits) */
+    int readers_waiting;  /* sx_console_wait_keys calls blocked now (sx_console_reader_waiting) */
     uint64_t wakes;       /* sx_console_wake calls: a waiting reader returns 0 */
     bool changed;         /* for the window's drawing: cleared by sx_console_snapshot */
     uint64_t generation;  /* for readers outside the window: counts every grid change */
@@ -818,10 +819,12 @@ int sx_console_wait_keys(SxConsole *c, size_t seen)
         SDL_BroadcastCondition(c->grid_changed);
     }
     const uint64_t wakes = c->wakes;
+    c->readers_waiting++;
     while (c->count <= seen && !c->closed && c->wakes == wakes)
     {
         SDL_WaitCondition(c->key_ready, c->lock);
     }
+    c->readers_waiting--;
     const int more = (c->count > seen) ? 1 : 0;
     SDL_UnlockMutex(c->lock);
     return more;
@@ -864,6 +867,18 @@ void sx_console_wake(SxConsole *c)
     c->wakes++;
     SDL_BroadcastCondition(c->key_ready);
     SDL_UnlockMutex(c->lock);
+}
+
+bool sx_console_reader_waiting(SxConsole *c)
+{
+    if (c == NULL)
+    {
+        return false;
+    }
+    SDL_LockMutex(c->lock);
+    const bool waiting = c->readers_waiting > 0 && c->count == 0;
+    SDL_UnlockMutex(c->lock);
+    return waiting;
 }
 
 uint64_t sx_console_key_waits(SxConsole *c)

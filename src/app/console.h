@@ -336,6 +336,16 @@ int sx_console_wait_keys_until(SxConsole *c, size_t seen, uint32_t timeout_ms);
 uint64_t sx_console_key_waits(SxConsole *c);
 
 /**
+ * @brief Whether a program waits for a key now: a reader is blocked in sx_console_wait_keys and no
+ *        key is waiting. Unlike sx_console_key_waits (a count of past waits), this is the state at
+ *        the moment of the call, so a watcher can type its next line when the program reads, not
+ *        on a timer. A program waiting for time (sx_console_wait_keys_until) is not reading.
+ * @param c The console.
+ * @return true while a reader waits; false otherwise, or when c is NULL.
+ */
+bool sx_console_reader_waiting(SxConsole *c);
+
+/**
  * @brief Make a reader waiting in sx_console_wait_keys return now (it returns 0 when no new
  *        key came). For stopping a program that waits for input: the run library looks at the
  *        stop flag first. Keys and the window are not touched.

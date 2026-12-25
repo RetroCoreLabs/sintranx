@@ -123,6 +123,11 @@ class Sintranx:
         kept some of it, the first line says how many bytes were dropped."""
         return self.call("terminal_read_new", terminal=terminal)
 
+    def key_wait(self, terminal):
+        """True while a program on the terminal waits for a key now (terminal_keywait). For
+        typing the next line when the program reads, not after a fixed delay."""
+        return self.call("terminal_keywait", terminal=terminal).strip() == "waiting"
+
     def mon_log(self, terminal, on=None, read=False, max_bytes=None):
         """Switch the terminal's monitor-call log on/off (on=True/False) and/or read its last
         file (read=True: its path on the first line, then the text)."""

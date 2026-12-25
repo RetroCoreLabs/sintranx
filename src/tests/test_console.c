@@ -582,6 +582,36 @@ static void test_console_read_waits_for_key(void)
     sx_console_destroy(c);
 }
 
+/* A program waits for a key only while a reader is blocked in the console for want of one
+ * (sx_console_reader_waiting): not before the read, yes during it, not after the key came. A
+ * watcher (the round runner) types its next line on this state, not on a timer. */
+static int SDLCALL program_reader(void *arg)
+{
+    return sx_console_wait_keys((SxConsole *)arg, 0); /* as a program reads (run/run.c) */
+}
+
+static void test_console_reader_waiting(void)
+{
+    SxConsole *c = sx_console_create();
+    CHECK(!sx_console_reader_waiting(c));
+    SDL_Thread *t = SDL_CreateThread(program_reader, "reader", c);
+    CHECK(t != NULL);
+    bool waiting = false;
+    for (int i = 0; i < 1000 && !waiting; i++)
+    {
+        SDL_Delay(2);
+        waiting = sx_console_reader_waiting(c);
+    }
+    CHECK(waiting);
+    CHECK(sx_console_put_key(c, 'Q') == 0);
+    int got = 0;
+    SDL_WaitThread(t, &got);
+    CHECK(got == 1);                      /* a key is there; the reader takes it next */
+    CHECK(!sx_console_reader_waiting(c)); /* not waiting: no reader, and a key waits */
+    CHECK(!sx_console_reader_waiting(NULL));
+    sx_console_destroy(c);
+}
+
 static void test_console_close_wakes_reader(void)
 {
     SxConsole *c = sx_console_create();
@@ -988,6 +1018,7 @@ const TestCase console_tests[] = {
     {"console_host_keys", test_console_host_keys},
     {"console_edit_keys_by_owner", test_console_edit_keys_by_owner},
     {"console_put_key_while_program_runs", test_console_put_key_while_program_runs},
+    {"console_reader_waiting", test_console_reader_waiting},
     {"console_tdv_key", test_console_tdv_key},
     {"console_vk_at_prompt", test_console_vk_at_prompt},
     {"console_language", test_console_language},

@@ -247,6 +247,11 @@ static const ToolInfo TOOLS[] = {
      "The lines of a terminal's screen (25 on a TDV 2200, 24 on a VT100) and the cursor.",
      "{\"type\":\"object\",\"properties\":{\"terminal\":{\"type\":\"integer\"}},"
      "\"required\":[\"terminal\"]}"},
+    {"terminal_keywait",
+     "Whether a program on the terminal waits for a key now: \"waiting\" or \"not waiting\". "
+     "For typing the next line when the program reads, not on a timer.",
+     "{\"type\":\"object\",\"properties\":{\"terminal\":{\"type\":\"integer\"}},"
+     "\"required\":[\"terminal\"]}"},
     {"terminal_output",
      "The bytes written to a terminal since a byte count, exactly as written (screen control "
      "and parity bit included): the new count, a line end, then the bytes in hex. from: the "
@@ -1654,7 +1659,8 @@ static cJSON *call_tool(SxMcp *m, const cJSON *params, uint64_t client)
     }
     else if (strcmp(n, "terminal_readscreen") == 0 || strcmp(n, "terminal_send") == 0 ||
              strcmp(n, "terminal_waitfor") == 0 || strcmp(n, "terminal_output") == 0 ||
-             strcmp(n, "terminal_settle") == 0 || strcmp(n, "terminal_read_new") == 0)
+             strcmp(n, "terminal_settle") == 0 || strcmp(n, "terminal_read_new") == 0 ||
+             strcmp(n, "terminal_keywait") == 0)
     {
         const cJSON *tn = cJSON_GetObjectItemCaseSensitive(args, "terminal");
         const int number = cJSON_IsNumber(tn) ? tn->valueint : 0;
@@ -1668,6 +1674,10 @@ static cJSON *call_tool(SxMcp *m, const cJSON *params, uint64_t client)
             if (strcmp(n, "terminal_read_new") == 0)
             {
                 res = tool_read_new(m, con, number, client);
+            }
+            else if (strcmp(n, "terminal_keywait") == 0)
+            {
+                res = text_result(sx_console_reader_waiting(con) ? "waiting" : "not waiting", false);
             }
             else if (n[9] == 'r')
             {

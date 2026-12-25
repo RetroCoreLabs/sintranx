@@ -429,6 +429,58 @@ static void write_lines(SxConsole *c, int first, int count)
 /* terminal_read_new (asked for by the owner): all text written to a terminal since the same
  * client's previous call, also what rolled off the screen; each MCP client (Mcp-Session-Id) has
  * its own place; text the console's log no longer keeps is reported as dropped. */
+static int SDLCALL key_reader(void *arg)
+{
+    return sx_console_wait_keys((SxConsole *)arg, 0); /* as a program reads (run/run.c) */
+}
+
+/* terminal_keywait: "waiting" while a program is blocked reading a key on the terminal, "not
+ * waiting" before and after; a terminal that is not there is an error. */
+static void test_mcp_keywait(void)
+{
+    char why[256] = "";
+    SxMcp *m = sx_mcp_start(0, NULL, why, sizeof why);
+    CHECK(m != NULL);
+    SxConsole *c = sx_console_create();
+    CHECK(sx_mcp_add_terminal(m, 6, c, NULL) == 0);
+    const SxSock fd = connect_to(sx_mcp_port(m));
+    CHECK(fd >= 0);
+    static char out[64 * 1024];
+    static const char ASK[] = "{\"jsonrpc\":\"2.0\",\"id\":7,\"method\":\"tools/call\",\"params\":"
+                              "{\"name\":\"terminal_keywait\",\"arguments\":{\"terminal\":6}}}";
+    memset(out, 0, sizeof out);
+    CHECK(post(fd, "/mcp", ASK, out, sizeof out) == 200);
+    CHECK(strstr(out, "\"text\":\"not waiting\"") != NULL);
+    SDL_Thread *t = SDL_CreateThread(key_reader, "key reader", c);
+    CHECK(t != NULL);
+    bool waiting = false;
+    for (int i = 0; i < 500 && !waiting; i++)
+    {
+        SDL_Delay(2);
+        memset(out, 0, sizeof out);
+        CHECK(post(fd, "/mcp", ASK, out, sizeof out) == 200);
+        waiting = strstr(out, "\"text\":\"waiting\"") != NULL;
+    }
+    CHECK(waiting);
+    CHECK(sx_console_put_key(c, 'K') == 0);
+    int got = 0;
+    SDL_WaitThread(t, &got);
+    CHECK(got == 1);
+    memset(out, 0, sizeof out);
+    CHECK(post(fd, "/mcp", ASK, out, sizeof out) == 200);
+    CHECK(strstr(out, "\"text\":\"not waiting\"") != NULL);
+    memset(out, 0, sizeof out);
+    CHECK(post(fd, "/mcp",
+               "{\"jsonrpc\":\"2.0\",\"id\":8,\"method\":\"tools/call\",\"params\":"
+               "{\"name\":\"terminal_keywait\",\"arguments\":{\"terminal\":9}}}",
+               out, sizeof out) == 200);
+    CHECK(strstr(out, "no such terminal") != NULL && strstr(out, "\"isError\":true") != NULL);
+    sx_net_close(fd);
+    sx_mcp_remove_terminal(m, 6);
+    sx_mcp_stop(m);
+    sx_console_destroy(c);
+}
+
 static void test_mcp_read_new(void)
 {
     char why[256] = "";
@@ -760,6 +812,7 @@ const TestCase mcp_tests[] = {
     {"mcp_protocol", test_mcp_protocol},
     {"mcp_terminal_tools", test_mcp_terminal_tools},
     {"mcp_read_new", test_mcp_read_new},
+    {"mcp_keywait", test_mcp_keywait},
     {"console_wait_keys_until_whole_time", test_console_wait_keys_until_whole_time},
     {"mcp_port_taken", test_mcp_port_taken},
     {"mcp_start_at", test_mcp_start_at},
