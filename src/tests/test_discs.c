@@ -550,7 +550,8 @@ static void test_disc_counts(void)
     char want[160];
     (void)snprintf(want, sizeof want, "%u PAGES UNRESERVED AND %u PAGES UNUSED OUT OF 616 PAGES",
                    (unsigned)d.pages_unreserved, (unsigned)d.pages_unused);
-    CHECK(type("DIRECTORY-STATISTICS TESTFLOPPY,TERMINAL") == MON_COMMAND_DONE && strstr(s_out, want) != NULL);
+    CHECK(type("DIRECTORY-STATISTICS TESTFLOPPY,TERMINAL") == MON_COMMAND_DONE &&
+          strstr(s_out, want) != NULL);
     (void)snprintf(want, sizeof want, "MAXIMUM UNUSED CONTIGUOUS AREA ON DIRECTORY %u PAGES",
                    (unsigned)d.largest_free_area);
     CHECK(strstr(s_out, want) != NULL);

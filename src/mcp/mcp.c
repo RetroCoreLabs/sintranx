@@ -279,7 +279,8 @@ static const ToolInfo TOOLS[] = {
      "{\"type\":\"object\",\"properties\":{\"terminal\":{\"type\":\"integer\"},"
      "\"paste\":{\"type\":\"string\"},"
      "\"text\":{\"type\":\"string\"},"
-     "\"bytes\":{\"type\":\"array\",\"items\":{\"type\":\"integer\",\"minimum\":0,\"maximum\":255}},"
+     "\"bytes\":{\"type\":\"array\",\"items\":{\"type\":\"integer\",\"minimum\":0,\"maximum\":255}}"
+     ","
      "\"keys\":{\"type\":\"array\",\"items\":{\"type\":"
      "\"string\"}}},\"required\":[\"terminal\"]}"},
     {"terminal_settle",

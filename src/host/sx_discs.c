@@ -1126,8 +1126,9 @@ static void fill_info(const Mount *m, MonDirectoryInfo *out)
     uint32_t size = 0;
     uint32_t unused = 0;
     uint32_t largest = 0;
-    if (ndfs_get_capacity_pages(m->fs, &size) == NDFS_OK && ndfs_get_master_block(m->fs, &mb) == NDFS_OK &&
-        mb != NULL && ndfs_get_free_pages(m->fs, &unused) == NDFS_OK &&
+    if (ndfs_get_capacity_pages(m->fs, &size) == NDFS_OK &&
+        ndfs_get_master_block(m->fs, &mb) == NDFS_OK && mb != NULL &&
+        ndfs_get_free_pages(m->fs, &unused) == NDFS_OK &&
         ndfs_get_largest_free_run(m->fs, &largest) == NDFS_OK)
     {
         out->size_pages = size;
