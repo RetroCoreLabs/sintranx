@@ -86,6 +86,29 @@ def main():
             print(f"FAIL: the line before the ESCAPE was carried out: {got!r}")
         else:
             print("PASS: the line before the ESCAPE was thrown away")
+        # TERMINAL-STATUS with an interval lists, waits, lists again until ESCAPE (ndmonlib
+        # mon_command_wait_end gives the wait again; MON lane high, lane 2 boots 129 and 185).
+        # A shell that waits only once printed one list and went back to @.
+        start, _ = sx.output(term)
+        sx.send(term, "TERMINAL-STATUS ,1\r", [])
+        lists = 0
+        for _ in range(40):
+            sx.settle(term, quiet_ms=300)
+            _, got = sx.output(term, start)
+            lists = got.count(b"LANE2")
+            if lists >= 3:
+                break
+        if lists >= 3:
+            print(f"PASS: TERMINAL-STATUS ,1 listed again ({lists} lists)")
+        else:
+            failed += 1
+            print(f"FAIL: TERMINAL-STATUS ,1 listed {lists} times, expected 3 or more: {got!r}")
+        got = keys(sx, term, "", ["ESCAPE"])
+        if got.endswith(b"@"):
+            print("PASS: ESCAPE ended TERMINAL-STATUS ,1")
+        else:
+            failed += 1
+            print(f"FAIL: ESCAPE during TERMINAL-STATUS ,1 printed {got!r}, expected it to end at @")
     finally:
         proc.kill()
         proc.wait()

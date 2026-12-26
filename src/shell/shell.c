@@ -884,7 +884,10 @@ static bool run_line(SxConsole *con, SxRunner *runner, SxSession *session, const
     MonCommandStep step;
     int rc = sx_session_line_begin(runner, session, line, &step);
     rc = ask_questions(con, runner, session, rc, &step);
-    if (rc == MON_COMMAND_WAIT)
+    /* A command can wait more than once: TERMINAL-STATUS ,5 lists, waits 5 s, lists again until
+     * ESCAPE (ndmonlib mon_command_wait_end gives MON_COMMAND_WAIT again with a new wait). A shell that
+     * waited once printed two lists, then "not done: ndmonlib answered 9" (test escape_prompt_app). */
+    while (rc == MON_COMMAND_WAIT)
     {
         rc = hold_wait(con, runner, session, &step);
     }
