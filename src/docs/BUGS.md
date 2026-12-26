@@ -3,6 +3,30 @@
 Each entry names what is not yet as real SINTRAN III does it, and how it gets settled. Lane 2
 is real SINTRAN III running on nd100x.
 
+## S130 - connect_to_commands_app fails under load: the local character arrives where 267B's timed read is not measured - OPEN
+
+On 2026-12-26 the Release ctest of sintranx (nd100x fe1d6be, ndmonlib 4a34b1c, on top of 0e2e78b) failed
+connect_to_commands_app once, while two nd500x builds ran on the same machine. The same binary passed the test in
+Debug, and three times more when it was run alone. In the failed run, CT6 (one local character, typed as NUL while
+connected to LANE2) stopped by name:
+
+```
+[STOP] 267B TimeOut: No Wait is on for the own terminal and a byte read or an
+[STOP] earlier 267B has come after the 1B that found no byte, not the measured
+[STOP] early end and byte read; whether a typed byte still ends the call is not
+[STOP] measured
+[STOP] at P=130676: A=004062 D=000053 T=060000 X=004065 B=004251 L=005155
+```
+
+The five later checks (CT16, CT5, CT2) failed because the connection program had already stopped.
+
+**Cause, as far as it is known:** the test types the NUL once the screen has been quiet for 1 s
+(tests/test_connect_to_commands_app.py step()), not at a set point in the program. Under load the byte arrives while
+COS-CONN-TO-E02 is in the 1B/267B sequence that the stop names, and what real SINTRAN does there is not measured.
+
+**Next:** a lane-2 run that types the local character during COS-CONN-TO-E02's 267B wait, and its answer built into
+ndmonlib's 267B. Making the test type at a different moment would hide the gap, so that is not the fix.
+
 ## S129 - ENTER-DIRECTORY with an empty first parameter refused once with ILLEGAL CHARACTER IN PARAMETER: cause not found - OPEN
 
 On 2026-12-25 (nd-lang ND-500 lane, FORTRAN-500 install rerun), sintranx m16 (`sintranx` md5
