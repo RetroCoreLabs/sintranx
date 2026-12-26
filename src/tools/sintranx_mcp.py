@@ -86,8 +86,13 @@ class Sintranx:
     def terminals(self):
         return [int(n) for n in self.call("terminal_list").split()]
 
-    def send(self, terminal, text="", keys=None):
-        self.call("terminal_send", terminal=terminal, text=text, keys=keys or [])
+    def send(self, terminal, text="", keys=None, data=None):
+        # data: bytes (or a list of numbers 0-255) typed after the text and before the keys; the
+        # only way to type a byte 0 inside a sequence (a "\0" in text is refused by the server).
+        args = {"terminal": terminal, "text": text, "keys": keys or []}
+        if data is not None:
+            args["bytes"] = list(data)
+        self.call("terminal_send", **args)
 
     def waitfor(self, terminal, text, timeout_ms=30000):
         """Wait until text is on the screen; returns the screen. Raises SintranxError (with the

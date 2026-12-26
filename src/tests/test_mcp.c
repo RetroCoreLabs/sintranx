@@ -481,6 +481,86 @@ static void test_mcp_keywait(void)
     sx_console_destroy(c);
 }
 
+/* One terminal_send to terminal 6 with the given arguments; the answer in out. */
+static void send_args(SxSock fd, const char *arguments, char *out, size_t out_max)
+{
+    char body[512];
+    (void)snprintf(body, sizeof body,
+                   "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/call\",\"params\":"
+                   "{\"name\":\"terminal_send\",\"arguments\":{\"terminal\":6,%s}}}",
+                   arguments);
+    memset(out, 0, out_max);
+    CHECK(post(fd, "/mcp", body, out, out_max) == 200);
+}
+
+/* terminal_send's bytes: numbers 0 to 255 typed as keys, a 0 among them, in order. A real \u0000
+ * in the request (an odd run of backslashes before the u) is refused, as cJSON's C string would end
+ * the text there and lose the rest; \\u0000 (an escaped backslash, then u0000) is plain text. Each
+ * refused request types nothing: the marker key Z put after it is the next key read. */
+/* The next key typed, or -2 when none comes within 2 s (sx_console_read_key would wait for ever). */
+static int next_key(SxConsole *c)
+{
+    return (sx_console_wait_keys_until(c, 0, 2000u) == 1) ? sx_console_read_key(c) : -2;
+}
+
+static void test_mcp_send_bytes(void)
+{
+    char why[256] = "";
+    SxMcp *m = sx_mcp_start(0, NULL, why, sizeof why);
+    CHECK(m != NULL);
+    SxConsole *c = sx_console_create();
+    CHECK(sx_mcp_add_terminal(m, 6, c, NULL) == 0);
+    const SxSock fd = connect_to(sx_mcp_port(m));
+    CHECK(fd >= 0);
+    static char out[64 * 1024];
+
+    send_args(fd, "\"bytes\":[65,0,66]", out, sizeof out);
+    CHECK(strstr(out, "\"text\":\"sent\"") != NULL);
+    CHECK(next_key(c) == 'A');
+    CHECK(next_key(c) == 0);
+    CHECK(next_key(c) == 'B');
+
+    /* \u0000: a run of one backslash. */
+    send_args(fd, "\"text\":\"A\\u0000B\"", out, sizeof out);
+    CHECK(strstr(out, "bytes") != NULL && strstr(out, "\"isError\":true") != NULL);
+    CHECK(sx_console_put_key(c, 'Z') == 0);
+    CHECK(next_key(c) == 'Z');
+
+    /* \\\u0000: a run of three, an escaped backslash and then a real \u0000. */
+    send_args(fd, "\"text\":\"\\\\\\u0000\"", out, sizeof out);
+    CHECK(strstr(out, "\"isError\":true") != NULL);
+    CHECK(sx_console_put_key(c, 'Z') == 0);
+    CHECK(next_key(c) == 'Z');
+
+    /* The same in paste. */
+    send_args(fd, "\"paste\":\"Q\\u0000\"", out, sizeof out);
+    CHECK(strstr(out, "\"isError\":true") != NULL);
+    CHECK(sx_console_put_key(c, 'Z') == 0);
+    CHECK(next_key(c) == 'Z');
+
+    /* \\u0000: a run of two, so the text is a backslash and the letters u0000. */
+    send_args(fd, "\"text\":\"\\\\u0000\"", out, sizeof out);
+    CHECK(strstr(out, "\"text\":\"sent\"") != NULL);
+    static const char TYPED[] = "\\u0000";
+    for (size_t i = 0; i < sizeof TYPED - 1u; i++)
+    {
+        CHECK(next_key(c) == (unsigned char)TYPED[i]);
+    }
+
+    /* Not a byte: refused before anything is typed. */
+    send_args(fd, "\"bytes\":[65,256]", out, sizeof out);
+    CHECK(strstr(out, "0 to 255") != NULL && strstr(out, "\"isError\":true") != NULL);
+    send_args(fd, "\"bytes\":[\"A\"]", out, sizeof out);
+    CHECK(strstr(out, "\"isError\":true") != NULL);
+    CHECK(sx_console_put_key(c, 'Z') == 0);
+    CHECK(next_key(c) == 'Z');
+
+    sx_net_close(fd);
+    sx_mcp_remove_terminal(m, 6);
+    sx_mcp_stop(m);
+    sx_console_destroy(c);
+}
+
 static void test_mcp_read_new(void)
 {
     char why[256] = "";
@@ -813,6 +893,7 @@ const TestCase mcp_tests[] = {
     {"mcp_terminal_tools", test_mcp_terminal_tools},
     {"mcp_read_new", test_mcp_read_new},
     {"mcp_keywait", test_mcp_keywait},
+    {"mcp_send_bytes", test_mcp_send_bytes},
     {"console_wait_keys_until_whole_time", test_console_wait_keys_until_whole_time},
     {"mcp_port_taken", test_mcp_port_taken},
     {"mcp_start_at", test_mcp_start_at},

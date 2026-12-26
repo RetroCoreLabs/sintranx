@@ -272,10 +272,15 @@ static const ToolInfo TOOLS[] = {
      "of the TDV 2200 by its Norwegian or English name: MERK, FELT, SLUTT, HELP, P1 ...; "
      "at the @ prompt a key of several bytes does nothing). paste: text pasted first, as "
      "Ctrl+Shift+V or Shift+Insert paste the clipboard (the user's language: Norwegian AE OE AA "
-     "as [ \\\\ ], every line end as RETURN, a long text fed as the program reads).",
+     "as [ \\\\ ], every line end as RETURN, a long text fed as the program reads). "
+     "bytes: numbers 0 to 255, each typed as one key, after the text and before the keys; the only "
+     "way to type a byte 0 in a sequence (a \\\\u0000 in text or paste is refused, as the text "
+     "would end there).",
      "{\"type\":\"object\",\"properties\":{\"terminal\":{\"type\":\"integer\"},"
      "\"paste\":{\"type\":\"string\"},"
-     "\"text\":{\"type\":\"string\"},\"keys\":{\"type\":\"array\",\"items\":{\"type\":"
+     "\"text\":{\"type\":\"string\"},"
+     "\"bytes\":{\"type\":\"array\",\"items\":{\"type\":\"integer\",\"minimum\":0,\"maximum\":255}},"
+     "\"keys\":{\"type\":\"array\",\"items\":{\"type\":"
      "\"string\"}}},\"required\":[\"terminal\"]}"},
     {"terminal_settle",
      "Wait until a terminal's screen has had no change for quiet_ms milliseconds (default 500), "
@@ -828,8 +833,61 @@ static cJSON *tool_read_new(SxMcp *m, SxConsole *con, int number, uint64_t clien
     return text_result(text, false);
 }
 
-static cJSON *tool_send(SxConsole *con, const cJSON *args)
+/* True when the JSON text holds the escape \u0000 (any case of the hex digits) as a real escape:
+ * the run of backslashes just before the u is odd. With an even run the last backslash is itself
+ * escaped (\\u0000 is a backslash and the letters u0000). cJSON gives a string as a C string, so a
+ * 0 it decodes ends the text there and the rest is lost without a word; terminal_send refuses such
+ * a request instead and names the bytes field, which carries a 0 as a number. */
+static bool json_has_nul_escape(const char *body)
 {
+    if (body == NULL)
+    {
+        return false;
+    }
+    for (const char *p = body; *p != '\0'; p++)
+    {
+        if (p[0] != 'u' || p == body || p[-1] != '\\' || p[1] != '0' || p[2] != '0' ||
+            p[3] != '0' || p[4] != '0')
+        {
+            continue;
+        }
+        size_t run = 0;
+        for (const char *q = p - 1; q >= body && *q == '\\'; q--)
+        {
+            run++;
+        }
+        if ((run & 1u) != 0u)
+        {
+            return true;
+        }
+    }
+    return false;
+}
+
+/* body_nul: the request holds a real \u0000 (json_has_nul_escape). */
+static cJSON *tool_send(SxConsole *con, const cJSON *args, bool body_nul)
+{
+    if (body_nul)
+    {
+        return text_result("a \\u0000 in text or paste would end the text there: send a byte 0 in "
+                           "bytes (numbers 0 to 255) or the key NUL",
+                           true);
+    }
+    /* bytes: checked whole before anything is typed, so a bad list types nothing. */
+    const cJSON *bytes = cJSON_GetObjectItemCaseSensitive(args, "bytes");
+    const cJSON *b;
+    if (bytes != NULL && !cJSON_IsArray(bytes))
+    {
+        return text_result("bytes must be a list of numbers 0 to 255", true);
+    }
+    cJSON_ArrayForEach(b, bytes)
+    {
+        if (!cJSON_IsNumber(b) || b->valuedouble < 0 || b->valuedouble > 255 ||
+            b->valuedouble != (double)(int)b->valuedouble)
+        {
+            return text_result("bytes must be a list of numbers 0 to 255", true);
+        }
+    }
     /* paste: the same way as the clipboard paste of the window (sx_console_paste). */
     const cJSON *paste = cJSON_GetObjectItemCaseSensitive(args, "paste");
     if (cJSON_IsString(paste) && paste->valuestring[0] != 0 &&
@@ -846,6 +904,13 @@ static cJSON *tool_send(SxConsole *con, const cJSON *args)
             {
                 return text_result("the terminal took no more keys (closed or full)", true);
             }
+        }
+    }
+    cJSON_ArrayForEach(b, bytes)
+    {
+        if (sx_console_put_key(con, (uint16_t)b->valuedouble) != 0)
+        {
+            return text_result("the terminal took no more keys (closed or full)", true);
         }
     }
     const cJSON *keys = cJSON_GetObjectItemCaseSensitive(args, "keys");
@@ -1544,7 +1609,8 @@ static bool is_session_tool(const char *n)
            strcmp(n, "service_set_settings") == 0 || strcmp(n, "service_set_comment") == 0;
 }
 
-static cJSON *call_tool(SxMcp *m, const cJSON *params, uint64_t client)
+/* body_nul: the request's JSON text holds a real \u0000 (json_has_nul_escape), for terminal_send. */
+static cJSON *call_tool(SxMcp *m, const cJSON *params, uint64_t client, bool body_nul)
 {
     const cJSON *name = cJSON_GetObjectItemCaseSensitive(params, "name");
     const cJSON *args = cJSON_GetObjectItemCaseSensitive(params, "arguments");
@@ -1693,7 +1759,7 @@ static cJSON *call_tool(SxMcp *m, const cJSON *params, uint64_t client)
             }
             else if (n[9] == 's')
             {
-                res = tool_send(con, args);
+                res = tool_send(con, args, body_nul);
             }
             else
             {
@@ -1787,7 +1853,7 @@ static cJSON *handle_rpc(SxMcp *m, const char *body, uint64_t client, uint64_t *
     }
     else if (strcmp(method->valuestring, "tools/call") == 0)
     {
-        cJSON *res = call_tool(m, params, client);
+        cJSON *res = call_tool(m, params, client, json_has_nul_escape(body));
         answer = (res != NULL) ? rpc_result(id, res) : rpc_error(id, -32602, "unknown tool");
     }
     else
