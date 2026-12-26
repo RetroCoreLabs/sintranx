@@ -5659,12 +5659,38 @@ static bool desktop_start(SxWm *wm, int *next_number, const char *user, const ch
     return true;
 }
 
+/* The environment variable that names the SINTRAN root folder when --root is not given. */
+#define SX_ROOT_ENV "SINTRANX_ROOT"
+
+/* The SINTRAN root folder: --root DIR, else the folder SX_ROOT_ENV names. NULL when neither names
+ * one; an empty text counts as not given. There is no fallback to the current folder: a start in the
+ * wrong place would write its settings there. SDL_getenv, not getenv: on Windows it gives the value
+ * as UTF-8 (SDL_getenv.c), the encoding SDL gives main's arguments in. */
+static const char *root_folder(int argc, char *argv[])
+{
+    const char *root = NULL;
+    for (int i = 1; i + 1 < argc; i++)
+    {
+        if (SDL_strcmp(argv[i], "--root") == 0)
+        {
+            root = argv[i + 1];
+        }
+    }
+    if (root == NULL || root[0] == '\0')
+    {
+        root = SDL_getenv(SX_ROOT_ENV);
+    }
+    return (root != NULL && root[0] != '\0') ? root : NULL;
+}
+
 /* --help: the options main reads, then the services' (services.h). On stdout, before SDL. */
 static void print_help(void)
 {
     (void)fputs("sintranx - SINTRAN III as a desktop program\n"
                 "\n"
-                "  --root DIR            the host folder that holds the SINTRAN files\n"
+                "  --root DIR            the host folder that holds the SINTRAN files; without it,\n"
+                "                        the folder the environment variable " SX_ROOT_ENV "\n"
+                "                        names. One of the two must be given\n"
                 "  --user NAME           log in as NAME at start (else the log-in page)\n"
                 "  --password TEXT       the password for --user\n"
                 "  --open ROW            run a start menu row at start\n"
@@ -5744,6 +5770,18 @@ int main(int argc, char *argv[])
             return 2;
         }
     }
+    /* The host folder that holds the SINTRAN files; none named: refused before anything starts. */
+    const char *root = root_folder(argc, argv);
+    if (root == NULL)
+    {
+        (void)fputs("sintranx: no SINTRAN root folder given (the folder that holds USERS.JSON and the\n"
+                    "users' files). Use one of these two:\n"
+                    "  the option:                sintranx --root <folder>\n"
+                    "  the environment variable:  " SX_ROOT_ENV "=<folder>\n"
+                    "When both are given, --root is used.\n",
+                    stderr);
+        return 2;
+    }
     (void)signal(SIGINT, on_signal); /* before SDL, which would make them the close box */
     (void)signal(SIGTERM, on_signal);
     if (!SDL_Init(SDL_INIT_VIDEO))
@@ -5785,9 +5823,6 @@ int main(int argc, char *argv[])
     const int kernel_task =
         (kernel != NULL) ? sx_tasks_add(s_tasks, SX_TASK_SYSTEM, "Kernel", "", "MON call queue", 0)
                          : -1;
-    /* The one SINTRAN core, on the kernel thread. --root DIR names the host folder that
-     * holds the SINTRAN files; without it, ndmonlib's default (the current folder). */
-    const char *root = NULL;
     /* --user NAME [--password TEXT]: log in at start. Without it: the log-in page. */
     const char *login_user = NULL;
     const char *open_row = NULL; /* --open: a start menu row run at start */
@@ -5800,11 +5835,7 @@ int main(int argc, char *argv[])
     SxPointerMode pointer_mode = SX_POINTER_AUTO; /* --pointer MODE (pointer.h) */
     for (int i = 1; i + 1 < argc; i++)
     {
-        if (SDL_strcmp(argv[i], "--root") == 0)
-        {
-            root = argv[i + 1];
-        }
-        else if (SDL_strcmp(argv[i], "--user") == 0)
+        if (SDL_strcmp(argv[i], "--user") == 0)
         {
             login_user = argv[i + 1];
         }
@@ -5863,15 +5894,14 @@ int main(int argc, char *argv[])
         SDL_Quit();
         return 2;
     }
+    /* The one SINTRAN core, on the kernel thread. */
     const bool core_up = (kernel != NULL) && (sx_core_start(kernel, root) == 0);
     if (kernel != NULL && !core_up)
     {
         SDL_Log("the SINTRAN core did not start");
     }
     const int core_task =
-        core_up ? sx_tasks_add(s_tasks, SX_TASK_SYSTEM, "SINTRAN core", "",
-                               (root != NULL) ? root : "root: current folder", 0)
-                : -1;
+        core_up ? sx_tasks_add(s_tasks, SX_TASK_SYSTEM, "SINTRAN core", "", root, 0) : -1;
     /* The machines programs run on, set up as `nd100x --shell` has them. */
     char why[512] = "";
     s_runner = core_up ? sx_runner_create(kernel, root, why, sizeof why) : NULL;

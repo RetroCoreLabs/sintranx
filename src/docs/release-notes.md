@@ -20,7 +20,8 @@ One program file per host, with everything built in (SDL3 and, on Windows, the M
 
   Then start it on that folder: `sintranx-windows-x64.exe --root <folder>` (on Linux and macOS
   `chmod +x` the file first). It starts at the log-in page; log in as SYSTEM or GUEST with the
-  password field empty.
+  password field empty. Instead of `--root`, the folder can be named in the environment variable
+  `SINTRANX_ROOT`; with neither, sintranx stops and says so.
 - **ND programs are not included.** The :PROG, :BPUN and :DOM programs sintranx runs (the real
   SINTRAN III compilers and tools) are Norsk Data files and cannot be shipped. Copy your own into
   the root folder's user folders. The shell and the commands sintranx carries out itself work

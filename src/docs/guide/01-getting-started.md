@@ -5,12 +5,31 @@
 ## Start sintranx
 
 ```bash
-make run                         # on build/root, users SYSTEM and GUEST, no passwords
+make run                         # on SINTRANX_ROOT, else build/root; users SYSTEM and GUEST, no passwords
 build/sintranx --root <folder>   # on another SINTRAN root folder
 ```
 
 The root folder holds one folder per user and the user list `USERS.JSON`. `--user NAME` (and
 `--password TEXT`) logs in at once without the log-in page.
+
+To start without `--root`, name the root folder in the environment variable `SINTRANX_ROOT`, for
+example in `~/.bashrc`:
+
+```bash
+export SINTRANX_ROOT=~/sintranx-root
+make run                         # the first time: makes the folder and its USERS.JSON
+build/sintranx                   # after that
+```
+
+| Started with | Root folder |
+|---|---|
+| `--root <folder>` | that folder, also when `SINTRANX_ROOT` is set |
+| `SINTRANX_ROOT` set, no `--root` | the folder it names |
+| neither | none: sintranx stops and says that one of the two must be given |
+
+An empty `SINTRANX_ROOT` counts as not set. sintranx does not make `USERS.JSON` itself; without it
+nobody can log in. `make clean` removes `build/`, and `build/root` with it, so keep files you want to
+save in a root outside `build/`.
 
 ## Log in
 

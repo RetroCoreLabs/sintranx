@@ -471,6 +471,12 @@ add_test(NAME start_service_app COMMAND ${SX_TEMP_ROOT} $<TARGET_FILE:sintranx> 
 set_tests_properties(start_service_app PROPERTIES LABELS run ENVIRONMENT "${SX_RUN_ENV}" TIMEOUT 60
                      RUN_SERIAL TRUE
                      PASS_REGULAR_EXPRESSION "--start-service=NOPE: refused: no service NOPE")
+# SINTRANX_ROOT names the root when --root is not given; --root wins; with neither, or
+# an empty variable, sintranx stops and says that one of the two must be given.
+add_test(NAME root_env_app COMMAND bash ${CMAKE_CURRENT_SOURCE_DIR}/tests/test_root_env.sh
+                                   $<TARGET_FILE:sintranx>)
+set_tests_properties(root_env_app PROPERTIES LABELS run ENVIRONMENT "${SX_RUN_ENV}" TIMEOUT 120
+                     RUN_SERIAL TRUE)
 
 # The real program driven through its MCP server (tests/test_mcp_app.py), on a free port
 # (--mcp-port 0), so a sintranx on 5800 is never touched.

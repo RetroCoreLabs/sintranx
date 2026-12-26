@@ -38,7 +38,10 @@ BUILD_DIR_SANITIZE := build-san
 # The list has no "ndfs.directory_pages_unreserved" (the directory's free pages, ndmonlib
 # mon_config.h): a fresh host folder has no measured or computed count, so GIVE-USER-SPACE, and
 # DELETE-USER of a user with pages, stop by name until one is written into USERS.JSON.
-ROOT ?= $(BUILD_DIR)/root
+# Without ROOT=, the folder the environment variable SINTRANX_ROOT names is used, as sintranx itself
+# does without --root (src/app/main.c); without that too, the folder in the build folder (`make run`
+# always gives sintranx a --root, so it never meets the stop sintranx makes when no root is named).
+ROOT ?= $(or $(SINTRANX_ROOT),$(BUILD_DIR)/root)
 
 # This machine's own settings, not in git (src/local.mk): ND_ARCHIVE (the folder of SINTRAN disk
 # images) and ND500_DOMS (a folder of :DOM files), which src/tools/fill-run-root.sh takes real
