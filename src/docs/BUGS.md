@@ -3,6 +3,24 @@
 Each entry names what is not yet as real SINTRAN III does it, and how it gets settled. Lane 2
 is real SINTRAN III running on nd100x.
 
+## S132 - Keys never reach the TD720 cross-hair, so NOTIS-DRAW gets no cursor position - OPEN
+
+NOTIS-DRAW B04 (Draw, Lines) sends US ESC SUB (1F 1B 1A) to put up the TD720 cross-hair, then prints `Sorry!
+The cursor position was not found` (NOTIS lane, run sdr2 on m19, `~/notis-lane/sx/sdr2/transcript.bin` in WSL).
+The cross-hair is in the terminal library (RetroTermWeb `c/src/td720.c`; `rt_td720_start_cross` turns it on).
+Keys move or end it only through `rt_term_crosshair_key` (`c/src/term.c`): while it is up it takes the key,
+and when the cross ends it sends the report through the terminal's send callback. No file in sintranx outside
+`src/external` calls `rt_term_crosshair`, `rt_term_crosshair_key` or `rt_term_crosshair_to` (checked by search,
+2026-12-26). `sx_console_put_key` and `sx_console_tdv_key` (app/console.c) queue every key for the program and
+never ask whether the cross-hair is up. So neither the window keyboard nor the MCP send tool can move or end the
+cross, and the program never gets a position. Also: `src/tek/tek_gin.c` (library sxtek) is linked only into
+the unit tests, not into the app.
+
+**Next:** a test that fails first: feed US ESC SUB, put a key, and expect the report on the program's input,
+not the key itself. Then route keys through `rt_term_crosshair_key` in the console's key path while the
+cross-hair is up. What the real TD720 sends for each key is taken from td720.c, whose comments cite the ROM.
+Checking that against a real terminal is a separate step, not done yet.
+
 ## S131 - Every NUL a program writes with 2B is dropped; only plain NULs at the console were measured - OPEN
 
 `run/run.c` `io_write_char()` drops every byte whose low 8 bits are 0 before it reaches the window. The
