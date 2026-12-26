@@ -105,11 +105,11 @@ if(SX_SSH AND NOT PLATFORM_WASM)
 endif()
 
 # The TDV 2200 and VT100 terminals and their keyboards: the C library of RetroTermWeb (only its
-# c/ folder; its tests, rt_dump and the SDL examples are built only when c/ is the project).
+# src/c folder; its tests, rt_dump and the SDL examples are built only when src/c is the project).
 # 80 columns: the consoles have no 132-column mode (owner, 2026-12-03).
 set(RT_MAX_COLS 80 CACHE STRING "" FORCE)
 set(RT_DUMP OFF CACHE BOOL "" FORCE)
-add_subdirectory(external/RetroTermWeb/c EXCLUDE_FROM_ALL)
+add_subdirectory(external/RetroTermWeb/src/c EXCLUDE_FROM_ALL)
 
 # The screen of a console window: an RtTerm. It uses only SDL's mutex and condition, never
 # video, so the unit tests run without a display.

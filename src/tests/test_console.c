@@ -333,8 +333,8 @@ static bool program_reads(SxConsole *c, int host, int shell_key, const char *wan
 #define READS(host, shell, want) program_reads(c, host, (int)(shell), want, sizeof want - 1)
 
 /* The arrows, Backspace and Delete: editing keys at the @ prompt, and while a program runs the
- * terminal's own bytes (TDV 2200: RetroTermWeb spec/tdv2200/pc-keymap.json 1.1.0 and keys.json;
- * Backspace and the PC's Delete are both E14, DEL, 177). */
+ * terminal's own bytes (TDV 2200: RetroTermWeb src/shared/spec/tdv2200/pc-keymap.json 1.1.0 and
+ * keys.json; Backspace and the PC's Delete are both E14, DEL, 177). */
 static void test_console_edit_keys_by_owner(void)
 {
     SxConsole *c = sx_console_create();

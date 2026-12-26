@@ -14,7 +14,7 @@
  * waits for a key. One mutex inside the console guards every field; it is the only lock, so
  * there is no lock order to keep.
  *
- * The screen is a terminal of the RetroTermWeb C library (src/external/RetroTermWeb/c,
+ * The screen is a terminal of the RetroTermWeb C library (src/external/RetroTermWeb/src/c,
  * rt_term.h): a TDV 2200 (80 x 25) unless made otherwise, or a VT100 (80 x 24). Escape
  * sequences are carried out from the start; a line stops at the last column (TDV EOL STOP)
  * and further characters overwrite that column. What the terminal answers (a cursor report)
