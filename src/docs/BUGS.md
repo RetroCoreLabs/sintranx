@@ -3,6 +3,26 @@
 Each entry names what is not yet as real SINTRAN III does it, and how it gets settled. Lane 2
 is real SINTRAN III running on nd100x.
 
+## S131 - Every NUL a program writes with 2B is dropped; only plain NULs at the console were measured - OPEN
+
+`run/run.c` `io_write_char()` drops every byte whose low 8 bits are 0 before it reaches the window. The
+measurement behind it (PLAN H20, round 3, 2026-12-11): on lane 2 SIMPLE-MAIN gave MON 2B with A 0 before each
+of the 20 letters of `NO SUCH SEGMENT NAME`. The console card got the 20 letters and no byte 0 (nd100x
+ND100X_INPUT_TRACE). That run was on the console, the terminal of the console card. Its terminal type is not in
+the record, so whether it was type 93 is not known. Only A 0 was measured, not 200B (NUL with the parity bit).
+Test: run/nd100_nul_not_written.
+
+**The case not covered:** NULs that are data, not padding. On a TDV 2200 (type 93) the cursor command DLE (20B)
+takes the row and the column as the next two bytes, and 0 is the first row or column. (NO-GA)BREAKOUT (md5
+e5c25d7809e6f5a006b3298d584e498f), after `SET-TERMINAL-TYPE ,93`, writes 031 020 000 000 020 002 040 040 020 002
+000 and then its question (the documentation lane, m19, read from the 2B calls of the MON log). With the NULs
+dropped, the last DLE takes 002 and 'D' as row and column. The question is drawn from row 2, column 68, with the
+'D' lost, where row 2, column 0 is expected. Why nothing is drawn after `NEED` is not explained.
+
+**Next:** lane 2 boot 173 (MON lane low, `~/mlow-keep/b173-session.log` in WSL) keeps the bytes real SINTRAN sends
+for BREAKOUT on type 93. If the NULs after a DLE reach the terminal there, the rule is too wide: change it, with a
+test that fails first. If they do not, BREAKOUT draws the same way on real SINTRAN, and the rule stays.
+
 ## S130 - connect_to_commands_app fails under load: the local character arrives where 267B's timed read is not measured - OPEN
 
 On 2026-12-26 the Release ctest of sintranx (nd100x fe1d6be, ndmonlib 4a34b1c, on top of 0e2e78b) failed
