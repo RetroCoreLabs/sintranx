@@ -21,6 +21,14 @@ not the key itself. Then route keys through `rt_term_crosshair_key` in the conso
 cross-hair is up. What the real TD720 sends for each key is taken from td720.c, whose comments cite the ROM.
 Checking that against a real terminal is a separate step, not done yet.
 
+**Waits on a decision (2026-12-26):** the rule that turns a TDV key into a cross-hair code (the four arrows by
+keyboard position C48, A48, B49, B47 to B1H-B4H; a typing key of one byte below 7FH is the pick; any other key
+neither moves nor picks; the same key again within 100 ms makes the step grow) is static code in RetroTerm's
+own app (RetroTermWeb `c/apps/common/session.c`, `cross_code` and `cross_key`), not in its library. Copying it
+into sintranx would keep the same logic in two repositories. The chosen way is one library function in
+RetroTermWeb that both use, which is work for RetroTermWeb's owner. No RetroTermWeb session could be asked, so it
+is a question for Ronny, and this entry stays open until it is answered.
+
 ## S131 - Every NUL a program writes with 2B is dropped; only plain NULs at the console were measured - OPEN
 
 `run/run.c` `io_write_char()` drops every byte whose low 8 bits are 0 before it reaches the window. The
