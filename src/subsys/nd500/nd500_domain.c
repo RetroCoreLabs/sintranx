@@ -235,8 +235,14 @@ static int stage_standard(Domain *d, struct MonSession *s, const char *name,
 }
 
 /* The user of a name with a directory: "(DOMAIN-USER)X" gives DOMAIN-USER, "(PACK-ONE:ADA-COMMON)X"
- * gives ADA-COMMON (the part after the pack name; that the pack name plays no part in the owner is
- * not measured). Empty when the name has no directory. */
+ * gives ADA-COMMON (the part after the pack name). Measured, lane 2 boot 199 (MON lane low, ND
+ * COBOL-85-K01 typed without and with "PACK-ONE:"): both times 50B opened the description file and
+ * answered file number 101B, once as "(SYSTEM)DESCRIPTION-FILE" and once as
+ * "(PACK-ONE:SYSTEM)DESCRIPTION-FILE". The segment files open as "(PACK-ONE:SYSTEM)..." either
+ * way: the run without the pack name opened "(PACK-ONE:SYSTEM)COBOL-85-K01:DSEG" (its 50B with
+ * D 42B comes before the second run's domain look-up in the MON trace), the run with it
+ * "(PACK-ONE:SYSTEM)COBOL-85-K01:PSEG". Where SINTRAN takes the pack name from is not measured.
+ * Empty when the name has no directory. */
 static void named_desc_owner(const char *name, char *out, size_t n)
 {
     out[0] = '\0';
