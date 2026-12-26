@@ -10,14 +10,18 @@ like, and what will get a change sent back.
 | 1 | Linux or WSL, gcc | `gcc --version` |
 | 2 | CMake 3.16 or newer, Ninja | `cmake --version`, `ninja --version` |
 | 3 | python3 (the docs checker and the tests that drive the real program) | `python3 --version` |
-| 4 | The submodules under `src/external` (nd100x, ndmonlib, SDL3, libssh, Mbed TLS, RetroTermWeb, libwasmvm) | `git submodule update --init --recursive` |
+| 4 | The development packages for the window and the emulators | on Debian and Ubuntu `make prereq` installs them, with rows 1 to 3; the list is in the `Makefile` |
+| 5 | The submodules under `src/external` (nd100x, ndmonlib, SDL3, libssh, Mbed TLS, RetroTermWeb, libwasmvm) | `git submodule update --init --recursive` |
 
 ```bash
 # from the repository root
 cmake -S src -B build -G Ninja -DCMAKE_BUILD_TYPE=Debug
 cmake --build build -j8
-ctest --test-dir build --output-on-failure </dev/null   # what CI runs; or simply: make test
+ctest --test-dir build --output-on-failure -LE "lane2|ndfiles" </dev/null   # what CI runs on Linux
 ```
+
+`make test` runs every test. The ones labelled `ndfiles` need Norsk Data files that are not in this
+repository and fail without them; `src/local.mk.example` lists the files.
 
 Run ctest with standard input from `/dev/null`, as CI does. A unit suite run by hand needs the
 environment ctest gives it, for example

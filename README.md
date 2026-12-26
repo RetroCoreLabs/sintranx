@@ -9,6 +9,10 @@
 
 [What it does](#what-you-can-use-it-for) · [Quick start](#quick-start) · [Building](#building-from-source) · [About SINTRAN III](#about-sintran-iii) · [Documentation site](https://retrocorelabs.github.io/sintranx/)
 
+The sintranx desktop with ND-100 and ND-500 programs running side by side. On the left, two users chat:
+
+![The sintranx desktop: six consoles (the ND-500 chat program for two users, its server, the QED and LED editors, and WINDOW.DOM), the window WINDOW.DOM opened, the file browser, the drawing demo and the task manager, which lists each program as ND-100, ND-500 or native.](src/docs/images/sintranx-overview.png)
+
 <!-- A 5-15 second recording of the console window running a command. Under 10 MB.
 ![The sintranx console window listing the files of a SINTRAN directory and running a program.](src/docs/images/readme/demo.gif)
 -->
@@ -21,17 +25,18 @@ sintranx takes that one step further. It is built like an operating system whose
 
 ## What you can use it for
 
-Planned for the first phase; see [Status](#status) for what works today.
-
 - **Run ND-100 and ND-500 programs** from one SINTRAN command line in a desktop window: :PROG and :BPUN files run on the ND-100 emulator (nd100x), :DOM files on the ND-500 emulator (nd500x), chosen by file type.
-- **Use the SINTRAN file commands** (LIST-FILES, DELETE-FILE) on a host folder mapped as a SINTRAN directory.
-- **Later:** several windows and users at once, logins over TCP, RT programs as services.
+- **Run WebAssembly programs** (.snx) that use SINTRAN's calls, from the same command line.
+- **Use the SINTRAN commands** (LIST-FILES, COPY-FILE, MODE and more) on a host folder that acts as a SINTRAN disc.
+- **Work as several users at once:** each user has their own windows and programs, on the desktop or over ssh.
 
-![sintranx with three consoles, the N500 window of WINDOW.DOM, the drawing demo and the task manager open at once; the task manager lists QED-1644L.PROG as an ND-100 program and WINDOW.DOM as an ND-500 program.](src/docs/images/sintranx-overview.png)
+What works today, and what does not, is under [Status](#status) and [Current limitations](#current-limitations).
 
 More pictures, one per feature: the [Screenshots page](https://retrocorelabs.github.io/sintranx/screenshots/) of the documentation site, or the folders [src/docs/guide/images](src/docs/guide/images) and [src/docs/images](src/docs/images).
 
 ## How it is built
+
+The whole system, from the desktop down to the files on the host:
 
 ![sintranx: desktop, shell, programs on emulated CPUs, the kernel thread, ndmonlib and the SINTRAN root](src/docs/images/sintranx-system.png)
 
@@ -39,18 +44,25 @@ Every monitor call from every program goes through one kernel thread:
 
 ![How one monitor call travels from a program thread through the kernel thread to ndmonlib and back](src/docs/images/sintranx-monitor-call.png)
 
+What is in the SINTRAN root folder. The picture is behind the program on two points: disc images can
+be mounted today (start menu, Disc drives), and the service records are in `SINTRANX/services/`:
+
 ![What lives where in the SINTRAN root folder](src/docs/images/sintranx-disk.png)
 
-Planned, not built yet:
+Planned: virtual ND machines can be defined today, but they cannot run yet.
 
 ![Planned: virtual ND machines (SINTRAN and NDIX) and one debugger](src/docs/images/sintranx-planned.png)
 
 ## Status
 
-Version 0.1.0 (the CMake project version; no tagged release yet).
+Version 0.1.0 (the CMake project version). There is no release yet.
 
-- A desktop under WSLg: 80 x 25 terminal windows inside one main window, which can be moved, overlap, be minimised to the taskbar, maximised (the font grows, a double click on the title bar sets the default size) and closed, and a taskbar at the bottom with a Start button (its menu opens a console or the task manager) and one button per window. The task manager lists what runs: the terminals, the kernel thread that all MON calls are queued to, and the SINTRAN core (ndmonlib) with its root folder. Each terminal runs its own sintranx shell on its own thread: an `@` prompt, a modern command line (history with arrow up and down, backspace, Delete, arrow left and right, Home and End, TAB completion of command names), and command names found with SINTRAN III's abbreviation rule. The SINTRAN core (ndmonlib) carries out the commands of its command table (65 rows in `src/support/mon_command_line.c` of the pinned ndmonlib, counted 2026-12-12: file, user, friend, terminal, RT, batch and MODE commands among them); every other command name answers that it is not in sintranx yet. A name that is no command runs the program of that name from the user's folder, then `SYSTEM`: a :PROG or :BPUN file runs on the ND-100 (nd100x), with its MON calls answered by the SINTRAN core on the kernel thread and its terminal in the window; up to 16 ND-100 programs at once. :DOM files run on the ND-500 (nd500x) the same way, also up to 16. The debug build's ctest run on 2026-12-12 (working tree with other uncommitted changes in it) had 107 entries (labels: 36 unit, 37 memcheck, 22 run, 7 lane2, 1 real): 95 passed, 9 did not run (they need Norsk Data files or a second machine that are not in the repository), and 3 failed: `unit_layout`, `memcheck_unit_layout` and `memcheck_unit_run`. The sanitizer build was not run in that check. What is not yet measured against real SINTRAN III is listed in [src/docs/BUGS.md](src/docs/BUGS.md).
-- **Log in over ssh:** `--ssh` starts an ssh server inside the program, on 127.0.0.1:2222 unless told otherwise: [src/docs/ssh-server.md](src/docs/ssh-server.md).
+- **Tested:** the CI run of 2026-12-26 passed on Linux with 105 of 105 tests, and 64 of 64 with the address and undefined-behaviour sanitizers. The unit tests passed on Windows and macOS. CI leaves out the tests that need Norsk Data files and the comparison with the real SINTRAN III.
+- **Desktop:** terminal windows of 80 x 25 characters inside one main window. They can be moved, overlap, be minimised to the taskbar, maximised (the text grows; a double click on the title bar sets the first size again) and closed. The taskbar has a Start button and one button per window. The start menu opens consoles and the desktop tools, among them a file browser, a text editor and the task manager: [src/docs/guide/04-desktop-tools.md](src/docs/guide/04-desktop-tools.md).
+- **Command line:** each terminal has its own `@` prompt with history (arrow up and down), line editing and TAB completion of command names. Command names can be shortened by SINTRAN III's rule. File, user, friend, directory, terminal, RT, batch and MODE commands are among those that work; the table is in `src/external/ndmonlib/src/support/mon_command_line.c`. Any other SINTRAN command answers that it is not in sintranx yet.
+- **Programs:** a name that is not a command runs the program of that name from the user's folder, then from `SYSTEM`. Up to 16 ND-100 programs and up to 16 ND-500 programs run at the same time.
+- **Compared with the real SINTRAN III:** known faults, and what has not been measured yet, are in [src/docs/BUGS.md](src/docs/BUGS.md). What programs and commands stop on is in [src/docs/not-implemented-stops.md](src/docs/not-implemented-stops.md).
+- **Log in over ssh:** `--ssh` starts an ssh server inside the program, on 127.0.0.1 port 22 unless told otherwise. On Linux a port below 1024 needs extra rights, so use for example `--ssh --ssh-port 2222`: [src/docs/ssh-server.md](src/docs/ssh-server.md).
 - **Log in, lock, log out:** the desktop starts at a log-in page. Passwords are in the root's `USERS.JSON` (ndmonlib's `docs/users-json.md`); a user without one logs in with the password field empty, and "Change password" in the start menu sets one. Lock keeps the programs running and lets another user log in beside them; Logout asks the programs to close, then ends them. Shutdown ends all of sintranx in order; it is for the users of the group ADMIN: SYSTEM alone, unless the file `(SYSTEM)GROUPS:SXGR` names others (`ADMIN=SYSTEM,NAME`). `--user NAME --password TEXT` logs in without the page.
 - **Scriptable from outside:** an MCP server inside the program, on 127.0.0.1:5800 (MCP over HTTP at `/mcp`), lets scripts and tests list the terminals, type into them, wait for text on the screen and read it. `src/tools/sintranx_mcp.py` is a small Python client for it.
 
@@ -59,74 +71,128 @@ Version 0.1.0 (the CMake project version; no tagged release yet).
 | # | Requirement | Needed for | How to check |
 |---|---|---|---|
 | P1 | Linux or WSL with a C compiler (gcc) | building | `gcc --version` |
-| P2 | CMake 3.16 or newer, and Ninja or make | building | `cmake --version` |
-| P3 | X11 or Wayland development headers (the list SDL3 needs on Linux) | the window | SDL3's configure step names what is missing |
+| P2 | CMake 3.16 or newer, and Ninja | building | `cmake --version`, `ninja --version` |
+| P3 | the development packages for X11, Wayland, OpenGL, curl, ncurses and cJSON | the window and the emulators | `make prereq` installs them; the list is `PREREQ_PACKAGES` in the [Makefile](Makefile) |
 | P4 | python3 | the tests that drive the real program, and the docs checker (CMake stops without it) | `python3 --version` |
 | P5 | valgrind | the memory checks (`make valgrind`, `src/build.sh valgrind`) | `valgrind --version` |
 
-SDL3 itself is a git submodule and is built with the program; it does not have to be installed.
+On Debian and Ubuntu, `make prereq` installs everything in this table that is missing. It asks for
+the sudo password.
 
-The WebAssembly engine for .snx programs, libwasmvm, is a git submodule too (`src/external/libwasmvm`).
-Its repository is github.com/RetroCoreLabs/libwasmvm (public). libssh and Mbed TLS, for the ssh
-server, are submodules too and are built with the program.
+SDL3, libssh, Mbed TLS (both for the ssh server) and libwasmvm (runs the .snx programs) are git
+submodules. They are built with sintranx and do not have to be installed.
 
 ## Quick start
+
+On Debian, Ubuntu, or either of them under WSL:
 
 ```bash
 git clone --recurse-submodules https://github.com/RetroCoreLabs/sintranx.git
 cd sintranx
-cmake -S src -B build -G Ninja
-cmake --build build
-make run                # on build/root, with the users SYSTEM and GUEST, no passwords
+make prereq             # installs the missing packages; asks for the sudo password
+make run                # builds sintranx and starts it
 ```
+
+Log in as `SYSTEM` with the password field empty. The first `make run` makes the users SYSTEM and
+GUEST, without passwords, and puts one small ND-500 test program in place: type `TRAP2` at the `@`
+prompt to run it.
+
+Cloned without `--recurse-submodules`? Run `make submodules` first.
+
+### Choose where the files live
+
+sintranx keeps users, programs and files in one folder on the host, the SINTRAN root folder. Name
+your own in the environment variable `SINTRANX_ROOT`, for example in `~/.bashrc`:
+
+```bash
+export SINTRANX_ROOT=~/sintranx-root
+```
+
+| Started with | Root folder |
+|---|---|
+| `sintranx --root <folder>` | that folder, also when `SINTRANX_ROOT` is set |
+| `sintranx`, `SINTRANX_ROOT` set | the folder it names |
+| `sintranx`, neither | none: sintranx stops and says that one of the two must be given |
+| `make run ROOT=<folder>` | that folder, also when `SINTRANX_ROOT` is set |
+| `make run` | the folder `SINTRANX_ROOT` names, else `build/root` |
+
+`make run` makes the folder and its user list `USERS.JSON` when they are missing. sintranx itself does
+not, and without `USERS.JSON` nobody can log in. **`make clean` deletes `build/`, and `build/root` with
+it**, so set `SINTRANX_ROOT` before you put files there that you want to keep.
+
+### Add Norsk Data programs
+
+The real compilers, editors and tools are Norsk Data files and are not in this repository. Copy your
+own into the root folder's `SYSTEM` folder, where every user finds them: `NAME:PROG` is the file
+`NAME.PROG`, and `:BPUN` and `:DOM` files are named the same way. `make run` can also copy them from
+the folders you name in `src/local.mk`; [src/local.mk.example](src/local.mk.example) shows how.
 
 ## Download
 
-Each release on the GitHub release page has one program file per host, with everything built in:
-`sintranx-windows-x64.exe` (Windows 10 or 11), `sintranx-linux-x64` and `sintranx-macos-arm64`
-(Apple silicon). Besides the program it needs a SINTRAN root folder with a `USERS.JSON` in it, made
-as [src/docs/release-notes.md](src/docs/release-notes.md) shows; start it with `--root <folder>`.
-The ND programs it runs (:PROG, :BPUN, :DOM) are Norsk Data files and are not in the release. The
-Windows build has no ssh server (src/docs/BUGS.md S90).
+There is no release yet; build from source as above. A release will have one program file per host,
+with everything built in: `sintranx-linux-x64`, `sintranx-windows-x64.exe` (Windows 10 or 11, without
+the ssh server) and `sintranx-macos-arm64` (Apple silicon).
+[src/docs/release-notes.md](src/docs/release-notes.md) says what the program needs beside it.
 
 ## Building from source
 
-Everything except the GitHub files lives under `src/`, so CMake is pointed at `src`:
-
-The `Makefile` in the repository root is the front door; every target runs CMake. `make help`
-lists them all:
+The `Makefile` in the repository root is the front door. It runs CMake on the sources, which are all
+under `src/`. `make help` lists every target:
 
 ```bash
 make                    # debug build in build/
-make test               # every ctest entry: unit suites, a real run, valgrind
-make sanitize           # build-san/ with the address and undefined-behaviour sanitizers
-make check              # everything CI checks
-make run ROOT=<folder>  # start sintranx with that SINTRAN root folder
+make release            # release build in build-release/
+make test-unit          # only the unit tests
+make test               # every test: unit tests, real runs of the program, valgrind
+make sanitize           # build in build-san/ with the address and undefined-behaviour sanitizers
+make check              # make test, the sanitizer build's tests, and the documentation checker
 ```
 
 The same builds without make:
 
 ```bash
 src/build.sh            # debug build in build/
-src/build.sh test       # build, then every ctest entry: unit suites, a real run, valgrind
-src/build.sh sanitize   # build-san/ with the address and undefined-behaviour sanitizers, tests
-src/build.sh all        # test, then sanitize: what CI runs
-build/sintranx --root <folder>                     # the SINTRAN root folder; starts at the log-in page
-build/sintranx --root <folder> --user GUEST        # logged in as a user without a password
-build/sintranx --open "Window demo"                # also run a start menu row at start
-build/sintranx_unit_tests --suite kernel           # one suite
-build/sintranx_unit_tests editor                   # tests whose name contains "editor"
+src/build.sh release    # release build in build-release/
+src/build.sh test       # debug build, then every test
+src/build.sh sanitize   # build in build-san/ with the sanitizers, then its tests
+src/build.sh all        # test, then sanitize
 ```
 
-The ctest entries have labels: `unit` (one entry per suite), `run` (the program started with
-SDL's dummy video driver, no display needed, ending by itself after 2 seconds) and `memcheck`
-(the unit tests and that run under valgrind; any memory error, or memory definitely or
-indirectly lost, fails), and `real` (SINTRAN III's own command processor code run on nd100x;
-it needs Norsk Data files that are not in the repository, and without them ctest reports it as
-not run, never as passed), and `lane2` (the @ prompt compared byte for byte with real SINTRAN III's
-recorded answers; red while a difference listed in `src/docs/BUGS.md` is open, so CI runs it in
-its own daily workflow, `SINTRAN parity`, not on every push). Run one label with `ctest --test-dir build -L memcheck </dev/null`.
-The host is chosen in `src/cmake/platform.cmake`; only Linux is built so far.
+Starting the program by hand (`--help` lists every option):
+
+```bash
+build/sintranx --root <folder>                       # starts at the log-in page
+build/sintranx --root <folder> --user GUEST          # logged in as a user without a password
+build/sintranx --root <folder> --user GUEST --open "Window demo"   # also opens a start menu row
+```
+
+### Tests
+
+Some tests need Norsk Data files that are not in this repository. Without them those tests **fail**
+and name the missing file, so `make test` and `make check` cannot pass on a fresh clone.
+[src/local.mk.example](src/local.mk.example) lists the files. This runs what CI runs on Linux:
+
+```bash
+make
+ctest --test-dir build --output-on-failure -LE "lane2|ndfiles" </dev/null
+```
+
+| Label | What it is |
+|---|---|
+| `unit` | the unit tests, one entry per suite |
+| `run` | the real program, started without a display |
+| `memcheck` | the unit tests and one real run under valgrind; a memory error or lost memory fails |
+| `ndfiles` | every test that needs Norsk Data files |
+| `real` | SINTRAN III's own command processor code, run on nd100x (also `ndfiles`) |
+| `lane2` | the `@` prompt compared byte for byte with recorded answers of the real SINTRAN III; a known difference in [src/docs/BUGS.md](src/docs/BUGS.md) keeps it red, and CI leaves it out |
+
+`-L <label>` runs one label, `-LE <label>` leaves one out. Always give ctest `</dev/null`, so that a
+program waiting for input cannot hang the run. One suite or one test by hand:
+
+```bash
+build/sintranx_unit_tests --suite kernel             # one suite
+build/sintranx_unit_tests editor                     # tests whose name contains "editor"
+```
 
 ### Building against another ndmonlib
 
@@ -173,8 +239,9 @@ build folder when done.
 
 ## Current limitations
 
-- **Not every SINTRAN command yet:** the 65 of ndmonlib's command table - see Status.
-- **Linux and WSL only so far.** Windows, macOS and a browser (WASM) build are planned; none has been tried.
+- **Not every SINTRAN command and monitor call yet.** What is missing is listed in [src/docs/not-implemented-stops.md](src/docs/not-implemented-stops.md).
+- **Linux and WSL are the hosts it is used on.** CI also builds it for Windows and macOS and runs the unit tests there, but not the program itself. The Windows build has no ssh server. A build for the browser (WebAssembly) is planned.
+- **Virtual machines cannot run yet.** They can be defined in the start menu's Virtual machines window; Start says that the engine is not built.
 - **No drawn keyboard yet.** TDV 2200 keys are sent from PC keys (see "Console windows: keys and mouse").
 
 ## About SINTRAN III
@@ -186,7 +253,7 @@ SINTRAN III was the operating system of Norsk Data's computers, from the NORD-10
 - [src/docs/guide/README.md](src/docs/guide/README.md) - the user guide, with pictures: log in, the command line, running ND-100, ND-500 and .snx programs, the desktop tools, users and services, scripting over MCP.
 - [src/docs/ssh-server.md](src/docs/ssh-server.md) - log in to sintranx over ssh: how to start and reach it, what is refused.
 - [src/docs/os-design.md](src/docs/os-design.md) - sintranx as an operating system: how programs, users and files are kept apart.
-- [src/docs/emulator-run-program-request.md](src/docs/emulator-run-program-request.md) - the change in nd100x and nd500x the shell waits for.
+- [src/docs/emulator-run-program-request.md](src/docs/emulator-run-program-request.md) - what sintranx asked of nd100x and nd500x, so that it can run a program as a library call.
 
 ## Contributing
 

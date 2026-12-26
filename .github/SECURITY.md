@@ -30,7 +30,7 @@ sintranx is one host process that runs untrusted programs for several users at o
    `src/docs/os-design.md`), or reaching the host outside the SINTRAN root folder, is a defect.
    So is a crash or memory fault in sintranx caused by a program file or by the arguments of a
    monitor call.
- - **The ssh server** (`--ssh`, `src/docs/ssh-server.md`): on 127.0.0.1:2222 unless told
+ - **The ssh server** (`--ssh`, `src/docs/ssh-server.md`): on 127.0.0.1 port 22 unless told
    otherwise, passwords only. Logging in without the right password, telling a wrong user name
    apart from a wrong password, or a crash or memory fault caused by a client before or after
    log-in.
