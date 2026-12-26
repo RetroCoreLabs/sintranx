@@ -16,8 +16,11 @@ export PATH := $(shell printf '%s' "$$PATH" | tr ':' '\n' | grep -v '^/mnt/' | p
 # skips folders.
 CMAKE      ?= $(shell command -v cmake)
 CTEST      ?= $(shell command -v ctest)
+# Not checked for `make prereq`: that target is what installs cmake.
+ifneq ($(MAKECMDGOALS),prereq)
 ifeq ($(CMAKE),)
-$(error cmake not found on PATH - install CMake 3.16 or newer)
+$(error cmake not found on PATH - run "make prereq", or install CMake 3.16 or newer)
+endif
 endif
 GENERATOR  ?= Ninja
 JOBS       ?= $(shell nproc 2>/dev/null || echo 4)
@@ -52,7 +55,7 @@ export ND_ARCHIVE ND500_DOMS SX_TESTDATA SX_COS_CONN_TO_PROG SX_ND_SYSTEM_DIR SX
 CTEST_FLAGS := --output-on-failure
 
 .PHONY: reconfigure all debug release sanitize test test-unit test-run valgrind check run run-sanitize \
-        submodules docs-check docs-images format clean help
+        prereq submodules docs-check docs-images format clean help
 
 all: debug
 
@@ -146,6 +149,21 @@ run-sanitize: sanitize $(ROOT)/USERS.JSON $(ROOT)/DEVICES.JSON ## Start the sani
 	$(BUILD_DIR_SANITIZE)/sintranx --root $(ROOT)
 
 ## Other -------------------------------------------------------------------------------------
+
+# The Debian/Ubuntu packages the build and the tests need: the list the Linux build job of
+# .github/workflows/build.yml installs, plus the compiler, CMake and python3, which that job's
+# machine already has. A package added there is added here too.
+PREREQ_PACKAGES := build-essential cmake ninja-build python3 valgrind \
+        libx11-dev libxext-dev libxrandr-dev libxss-dev libxcursor-dev libxi-dev libxkbcommon-dev \
+        libwayland-dev libegl1-mesa-dev libgl1-mesa-dev libdecor-0-dev \
+        libcurl4-openssl-dev libncurses-dev libcjson-dev openssh-client
+
+# --no-upgrade: a package that is already installed is left at the version it has.
+prereq: ## Install the missing packages the build and tests need (Debian/Ubuntu, asks for the sudo password)
+	@command -v apt-get >/dev/null || { echo "make prereq needs apt-get (Debian/Ubuntu). Install these by hand:"; \
+		echo "$(PREREQ_PACKAGES)"; exit 2; }
+	sudo apt-get update
+	sudo apt-get install -y --no-upgrade $(PREREQ_PACKAGES)
 
 submodules: ## Fetch every submodule (SDL, nd100x, ndmonlib and theirs)
 	git submodule update --init --recursive
