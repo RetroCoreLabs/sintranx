@@ -58,9 +58,9 @@ static int type(const char *line)
     return mon_command_begin(line, NULL, 0, &step);
 }
 
-/* A floppy image with the directory `name`, the user SYSTEM and SYSTEM's file HELLO:DATA holding
- * `text`, written to path. 0 made. */
-static int make_floppy(const char *path, const char *name, const char *text)
+/* A floppy image with the directory `name`, the user SYSTEM and SYSTEM's file HELLO:DATA holding the
+ * `len` bytes at `data`, written to path. 0 made. */
+static int make_floppy_bytes(const char *path, const char *name, const uint8_t *data, size_t len)
 {
     ndfs_filesystem_t *fs = NULL;
     ndfs_image_options_t opts;
@@ -72,7 +72,7 @@ static int make_floppy(const char *path, const char *name, const char *text)
         return -1;
     }
     (void)ndfs_add_user(fs, "SYSTEM", 200u); /* NDFS_ERR_EXISTS when the template has it: fine */
-    int rc = ndfs_write_file(fs, "SYSTEM/HELLO:DATA", (const uint8_t *)text, strlen(text)) == NDFS_OK ? 0 : -1;
+    int rc = ndfs_write_file(fs, "SYSTEM/HELLO:DATA", data, len) == NDFS_OK ? 0 : -1;
     FILE *f = (rc == 0) ? fopen(path, "wb") : NULL;
     if (f == NULL)
     {
@@ -91,6 +91,12 @@ static int make_floppy(const char *path, const char *name, const char *text)
     }
     ndfs_close(fs);
     return rc;
+}
+
+/* make_floppy_bytes with HELLO:DATA holding the text. */
+static int make_floppy(const char *path, const char *name, const char *text)
+{
+    return make_floppy_bytes(path, name, (const uint8_t *)text, strlen(text));
 }
 
 static char s_dir[SX_TEMP_DIR_MAX];
@@ -516,7 +522,61 @@ static void test_main_size(void)
     stop(); /* sx_discs_reset: no size again */
 }
 
+/* DIRECTORY-STATISTICS's four numbers of a directory on a disc image come from the image (sx_discs.c
+ * fill_info): its size, the unreserved pages it keeps, the free pages of its bit file and their longest
+ * run. A fresh 1.2 MB floppy of the test: 616 pages, as lane 2 printed for floppy 210691D04-XX-01D
+ * (boot 129). That image's other three numbers (1 unreserved, 304 unused, largest area 200) are not
+ * checked here: the image is not in this repository (it is in the ND software archive, md5
+ * 73abcb7e552e5690afdfc0771a2b8fd0). Here: the counts are the image's own, unused never above the size
+ * and the largest area never above unused, and a file of 20 pages in place of one of 1 page takes 19 or more from unused. */
+static void test_disc_counts(void)
+{
+    char img[SX_TEMP_DIR_MAX + 32];
+    char why[200];
+    CHECK(start() == 0);
+    (void)snprintf(img, sizeof img, "%s/FLOPPY-A.IMG", s_dir);
+    CHECK(make_floppy(img, "TESTFLOPPY", "hello") == 0);
+    CHECK(sx_disc_mount("FLOPPY-DISC-1", 0, img, why, sizeof why) == 0);
+    CHECK(type("ENTER-DIRECTORY ,FLOPPY-DISC-1,0") == MON_COMMAND_DONE && s_n == 0u);
+    MonDirectoryInfo d;
+    CHECK(mon_directory_find("TESTF", &d) == 0);
+    CHECK(d.has_disc_counts);
+    CHECK(d.size_pages == 616u);
+    CHECK(d.pages_unused > 0u && d.pages_unused <= d.size_pages);
+    CHECK(d.largest_free_area > 0u && d.largest_free_area <= d.pages_unused);
+    CHECK(d.pages_unreserved <= d.size_pages);
+    const uint32_t unused_before = d.pages_unused;
+    /* And DIRECTORY-STATISTICS prints them (the lines lane 2 printed, boot 129). */
+    char want[160];
+    (void)snprintf(want, sizeof want, "%u PAGES UNRESERVED AND %u PAGES UNUSED OUT OF 616 PAGES",
+                   (unsigned)d.pages_unreserved, (unsigned)d.pages_unused);
+    CHECK(type("DIRECTORY-STATISTICS TESTFLOPPY,TERMINAL") == MON_COMMAND_DONE && strstr(s_out, want) != NULL);
+    (void)snprintf(want, sizeof want, "MAXIMUM UNUSED CONTIGUOUS AREA ON DIRECTORY %u PAGES",
+                   (unsigned)d.largest_free_area);
+    CHECK(strstr(s_out, want) != NULL);
+
+    CHECK(type("RELEASE-DIRECTORY TESTFLOPPY") == MON_COMMAND_DONE);
+    CHECK(sx_disc_unmount("FLOPPY-DISC-1", 0, why, sizeof why) == 0);
+
+    /* The same floppy with a file of 20 pages in place of the 1-page HELLO: unused is 19 or more lower
+     * (measured here: 608, then 589), so the counts are read from the image, not fixed. */
+    static uint8_t big[20u * NDFS_PAGE_SIZE];
+    memset(big, 0x41, sizeof big);
+    (void)snprintf(img, sizeof img, "%s/FLOPPY-B.IMG", s_dir);
+    CHECK(make_floppy_bytes(img, "TESTFLOPPY", big, sizeof big) == 0);
+    CHECK(sx_disc_mount("FLOPPY-DISC-1", 0, img, why, sizeof why) == 0);
+    CHECK(type("ENTER-DIRECTORY ,FLOPPY-DISC-1,0") == MON_COMMAND_DONE && s_n == 0u);
+    MonDirectoryInfo after;
+    CHECK(mon_directory_find("TESTF", &after) == 0);
+    CHECK(after.has_disc_counts && after.size_pages == 616u);
+    CHECK(after.pages_unused + 19u <= unused_before);
+    CHECK(type("RELEASE-DIRECTORY TESTFLOPPY") == MON_COMMAND_DONE);
+    CHECK(sx_disc_unmount("FLOPPY-DISC-1", 0, why, sizeof why) == 0);
+    stop();
+}
+
 const TestCase discs_tests[] = {
+    {"discs_counts", test_disc_counts},
     {"discs_main_pack", test_main_pack},
     {"discs_main_size", test_main_size},
     {"discs_enter_release", test_enter_release},
