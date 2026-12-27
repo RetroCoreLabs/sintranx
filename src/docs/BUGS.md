@@ -3,6 +3,24 @@
 Each entry names what is not yet as real SINTRAN III does it, and how it gets settled. Lane 2
 is real SINTRAN III running on nd100x.
 
+## S133 - A bare ND-500 domain name: the fall-back to SYSTEM's DESCRIPTION-FILE and to a :DOM is not measured - OPEN
+
+What sintranx does: src/subsys/nd500/nd500_domain.c stages a bare `ND <name>` from a standard domain of that name,
+else from the entry of that name in the user's own DESCRIPTION-FILE:DESC, else in SYSTEM's, else from a :DOM of the
+name (own, then SYSTEM's).
+
+Measured (MON lane low boot 385, new-planc row MLA-NDLOOK, SINTRAN III VSX/500 L on nd100x, pack NLL.IMG, WSL
+~/mlow-keep/b385-transcript.txt): as SYSTEM, `ND LINKAGE-LOAD-H02` (an entry of DOMAIN-USER's DESCRIPTION-FILE
+only) gave NO SUCH DOMAIN, while `ND (DOMAIN-USER)LINKAGE-LOAD-H02` and `ND LINKAGE-LOADER` (the standard domain)
+started the linker; as DOMAIN-USER all three started it. So a bare name is not looked for in another user's
+DESCRIPTION-FILE, which sintranx already keeps to. sintranx m26 starting LINKAGE-LOAD-H02 as SYSTEM came from a
+LINKAGE-LOAD-H02:DOM in its root (its MON log: 50B #28 opened that :DOM with the skip, file 101B), not from the rule.
+
+Not measured: whether a user who is not SYSTEM falls back to SYSTEM's DESCRIPTION-FILE, and to a SYSTEM :DOM. Row
+new-planc MLB-NDFALL (DOMAIN-USER types ND LED-B03, only in SYSTEM's DESCRIPTION-FILE; ND CPU-STAT, only a SYSTEM
+:DOM; ND CONVERT-DOM-A03, its own :DOM) is queued as MON lane low boot 445. Until it lands the fall-back stays as
+it is. The named form with a user who has no DESCRIPTION-FILE is S125.
+
 ## S132 - Keys never reach the TD720 cross-hair, so NOTIS-DRAW gets no cursor position - OPEN
 
 NOTIS-DRAW B04 (Draw, Lines) sends US ESC SUB (1F 1B 1A) to put up the TD720 cross-hair, then prints `Sorry!
