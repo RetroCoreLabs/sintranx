@@ -15,6 +15,8 @@
  */
 #define _XOPEN_SOURCE 700
 
+#include <stdbool.h>
+#include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -576,7 +578,47 @@ static void test_disc_counts(void)
     stop();
 }
 
+/* 244B GetDirEntry's words 5 to 20 for an entered floppy are its directory record: bytes 2016 to 2047 of the
+ * floppy's first page, high byte first (ndmonlib MonDirectoryInfo.dir_record; lane 2, APPGB boots 4, 308 and
+ * 584, byte-equal to the floppy images; Question 67). The words expected are read here from the image file
+ * itself, so the test does not lean on the code it checks. */
+static void test_dir_record(void)
+{
+    char img[SX_TEMP_DIR_MAX + 32];
+    char why[200];
+    CHECK(start() == 0);
+    (void)snprintf(img, sizeof img, "%s/FLOPPY-R.IMG", s_dir);
+    CHECK(make_floppy(img, "TESTFLOPPY", "hello") == 0);
+    uint8_t raw[32] = {0};
+    FILE *f = fopen(img, "rb");
+    CHECK(f != NULL);
+    if (f != NULL)
+    {
+        CHECK(fseek(f, 2016L, SEEK_SET) == 0 && fread(raw, 1, sizeof raw, f) == sizeof raw);
+        (void)fclose(f);
+    }
+    bool any = false;
+    for (size_t i = 0; i < sizeof raw; i++)
+    {
+        any = any || raw[i] != 0u;
+    }
+    CHECK(any); /* the record holds the directory name, so a page of zeros would prove nothing */
+    CHECK(sx_disc_mount("FLOPPY-DISC-1", 0, img, why, sizeof why) == 0);
+    CHECK(type("ENTER-DIRECTORY ,FLOPPY-DISC-1,0") == MON_COMMAND_DONE && s_n == 0u);
+    MonDirectoryInfo d;
+    CHECK(mon_directory_find("TESTF", &d) == 0);
+    CHECK(d.has_dir_record);
+    for (int k = 0; k < 16; k++)
+    {
+        CHECK(d.dir_record[k] == (uint16_t)((raw[2 * k] << 8) | raw[2 * k + 1]));
+    }
+    CHECK(type("RELEASE-DIRECTORY TESTFLOPPY") == MON_COMMAND_DONE);
+    CHECK(sx_disc_unmount("FLOPPY-DISC-1", 0, why, sizeof why) == 0);
+    stop();
+}
+
 const TestCase discs_tests[] = {
+    {"discs_dir_record", test_dir_record},
     {"discs_counts", test_disc_counts},
     {"discs_main_pack", test_main_pack},
     {"discs_main_size", test_main_size},

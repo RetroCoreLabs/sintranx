@@ -1105,6 +1105,33 @@ static int d_dir_count(void *ctx)
     return n;
 }
 
+/* 244B GetDirEntry's words 5 to 20 for an entered floppy: the directory's record, bytes 2016 to 2047 of the
+ * floppy's first page (disk page 0), high byte first as the ND keeps a word (ndmonlib MonDirectoryInfo.dir_record).
+ * Lane 2, APPGB boots 4, 308 and 584: the words 244B gave were byte-equal to those bytes of the floppy images
+ * (Question 67, Ronny's answer, 2026-12-28). Only a floppy: for a hard disc (DISC-SCSI-n) the same words were
+ * never measured, so none is given and 244B stops by name there. A page that cannot be read gives none too. */
+#define DIR_RECORD_OFFSET 2016u
+static void fill_dir_record(const Mount *m, MonDirectoryInfo *out)
+{
+    _Static_assert(DIR_RECORD_OFFSET + 2u * (sizeof out->dir_record / sizeof out->dir_record[0]) <= NDFS_PAGE_SIZE,
+                   "the directory record lies inside the first page");
+    if (drive_kind(m->device) != 1)
+    {
+        return;
+    }
+    uint8_t page[NDFS_PAGE_SIZE];
+    if (ndfs_read_disk_page(m->fs, 0u, page) != NDFS_OK)
+    {
+        return;
+    }
+    for (size_t k = 0; k < sizeof out->dir_record / sizeof out->dir_record[0]; k++)
+    {
+        const uint8_t *w = page + DIR_RECORD_OFFSET + 2u * k;
+        out->dir_record[k] = (uint16_t)(((unsigned)w[0] << 8) | w[1]);
+    }
+    out->has_dir_record = true;
+}
+
 static void fill_info(const Mount *m, MonDirectoryInfo *out)
 {
     memset(out, 0, sizeof *out);
@@ -1137,6 +1164,7 @@ static void fill_info(const Mount *m, MonDirectoryInfo *out)
         out->pages_unused = unused;
         out->largest_free_area = largest;
     }
+    fill_dir_record(m, out);
 }
 
 static int d_dir_entry(void *ctx, int i, MonDirectoryInfo *out)
