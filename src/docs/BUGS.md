@@ -56,6 +56,14 @@ ND100X_INPUT_TRACE). That run was on the console, the terminal of the console ca
 the record, so whether it was type 93 is not known. Only A 0 was measured, not 200B (NUL with the parity bit).
 Test: run/nd100_nul_not_written.
 
+**That measurement does not hold (2027-01-02).** nd100x's terminal card threw every 0 away before it traced it,
+so the trace could not show one. Measured again with a breakpoint on each write of 0 to a terminal's data
+register, SINTRAN III VSX/500 M: `COPY TERMINAL (SYSTEM)ECHOPL:PROG` writes 271 zeros to register 305 in a few
+seconds, from SINTRAN's terminal driver (P 056537B, level 10, A = 0). So SINTRAN sends a 0 on. nd100x 17f987b
+lets them through (nd100x fault list T2). Not measured again: the NULs of SIMPLE-MAIN through MON 2B. To do here:
+take the drop out of `io_write_char()`, with a test that fails first, and look at run/nd100_nul_not_written,
+which checks for the drop.
+
 **The case not covered:** NULs that are data, not padding. On a TDV 2200 (type 93) the cursor command DLE (20B)
 takes the row and the column as the next two bytes, and 0 is the first row or column. (NO-GA)BREAKOUT (md5
 e5c25d7809e6f5a006b3298d584e498f), after `SET-TERMINAL-TYPE ,93`, writes 031 020 000 000 020 002 040 040 020 002
